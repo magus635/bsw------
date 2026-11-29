@@ -188,3 +188,49 @@ class TestCalculationRoundtrip:
         assert valid_result['valid'] == True
         # Validate baudrate matches
         assert abs(valid_result['baudrate'] - calc_result['actual_baudrate']) < 1
+
+    def test_tha6_mcan_formula_matches_demo_and_40mhz_clock(self):
+        """Verify Bit Time = PropSeg + Seg1 + Seg2 + 3 matches THA6206 demo & Can.xdm formula."""
+        # Classic CAN 250 kbps @ 40 MHz from THA6206_LFBGA292 demo: PRESDIV=9, PropSeg=0, Seg1=10, Seg2=3, SJW=1
+        demo_nom = validate_timing_parameters(
+            presdiv=9, prop_seg=0, seg1=10, seg2=3, sjw=1, clock_hz=40_000_000, is_fd=False
+        )
+        assert demo_nom['valid'] is True
+        assert demo_nom['tq_count'] == 16
+        assert demo_nom['baudrate'] == pytest.approx(250_000.0)
+        assert demo_nom['sample_point'] == pytest.approx(75.0)
+
+        # CAN FD 400 kbps @ 40 MHz from THA6412 demo: PRESDIV=9, PropSeg=0, Seg1=5, Seg2=2, SJW=1
+        demo_fd = validate_timing_parameters(
+            presdiv=9, prop_seg=0, seg1=5, seg2=2, sjw=1, clock_hz=40_000_000, is_fd=True
+        )
+        assert demo_fd['valid'] is True
+        assert demo_fd['tq_count'] == 10
+        assert demo_fd['baudrate'] == pytest.approx(400_000.0)
+        assert demo_fd['sample_point'] == pytest.approx(70.0)
+
+        # Calculate 500 kbps @ 40 MHz and 2 Mbps FD @ 40 MHz, verifying exact roundtrip
+        nom = calculate_can_timing(40_000_000, 500_000, is_fd=False)
+        assert nom is not None
+        assert nom['tq_count'] == nom['PropSeg'] + nom['Seg1'] + nom['Seg2'] + 3
+        assert nom['actual_baudrate'] == pytest.approx(40_000_000 / ((nom['PRESDIV'] + 1) * nom['tq_count']))
+        assert validate_timing_parameters(
+            nom['PRESDIV'], nom['PropSeg'], nom['Seg1'], nom['Seg2'], nom['SJW'], 40_000_000, is_fd=False
+        )['valid'] is True
+
+        fd = calculate_can_timing(40_000_000, 2_000_000, is_fd=True)
+        assert fd is not None
+        assert fd['tq_count'] == fd['PropSeg'] + fd['Seg1'] + fd['Seg2'] + 3
+        assert fd['PropSeg'] + fd['Seg1'] <= 31
+        assert fd['Seg2'] <= 15
+        assert validate_timing_parameters(
+            fd['PRESDIV'], fd['PropSeg'], fd['Seg1'], fd['Seg2'], fd['SJW'], 40_000_000, is_fd=True
+        )['valid'] is True
+
+    def test_validate_rejects_zero_clock_and_fd_segment_sum_overflow(self):
+        zero_clk = validate_timing_parameters(9, 0, 10, 3, 1, clock_hz=0)
+        assert zero_clk['valid'] is False
+
+        fd_overflow = validate_timing_parameters(1, 20, 15, 2, 1, clock_hz=80_000_000, is_fd=True)
+        assert fd_overflow['valid'] is False
+        assert any('PropSeg + Seg1' in err for err in fd_overflow['errors'])

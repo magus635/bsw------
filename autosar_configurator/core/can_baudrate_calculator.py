@@ -2,12 +2,12 @@
 CAN Baudrate Calculator Module
 
 Automatically calculates CAN bit timing parameters (PRESDIV, PropSeg, Seg1, Seg2, SJW)
-for a given target baudrate and clock frequency.
-
-Formula:
-    Bit Time (TQ) = Sync(1) + PropSeg + Seg1 + Seg2 + 3
-    Baudrate = Clock / ((PRESDIV + 1) × Bit Time)
-    Sample Point = (Sync + PropSeg + Seg1 + 2) / Bit Time × 100%
+for a given target baudrate and clock frequency using the Bosch M_CAN / THA6 register
+encoding:
+    Bit Time (TQ) = Sync(1) + (PropSeg + Seg1 + 1) + (Seg2 + 1)
+                  = PropSeg + Seg1 + Seg2 + 3
+    Baudrate = Clock / ((PRESDIV + 1) * Bit Time)
+    Sample Point = (PropSeg + Seg1 + 2) / Bit Time * 100%
 """
 
 from typing import Optional, Dict, List, Tuple
@@ -21,120 +21,107 @@ def calculate_can_timing(
 ) -> Optional[Dict]:
     """
     Calculate optimal CAN timing parameters for target baudrate.
-    
+
     Args:
-        clock_hz: CAN module clock frequency in Hz (e.g., 80_000_000 for 80MHz)
+        clock_hz: CAN module clock frequency in Hz (e.g., 40_000_000 or 80_000_000)
         target_baudrate_hz: Target baudrate in Hz (e.g., 500_000 for 500kbps)
         sample_point_percent: Target sample point percentage (default 75%)
         is_fd: Whether this is for CAN FD data phase (affects parameter ranges)
-    
+
     Returns:
-        Dictionary with calculated parameters:
+        Dictionary with calculated register parameters:
         {
-            'PRESDIV': int,      # Prescaler register value (actual prescaler - 1)
-            'PropSeg': int,      # Propagation segment register value
-            'Seg1': int,         # Phase segment 1 register value
-            'Seg2': int,         # Phase segment 2 register value
-            'SJW': int,          # Sync jump width register value
+            'PRESDIV': int,      # Prescaler register value (prescaler - 1)
+            'PropSeg': int,      # Propagation segment register contribution
+            'Seg1': int,         # Phase segment 1 register value (PropSeg+Seg1+1 TQ)
+            'Seg2': int,         # Phase segment 2 register value (Seg2+1 TQ)
+            'SJW': int,          # Sync jump width register value (SJW+1 TQ)
             'actual_baudrate': float,  # Actual achieved baudrate in Hz
             'sample_point': float,     # Actual sample point percentage
             'error_ppm': float,        # Baudrate error in parts per million
-            'tq_count': int,           # Total time quanta per bit
+            'tq_count': int,           # Total time quanta per bit (PropSeg+Seg1+Seg2+3)
         }
         Returns None if no valid configuration found.
     """
-    if clock_hz <= 0 or target_baudrate_hz <= 0:
+    if clock_hz <= 0 or target_baudrate_hz <= 0 or not (0 < sample_point_percent < 100):
         return None
-    
-    # Define parameter ranges based on CAN type
+
+    # THA6 / M_CAN register bounds from Can.xdm
     if is_fd:
-        max_presdiv = 32
-        max_propseg = 32
-        max_seg1 = 32
-        max_seg2 = 16
-        max_sjw = 16
-        tq_range = range(5, 81)  # CAN FD allows shorter bit times
+        max_prescaler = 32       # CanControllerFdBaudRatePRESDIV: 0..31
+        max_tseg1_reg = 31       # CanControllerPropSeg + CanControllerSeg1: 0..31
+        max_seg2_reg = 15        # CanControllerSeg2: 0..15
+        primary_tq_range = range(5, 50)   # max FD bit time = 1 + 32 + 16 = 49 TQ
+        fallback_tq_range: Tuple[int, ...] = ()
     else:
-        max_presdiv = 512
-        max_propseg = 32
-        max_seg1 = 32
-        max_seg2 = 16
-        max_sjw = 16
-        tq_range = range(8, 26)  # Classic CAN typical range
-    
-    best_result = None
-    min_error = float('inf')
-    
-    # Try different time quanta counts
-    for tq_count in tq_range:
-        # Calculate required prescaler
-        prescaler_float = clock_hz / (target_baudrate_hz * tq_count)
-        
-        # Check if prescaler is a valid integer within range
-        prescaler = round(prescaler_float)
-        if prescaler < 1 or prescaler > max_presdiv:
-            continue
-        
-        # Calculate actual baudrate with this prescaler
-        actual_baudrate = clock_hz / (prescaler * tq_count)
-        error = abs(actual_baudrate - target_baudrate_hz)
-        error_ppm = error / target_baudrate_hz * 1_000_000
-        
-        # Skip if error is too large (> 0.5%)
-        if error_ppm > 5000:
-            continue
-        
-        if error < min_error:
-            min_error = error
-            
-            # Calculate segment allocation based on sample point
-            # Sample point occurs at end of Seg1
-            # TQ allocation: Sync(1) + PropSeg + Seg1 + Seg2 = tq_count
-            # Sample TQ = 1 + PropSeg + Seg1
-            sample_tq = int(tq_count * sample_point_percent / 100)
-            
-            # Seg2 = tq_count - sample_tq (must be >= 1)
-            seg2 = max(1, tq_count - sample_tq)
-            
-            # PropSeg + Seg1 = sample_tq - 1 (subtract sync segment)
-            prop_seg1_total = sample_tq - 1
-            
-            # Distribute between PropSeg and Seg1 (roughly equal, or PropSeg slightly less)
-            prop_seg = max(1, prop_seg1_total // 2)
-            seg1 = max(1, prop_seg1_total - prop_seg)
-            
-            # Ensure within limits
-            if prop_seg > max_propseg:
-                seg1 += prop_seg - max_propseg
-                prop_seg = max_propseg
-            if seg1 > max_seg1:
-                seg1 = max_seg1
-            if seg2 > max_seg2:
-                seg2 = max_seg2
-            
-            # SJW = min(4, Seg1, Seg2) - common rule
-            sjw = min(4, seg1, seg2)
-            
-            # Calculate actual sample point
-            actual_sample_tq = 1 + prop_seg + seg1
+        max_prescaler = 512      # CanControllerPRESDIV: 0..511
+        max_tseg1_reg = 255      # CanControllerPropSeg + CanControllerSeg1: 0..255
+        max_seg2_reg = 127       # CanControllerSeg2: 0..127
+        primary_tq_range = range(8, 26)
+        fallback_tq_range = tuple(range(5, 65))
+
+    max_tseg1_tq = max_tseg1_reg + 1
+    max_tseg2_tq = max_seg2_reg + 1
+
+    def _search_range(tq_range) -> Optional[Dict]:
+        best_rank = None
+        best_candidate: Optional[Dict] = None
+
+        for tq_count in tq_range:
+            prescaler = round(clock_hz / (target_baudrate_hz * tq_count))
+            if prescaler < 1 or prescaler > max_prescaler:
+                continue
+
+            actual_baudrate = clock_hz / (prescaler * tq_count)
+            error = abs(actual_baudrate - target_baudrate_hz)
+            error_ppm = error / target_baudrate_hz * 1_000_000
+            if error_ppm > 5000:
+                continue
+
+            # Target sample_tq = Sync(1) + tseg1_tq; Seg2_tq = tq_count - sample_tq
+            sample_tq = round(tq_count * sample_point_percent / 100)
+            tseg2_tq = max(1, min(max_tseg2_tq, tq_count - sample_tq))
+            tseg1_tq = tq_count - 1 - tseg2_tq
+            if tseg1_tq < 1 or tseg1_tq > max_tseg1_tq:
+                tseg1_tq = max(1, min(max_tseg1_tq, tseg1_tq))
+                tseg2_tq = tq_count - 1 - tseg1_tq
+                if tseg2_tq < 1 or tseg2_tq > max_tseg2_tq:
+                    continue
+
+            tseg1_reg = tseg1_tq - 1
+            prop_seg_reg = tseg1_reg // 2
+            seg1_reg = tseg1_reg - prop_seg_reg
+            seg2_reg = tseg2_tq - 1
+            sjw_tq = min(4, tseg1_tq, tseg2_tq)
+            sjw_reg = sjw_tq - 1
+
+            actual_sample_tq = 1 + tseg1_tq
             actual_sample_point = actual_sample_tq / tq_count * 100
-            
-            best_result = {
-                'PRESDIV': prescaler - 1,  # Register value is prescaler - 1
-                'PropSeg': prop_seg - 1,   # Register value
-                'Seg1': seg1 - 1,          # Register value
-                'Seg2': seg2 - 1,          # Register value
-                'SJW': sjw - 1,            # Register value
-                'actual_baudrate': actual_baudrate,
-                'sample_point': actual_sample_point,
-                'error_ppm': error_ppm,
-                'tq_count': tq_count,
-            }
-            
-            # If perfect match, return immediately
-            if error_ppm < 1:
-                break
-    
+
+            rank = (
+                round(error_ppm, 3),
+                round(abs(actual_sample_point - sample_point_percent), 3),
+                abs(tq_count - 16),
+            )
+            if best_rank is None or rank < best_rank:
+                best_rank = rank
+                best_candidate = {
+                    'PRESDIV': prescaler - 1,
+                    'PropSeg': prop_seg_reg,
+                    'Seg1': seg1_reg,
+                    'Seg2': seg2_reg,
+                    'SJW': sjw_reg,
+                    'actual_baudrate': actual_baudrate,
+                    'sample_point': actual_sample_point,
+                    'error_ppm': error_ppm,
+                    'tq_count': tq_count,
+                }
+
+        return best_candidate
+
+    best_result = _search_range(primary_tq_range)
+    if best_result is None and fallback_tq_range:
+        best_result = _search_range(fallback_tq_range)
     return best_result
 
 
@@ -180,66 +167,74 @@ def validate_timing_parameters(
     is_fd: bool = False
 ) -> Dict:
     """
-    Validate timing parameters and calculate resulting baudrate.
-    
+    Validate register timing parameters and calculate resulting baudrate.
+
     Args:
-        presdiv: PRESDIV register value (0-511)
-        prop_seg: PropSeg register value
-        seg1: Seg1 register value
-        seg2: Seg2 register value
-        sjw: SJW register value
+        presdiv: PRESDIV register value (0-511 nominal, 0-31 FD)
+        prop_seg: PropSeg register contribution (>= 0)
+        seg1: Seg1 register value (>= 0, PropSeg+Seg1 <= 255 nominal / 31 FD)
+        seg2: Seg2 register value (0-127 nominal, 0-15 FD)
+        sjw: SJW register value (0-127 nominal, 0-15 FD)
         clock_hz: Clock frequency in Hz
         is_fd: Whether this is for CAN FD
-    
+
     Returns:
         {
             'valid': bool,
             'baudrate': float,
             'sample_point': float,
+            'tq_count': int,
             'errors': List[str]
         }
     """
-    errors = []
-    
-    # Convert register values to actual values
+    errors: List[str] = []
+    if clock_hz <= 0:
+        errors.append(f"Clock frequency must be > 0, got {clock_hz}")
+        return {
+            'valid': False,
+            'baudrate': 0.0,
+            'sample_point': 0.0,
+            'tq_count': 0,
+            'errors': errors,
+        }
+
+    max_presdiv_reg = 31 if is_fd else 511
+    max_tseg1_reg = 31 if is_fd else 255
+    max_seg2_reg = 15 if is_fd else 127
+    max_sjw_reg = 15 if is_fd else 127
+
+    if presdiv < 0 or presdiv > max_presdiv_reg:
+        errors.append(f"PRESDIV out of range: {presdiv} (valid: 0-{max_presdiv_reg})")
+    if prop_seg < 0:
+        errors.append(f"PropSeg must be >= 0, got {prop_seg}")
+    if seg1 < 0:
+        errors.append(f"Seg1 must be >= 0, got {seg1}")
+    if prop_seg + seg1 > max_tseg1_reg:
+        errors.append(f"PropSeg + Seg1 out of range: {prop_seg + seg1} (valid: 0-{max_tseg1_reg})")
+    if seg2 < 0 or seg2 > max_seg2_reg:
+        errors.append(f"Seg2 out of range: {seg2} (valid: 0-{max_seg2_reg})")
+    if sjw < 0 or sjw > max_sjw_reg:
+        errors.append(f"SJW out of range: {sjw} (valid: 0-{max_sjw_reg})")
+
     prescaler = presdiv + 1
-    prop = prop_seg + 1
-    s1 = seg1 + 1
-    s2 = seg2 + 1
-    sw = sjw + 1
-    
-    # Validate ranges
-    if prescaler < 1 or prescaler > 512:
-        errors.append(f"PRESDIV out of range: {presdiv} (valid: 0-511)")
-    
-    max_propseg = 32 if not is_fd else 32
-    if prop < 1 or prop > max_propseg:
-        errors.append(f"PropSeg out of range: {prop_seg}")
-    
-    max_seg1 = 32 if not is_fd else 32
-    if s1 < 1 or s1 > max_seg1:
-        errors.append(f"Seg1 out of range: {seg1}")
-    
-    max_seg2 = 16 if not is_fd else 16
-    if s2 < 1 or s2 > max_seg2:
-        errors.append(f"Seg2 out of range: {seg2}")
-    
-    # SJW must be <= min(Seg1, Seg2)
-    if sw > min(s1, s2):
-        errors.append(f"SJW ({sw}) must be <= min(Seg1, Seg2) = {min(s1, s2)}")
-    
-    # Calculate bit time and baudrate
-    tq_count = 1 + prop + s1 + s2  # Sync + PropSeg + Seg1 + Seg2
-    baudrate = clock_hz / (prescaler * tq_count)
-    
-    # Calculate sample point
-    sample_tq = 1 + prop + s1
-    sample_point = sample_tq / tq_count * 100
-    
+    tseg1_tq = prop_seg + seg1 + 1
+    tseg2_tq = seg2 + 1
+    sjw_tq = sjw + 1
+
+    if sjw_tq > min(tseg1_tq, tseg2_tq):
+        errors.append(
+            f"SJW ({sjw_tq}) must be <= min(PropSeg+Seg1+1, Seg2+1) = {min(tseg1_tq, tseg2_tq)}"
+        )
+
+    tq_count = prop_seg + seg1 + seg2 + 3
+    baudrate = clock_hz / (prescaler * tq_count) if prescaler > 0 and tq_count > 0 else 0.0
+    sample_tq = prop_seg + seg1 + 2
+    sample_point = (sample_tq / tq_count * 100) if tq_count > 0 else 0.0
+
     return {
         'valid': len(errors) == 0,
         'baudrate': baudrate,
         'sample_point': sample_point,
         'tq_count': tq_count,
-        'errors': errors
+        'errors': errors,
     }

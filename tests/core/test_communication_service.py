@@ -162,7 +162,7 @@ def build_synthetic_comm_project(tmp_path: Path):
     rp_tx = _add_container(pdur_table, "MCU_Status_Tx", "/MICROSAR/PduR/PduRRoutingTables/PduRRoutingTable/PduRRoutingPath")
     _set_p(rp_tx, "PduRRoutingPathCommunicationType", "COMMUNICATION_INTERFACE", "ECUC-ENUMERATION-PARAM-DEF")
     src_tx = _add_container(rp_tx, "PduRSrc_MCU_Status_Tx", "/MICROSAR/PduR/PduRRoutingTables/PduRRoutingTable/PduRRoutingPath/PduRSrcPdu")
-    _set_p(src_tx, "PduRSrcPduHandleId", 0)
+    _set_p(src_tx, "PduRSourcePduHandleId", 0)
     _set_p(src_tx, "PduRSrcPduDirection", "TRANSMIT", "ECUC-ENUMERATION-PARAM-DEF")
     _set_r(src_tx, "PduRSrcPduRef", "/ActiveEcuC/EcuC/EcucPduCollection/MCU_Status_Tx")
     _set_r(src_tx, "PduRSrcPduPduRBswModulesRef", "/ActiveEcuC/PduR/PduRRoutingTables/Com")
@@ -175,7 +175,7 @@ def build_synthetic_comm_project(tmp_path: Path):
     rp_rx = _add_container(pdur_table, "VCU_Cmd_Rx", "/MICROSAR/PduR/PduRRoutingTables/PduRRoutingTable/PduRRoutingPath")
     _set_p(rp_rx, "PduRRoutingPathCommunicationType", "COMMUNICATION_INTERFACE", "ECUC-ENUMERATION-PARAM-DEF")
     src_rx = _add_container(rp_rx, "PduRSrc_VCU_Cmd_Rx", "/MICROSAR/PduR/PduRRoutingTables/PduRRoutingTable/PduRRoutingPath/PduRSrcPdu")
-    _set_p(src_rx, "PduRSrcPduHandleId", 1)
+    _set_p(src_rx, "PduRSourcePduHandleId", 1)
     _set_p(src_rx, "PduRSrcPduDirection", "RECEIVE", "ECUC-ENUMERATION-PARAM-DEF")
     _set_r(src_rx, "PduRSrcPduRef", "/ActiveEcuC/EcuC/EcucPduCollection/VCU_Cmd_Rx_CanIf")
     _set_r(src_rx, "PduRSrcPduPduRBswModulesRef", "/ActiveEcuC/PduR/PduRRoutingTables/CanIf")
@@ -553,3 +553,483 @@ def test_real_startapplication1_dpa_readonly():
     assert len(messages) >= 5
     assert len(signals) >= 5
     assert len(routes) >= 3
+
+
+def test_handle_id_duplicate_scoped_by_direction_and_comm_type(tmp_path):
+    project, mods = build_synthetic_comm_project(tmp_path)
+    svc = CommunicationWorkbenchService(project)
+
+    # Align synthetic project so TX and RX ComIPdu, ComSignal, and PduR IF/TP buckets all reuse HandleId 0
+    com_cfg = mods["Com"].containers[0]
+    for c in com_cfg.sub_containers:
+        if c.definition_ref.endswith("/ComIPdu"):
+            _set_p(c, "ComIPduHandleId", 0)
+    _, ipdu_signals, _, ipdu_dir = svc._collect_ipdu_signals()
+    for _, sigs in ipdu_signals.items():
+        for idx, sig in enumerate(sigs):
+            _set_p(sig, "ComHandleId", idx)
+
+    pdur_table = mods["PduR"].containers[0].sub_containers[-1]
+    for path_c in pdur_table.sub_containers:
+        for sub in path_c.sub_containers:
+            if sub.definition_ref.endswith("/PduRSrcPdu"):
+                _set_p(sub, "PduRSourcePduHandleId", 0)
+            elif sub.definition_ref.endswith("/PduRDestPdu"):
+                _set_p(sub, "PduRDestPduHandleId", 0)
+
+    # Add TP RX and TP TX routing paths also using HandleId 0
+    for rname, direction in [("TP_Rx_Path", "RECEIVE"), ("TP_Tx_Path", "TRANSMIT")]:
+        rp = _add_container(pdur_table, rname, "/MICROSAR/PduR/PduRRoutingTables/PduRRoutingTable/PduRRoutingPath")
+        _set_p(rp, "PduRRoutingPathCommunicationType", "TRANSPORT_PROTOCOL", "ECUC-ENUMERATION-PARAM-DEF")
+        sp = _add_container(rp, f"{rname}_Src", f"{rp.definition_ref}/PduRSrcPdu")
+        _set_p(sp, "PduRSourcePduHandleId", 0)
+        _set_p(sp, "PduRSrcPduDirection", direction, "ECUC-ENUMERATION-PARAM-DEF")
+        dp = _add_container(rp, f"{rname}_Dst", f"{rp.definition_ref}/PduRDestPdu")
+        _set_p(dp, "PduRDestPduHandleId", 0)
+        _set_p(dp, "PduRDestPduDirection", direction, "ECUC-ENUMERATION-PARAM-DEF")
+
+    # Distinct namespaces sharing HandleId 0 must NOT trigger HANDLE_ID_DUPLICATE
+    assert not [d for d in svc.collect_diagnostics() if d.code == "HANDLE_ID_DUPLICATE"]
+
+    # Inject true duplicates within the same namespace (RX ComSignal and IF/RECEIVE PduRSrcPdu)
+    rx_ipdu = next(c for c in com_cfg.sub_containers if c.definition_ref.endswith("/ComIPdu") and ipdu_dir.get(c.short_name) == "RX")
+    dup_sig = _add_container(com_cfg, "Dup_Rx_Sig", "/MICROSAR/Com/ComConfig/ComSignal")
+    _set_p(dup_sig, "ComBitPosition", 48)
+    _set_p(dup_sig, "ComBitSize", 8)
+    _set_p(dup_sig, "ComSignalEndianness", "LITTLE_ENDIAN", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_p(dup_sig, "ComHandleId", 0)
+    _append_r(rx_ipdu, "ComIPduSignalRef", "/ActiveEcuC/Com/ComConfig/Dup_Rx_Sig")
+
+    dup_rp = _add_container(pdur_table, "IF_Rx_Dup", "/MICROSAR/PduR/PduRRoutingTables/PduRRoutingTable/PduRRoutingPath")
+    _set_p(dup_rp, "PduRRoutingPathCommunicationType", "COMMUNICATION_INTERFACE", "ECUC-ENUMERATION-PARAM-DEF")
+    dup_sp = _add_container(dup_rp, "IF_Rx_Dup_Src", f"{dup_rp.definition_ref}/PduRSrcPdu")
+    _set_p(dup_sp, "PduRSourcePduHandleId", 0)
+    _set_p(dup_sp, "PduRSrcPduDirection", "RECEIVE", "ECUC-ENUMERATION-PARAM-DEF")
+
+    dup_diags = [d for d in svc.collect_diagnostics() if d.code == "HANDLE_ID_DUPLICATE"]
+    assert any(d.module_name == "Com" and d.parameter_name == "ComHandleId" for d in dup_diags)
+    assert any(d.module_name == "PduR" and d.parameter_name == "PduRSourcePduHandleId" for d in dup_diags)
+
+    # recompute_handle_ids resolves duplicates while keeping each namespace dense 0..N-1
+    svc.recompute_handle_ids()
+    assert not [d for d in svc.collect_diagnostics() if d.code == "HANDLE_ID_DUPLICATE"]
+    tx_ipdu_ids = [
+        c.parameter_values["ComIPduHandleId"].value
+        for c in com_cfg.sub_containers
+        if c.definition_ref.endswith("/ComIPdu") and ipdu_dir.get(c.short_name) == "TX"
+    ]
+    rx_ipdu_ids = [
+        c.parameter_values["ComIPduHandleId"].value
+        for c in com_cfg.sub_containers
+        if c.definition_ref.endswith("/ComIPdu") and ipdu_dir.get(c.short_name) == "RX"
+    ]
+    assert tx_ipdu_ids[0] == 0 and rx_ipdu_ids[0] == 0
+
+
+def test_startapplication_no_false_positive_handle_id_duplicates():
+    real_dpa = Path("/Users/qlwang/Desktop/test3/StartApplication/StartApplication.dpa")
+    if not real_dpa.is_file():
+        pytest.skip("External StartApplication.dpa fixture not available")
+    project, _ = WorkspaceManager().load_project(real_dpa)
+    svc = CommunicationWorkbenchService(project)
+    dup_diags = [d for d in svc.collect_diagnostics() if d.code == "HANDLE_ID_DUPLICATE"]
+    assert not dup_diags, f"Unexpected HANDLE_ID_DUPLICATE diagnostics: {dup_diags}"
+
+
+def test_message_conflict_flags_cover_can_id_and_handle_id(tmp_path):
+    project, mods = build_synthetic_comm_project(tmp_path)
+    svc = CommunicationWorkbenchService(project)
+
+    # Duplicate ComSignal HandleId within MCU_Status_Tx (TX namespace) -> flags MCU_Status_Tx row
+    com_cfg = mods["Com"].containers[0]
+    ipdu_tx = next(c for c in com_cfg.sub_containers if c.short_name == "MCU_Status_Tx")
+    sig_dup = _add_container(com_cfg, "MCU_DupHandleSig", "/MICROSAR/Com/ComConfig/ComSignal")
+    _set_p(sig_dup, "ComBitPosition", 48)
+    _set_p(sig_dup, "ComBitSize", 8)
+    _set_p(sig_dup, "ComSignalEndianness", "LITTLE_ENDIAN", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_p(sig_dup, "ComHandleId", 0)  # collides with MCU_MaxTrq_EST in TX namespace
+    _append_r(ipdu_tx, "ComIPduSignalRef", "/ActiveEcuC/Com/ComConfig/MCU_DupHandleSig")
+
+    # Duplicate CAN ID (same ID + direction + channel + frame format) on CanIfRxPduCfg
+    canif_init = next(c for c in mods["CanIf"].containers if c.short_name == "CanIfInitCfg")
+    dup_rx = _add_container(canif_init, "VCU_Cmd_Dup_Rx", "/MICROSAR/CanIf/CanIfInitCfg/CanIfRxPduCfg")
+    _set_p(dup_rx, "CanIfRxPduCanId", 0x224)
+    _set_p(dup_rx, "CanIfRxPduCanIdType", "STANDARD_CAN", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_p(dup_rx, "CanIfRxPduDlc", 8)
+    _set_p(dup_rx, "CanIfRxPduId", 5)
+    _set_r(dup_rx, "CanIfRxPduHrhIdRef", "/ActiveEcuC/CanIf/CanIfInitCfg/CanIfInitHohCfg/CanIfHrhCfg_0")
+
+    rows = {m.name: m for m in svc.list_message_rows()}
+    assert rows["MCU_Status_Tx"].has_handle_id_duplicate is True
+    assert rows["MCU_Status_Tx"].has_can_id_duplicate is False
+    assert rows["VCU_Cmd_Rx"].has_can_id_duplicate is True
+    assert rows["VCU_Cmd_Dup_Rx"].has_can_id_duplicate is True
+    assert rows["VCU_Cmd_Rx"].has_handle_id_duplicate is False
+
+    # Recompute clears HandleId flag while leaving CAN ID duplicate intact
+    svc.recompute_handle_ids()
+    rows_after = {m.name: m for m in svc.list_message_rows()}
+    assert rows_after["MCU_Status_Tx"].has_handle_id_duplicate is False
+    assert rows_after["VCU_Cmd_Rx"].has_can_id_duplicate is True
+
+
+def test_pdur_direction_inference_auto_handle_id_and_update(tmp_path):
+    project, mods = build_synthetic_comm_project(tmp_path)
+    svc = CommunicationWorkbenchService(project)
+
+    assert CommunicationWorkbenchService.infer_pdur_direction("CanTp", "Dcm") == "RECEIVE"
+    assert CommunicationWorkbenchService.infer_pdur_direction("Dcm", "CanTp") == "TRANSMIT"
+    assert CommunicationWorkbenchService.infer_pdur_direction("CanIf", "Com") == "RECEIVE"
+    assert CommunicationWorkbenchService.infer_pdur_direction("Com", "CanIf") == "TRANSMIT"
+
+    ecuc_coll = mods["EcuC"].containers[0]
+    _add_container(ecuc_coll, "DiagReq_CanTp", "/MICROSAR/EcuC/EcucPduCollection/Pdu")
+    _add_container(ecuc_coll, "DiagReq_Dcm", "/MICROSAR/EcuC/EcucPduCollection/Pdu")
+    _add_container(ecuc_coll, "DiagReq_Dcm_Alt", "/MICROSAR/EcuC/EcucPduCollection/Pdu")
+
+    # Add CanTp -> Dcm without explicit direction -> infers RECEIVE + HandleId 0 (no duplicate diag)
+    rp = svc.add_pdur_routing_path(
+        "Diag_Rx_Route",
+        "CanTp",
+        "DiagReq_CanTp",
+        "Dcm",
+        "DiagReq_Dcm",
+        comm_type="TRANSPORT_PROTOCOL",
+    )
+    assert not [d for d in svc.collect_diagnostics() if d.code == "HANDLE_ID_DUPLICATE"]
+
+    row = next(r for r in svc.list_pdur_routing_rows() if r.path_name == "Diag_Rx_Route")
+    assert row.direction == "RECEIVE"
+    assert row.src_handle_id == 0
+    assert row.dest_handle_id == 0
+
+    # Adding another IF TX route gets HandleId 1 (does not collide with MCU_Status_Tx's 0)
+    svc.add_pdur_routing_path(
+        "Com_Tx_Extra",
+        "Com",
+        "MCU_Status_Tx",
+        "CanIf",
+        "MCU_Status_Tx_CanIf",
+        comm_type="COMMUNICATION_INTERFACE",
+    )
+    extra = next(r for r in svc.list_pdur_routing_rows() if r.path_name == "Com_Tx_Extra")
+    assert extra.direction == "TRANSMIT"
+    assert extra.src_handle_id == 1
+    assert extra.dest_handle_id == 1
+    assert not [d for d in svc.collect_diagnostics() if d.code == "HANDLE_ID_DUPLICATE"]
+
+    # Fallback direction inference when PduRSrcPduDirection / PduRDestPduDirection are absent
+    for sub in rp.sub_containers:
+        sub.parameter_values.pop("PduRSrcPduDirection", None)
+        sub.parameter_values.pop("PduRDestPduDirection", None)
+    row_inferred = next(r for r in svc.list_pdur_routing_rows() if r.path_name == "Diag_Rx_Route")
+    assert row_inferred.direction == "RECEIVE"
+
+    # Full field update via update_pdur_routing_path
+    svc.update_pdur_routing_path(
+        "Diag_Rx_Route",
+        src_module="Dcm",
+        src_pdu_leaf="DiagReq_Dcm_Alt",
+        dest_module="CanTp",
+        dest_pdu_leaf="DiagReq_CanTp",
+        comm_type="TRANSPORT_PROTOCOL",
+        direction="TRANSMIT",
+    )
+    row_updated = next(r for r in svc.list_pdur_routing_rows() if r.path_name == "Diag_Rx_Route")
+    assert row_updated.src_module == "Dcm"
+    assert row_updated.src_pdu_name == "DiagReq_Dcm_Alt"
+    assert row_updated.dest_module == "CanTp"
+    assert row_updated.dest_pdu_name == "DiagReq_CanTp"
+    assert row_updated.direction == "TRANSMIT"
+
+
+def test_update_message_properties_validation_and_atomicity(tmp_path):
+    project, _ = build_synthetic_comm_project(tmp_path)
+    svc = CommunicationWorkbenchService(project)
+
+    # Standard CAN rejects ID > 0x7FF and leaves config untouched
+    with pytest.raises(ValueError, match="CAN ID"):
+        svc.update_message_properties("MCU_Status_Tx", "MCU_Status_Tx", can_id=0x800, dlc=4)
+    row = next(m for m in svc.list_message_rows() if m.name == "MCU_Status_Tx")
+    assert row.can_id == 0x227
+    assert row.canif_dlc == 8
+
+    # Standard CAN rejects DLC > 8
+    with pytest.raises(ValueError, match="DLC"):
+        svc.update_message_properties("MCU_Status_Tx", "MCU_Status_Tx", can_id=0x100, dlc=12)
+    row = next(m for m in svc.list_message_rows() if m.name == "MCU_Status_Tx")
+    assert row.can_id == 0x227
+    assert row.canif_dlc == 8
+
+    # Negative period rejected atomically before mutating CAN ID
+    with pytest.raises(ValueError, match="负数"):
+        svc.update_message_properties("MCU_Status_Tx", "MCU_Status_Tx", can_id=0x111, cycle_time_ms=-5.0)
+    row = next(m for m in svc.list_message_rows() if m.name == "MCU_Status_Tx")
+    assert row.can_id == 0x227
+
+    # Extended FD CAN allows 29-bit ID and DLC up to 64; switching back to STANDARD_CAN validates existing ID
+    svc.update_message_properties(
+        "MCU_Status_Tx", "MCU_Status_Tx", can_id=0x18FEF100, can_id_type="EXTENDED_FD_CAN", dlc=24
+    )
+    with pytest.raises(ValueError, match="CAN ID"):
+        svc.update_message_properties("MCU_Status_Tx", "MCU_Status_Tx", can_id_type="STANDARD_CAN")
+    row = next(m for m in svc.list_message_rows() if m.name == "MCU_Status_Tx")
+    assert row.can_id_type == "EXTENDED_FD_CAN"
+    assert row.canif_dlc == 24
+
+
+def test_dbc_sync_signal_attribute_diff_and_diag_tp_cantp_derivation(tmp_path):
+    project, mods = build_synthetic_comm_project(tmp_path)
+    # Add CanTp + Dcm modules so include_diag=True builds full CanIf -> CanTp -> PduR(TP) chain
+    for mod in ("CanTp", "Dcm"):
+        mdef = EcucModuleDef(mod, definition_ref=f"/MICROSAR/{mod}")
+        project.add_module(mdef, project.path.parent / "Config" / "ECUC" / f"{mod}.arxml")
+
+    dbc_file = tmp_path / "diff_and_diag.dbc"
+    dbc_file.write_text(
+        dedent("""\
+            VERSION ""
+            NS_ :
+            BS_:
+            BU_: Tester MCU VCU
+
+            BO_ 551 MCU_Status: 8 MCU
+             SG_ MCU_MaxTrq_EST : 27|12@0+ (1,0) [0|4095] "Nm" VCU
+             SG_ MCU_StatusByte : 48|8@1+ (1,0) [0|255] "" VCU
+
+            BO_ 2015 DiagPhysReq: 8 Tester
+             SG_ DiagReqSig : 7|64@0+ (1,0) [0|0] "" MCU
+
+            BA_DEF_ BO_ "GenMsgCycleTime" INT 0 60000;
+            BA_DEF_ BO_ "DiagRequest" INT 0 1;
+            BA_DEF_ SG_ "GenSigStartValue" INT 0 255;
+            BA_ "GenMsgCycleTime" BO_ 551 10;
+            BA_ "DiagRequest" BO_ 2015 1;
+            BA_ "GenSigStartValue" SG_ 551 MCU_StatusByte 9;
+        """),
+        encoding="utf-8",
+    )
+
+    plan = plan_dbc_sync(project, dbc_file, ecu_node="MCU", include_diag=True, update_existing=True)
+    by_msg = {i.message_name: i for i in plan.items}
+    assert by_msg["MCU_Status"].action == "update"
+    assert "变更 1 信号" in by_msg["MCU_Status"].target_summary
+    assert by_msg["DiagPhysReq"].action == "create"
+    assert "CanTp" in by_msg["DiagPhysReq"].module_name
+
+    res = apply_dbc_sync(project, plan)
+    assert res.updated_com_signals >= 1
+    assert res.created_pdur_paths == 1
+
+    svc = CommunicationWorkbenchService(project)
+    sig_after = next(s for s in svc.list_signal_rows("MCU_Status_Tx") if s.signal_name == "MCU_StatusByte")
+    assert sig_after.bit_position == 48
+    assert sig_after.init_value == "9"
+
+    # CanTp + PduR TP route resolves CAN ID 0x7DF and leaves zero PduR broken links or HandleId conflicts
+    tp_route = next(r for r in svc.list_pdur_routing_rows() if r.path_name == "DiagPhysReq_Rx")
+    assert tp_route.comm_type == "TRANSPORT_PROTOCOL"
+    assert tp_route.direction == "RECEIVE"
+    assert tp_route.can_id_hex == "0x7DF"
+    assert tp_route.has_broken_ref is False
+    assert not [d for d in svc.collect_diagnostics() if d.code in ("PDUR_BROKEN_CHAIN", "HANDLE_ID_DUPLICATE")]
+
+
+def test_channel_baudrate_estimated_from_timing_params(tmp_path):
+    project, mods = build_synthetic_comm_project(tmp_path)
+    mcu_def = EcucModuleDef("Mcu", definition_ref="/THA6_AS440_FuSa/Mcu")
+    mcu_mgr = project.add_module(mcu_def, project.path.parent / "Config" / "ECUC" / "Mcu.arxml")
+    mcu_cfg = _add_container(mcu_mgr.configuration, "McuModuleConfiguration", "/THA6_AS440_FuSa/Mcu/McuModuleConfiguration")
+    clk_set = _add_container(mcu_cfg, "McuClockSettingConfig_0", f"{mcu_cfg.definition_ref}/McuClockSettingConfig")
+    can_clk = _add_container(clk_set, "CAN_CLK", f"{clk_set.definition_ref}/McuClockReferencePoint")
+    _set_p(can_clk, "McuClockReferencePointFrequency", 40_000_000, "ECUC-FLOAT-PARAM-DEF")
+
+    can_ctrl = mods["Can"].containers[0].sub_containers[0]
+    _set_r(can_ctrl, "CanCpuClockRef", "/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/CAN_CLK")
+    baud_cfg = can_ctrl.sub_containers[0]
+    _set_p(baud_cfg, "CanControllerBaudRate", 0.0, "ECUC-FLOAT-PARAM-DEF")
+    _set_p(baud_cfg, "CanControllerPRESDIV", 9)
+    _set_p(baud_cfg, "CanControllerPropSeg", 0)
+    _set_p(baud_cfg, "CanControllerSeg1", 10)
+    _set_p(baud_cfg, "CanControllerSeg2", 3)
+    project.resolve_all_references(force=True)
+
+    svc = CommunicationWorkbenchService(project)
+    ch = svc.list_channel_rows()[0]
+    assert ch.baudrate_estimated is True
+    assert ch.baudrate_kbps == pytest.approx(250.0)
+
+
+def test_startapplication_cantp_pdur_can_ids_and_estimated_baudrate():
+    real_dpa = Path("/Users/qlwang/Desktop/test3/StartApplication/StartApplication.dpa")
+    if not real_dpa.is_file():
+        pytest.skip("External StartApplication.dpa fixture not available")
+    project, _ = WorkspaceManager().load_project(real_dpa)
+    svc = CommunicationWorkbenchService(project)
+
+    routes = svc.list_pdur_routing_rows()
+    tp_can_ids = {r.can_id_hex for r in routes if r.comm_type == "TRANSPORT_PROTOCOL"}
+    assert {"0x7DF", "0x7E4", "0x7EC"}.issubset(tp_can_ids), f"Got TP CAN IDs: {tp_can_ids}"
+
+    ch = svc.list_channel_rows()[0]
+    assert ch.baudrate_estimated is True
+    assert ch.baudrate_kbps == pytest.approx(701.75, abs=0.2)
+
+
+def test_pdur_multicast_fanout_crud_diagnostics_and_message_chains(tmp_path):
+    project, mods = build_synthetic_comm_project(tmp_path)
+
+    # Add second physical CAN channel (CN_CAN01 -> CanIfCtrlCfg_1 -> CanIfBufferCfg_1)
+    can_cfg_set = mods["Can"].containers[0]
+    can_ctrl1 = _add_container(can_cfg_set, "CanController_1", "/MICROSAR/Can/CanConfigSet/CanController")
+    _set_p(can_ctrl1, "CanControllerId", 1)
+    comm_set = mods["ComM"].containers[0]
+    comm_ch1 = _add_container(comm_set, "CN_CAN01", "/MICROSAR/ComM/ComMConfigSet/ComMChannel")
+    _set_p(comm_ch1, "ComMChannelId", 1)
+    _set_p(comm_ch1, "ComMBusType", "COMM_BUS_TYPE_CAN", "ECUC-ENUMERATION-PARAM-DEF")
+    canif_ctrl_drv = next(c for c in mods["CanIf"].containers if c.short_name == "CanIfCtrlDrvCfg")
+    canif_ctrl1 = _add_container(canif_ctrl_drv, "CanIfCtrlCfg_1", "/MICROSAR/CanIf/CanIfCtrlDrvCfg/CanIfCtrlCfg")
+    _set_r(canif_ctrl1, "CanIfCtrlCanCtrlRef", "/ActiveEcuC/Can/CanConfigSet/CanController_1")
+    canif_init = next(c for c in mods["CanIf"].containers if c.short_name == "CanIfInitCfg")
+    hth_drv = next(c for c in canif_init.sub_containers if c.short_name == "CanIfInitHohCfg")
+    hth1 = _add_container(hth_drv, "CanIfHthCfg_1", "/MICROSAR/CanIf/CanIfInitCfg/CanIfInitHohCfg/CanIfHthCfg")
+    _set_r(hth1, "CanIfHthCanCtrlIdRef", "/ActiveEcuC/CanIf/CanIfCtrlDrvCfg/CanIfCtrlCfg_1")
+    buf1 = _add_container(canif_init, "CanIfBufferCfg_1", "/MICROSAR/CanIf/CanIfInitCfg/CanIfBufferCfg")
+    _set_r(buf1, "CanIfBufferHthRef", "/ActiveEcuC/CanIf/CanIfInitCfg/CanIfInitHohCfg/CanIfHthCfg_1")
+    cansm_cfg = mods["CanSM"].containers[0]
+    cansm_net1 = _add_container(cansm_cfg, "CanSMManagerNetwork_1", "/MICROSAR/CanSM/CanSMConfiguration/CanSMManagerNetwork")
+    _set_r(cansm_net1, "CanSMComMNetworkHandleRef", "/ActiveEcuC/ComM/ComMConfigSet/CN_CAN01")
+    cansm_c1 = _add_container(cansm_net1, "CanSMController_1", f"{cansm_net1.definition_ref}/CanSMController")
+    _set_r(cansm_c1, "CanSMControllerId", "/ActiveEcuC/CanIf/CanIfCtrlDrvCfg/CanIfCtrlCfg_1")
+
+    # TX 1-to-2 multicast target on CN_CAN01 + Gateway/Local fan-out PDUs
+    ecuc_coll = mods["EcuC"].containers[0]
+    for pdu_name in (
+        "MCU_Status_Tx_CanIf_Ch1",
+        "GwSrc_Rx_CanIf",
+        "GwFwd_Tx_CanIf",
+        "LocalGw_Rx",
+        "LocalGw_Rx_Alt",
+    ):
+        p = _add_container(ecuc_coll, pdu_name, "/MICROSAR/EcuC/EcucPduCollection/Pdu")
+        _set_p(p, "PduLength", 8)
+
+    tx_ch1 = _add_container(canif_init, "MCU_Status_Tx_Ch1", "/MICROSAR/CanIf/CanIfInitCfg/CanIfTxPduCfg")
+    _set_p(tx_ch1, "CanIfTxPduCanId", 0x227)
+    _set_p(tx_ch1, "CanIfTxPduCanIdType", "STANDARD_CAN", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_p(tx_ch1, "CanIfTxPduDlc", 8)
+    _set_p(tx_ch1, "CanIfTxPduId", 1)
+    _set_p(tx_ch1, "CanIfTxPduUserTxConfirmationUL", "PDUR", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_r(tx_ch1, "CanIfTxPduBufferRef", "/ActiveEcuC/CanIf/CanIfInitCfg/CanIfBufferCfg_1")
+    _set_r(tx_ch1, "CanIfTxPduRef", "/ActiveEcuC/EcuC/EcucPduCollection/MCU_Status_Tx_CanIf_Ch1")
+
+    gw_rx = _add_container(canif_init, "GwSrc_Rx", "/MICROSAR/CanIf/CanIfInitCfg/CanIfRxPduCfg")
+    _set_p(gw_rx, "CanIfRxPduCanId", 0x120)
+    _set_p(gw_rx, "CanIfRxPduCanIdType", "STANDARD_CAN", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_p(gw_rx, "CanIfRxPduDlc", 8)
+    _set_p(gw_rx, "CanIfRxPduId", 1)
+    _set_p(gw_rx, "CanIfRxPduUserRxIndicationUL", "PDUR", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_r(gw_rx, "CanIfRxPduHrhIdRef", "/ActiveEcuC/CanIf/CanIfInitCfg/CanIfInitHohCfg/CanIfHrhCfg_0")
+    _set_r(gw_rx, "CanIfRxPduRef", "/ActiveEcuC/EcuC/EcucPduCollection/GwSrc_Rx_CanIf")
+
+    gw_tx = _add_container(canif_init, "GwFwd_Tx", "/MICROSAR/CanIf/CanIfInitCfg/CanIfTxPduCfg")
+    _set_p(gw_tx, "CanIfTxPduCanId", 0x220)
+    _set_p(gw_tx, "CanIfTxPduCanIdType", "STANDARD_CAN", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_p(gw_tx, "CanIfTxPduDlc", 8)
+    _set_p(gw_tx, "CanIfTxPduId", 2)
+    _set_p(gw_tx, "CanIfTxPduUserTxConfirmationUL", "PDUR", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_r(gw_tx, "CanIfTxPduBufferRef", "/ActiveEcuC/CanIf/CanIfInitCfg/CanIfBufferCfg_1")
+    _set_r(gw_tx, "CanIfTxPduRef", "/ActiveEcuC/EcuC/EcucPduCollection/GwFwd_Tx_CanIf")
+
+    com_cfg = mods["Com"].containers[0]
+    ipdu_gw = _add_container(com_cfg, "LocalGw_Rx", "/MICROSAR/Com/ComConfig/ComIPdu")
+    _set_p(ipdu_gw, "ComIPduDirection", "RECEIVE", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_p(ipdu_gw, "ComIPduHandleId", 2)
+    _set_p(ipdu_gw, "ComIPduType", "NORMAL", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_r(ipdu_gw, "ComPduIdRef", "/ActiveEcuC/EcuC/EcucPduCollection/LocalGw_Rx")
+    project.resolve_all_references(force=True)
+
+    svc = CommunicationWorkbenchService(project)
+
+    # 1. Append 2nd destination to TX route MCU_Status_Tx -> 1-to-2 multicast
+    dest_ch1 = svc.add_pdur_dest_pdu("MCU_Status_Tx", "CanIf", "MCU_Status_Tx_CanIf_Ch1")
+    assert dest_ch1.short_name == "MCU_Status_Tx_CanIf_Ch1"
+
+    tx_branches = [r for r in svc.list_pdur_routing_rows() if r.path_name == "MCU_Status_Tx"]
+    assert len(tx_branches) == 2
+    assert [(b.dest_index, b.dest_count, b.dest_pdu_name) for b in tx_branches] == [
+        (1, 2, "MCU_Status_Tx_CanIf"),
+        (2, 2, "MCU_Status_Tx_CanIf_Ch1"),
+    ]
+    assert len({b.dest_handle_id for b in tx_branches}) == 2
+
+    # 2. Create 1-to-2 CAN gateway + local Com fan-out path (CanIf dest first, Com dest second)
+    svc.add_pdur_routing_path(
+        "Gw_Rx_Fanout",
+        "CanIf",
+        "GwSrc_Rx_CanIf",
+        "CanIf",
+        "GwFwd_Tx_CanIf",
+        direction="RECEIVE",
+        extra_destinations=[("Com", "LocalGw_Rx", "RECEIVE")],
+    )
+    # Branch-scoped update on branch [1/2]: set dest_direction=TRANSMIT without touching [2/2] or PduRSrcPduDirection
+    svc.update_pdur_routing_path(
+        "Gw_Rx_Fanout",
+        dest_name="GwFwd_Tx_CanIf",
+        dest_direction="TRANSMIT",
+    )
+    gw_branches = [r for r in svc.list_pdur_routing_rows() if r.path_name == "Gw_Rx_Fanout"]
+    assert len(gw_branches) == 2
+    assert gw_branches[0].dest_container_name == "GwFwd_Tx_CanIf"
+    assert gw_branches[0].direction == "TRANSMIT"
+    assert gw_branches[0].can_id_hex == "0x120 → 0x220"
+    assert gw_branches[1].dest_container_name == "LocalGw_Rx"
+    assert gw_branches[1].direction == "RECEIVE"
+    assert gw_branches[1].can_id_hex == "0x120"
+
+    # Update only [2/2] PDU, verify [1/2] stays intact then restore LocalGw_Rx
+    svc.update_pdur_routing_path("Gw_Rx_Fanout", dest_name="LocalGw_Rx", dest_pdu_leaf="LocalGw_Rx_Alt")
+    gw_after_edit = [r for r in svc.list_pdur_routing_rows() if r.path_name == "Gw_Rx_Fanout"]
+    assert gw_after_edit[0].dest_pdu_name == "GwFwd_Tx_CanIf"
+    assert gw_after_edit[1].dest_pdu_name == "LocalGw_Rx_Alt"
+    svc.update_pdur_routing_path("Gw_Rx_Fanout", dest_name="LocalGw_Rx", dest_pdu_leaf="LocalGw_Rx")
+
+    # Message table aggregates TX multicast per channel and classifies gateway TX cleanly
+    msgs_by_canif = {m.canif_pdu_name: m for m in svc.list_message_rows()}
+    assert msgs_by_canif["MCU_Status_Tx"].channel_name == "CN_CAN00"
+    assert msgs_by_canif["MCU_Status_Tx_Ch1"].channel_name == "CN_CAN01"
+    assert msgs_by_canif["MCU_Status_Tx_Ch1"].category == "COM"
+    assert msgs_by_canif["GwSrc_Rx"].category == "COM"
+    assert msgs_by_canif["GwSrc_Rx"].com_ipdu_name == "LocalGw_Rx"
+    assert msgs_by_canif["GwFwd_Tx"].category == "GATEWAY"
+    assert msgs_by_canif["GwFwd_Tx"].has_broken_chain is False
+    assert svc.collect_diagnostics() == []
+
+    # 3. Broken branch diagnostics (source deduplicated + per-branch destination)
+    broken_branch = svc.add_pdur_dest_pdu("Gw_Rx_Fanout", "Com", "Missing_Branch_Pdu", direction="RECEIVE")
+    diags = svc.collect_diagnostics()
+    pdur_diags = [d for d in diags if d.code == "PDUR_BROKEN_CHAIN"]
+    assert len(pdur_diags) == 1
+    assert broken_branch.short_name in pdur_diags[0].message
+    assert pdur_diags[0].container_path.endswith(f"/Gw_Rx_Fanout/{broken_branch.short_name}")
+
+    # Break source too: broken-src diagnostic emitted once across 3 branches
+    gw_path_c = next(c for c in mods["PduR"].containers[0].sub_containers[-1].sub_containers if c.short_name == "Gw_Rx_Fanout")
+    gw_src_c = next(s for s in gw_path_c.sub_containers if s.definition_ref.endswith("/PduRSrcPdu"))
+    orig_src_ref = gw_src_c.reference_values["PduRSrcPduRef"].value_ref
+    _set_r(gw_src_c, "PduRSrcPduRef", "/ActiveEcuC/EcuC/EcucPduCollection/NoSuchSrcPdu")
+    project.resolve_all_references(force=True)
+    src_diags = [d for d in svc.collect_diagnostics() if d.code == "PDUR_BROKEN_CHAIN" and "源 EcuC PDU" in d.message]
+    assert len(src_diags) == 1
+    _set_r(gw_src_c, "PduRSrcPduRef", orig_src_ref)
+    project.resolve_all_references(force=True)
+
+    # 4. Recompute HandleIds across multicast & delete single branch cleanly
+    assert svc.remove_pdur_dest_pdu("Gw_Rx_Fanout", broken_branch.short_name) is True
+    assert svc.remove_pdur_dest_pdu("Gw_Rx_Fanout", "GwFwd_Tx_CanIf") is True
+    with pytest.raises(ValueError, match="最后一个目的分支"):
+        svc.remove_pdur_dest_pdu("Gw_Rx_Fanout", "LocalGw_Rx")
+
+    svc.recompute_handle_ids(["PduR"])
+    assert not [d for d in svc.collect_diagnostics() if d.code == "HANDLE_ID_DUPLICATE"]

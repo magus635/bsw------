@@ -14,6 +14,7 @@ from .service import (
     _iter_containers_by_def,
     _param_int,
     _param_str,
+    _ref_leaf,
 )
 
 
@@ -145,18 +146,25 @@ def plan_dbc_sync(
             if match is None:
                 match = by_name_key.get((direction, _sanitize_id(msg.name).lower()))
 
+            if any(s.multiplexer for s in msg.signals):
+                warnings.append(
+                    f"报文 '{msg.name}' 含多路复用信号 (M/m...)，已按普通信号展开派生；复杂复用条件请在 Com 细化。"
+                )
+
             category = "DIAG_TP" if msg.is_diag else "COM"
             if match is None:
-                if not target_modules:
+                diag_mods = [m for m in ("EcuC", "CanIf", "CanTp", "PduR") if svc._cfg(m) is not None]
+                eff_mods = diag_mods if category == "DIAG_TP" else target_modules
+                if not eff_mods:
                     action = "skip"
                     summary = "工程未加载 EcuC/CanIf/PduR/Com"
                 else:
                     action = "create"
-                    summary = f"新建 ({'+'.join(target_modules)}): {len(msg.signals)} 信号"
+                    summary = f"新建 ({'+'.join(eff_mods)}): {len(msg.signals)} 信号"
                 items.append(
                     DbcSyncItem(
                         action=action,
-                        module_name="+".join(target_modules) or "Com",
+                        module_name="+".join(eff_mods) or "Com",
                         direction=direction,
                         category=category,
                         message_name=msg.name,
@@ -172,26 +180,51 @@ def plan_dbc_sync(
                 )
             else:
                 diffs: List[str] = []
+                if match.can_id is not None and match.can_id != msg.id:
+                    diffs.append(f"CAN ID 0x{match.can_id:X}→0x{msg.id:X}")
+                expected_id_type = _can_id_type_for(msg)
+                if match.can_id_type and match.can_id_type != expected_id_type:
+                    diffs.append(f"帧型 {match.can_id_type}→{expected_id_type}")
                 if match.canif_dlc is not None and match.canif_dlc != msg.dlc:
                     diffs.append(f"DLC {match.canif_dlc}→{msg.dlc}")
                 if direction == "TX" and msg.cycle_time_ms is not None and msg.cycle_time_ms > 0:
                     if match.cycle_time_ms is None or abs(match.cycle_time_ms - msg.cycle_time_ms) > 1e-3:
                         diffs.append(f"周期 {match.cycle_time_ms}→{msg.cycle_time_ms}ms")
-                if match.com_ipdu_name:
-                    ipdu_sigs = {
-                        s.signal_name
+                if category != "DIAG_TP" and match.com_ipdu_name:
+                    ipdu_sig_map = {
+                        s.signal_name: s
                         for s in svc.list_signal_rows(ipdu_name=match.com_ipdu_name)
                     }
+                    suffix = "Tx" if direction == "TX" else "Rx"
+                    safe_msg_name = f"{_sanitize_id(msg.name)}_{suffix}"
                     missing_sigs = 0
+                    changed_sigs = 0
                     for s in msg.signals:
                         s_cand = _sanitize_id(s.name)
-                        if s_cand not in ipdu_sigs and not any(
-                            k.startswith(f"{s_cand}_o") or k == f"{s_cand}_{_sanitize_id(msg.name)}"
-                            for k in ipdu_sigs
-                        ):
+                        es = (
+                            ipdu_sig_map.get(s_cand)
+                            or ipdu_sig_map.get(f"{s_cand}_{safe_msg_name}")
+                            or ipdu_sig_map.get(f"{s_cand}_{_sanitize_id(msg.name)}")
+                            or next((row_s for k, row_s in ipdu_sig_map.items() if k.startswith(f"{s_cand}_o")), None)
+                        )
+                        if es is None:
                             missing_sigs += 1
+                        else:
+                            exp_endian = "BIG_ENDIAN" if s.byte_order == "big_endian" else "LITTLE_ENDIAN"
+                            exp_type = _infer_com_signal_type(s)
+                            exp_init = _format_init_value(s)
+                            if (
+                                es.bit_position != int(s.start_bit)
+                                or es.bit_size != int(s.length)
+                                or es.endianness != exp_endian
+                                or es.signal_type != exp_type
+                                or es.init_value != exp_init
+                            ):
+                                changed_sigs += 1
                     if missing_sigs:
                         diffs.append(f"+{missing_sigs} 新信号")
+                    if changed_sigs:
+                        diffs.append(f"变更 {changed_sigs} 信号")
                 action = "update" if (diffs and update_existing) else "unchanged"
                 summary = (
                     f"更新 ({', '.join(diffs)})"
@@ -242,6 +275,7 @@ def apply_dbc_sync(project: Any, plan: DbcSyncPlan) -> DbcSyncResult:
 
     ecuc_cfg = svc._cfg("EcuC")
     canif_cfg = svc._cfg("CanIf")
+    cantp_cfg = svc._cfg("CanTp")
     pdur_cfg = svc._cfg("PduR")
     com_cfg = svc._cfg("Com")
 
@@ -441,6 +475,117 @@ def apply_dbc_sync(project: Any, plan: DbcSyncPlan) -> DbcSyncResult:
                         result.updated_canif_pdus += 1
 
             if item.category == "DIAG_TP":
+                tp_nsdu_pdu = lower_pdu_name
+                if cantp_cfg is not None:
+                    tp_nsdu_pdu = f"{safe_msg}_CanTp"
+                    if pdu_coll is not None and tp_nsdu_pdu != lower_pdu_name:
+                        _ensure_ecuc_pdu(tp_nsdu_pdu, msg.dlc)
+                    base_cantp = svc._module_base_def("CanTp")
+                    cantp_top = next(iter(_iter_containers_by_def(cantp_cfg, "CanTpConfig")), None)
+                    if cantp_top is None:
+                        svc._check_editable("CanTp", cantp_cfg, None)
+                        cantp_top = EcucContainerValue(
+                            short_name="CanTpConfig",
+                            definition_ref=f"{base_cantp}/CanTpConfig",
+                            def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+                        )
+                        cantp_cfg.add_container(cantp_top)
+                        svc._mark_modified("CanTp")
+                    cantp_ch = next(iter(_iter_containers_by_def(cantp_cfg, "CanTpChannel")), None)
+                    if cantp_ch is None:
+                        svc._check_editable("CanTp", cantp_top, None)
+                        cantp_ch = EcucContainerValue(
+                            short_name="CanTpChannel_0",
+                            definition_ref=f"{base_cantp}/CanTpConfig/CanTpChannel",
+                            def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+                        )
+                        cantp_top.add_sub_container(cantp_ch)
+                        svc._mark_modified("CanTp")
+
+                    ta_type = "CANTP_FUNCTIONAL" if msg.diag_role == "functional" else "CANTP_PHYSICAL"
+                    if item.direction == "RX":
+                        existing_rx = next(
+                            (
+                                nsdu for nsdu in _iter_containers_by_def(cantp_cfg, "CanTpRxNSdu")
+                                if any(
+                                    _ar_leaf(getattr(s, "definition_ref", None)) == "CanTpRxNPdu"
+                                    and _ref_leaf(s, "CanTpRxNPduRef") == lower_pdu_name
+                                    for s in (getattr(nsdu, "sub_containers", []) or [])
+                                )
+                            ),
+                            None,
+                        )
+                        if existing_rx is None:
+                            svc._check_editable("CanTp", cantp_ch, None)
+                            nsdu = EcucContainerValue(
+                                short_name=f"CanTpRxNSdu_{safe_msg}",
+                                definition_ref=f"{base_cantp}/CanTpConfig/CanTpChannel/CanTpRxNSdu",
+                                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+                            )
+                            cantp_ch.add_sub_container(nsdu)
+                            svc._set_param("CanTp", nsdu, "CanTpRxAddressingFormat", "CANTP_STANDARD", "ECUC-ENUMERATION-PARAM-DEF")
+                            svc._set_param("CanTp", nsdu, "CanTpRxTaType", ta_type, "ECUC-ENUMERATION-PARAM-DEF")
+                            svc._set_param("CanTp", nsdu, "CanTpRxDl", int(msg.dlc), "ECUC-INTEGER-PARAM-DEF")
+                            svc._set_ref("CanTp", nsdu, "CanTpRxNSduRef", svc._ref_prefix("EcuC", f"EcucPduCollection/{tp_nsdu_pdu}"))
+                            npdu = EcucContainerValue(
+                                short_name=f"CanTpRxNPdu_{safe_msg}",
+                                definition_ref=f"{base_cantp}/CanTpConfig/CanTpChannel/CanTpRxNSdu/CanTpRxNPdu",
+                                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+                            )
+                            nsdu.add_sub_container(npdu)
+                            svc._set_ref("CanTp", npdu, "CanTpRxNPduRef", svc._ref_prefix("EcuC", f"EcucPduCollection/{lower_pdu_name}"))
+                    else:
+                        existing_tx = next(
+                            (
+                                nsdu for nsdu in _iter_containers_by_def(cantp_cfg, "CanTpTxNSdu")
+                                if any(
+                                    _ar_leaf(getattr(s, "definition_ref", None)) == "CanTpTxNPdu"
+                                    and _ref_leaf(s, "CanTpTxNPduRef") == lower_pdu_name
+                                    for s in (getattr(nsdu, "sub_containers", []) or [])
+                                )
+                            ),
+                            None,
+                        )
+                        if existing_tx is None:
+                            svc._check_editable("CanTp", cantp_ch, None)
+                            nsdu = EcucContainerValue(
+                                short_name=f"CanTpTxNSdu_{safe_msg}",
+                                definition_ref=f"{base_cantp}/CanTpConfig/CanTpChannel/CanTpTxNSdu",
+                                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+                            )
+                            cantp_ch.add_sub_container(nsdu)
+                            svc._set_param("CanTp", nsdu, "CanTpTxAddressingFormat", "CANTP_STANDARD", "ECUC-ENUMERATION-PARAM-DEF")
+                            svc._set_param("CanTp", nsdu, "CanTpTxTaType", ta_type, "ECUC-ENUMERATION-PARAM-DEF")
+                            svc._set_param("CanTp", nsdu, "CanTpTxDl", int(msg.dlc), "ECUC-INTEGER-PARAM-DEF")
+                            svc._set_ref("CanTp", nsdu, "CanTpTxNSduRef", svc._ref_prefix("EcuC", f"EcucPduCollection/{tp_nsdu_pdu}"))
+                            npdu = EcucContainerValue(
+                                short_name=f"CanTpTxNPdu_{safe_msg}",
+                                definition_ref=f"{base_cantp}/CanTpConfig/CanTpChannel/CanTpTxNSdu/CanTpTxNPdu",
+                                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+                            )
+                            nsdu.add_sub_container(npdu)
+                            svc._set_ref("CanTp", npdu, "CanTpTxNPduRef", svc._ref_prefix("EcuC", f"EcucPduCollection/{lower_pdu_name}"))
+
+                if pdur_cfg is not None:
+                    pname = item.existing_pdur_path or safe_msg
+                    if pname not in pdur_path_map:
+                        low_mod = "CanTp" if cantp_cfg is not None else "CanIf"
+                        src_mod, src_pdu, dst_mod, dst_pdu, dir_kw = (
+                            ("Dcm", upper_pdu_name, low_mod, tp_nsdu_pdu, "TRANSMIT")
+                            if item.direction == "TX"
+                            else (low_mod, tp_nsdu_pdu, "Dcm", upper_pdu_name, "RECEIVE")
+                        )
+                        new_rp = svc.add_pdur_routing_path(
+                            pname,
+                            src_mod,
+                            src_pdu,
+                            dst_mod,
+                            dst_pdu,
+                            comm_type="TRANSPORT_PROTOCOL",
+                            direction=dir_kw,
+                        )
+                        pdur_path_map[pname] = new_rp
+                        result.created_pdur_paths += 1
                 continue
 
             # 3. PduR routing path (Com <-> CanIf)
@@ -549,13 +694,14 @@ def apply_dbc_sync(project: Any, plan: DbcSyncPlan) -> DbcSyncResult:
                     svc._set_param("Com", sig_c, "ComSignalEndianness", endian, "ECUC-ENUMERATION-PARAM-DEF")
                     svc._set_param("Com", sig_c, "ComSignalType", _infer_com_signal_type(sig), "ECUC-ENUMERATION-PARAM-DEF")
                     svc._set_param("Com", sig_c, "ComSignalInitValue", _format_init_value(sig), "ECUC-STRING-PARAM-DEF")
-                    svc._set_param(
-                        "Com",
-                        sig_c,
-                        "ComTransferProperty",
-                        _infer_transfer_property(item.direction, msg, sig),
-                        "ECUC-ENUMERATION-PARAM-DEF",
-                    )
+                    if item.direction == "TX":
+                        svc._set_param(
+                            "Com",
+                            sig_c,
+                            "ComTransferProperty",
+                            _infer_transfer_property(item.direction, msg, sig),
+                            "ECUC-ENUMERATION-PARAM-DEF",
+                        )
                     svc._append_ref("Com", com_c, "ComIPduSignalRef", svc._container_ref_path("Com", sig_c))
                     if created_sig:
                         result.created_com_signals += 1
@@ -564,6 +710,17 @@ def apply_dbc_sync(project: Any, plan: DbcSyncPlan) -> DbcSyncResult:
         except PreLockedError as exc:
             result.skipped_locked.append(str(exc))
 
-    svc.recompute_handle_ids()
-    svc._refresh_project_references()
+    any_changed = (
+        result.created_ecuc_pdus
+        + result.created_canif_pdus
+        + result.updated_canif_pdus
+        + result.created_pdur_paths
+        + result.created_com_ipdus
+        + result.updated_com_ipdus
+        + result.created_com_signals
+        + result.updated_com_signals
+    ) > 0
+    if any_changed:
+        svc.recompute_handle_ids()
+        svc._refresh_project_references()
     return result

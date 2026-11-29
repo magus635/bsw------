@@ -1,7 +1,7 @@
 """Five tab widgets for the Communication Configuration Workbench."""
 
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont
@@ -102,8 +102,9 @@ class ChannelsTab(QWidget):
 
         layout = QVBoxLayout(self)
         top_bar = QHBoxLayout()
-        info = QLabel("展示当前工程的物理通道、总线类型、波特率与收发器关联链路。")
+        info = QLabel("展示物理通信通道控制链（ComM ↔ CanSM ↔ CanIf ↔ Can ↔ CanTrcv）。如需调整波特率与位时序，点击定位到 Can 模块并使用 🔢 计算器。")
         info.setStyleSheet("color: #57606a;")
+        info.setWordWrap(True)
         top_bar.addWidget(info, 1)
 
         self.locate_btn = QPushButton("在基础编辑器中定位")
@@ -139,8 +140,13 @@ class ChannelsTab(QWidget):
         for r_idx, row in enumerate(self._rows):
             baud_txt = "-"
             if row.baudrate_kbps is not None:
-                baud_txt = f"{row.baudrate_kbps:g}"
-                if row.fd_baudrate_kbps is not None:
+                if row.baudrate_kbps <= 0:
+                    baud_txt = "0 (未配置)"
+                elif row.baudrate_estimated:
+                    baud_txt = f"~{row.baudrate_kbps:g} (按时序估算)"
+                else:
+                    baud_txt = f"{row.baudrate_kbps:g}"
+                if row.fd_baudrate_kbps is not None and row.fd_baudrate_kbps > 0:
                     baud_txt += f" / FD {row.fd_baudrate_kbps:g}"
             proc_txt = f"{row.rx_processing or '-'} / {row.tx_processing or '-'}"
             trcv_txt = row.trcv_channel_name or "-"
@@ -167,7 +173,10 @@ class ChannelsTab(QWidget):
             ]
             items[0].setData(Qt.UserRole, row.primary_container_path)
             for c_idx, it in enumerate(items):
+                if it.text() and it.text() != "-":
+                    it.setToolTip(it.text())
                 self.table.setItem(r_idx, c_idx, it)
+        self.table.resizeColumnsToContents()
         self._on_sel_changed()
 
     def _on_sel_changed(self) -> None:
@@ -209,6 +218,11 @@ class MessagesTab(QWidget):
 
         layout = QVBoxLayout(self)
 
+        msg_hint = QLabel("聚合 Com ↔ EcuC(上层) ↔ PduR ↔ EcuC(下层) ↔ CanIf 端到端链路；修改 DLC 会自动同步上下层 EcuC PduLength。")
+        msg_hint.setStyleSheet("color: #57606a;")
+        msg_hint.setWordWrap(True)
+        layout.addWidget(msg_hint)
+
         # Filter bar
         flt = QHBoxLayout()
         self.search_edit = QLineEdit()
@@ -227,6 +241,7 @@ class MessagesTab(QWidget):
         self.category_combo.addItem("全部分类", "")
         self.category_combo.addItem("COM 信号报文", "COM")
         self.category_combo.addItem("DIAG_TP 诊断", "DIAG_TP")
+        self.category_combo.addItem("GATEWAY 网关转发", "GATEWAY")
         self.category_combo.addItem("ORPHAN 断链/未映射", "ORPHAN")
         self.category_combo.currentIndexChanged.connect(self._apply_filters)
         flt.addWidget(self.category_combo)
@@ -236,6 +251,9 @@ class MessagesTab(QWidget):
         flt.addWidget(self.only_issues_check)
 
         self.recompute_btn = QPushButton("一键重排 HandleId")
+        self.recompute_btn.setToolTip(
+            "按 AUTOSAR 命名空间（CanIf TX/RX、PduR IF/TP 与方向、ComIPdu TX/RX、ComSignal 方向）各自重排为 0..N-1 连续下标"
+        )
         self.recompute_btn.clicked.connect(self._on_recompute_ids)
         flt.addWidget(self.recompute_btn)
 
@@ -286,11 +304,15 @@ class MessagesTab(QWidget):
         self.combo_id_type = QComboBox()
         for t in CAN_ID_TYPES:
             self.combo_id_type.addItem(t, t)
+        self.combo_id_type.setToolTip(
+            "STANDARD_CAN：ID 0..0x7FF、DLC 0..8；EXTENDED_CAN：ID 0..0x1FFFFFFF、DLC 0..8；*_FD_CAN：DLC 可达 64"
+        )
         eb_layout.addWidget(self.combo_id_type)
 
         eb_layout.addWidget(QLabel("DLC:"))
         self.spin_dlc = QSpinBox()
         self.spin_dlc.setRange(0, 64)
+        self.spin_dlc.setToolTip("经典 CAN 为 0..8，CAN FD 为 0..64；修改后同步更新 CanIf DLC 与关联的 EcuC PduLength")
         eb_layout.addWidget(self.spin_dlc)
 
         eb_layout.addWidget(QLabel("发送模式:"))
@@ -298,6 +320,10 @@ class MessagesTab(QWidget):
         self.combo_tx_mode.addItem("(不修改)", "")
         for m in COM_TX_MODES:
             self.combo_tx_mode.addItem(m, m)
+        self.combo_tx_mode.setToolTip(
+            "PERIODIC：周期发送；DIRECT：仅事件触发；MIXED：周期+事件触发；NONE：不发送（仅 PERIODIC/MIXED 使用周期）"
+        )
+        self.combo_tx_mode.currentIndexChanged.connect(self._sync_cycle_editor_enabled)
         eb_layout.addWidget(self.combo_tx_mode)
 
         eb_layout.addWidget(QLabel("周期(ms):"))
@@ -305,6 +331,7 @@ class MessagesTab(QWidget):
         self.spin_cycle_ms.setRange(0.0, 600000.0)
         self.spin_cycle_ms.setDecimals(2)
         self.spin_cycle_ms.setSingleStep(10.0)
+        self.spin_cycle_ms.setToolTip("仅 TX 且模式为 PERIODIC / MIXED 时启用，写入 ComTxModeTimePeriod（自动换算为秒）")
         eb_layout.addWidget(self.spin_cycle_ms)
 
         self.apply_btn = QPushButton("应用报文修改")
@@ -320,16 +347,22 @@ class MessagesTab(QWidget):
         self._all_rows = self.service.list_message_rows()
         self._apply_filters()
 
+    @staticmethod
+    def _is_zero_period_tx(r: CommMessageRow) -> bool:
+        return bool(
+            r.direction == "TX"
+            and r.com_ipdu_name
+            and r.tx_mode.upper() in ("PERIODIC", "MIXED")
+            and (r.cycle_time_ms is None or r.cycle_time_ms <= 0)
+        )
+
     def _row_has_issue(self, r: CommMessageRow) -> bool:
         return bool(
-            r.has_length_mismatch
+            r.has_can_id_duplicate
+            or r.has_handle_id_duplicate
+            or r.has_length_mismatch
             or r.has_broken_chain
-            or (
-                r.direction == "TX"
-                and r.com_ipdu_name
-                and r.tx_mode.upper() in ("PERIODIC", "MIXED")
-                and (r.cycle_time_ms is None or r.cycle_time_ms <= 0)
-            )
+            or self._is_zero_period_tx(r)
         )
 
     def _apply_filters(self) -> None:
@@ -356,15 +389,36 @@ class MessagesTab(QWidget):
         try:
             self.table.setRowCount(len(self._visible_rows))
             for idx, r in enumerate(self._visible_rows):
-                if r.category == "DIAG_TP":
-                    status_txt = f"诊断 TP ({r.cantp_nsdu_name or 'CanTp'})"
-                    st_color = _MUTED_COLOR
+                err_tags: List[str] = []
+                if r.has_can_id_duplicate:
+                    err_tags.append("CAN ID 冲突")
+                if r.has_handle_id_duplicate:
+                    err_tags.append("句柄冲突")
+
+                if err_tags:
+                    tag_str = " / ".join(err_tags)
+                    if r.category == "DIAG_TP":
+                        status_txt = f"❌ {tag_str} | 诊断 TP"
+                    elif r.category == "GATEWAY":
+                        status_txt = f"❌ {tag_str} | 网关转发"
+                    else:
+                        status_txt = f"❌ {tag_str} ({r.signal_count} 信号)"
+                    st_color = _ERROR_COLOR
                 elif r.has_length_mismatch:
                     status_txt = f"❌ 长度不一致 ({r.signal_count} 信号)"
                     st_color = _ERROR_COLOR
+                elif self._is_zero_period_tx(r):
+                    status_txt = f"⚠️ 周期为 0 ({r.signal_count} 信号)"
+                    st_color = _WARN_COLOR
                 elif r.has_broken_chain:
                     status_txt = f"⚠️ 链路不完整 ({r.signal_count} 信号)"
                     st_color = _WARN_COLOR
+                elif r.category == "DIAG_TP":
+                    status_txt = f"诊断 TP ({r.cantp_nsdu_name or 'CanTp'})"
+                    st_color = _MUTED_COLOR
+                elif r.category == "GATEWAY":
+                    status_txt = f"网关转发 ({r.pdur_path_name or 'PduR'})"
+                    st_color = _OK_COLOR
                 else:
                     status_txt = f"✅ {r.signal_count} 信号 | 链路完整"
                     st_color = _OK_COLOR
@@ -398,6 +452,12 @@ class MessagesTab(QWidget):
             return self._visible_rows[idx]
         return None
 
+    def _sync_cycle_editor_enabled(self) -> None:
+        row = self._current_row()
+        is_tx_com = bool(row is not None and row.com_ipdu_name and row.direction == "TX")
+        eff_mode = (self.combo_tx_mode.currentData() or (row.tx_mode if row else "") or "").upper()
+        self.spin_cycle_ms.setEnabled(is_tx_com and eff_mode in ("PERIODIC", "MIXED"))
+
     def _on_selection_changed(self) -> None:
         if self._loading:
             return
@@ -407,6 +467,7 @@ class MessagesTab(QWidget):
         self.locate_btn.setEnabled(has_row and bool(row.primary_container_path))
         self.signals_btn.setEnabled(has_row and bool(row.com_ipdu_name))
         if row is None:
+            self._sync_cycle_editor_enabled()
             return
 
         has_canif = bool(row.canif_pdu_name)
@@ -422,10 +483,10 @@ class MessagesTab(QWidget):
 
         is_tx_com = bool(row.com_ipdu_name and row.direction == "TX")
         self.combo_tx_mode.setEnabled(is_tx_com)
-        self.spin_cycle_ms.setEnabled(is_tx_com)
-        tm_idx = self.combo_tx_mode.findData(row.tx_mode)
+        tm_idx = self.combo_tx_mode.findData(row.tx_mode) if row.tx_mode else 0
         self.combo_tx_mode.setCurrentIndex(tm_idx if tm_idx >= 0 else 0)
         self.spin_cycle_ms.setValue(float(row.cycle_time_ms or 0.0))
+        self._sync_cycle_editor_enabled()
 
     def _on_apply_edit(self) -> None:
         row = self._current_row()
@@ -443,9 +504,27 @@ class MessagesTab(QWidget):
                     return
             can_id_type_val = self.combo_id_type.currentData()
 
-        tx_mode_val = self.combo_tx_mode.currentData() or None
-        cycle_val = self.spin_cycle_ms.value() if (row.com_ipdu_name and row.direction == "TX") else None
+        selected_mode = self.combo_tx_mode.currentData() or ""
+        tx_mode_val: Optional[str] = None
+        if row.com_ipdu_name and row.direction == "TX" and selected_mode and selected_mode != (row.tx_mode or ""):
+            tx_mode_val = selected_mode
 
+        eff_mode = (selected_mode or row.tx_mode or "").upper()
+        cycle_val: Optional[float] = None
+        if (
+            row.com_ipdu_name
+            and row.direction == "TX"
+            and self.spin_cycle_ms.isEnabled()
+            and eff_mode in ("PERIODIC", "MIXED")
+        ):
+            new_cycle = self.spin_cycle_ms.value()
+            if row.cycle_time_ms is None:
+                if new_cycle > 0 or tx_mode_val is not None:
+                    cycle_val = new_cycle
+            elif abs(new_cycle - float(row.cycle_time_ms)) > 1e-9:
+                cycle_val = new_cycle
+
+        sel_key = (row.direction, row.canif_pdu_name, row.com_ipdu_name, row.name)
         try:
             self.service.update_message_properties(
                 row.canif_pdu_name or None,
@@ -461,6 +540,14 @@ class MessagesTab(QWidget):
             return
 
         self.reload()
+        for r_idx, r in enumerate(self._visible_rows):
+            if (
+                (sel_key[1] and r.canif_pdu_name == sel_key[1])
+                or (sel_key[2] and r.com_ipdu_name == sel_key[2])
+                or (r.direction == sel_key[0] and r.name == sel_key[3])
+            ):
+                self.table.selectRow(r_idx)
+                break
         self.config_changed.emit()
 
     def _on_recompute_ids(self) -> None:
@@ -501,6 +588,11 @@ class SignalsTab(QWidget):
         self._loading = False
 
         layout = QVBoxLayout(self)
+
+        sig_hint = QLabel("ComSignal 与 ComIPdu 同级定义并经 ComIPduSignalRef 挂载；可在下方 8×N 位域图直观核对 Motorola/Intel 排位与越界重叠。")
+        sig_hint.setStyleSheet("color: #57606a;")
+        sig_hint.setWordWrap(True)
+        layout.addWidget(sig_hint)
 
         # Filter bar
         flt = QHBoxLayout()
@@ -559,6 +651,10 @@ class SignalsTab(QWidget):
         self.bit_grid_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.bit_grid_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         gl.addWidget(self.bit_grid_table)
+        legend = QLabel("图例：彩色块 = 单信号占用  |  红底 ⚠️ = 位域重叠  |  橙底文字 = 超出报文 DLC  |  BIG_ENDIAN 从 MSB 向低位跨字节，LITTLE_ENDIAN 从 LSB 递增")
+        legend.setStyleSheet("color: #57606a; font-size: 11px;")
+        legend.setWordWrap(True)
+        gl.addWidget(legend)
         bottom.addWidget(grid_box)
 
         edit_box = QGroupBox("选中信号属性编辑")
@@ -567,12 +663,15 @@ class SignalsTab(QWidget):
 
         self.spin_bit_pos = QSpinBox()
         self.spin_bit_pos.setRange(0, 511)
+        self.spin_bit_pos.setToolTip("线性起始位 pos = Byte×8 + Bit；BIG_ENDIAN 指向最高位 MSB，LITTLE_ENDIAN 指向最低位 LSB")
         self.spin_bit_size = QSpinBox()
-        self.spin_bit_size.setRange(1, 64)
+        self.spin_bit_size.setRange(1, 512)
+        self.spin_bit_size.setToolTip("信号位宽（支持 CAN FD 长信号最大 512 位 = 64 字节）")
 
         self.combo_endian = QComboBox()
         for e in COM_ENDIANNESS:
             self.combo_endian.addItem(e, e)
+        self.combo_endian.setToolTip("BIG_ENDIAN (Motorola @0)：字节内 Bit7→0 后进下一字节 Bit7；LITTLE_ENDIAN (Intel @1)：线性位号依次 +1")
 
         self.combo_sig_type = QComboBox()
         for st in COM_SIGNAL_TYPES:
@@ -583,11 +682,14 @@ class SignalsTab(QWidget):
         self.combo_transfer = QComboBox()
         for tp in COM_TRANSFER_PROPS:
             self.combo_transfer.addItem(tp, tp)
+        self.combo_transfer.setToolTip("PENDING：随周期发送；TRIGGERED：写入即触发发送；TRIGGERED_ON_CHANGE：值变化时触发（仅 TX 信号可编辑）")
 
         self.spin_timeout = QDoubleSpinBox()
         self.spin_timeout.setRange(0.0, 3600.0)
         self.spin_timeout.setDecimals(3)
         self.spin_timeout.setSingleStep(0.01)
+        self.spin_timeout.setSpecialValueText("(未配置)")
+        self.spin_timeout.setToolTip("接收超时监控秒数；设为 0 / (未配置) 表示不启用并清除 ComTimeout 参数")
 
         form.addWidget(QLabel("起始位 (ComBitPosition):"), 0, 0)
         form.addWidget(self.spin_bit_pos, 0, 1)
@@ -662,9 +764,12 @@ class SignalsTab(QWidget):
         try:
             self.table.setRowCount(len(self._visible_rows))
             for idx, r in enumerate(self._visible_rows):
-                tp_txt = r.transfer_property
-                if r.timeout_sec is not None:
-                    tp_txt += f" | T={r.timeout_sec:g}s"
+                if r.direction == "RX":
+                    tp_txt = f"T={r.timeout_sec:g}s" if r.timeout_sec is not None else "-"
+                else:
+                    tp_txt = r.transfer_property
+                    if r.timeout_sec is not None:
+                        tp_txt += f" | T={r.timeout_sec:g}s"
                 if r.has_overlap and r.out_of_bounds:
                     st_txt, st_col = "❌ 重叠且越界", _ERROR_COLOR
                 elif r.has_overlap:
@@ -723,6 +828,8 @@ class SignalsTab(QWidget):
         st_idx = self.combo_sig_type.findData(row.signal_type)
         self.combo_sig_type.setCurrentIndex(st_idx if st_idx >= 0 else 0)
         self.edit_init_val.setText(row.init_value)
+        is_rx = row.direction == "RX"
+        self.combo_transfer.setEnabled(not is_rx)
         tp_idx = self.combo_transfer.findData(row.transfer_property)
         self.combo_transfer.setCurrentIndex(tp_idx if tp_idx >= 0 else 0)
         self.spin_timeout.setValue(float(row.timeout_sec or 0.0))
@@ -780,6 +887,9 @@ class SignalsTab(QWidget):
         row = self._current_row()
         if row is None:
             return
+        timeout_val = self.spin_timeout.value()
+        eff_timeout = None if (timeout_val <= 0 and row.timeout_sec is None) else timeout_val
+        eff_transfer = self.combo_transfer.currentData() if self.combo_transfer.isEnabled() else None
         try:
             self.service.update_signal_properties(
                 row.signal_name,
@@ -788,8 +898,8 @@ class SignalsTab(QWidget):
                 endianness=self.combo_endian.currentData(),
                 signal_type=self.combo_sig_type.currentData(),
                 init_value=self.edit_init_val.text().strip(),
-                transfer_property=self.combo_transfer.currentData(),
-                timeout_sec=self.spin_timeout.value(),
+                transfer_property=eff_transfer,
+                timeout_sec=eff_timeout,
             )
         except (PreLockedError, ValueError) as exc:
             QMessageBox.warning(self, "无法修改信号", str(exc))
@@ -798,7 +908,13 @@ class SignalsTab(QWidget):
         sel_sig = row.signal_name
         sel_ipdu = row.ipdu_name
         self.reload()
-        if sel_ipdu:
+        selected_back = False
+        for idx, r in enumerate(self._visible_rows):
+            if r.signal_name == sel_sig:
+                self.table.selectRow(idx)
+                selected_back = True
+                break
+        if not selected_back and sel_ipdu:
             self._render_bit_grid(sel_ipdu, highlight_signal=sel_sig)
         self.config_changed.emit()
 
@@ -827,11 +943,25 @@ class PduRRoutingTab(QWidget):
 
         layout = QVBoxLayout(self)
 
+        pdur_hint = QLabel(
+            "PduR 路由器通过引用 EcuC/EcucPduCollection/Pdu 串联上下层模块（IF 走 Com↔CanIf，TP 走 Dcm↔CanTp）；"
+            "支持 1 对多组播/网关扇出（同一路径挂多个 PduRDestPdu），点击表格行可在下方回填修改或追加目的分支。"
+        )
+        pdur_hint.setStyleSheet("color: #57606a;")
+        pdur_hint.setWordWrap(True)
+        layout.addWidget(pdur_hint)
+
         top = QHBoxLayout()
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("搜索路由名、源/目的模块或 PDU...")
+        self.search_edit.setPlaceholderText("搜索路由名、源/目的模块、PDU 或目的分支...")
         self.search_edit.textChanged.connect(self._apply_filters)
         top.addWidget(self.search_edit, 1)
+
+        self.remove_dest_btn = QPushButton("删除选中目的")
+        self.remove_dest_btn.setEnabled(False)
+        self.remove_dest_btn.setToolTip("仅从 1 对多组播/网关路径中移除当前选中的 PduRDestPdu 分支")
+        self.remove_dest_btn.clicked.connect(self._on_remove_dest)
+        top.addWidget(self.remove_dest_btn)
 
         self.remove_btn = QPushButton("删除选中路由")
         self.remove_btn.setEnabled(False)
@@ -862,37 +992,68 @@ class PduRRoutingTab(QWidget):
         layout.addWidget(self.table, 1)
 
         add_box = QGroupBox("新建 / 调整 PduR 路由路径")
-        al = QHBoxLayout(add_box)
-        al.addWidget(QLabel("路径名:"))
+        grid = QGridLayout(add_box)
+
+        grid.addWidget(QLabel("路径名:"), 0, 0)
         self.edit_path_name = QLineEdit()
         self.edit_path_name.setPlaceholderText("NewMsg_Tx")
-        al.addWidget(self.edit_path_name)
+        grid.addWidget(self.edit_path_name, 0, 1)
 
-        al.addWidget(QLabel("源模块:"))
+        grid.addWidget(QLabel("方向:"), 0, 2)
+        self.combo_direction = QComboBox()
+        self.combo_direction.addItem("自动推断", "")
+        self.combo_direction.addItem("TRANSMIT", "TRANSMIT")
+        self.combo_direction.addItem("RECEIVE", "RECEIVE")
+        self.combo_direction.setToolTip("自动推断：CanIf/CanTp→Com/Dcm 为 RECEIVE，Com/Dcm→CanIf/CanTp 为 TRANSMIT")
+        grid.addWidget(self.combo_direction, 0, 3)
+
+        grid.addWidget(QLabel("源模块:"), 0, 4)
         self.combo_src_mod = QComboBox()
         for m in ("Com", "CanIf", "CanTp", "Dcm"):
             self.combo_src_mod.addItem(m, m)
-        al.addWidget(self.combo_src_mod)
+        grid.addWidget(self.combo_src_mod, 0, 5)
 
-        al.addWidget(QLabel("源PDU:"))
+        grid.addWidget(QLabel("源PDU:"), 0, 6)
         self.edit_src_pdu = QLineEdit()
-        self.edit_src_pdu.setPlaceholderText("UpperOrLower_Pdu")
-        al.addWidget(self.edit_src_pdu)
+        self.edit_src_pdu.setPlaceholderText("EcuC Pdu 短名称")
+        self.edit_src_pdu.setToolTip("填写 EcuC/EcucPduCollection 中的源 Pdu 短名称（而非模块全路径）")
+        grid.addWidget(self.edit_src_pdu, 0, 7)
 
-        al.addWidget(QLabel("目的模块:"))
+        grid.addWidget(QLabel("目的模块:"), 1, 0)
         self.combo_dest_mod = QComboBox()
         for m in ("CanIf", "Com", "CanTp", "Dcm"):
             self.combo_dest_mod.addItem(m, m)
-        al.addWidget(self.combo_dest_mod)
+        grid.addWidget(self.combo_dest_mod, 1, 1)
 
-        al.addWidget(QLabel("目的PDU:"))
+        grid.addWidget(QLabel("目的PDU:"), 1, 2)
         self.edit_dest_pdu = QLineEdit()
-        self.edit_dest_pdu.setPlaceholderText("Dest_Pdu")
-        al.addWidget(self.edit_dest_pdu)
+        self.edit_dest_pdu.setPlaceholderText("EcuC Pdu 短名称")
+        self.edit_dest_pdu.setToolTip("填写 EcuC/EcucPduCollection 中的目的 Pdu 短名称；不存在时会标记为 ⚠️ 断链")
+        grid.addWidget(self.edit_dest_pdu, 1, 3, 1, 2)
 
+        btn_layout = QHBoxLayout()
         self.add_btn = QPushButton("添加路由")
+        self.add_btn.setToolTip("新建 PduRRoutingPath 并按方向与 IF/TP 命名空间自动分配下一个空闲 HandleId")
         self.add_btn.clicked.connect(self._on_add_route)
-        al.addWidget(self.add_btn)
+        btn_layout.addWidget(self.add_btn)
+
+        self.add_dest_btn = QPushButton("追加目的 (1对多)")
+        self.add_dest_btn.setEnabled(False)
+        self.add_dest_btn.setToolTip("向当前选中的 PduRRoutingPath 追加一个 PduRDestPdu 分支，实现 1 对多组播或 CAN 网关扇出")
+        self.add_dest_btn.clicked.connect(self._on_add_dest)
+        btn_layout.addWidget(self.add_dest_btn)
+
+        self.update_btn = QPushButton("更新选中路由")
+        self.update_btn.setEnabled(False)
+        self.update_btn.setToolTip("用当前表单字段原地更新上方表格选中的路径或目的分支")
+        self.update_btn.clicked.connect(self._on_update_route)
+        btn_layout.addWidget(self.update_btn)
+        btn_layout.addStretch()
+        grid.addLayout(btn_layout, 1, 5, 1, 3)
+
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(5, 1)
+        grid.setColumnStretch(7, 1)
         layout.addWidget(add_box)
 
         self.reload()
@@ -906,7 +1067,10 @@ class PduRRoutingTab(QWidget):
         self._visible_rows = []
         for r in self._all_rows:
             if q:
-                hay = f"{r.path_name} {r.src_module} {r.src_pdu_name} {r.dest_module} {r.dest_pdu_name} {r.can_id_hex}".lower()
+                hay = (
+                    f"{r.path_name} {r.src_module} {r.src_pdu_name} "
+                    f"{r.dest_module} {r.dest_pdu_name} {r.dest_container_name} {r.can_id_hex}"
+                ).lower()
                 if q not in hay:
                     continue
             self._visible_rows.append(r)
@@ -914,8 +1078,14 @@ class PduRRoutingTab(QWidget):
         self.table.setRowCount(len(self._visible_rows))
         for idx, r in enumerate(self._visible_rows):
             dest_txt = f"⚠️ 断链 | {r.dest_pdu_name}" if r.has_broken_ref else (r.dest_pdu_name or "-")
+            path_txt = f"{r.path_name} [{r.dest_index}/{r.dest_count}]" if r.dest_count > 1 else r.path_name
+            branch_tip = (
+                f"路径: {r.path_name}\n"
+                f"目的分支容器: {r.dest_container_name or '-'} ({r.dest_index}/{r.dest_count})\n"
+                f"目的 HandleId: {'-' if r.dest_handle_id is None else r.dest_handle_id}"
+            )
             items = [
-                _ro_item(r.path_name, bold=True),
+                _ro_item(path_txt, bold=True),
                 _ro_item(r.comm_type),
                 _ro_item(r.direction or "-"),
                 _ro_item(r.can_id_hex),
@@ -925,6 +1095,8 @@ class PduRRoutingTab(QWidget):
                 _ro_item(r.dest_module or "-"),
                 _ro_item(dest_txt, color=_WARN_COLOR if r.has_broken_ref else _OK_COLOR),
             ]
+            items[0].setToolTip(branch_tip)
+            items[8].setToolTip(branch_tip)
             for c_idx, it in enumerate(items):
                 self.table.setItem(idx, c_idx, it)
         self._on_selection_changed()
@@ -938,10 +1110,43 @@ class PduRRoutingTab(QWidget):
             return self._visible_rows[idx]
         return None
 
+    @staticmethod
+    def _set_combo_data(combo: QComboBox, value: str) -> None:
+        if not value:
+            return
+        idx = combo.findData(value)
+        if idx < 0:
+            combo.addItem(value, value)
+            idx = combo.findData(value)
+        if idx >= 0:
+            combo.setCurrentIndex(idx)
+
+    def _resolve_route_mode_and_dir(self, src_mod: str, dest_mod: str) -> Tuple[str, str]:
+        direction = self.combo_direction.currentData() or self.service.infer_pdur_direction(src_mod, dest_mod)
+        comm_type = (
+            "TRANSPORT_PROTOCOL"
+            if ("Tp" in str(src_mod) or "Tp" in str(dest_mod))
+            else "COMMUNICATION_INTERFACE"
+        )
+        return comm_type, direction
+
     def _on_selection_changed(self) -> None:
         row = self._current_row()
-        self.remove_btn.setEnabled(row is not None)
-        self.locate_btn.setEnabled(row is not None and bool(row.container_path))
+        has_row = row is not None
+        self.remove_btn.setEnabled(has_row)
+        self.remove_dest_btn.setEnabled(has_row and row.dest_count > 1 and bool(row.dest_container_name))
+        self.add_dest_btn.setEnabled(has_row)
+        self.update_btn.setEnabled(has_row)
+        self.locate_btn.setEnabled(has_row and bool(row.dest_container_path or row.container_path))
+        if row is None:
+            return
+        self.edit_path_name.setText(row.path_name)
+        self.edit_src_pdu.setText(row.src_pdu_name)
+        self.edit_dest_pdu.setText(row.dest_pdu_name)
+        self._set_combo_data(self.combo_src_mod, row.src_module)
+        self._set_combo_data(self.combo_dest_mod, row.dest_module)
+        dir_idx = self.combo_direction.findData(row.direction) if row.direction else 0
+        self.combo_direction.setCurrentIndex(dir_idx if dir_idx >= 0 else 0)
 
     def _on_add_route(self) -> None:
         path_name = self.edit_path_name.text().strip()
@@ -952,12 +1157,7 @@ class PduRRoutingTab(QWidget):
             return
         src_mod = self.combo_src_mod.currentData()
         dest_mod = self.combo_dest_mod.currentData()
-        direction = "RECEIVE" if src_mod == "CanIf" else "TRANSMIT"
-        comm_type = (
-            "TRANSPORT_PROTOCOL"
-            if ("Tp" in str(src_mod) or "Tp" in str(dest_mod))
-            else "COMMUNICATION_INTERFACE"
-        )
+        comm_type, direction = self._resolve_route_mode_and_dir(src_mod, dest_mod)
         try:
             self.service.add_pdur_routing_path(
                 path_name, src_mod, src_pdu, dest_mod, dest_pdu, comm_type=comm_type, direction=direction
@@ -967,6 +1167,102 @@ class PduRRoutingTab(QWidget):
             return
         self.reload()
         self.config_changed.emit()
+
+    def _on_add_dest(self) -> None:
+        row = self._current_row()
+        if row is None:
+            return
+        dest_pdu = self.edit_dest_pdu.text().strip()
+        if not dest_pdu:
+            QMessageBox.warning(self, "参数缺失", "请填写要追加的目的 EcuC PDU。")
+            return
+        dest_mod = self.combo_dest_mod.currentData()
+        raw_dir = self.combo_direction.currentData() or None
+        target_path = row.path_name
+        try:
+            new_dest = self.service.add_pdur_dest_pdu(
+                target_path, dest_mod, dest_pdu, direction=raw_dir
+            )
+        except (PreLockedError, ValueError) as exc:
+            QMessageBox.warning(self, "追加目的分支失败", str(exc))
+            return
+        self.reload()
+        for r_idx, r in enumerate(self._visible_rows):
+            if r.path_name == target_path and r.dest_container_name == new_dest.short_name:
+                self.table.selectRow(r_idx)
+                break
+        self.config_changed.emit()
+
+    def _on_update_route(self) -> None:
+        row = self._current_row()
+        if row is None:
+            return
+        src_pdu = self.edit_src_pdu.text().strip()
+        dest_pdu = self.edit_dest_pdu.text().strip()
+        if not src_pdu or not dest_pdu:
+            QMessageBox.warning(self, "参数缺失", "请填写源 EcuC PDU 和目的 EcuC PDU。")
+            return
+        src_mod = self.combo_src_mod.currentData()
+        dest_mod = self.combo_dest_mod.currentData()
+        comm_type, direction = self._resolve_route_mode_and_dir(src_mod, dest_mod)
+        target_name = row.path_name
+        target_dest_name = row.dest_container_name
+        try:
+            if row.dest_count > 1:
+                self.service.update_pdur_routing_path(
+                    target_name,
+                    src_module=src_mod,
+                    src_pdu_leaf=src_pdu,
+                    dest_module=dest_mod,
+                    dest_pdu_leaf=dest_pdu,
+                    comm_type=comm_type,
+                    dest_name=target_dest_name or None,
+                    dest_direction=direction,
+                )
+            else:
+                self.service.update_pdur_routing_path(
+                    target_name,
+                    src_module=src_mod,
+                    src_pdu_leaf=src_pdu,
+                    dest_module=dest_mod,
+                    dest_pdu_leaf=dest_pdu,
+                    comm_type=comm_type,
+                    direction=direction,
+                    dest_name=target_dest_name or None,
+                )
+        except (PreLockedError, ValueError) as exc:
+            QMessageBox.warning(self, "更新路由失败", str(exc))
+            return
+        self.reload()
+        matched_idx = None
+        for r_idx, r in enumerate(self._visible_rows):
+            if r.path_name == target_name:
+                if target_dest_name and r.dest_container_name == target_dest_name:
+                    matched_idx = r_idx
+                    break
+                if matched_idx is None:
+                    matched_idx = r_idx
+        if matched_idx is not None:
+            self.table.selectRow(matched_idx)
+        self.config_changed.emit()
+
+    def _on_remove_dest(self) -> None:
+        row = self._current_row()
+        if row is None or not row.dest_container_name:
+            return
+        target_path = row.path_name
+        try:
+            ok = self.service.remove_pdur_dest_pdu(target_path, row.dest_container_name)
+        except (PreLockedError, ValueError) as exc:
+            QMessageBox.warning(self, "删除目的分支失败", str(exc))
+            return
+        if ok:
+            self.reload()
+            for r_idx, r in enumerate(self._visible_rows):
+                if r.path_name == target_path:
+                    self.table.selectRow(r_idx)
+                    break
+            self.config_changed.emit()
 
     def _on_remove(self) -> None:
         row = self._current_row()
@@ -983,8 +1279,11 @@ class PduRRoutingTab(QWidget):
 
     def _on_locate(self) -> None:
         row = self._current_row()
-        if row and row.container_path:
-            self.navigate_requested.emit(row.container_path)
+        if row is None:
+            return
+        target_path = row.dest_container_path if (row.dest_count > 1 and row.dest_container_path) else row.container_path
+        if target_path:
+            self.navigate_requested.emit(target_path)
 
 
 # ----------------------------------------------------------------------
@@ -1030,6 +1329,7 @@ class DbcSyncTab(QWidget):
         opt_row = QHBoxLayout()
         opt_row.addWidget(QLabel("本机 ECU 节点 (BU_):"))
         self.ecu_combo = QComboBox()
+        self.ecu_combo.setToolTip("本机发送的报文派生为 TX，本机作为信号接收方的报文派生为 RX，其余节点间报文自动跳过")
         opt_row.addWidget(self.ecu_combo)
 
         opt_row.addWidget(QLabel("目标通道:"))
@@ -1038,10 +1338,12 @@ class DbcSyncTab(QWidget):
 
         self.chk_update_existing = QCheckBox("更新已存在报文/信号")
         self.chk_update_existing.setChecked(True)
+        self.chk_update_existing.setToolTip("按报文名/CAN ID 匹配已有链条并差量更新 CAN ID、DLC、周期及信号定义")
         opt_row.addWidget(self.chk_update_existing)
 
         self.chk_include_diag = QCheckBox("包含诊断 TP 报文")
         self.chk_include_diag.setChecked(False)
+        self.chk_include_diag.setToolTip("默认不勾选以免改动已有 CanTp/Dcm 诊断配置；需要从 DBC 同步诊断帧时勾选")
         opt_row.addWidget(self.chk_include_diag)
 
         self.preview_btn = QPushButton("预览派生差异")
@@ -1053,6 +1355,11 @@ class DbcSyncTab(QWidget):
         self.apply_btn.clicked.connect(self._on_apply_sync)
         opt_row.addWidget(self.apply_btn)
         cl.addLayout(opt_row)
+
+        dbc_hint = QLabel("原理：选定本机 ECU 后先对比差量再端到端派生 EcuC + CanIf + PduR + Com；不覆盖 Can 驱动波特率与硬件邮箱。")
+        dbc_hint.setStyleSheet("color: #57606a; font-size: 11px;")
+        dbc_hint.setWordWrap(True)
+        cl.addWidget(dbc_hint)
 
         self.summary_label = QLabel("请选择 DBC 文件并点击「预览派生差异」。")
         self.summary_label.setStyleSheet("color: #57606a;")
@@ -1075,18 +1382,36 @@ class DbcSyncTab(QWidget):
         self.preview_table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
         layout.addWidget(self.preview_table, 1)
 
+        self.edit_dbc_path.textChanged.connect(self._invalidate_preview)
+        self.ecu_combo.currentIndexChanged.connect(self._invalidate_preview)
+        self.channel_combo.currentIndexChanged.connect(self._invalidate_preview)
+        self.chk_update_existing.toggled.connect(self._invalidate_preview)
+        self.chk_include_diag.toggled.connect(self._invalidate_preview)
+
         self.reload()
         self._auto_detect_project_dbc()
 
+    def _invalidate_preview(self) -> None:
+        had_plan = self._current_plan is not None
+        self._current_plan = None
+        self.apply_btn.setEnabled(False)
+        if had_plan:
+            self.preview_table.setRowCount(0)
+            self.summary_label.setText("配置选项已变更，请重新点击「预览派生差异」。")
+
     def reload(self) -> None:
         prev_ch = self.channel_combo.currentData()
-        self.channel_combo.clear()
-        self.channel_combo.addItem("(自动选择首个通道)", "")
-        for row in self.service.list_channel_rows():
-            self.channel_combo.addItem(row.channel_name, row.channel_name)
-        idx = self.channel_combo.findData(prev_ch)
-        if idx >= 0:
-            self.channel_combo.setCurrentIndex(idx)
+        self.channel_combo.blockSignals(True)
+        try:
+            self.channel_combo.clear()
+            self.channel_combo.addItem("(自动选择首个通道)", "")
+            for row in self.service.list_channel_rows():
+                self.channel_combo.addItem(row.channel_name, row.channel_name)
+            idx = self.channel_combo.findData(prev_ch)
+            if idx >= 0:
+                self.channel_combo.setCurrentIndex(idx)
+        finally:
+            self.channel_combo.blockSignals(False)
 
     def _auto_detect_project_dbc(self) -> None:
         proj_path = getattr(self.service.project, "path", None)
@@ -1115,18 +1440,24 @@ class DbcSyncTab(QWidget):
         try:
             db = DbcParser().parse_database(Path(raw))
         except Exception as exc:
+            self._invalidate_preview()
             self.summary_label.setText(f"❌ 无法解析 DBC: {exc}")
             return
+        self._invalidate_preview()
         prev = self.ecu_combo.currentText()
-        self.ecu_combo.clear()
-        for node in db.ecu_nodes:
-            self.ecu_combo.addItem(node, node)
-        if prev:
-            idx = self.ecu_combo.findText(prev)
-            if idx >= 0:
-                self.ecu_combo.setCurrentIndex(idx)
-        elif "MCU" in db.ecu_nodes:
-            self.ecu_combo.setCurrentText("MCU")
+        self.ecu_combo.blockSignals(True)
+        try:
+            self.ecu_combo.clear()
+            for node in db.ecu_nodes:
+                self.ecu_combo.addItem(node, node)
+            if prev:
+                idx = self.ecu_combo.findText(prev)
+                if idx >= 0:
+                    self.ecu_combo.setCurrentIndex(idx)
+            elif "MCU" in db.ecu_nodes:
+                self.ecu_combo.setCurrentText("MCU")
+        finally:
+            self.ecu_combo.blockSignals(False)
         self.summary_label.setText(
             f"已加载 DBC：{db.db_name} | 节点: {', '.join(db.ecu_nodes) or '-'} | 共 {len(db.messages)} 条报文"
         )
@@ -1192,7 +1523,18 @@ class DbcSyncTab(QWidget):
                 "部分项受 Pre 锁跳过",
                 "\n".join(res.skipped_locked[:5]),
             )
-        self.config_changed.emit()
+        total_changed = (
+            res.created_ecuc_pdus
+            + res.created_canif_pdus
+            + res.updated_canif_pdus
+            + res.created_pdur_paths
+            + res.created_com_ipdus
+            + res.updated_com_ipdus
+            + res.created_com_signals
+            + res.updated_com_signals
+        )
+        if total_changed > 0:
+            self.config_changed.emit()
         self._on_preview_sync()
         QMessageBox.information(
             self,

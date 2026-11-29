@@ -450,3 +450,44 @@ class TestDbcDatabaseMetadata:
         assert any(m.is_diag for m in db.messages)
         # Verify at least one signal with °C/℃ temperature unit decoded cleanly
         assert any("℃" in (s.unit or "") or "°C" in (s.unit or "") for m in db.messages for s in m.signals)
+
+    def test_parse_multiplexed_signals_and_signal_level_import(self, tmp_dbc):
+        mux_dbc = dedent("""\
+            VERSION ""
+            NS_ :
+            BS_:
+            BU_: MCU VCU
+
+            BO_ 300 MuxFrame: 8 MCU
+             SG_ MuxSelector M : 0|8@1+ (1,0) [0|255] "" VCU
+             SG_ Mode0Val m0 : 8|8@1+ (1,0) [0|255] "" VCU
+             SG_ Mode1Val m1 : 8|16@0- (0.5,0) [-100|100] "Nm" VCU
+        """)
+        path = tmp_dbc(mux_dbc, name="mux.dbc")
+
+        db = DbcParser().parse_database(path)
+        assert len(db.messages) == 1
+        sigs = {s.name: s for s in db.messages[0].signals}
+        assert set(sigs.keys()) == {"MuxSelector", "Mode0Val", "Mode1Val"}
+        assert sigs["MuxSelector"].multiplexer == "M"
+        assert sigs["Mode0Val"].multiplexer == "m0"
+        assert sigs["Mode1Val"].multiplexer == "m1"
+        assert sigs["Mode1Val"].byte_order == "big_endian"
+        assert sigs["Mode1Val"].value_type == "signed"
+
+        importer = DbcImporter()
+        res = importer.import_data(
+            path,
+            {
+                "SignalName": "SHORT-NAME",
+                "StartBit": "ComBitPosition",
+                "Length": "ComBitSize",
+                "Multiplexer": "MuxTag",
+            },
+        )
+        assert res.success is True
+        assert res.records_imported == 3
+        assert [r["SHORT-NAME"] for r in res.imported_data] == ["MuxSelector", "Mode0Val", "Mode1Val"]
+        assert [r["ComBitPosition"] for r in res.imported_data] == [0, 8, 8]
+        assert [r["MuxTag"] for r in res.imported_data] == ["M", "m0", "m1"]
+        assert all("_signals" not in r for r in res.imported_data)

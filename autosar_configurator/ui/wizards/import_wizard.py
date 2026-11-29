@@ -249,8 +249,12 @@ class ColumnMappingPage(WizardPage):
                             container_def
                         )
 
-        # Get columns from source
-        columns = importer.get_columns(path)
+        # Get columns from source (include DBC signal columns when supported)
+        columns = list(importer.get_columns(path))
+        if hasattr(importer, "get_signal_columns"):
+            for sig_col in importer.get_signal_columns():
+                if sig_col not in columns:
+                    columns.append(sig_col)
 
         # Clear and populate mapping table
         self.mapping_table.setRowCount(len(columns))
@@ -397,7 +401,11 @@ class ImportPreviewPage(WizardPage):
         path = Path(file_path)
 
         # Get preview data
-        preview_records = importer.preview(path, limit=20)
+        signal_cols = set(importer.get_signal_columns()) if hasattr(importer, "get_signal_columns") else set()
+        if (signal_cols & set(column_mapping.keys())) and hasattr(importer, "preview_signals"):
+            preview_records = importer.preview_signals(path, limit=20)
+        else:
+            preview_records = importer.preview(path, limit=20)
 
         # Setup table columns
         target_params = list(column_mapping.values())
@@ -515,6 +523,18 @@ class ImportProgressPage(WizardPage):
                         self.import_result.errors.append(
                             f"Failed to create instance: {e}"
                         )
+
+            skipped_nested_signals = sum(
+                len(r.get("_signals") or [])
+                for r in self.import_result.imported_data
+                if isinstance(r.get("_signals"), list)
+            )
+            if skipped_nested_signals > 0:
+                self.import_result.warnings.append(
+                    f"本次为报文级映射导入，未写入其中的 {skipped_nested_signals} 个嵌套 DBC 信号；"
+                    "如需端到端派生 EcuC/CanIf/PduR/Com，推荐使用「通信配置工作台 → 5. DBC 同步派生」，"
+                    "或在上一步映射 StartBit/Length/ByteOrder 等信号列导入到 ComSignal。"
+                )
 
             self.progress_bar.setValue(100)
 

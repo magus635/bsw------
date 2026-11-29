@@ -1302,8 +1302,6 @@ class DaVinciMainWindow(QMainWindow):
         dialog = CommunicationWorkbench(self.current_project, parent=self)
         if initial_tab is not None and hasattr(dialog, "select_tab"):
             dialog.select_tab(initial_tab)
-        if hasattr(dialog, "navigate_to_path_requested") and hasattr(self, "nav_controller"):
-            dialog.navigate_to_path_requested.connect(self.nav_controller._on_reference_jump_requested)
 
         if dialog.exec() == QDialog.Accepted and getattr(dialog, "has_edits", False):
             after_snapshots = dialog.service.capture_snapshots()
@@ -1322,6 +1320,10 @@ class DaVinciMainWindow(QMainWindow):
                     cmd.redo()
             else:
                 self._on_communication_workbench_changed()
+
+        nav_path = getattr(dialog, "pending_navigate_path", None)
+        if nav_path and hasattr(self, "nav_controller"):
+            self.nav_controller._on_reference_jump_requested(nav_path)
 
     def _on_communication_workbench_changed(self):
         """Synchronize dirty state, reference indexes, and views after Communication workbench edits."""

@@ -1,10 +1,17 @@
 # DBC文件导入使用说明
 
+> [!IMPORTANT]
+> **给初学者的入口指引：本工具提供两个 DBC 相关入口，日常通信栈开发请首选工作台！**
+> 1. **首选推荐：`通信配置工作台 → 5. DBC 同步派生`**（菜单 `Tools -> 通信配置工作台...` 或左侧导航 `📡 通信配置`）  
+>    面向完整 AUTOSAR 通信栈，按本机 ECU 节点（`BU_`）自动区分 TX/RX、做差量预览、并端到端自动派生/更新 **`EcuC`（上下层 PDU）+ `CanIf` + `PduR` + `Com`（含 `ComIPdu` / `ComSignal` / `ComTxMode`）** 与重排 `HandleId`。原理与操作全流程请直接阅读 [通信配置工作台与 CAN 波特率计算使用指南](../docs/COMMUNICATION_WORKBENCH_GUIDE.md)。
+> 2. **通用单模块导入：`File -> Import -> Import from Excel / CSV / DBC...`（或 `Wizards -> Import from Excel / CSV / DBC...`，快捷键 `Ctrl+I`）**  
+>    适用于把任意文件列一对一映射到用户手动指定的单一模块容器，不做多模块端到端派生。下文 **第 1–2 节** 为 DBC 语法与字节序原理，**第 3 节起** 说明旧导入向导；若你使用通信工作台 Tab 5，请以《通信配置工作台使用指南》为准。
+
 ## 文档版本信息
 
-- **版本**: 1.0
-- **日期**: 2025年10月
-- **适用模块**: CAN, CanIf, Com, PduR
+- **版本**: 2.0
+- **日期**: 2026年11月
+- **适用模块**: EcuC, CanIf, PduR, Com (及可选单模块导入 Can)
 
 ---
 
@@ -126,33 +133,45 @@ SG_ <SignalName> : <StartBit>|<Length>@<ByteOrder><ValueType> (<Factor>,<Offset>
 - Factor = 0.1, Offset = 0
 - 原始值 32500 → 物理值 3250.0 rpm
 
-### 2.5 字节序说明
+### 2.5 字节序说明（最关键原理）
 
-#### Intel字节序 (Little Endian, @1)
-```
+对任意字节 `B`（从 0 起算）和字节内位号 `b`（`7` 为最高位 MSB，`0` 为最低位 LSB），线性位号定义为 `pos = B * 8 + b`。
+
+#### Intel 字节序 (`LITTLE_ENDIAN`, `@1`)
+```text
 Byte:    [0]      [1]      [2]      [3]
 Bit:   7......0 15.....8 23....16 31....24
-       └─LSB─┘           └─MSB─┘
+       └─LSB→高位跨字节递增────────→MSB─┘
 ```
-起始位从LSB开始计数，向高字节延伸。
+- **起始位 `StartBit` = 信号最低有效位 (LSB)**。
+- 每取下一位时，线性位号 **`+1`**（在当前字节从 `Bit 0 → 7` 向高位走，走满 8 位进到下一字节的 `Bit 0`）。
+- 例如 `40|8@1`：`40 = Byte 5, Bit 0`，占用 `Byte 5` 的 `Bit 0..7`。
 
-#### Motorola字节序 (Big Endian, @0)
+#### Motorola 字节序 (`BIG_ENDIAN`, `@0`, MSB Forward)
+```text
+Byte:    [0]      [1]      [2]      [3]      [4]
+Bit:   7......0 15.....8 23....16 31....24 39....32
+                         └─MSB→Bit0 ──→ 转入 Byte4 Bit7..0 ─┘
 ```
-Byte:    [0]      [1]      [2]      [3]
-Bit:   7......0 15.....8 23....16 31....24
-       └─MSB─┘           └─LSB─┘
-```
-起始位从MSB开始计数，位编号规则较复杂。
+- **起始位 `StartBit` = 信号最高有效位 (MSB)**。
+- 每取下一位时，在当前字节内向低位 **`-1`**（`Bit 7 → 0`）；抵达 **`Bit 0`** 后，下一位跳到 **下一字节（`Byte + 1`）的 `Bit 7`**。
+- 例如 `27|12@0`（`27 = Byte 3, Bit 3`，长度 12 位）：
+  - 前 4 位占 `Byte 3` 的 `Bit 3, 2, 1, 0`；
+  - 后 8 位占 `Byte 4` 的 `Bit 7..0`。
+- 若不习惯手算，可在 **通信配置工作台 → 页签 3（信号矩阵与位图）** 实时可视化核对每个 bit 是否重叠或越界。
 
 ---
 
-## 3. 导入向导使用指南
+## 3. 通用导入向导（单模块列映射）使用指南
 
-### 3.1 启动导入向导
+> [!TIP]
+> 如果你希望一次自动打通 `EcuC + CanIf + PduR + Com` 通信链路，推荐直接使用 **通信配置工作台 (`Tools -> 通信配置工作台...`) → 页签 5 `DBC 同步派生`**，无需手动做列映射。
+
+### 3.1 启动通用导入向导
 
 **方式一**: 菜单栏
-```
-Wizards → Import Configuration...
+```text
+File -> Import -> Import from Excel / CSV / DBC...   （或 Wizards -> Import from Excel / CSV / DBC...，快捷键 Ctrl+I / Cmd+I）
 ```
 
 启动向导后，在文件格式中选择 **DBC (CAN Database)**。
@@ -181,14 +200,16 @@ Wizards → Import Configuration...
 | 0x200 | TransmissionStatus | 8 | ECU1 | 3 |
 | 0x300 | BrakeStatus | 4 | ECU2 | 2 |
 
-#### 信号级预览
+#### 信号级预览与列映射自动切换
 
-点击消息行可展开查看信号详情：
+点击消息行或把列映射到信号字段后，预览与导入会自动切换到信号级视图：
 
-| SignalName | StartBit | Length | ByteOrder | Factor | Offset | Unit |
-|------------|----------|--------|-----------|--------|--------|------|
-| EngineRPM | 0 | 16 | little_endian | 0.1 | 0 | rpm |
-| EngineTemp | 16 | 8 | little_endian | 1 | -40 | C |
+| SignalName | StartBit | Length | ByteOrder | Factor | Offset | Unit | Multiplexer |
+|------------|----------|--------|-----------|--------|--------|------|-------------|
+| EngineRPM | 0 | 16 | little_endian | 0.1 | 0 | rpm | |
+| EngineTemp | 16 | 8 | little_endian | 1 | -40 | C | |
+
+- 通用导入向导（`Ctrl+I`）现已直接暴露信号列（`StartBit`、`Length`、`ByteOrder`、`Factor`、`Offset`、`Multiplexer` 等）：当映射到任一信号列时，导入器自动按**信号粒度**展开每条 `ComSignal` 记录；若仅按**消息粒度**导入且 DBC 包含嵌套信号，向导会给出“未映射信号列将跳过内部信号”的提醒。
 
 ### 3.4 步骤3: 选择目标模块
 
@@ -199,24 +220,14 @@ Wizards → Import Configuration...
 - **Com** - 通信层 (ComIPdu, ComSignal)
 - **PduR** - PDU路由层 (PduRRoutingPath)
 
-### 3.5 步骤4: 字段映射
+### 3.5 步骤4: 通用列映射（仅单模块导入向导使用）
 
-将DBC字段映射到AUTOSAR参数:
+在通用导入向导中，需要为当前选定的单个目标容器选择“源文件列 → 目标容器参数”的映射关系，例如：
+- 在 `CanIfTxPduCfg` / `CanIfRxPduCfg` 下映射 `CAN ID → CanIfTx/RxPduCanId`、`DLC → CanIfTx/RxPduDlc`
+- 在 `ComSignal` 下映射 `StartBit → ComBitPosition`、`Length → ComBitSize`、`ByteOrder → ComSignalEndianness`
 
-```
-┌─────────────────────────────────────────────────────────┐
-│ DBC字段                    AUTOSAR参数                  │
-├─────────────────────────────────────────────────────────┤
-│ MessageId            →     CanObjectId                  │
-│ MessageName          →     容器实例名称 (SHORT-NAME)    │
-│ DLC                  →     CanHwObjectCount             │
-│ SignalName           →     ComSignalName                │
-│ StartBit             →     ComBitPosition               │
-│ Length               →     ComBitSize                   │
-│ ByteOrder            →     ComSignalEndianness          │
-│ Factor               →     ComSignalInitValue (计算)    │
-└─────────────────────────────────────────────────────────┘
-```
+> [!NOTE]
+> 在 AUTOSAR 中，`CanHardwareObject` 的 `CanObjectId` 是底层硬件邮箱句柄号、`CanHwObjectCount` 是邮箱数量，并非 CAN 报文 ID 或 DLC；物理值缩放参数 (`Factor/Offset`) 属于上层 SWC/RTE 数据类型 (`CompuMethod`)，不由 `ComSignalInitValue` 承担。请勿把 DBC 报文 ID 或 DLC 直接映射到 `CanObjectId` / `CanHwObjectCount`。
 
 ### 3.6 步骤5: 执行导入
 
@@ -243,107 +254,111 @@ Wizards → Import Configuration...
 
 ---
 
-## 4. 字段映射说明
+## 4. AUTOSAR 通信栈正确字段映射（Tab 5 DBC 同步派生）
 
-### 4.1 Can模块映射
+### 4.1 方向判定规则（按本机 ECU 节点）
 
-| DBC字段 | AUTOSAR参数 | 说明 |
-|---------|-------------|------|
-| MessageId | `CanObjectId` | CAN对象ID |
-| MessageName | `CanHardwareObject/SHORT-NAME` | 容器名称 |
-| DLC | `CanHwObjectCount` | 硬件对象数量 |
-| - | `CanObjectType` | 默认设为RECEIVE/TRANSMIT |
-| Transmitter | (用于判断方向) | 本ECU发送则为TX |
+- DBC 报文的 `Transmitter == 本机 ECU 节点` → 判定为 **TX (发送)**；
+- 本机 ECU 节点出现在任意信号的 `Receivers` 中 → 判定为 **RX (接收)**；
+- 与本机无关的报文 → 自动跳过，不写入工程。
 
-### 4.2 CanIf模块映射
+### 4.2 EcuC 与 CanIf 模块映射
 
-| DBC字段 | AUTOSAR参数 | 说明 |
-|---------|-------------|------|
-| MessageId | `CanIfRxPduCanId` / `CanIfTxPduCanId` | PDU的CAN ID |
-| MessageName | `CanIfRxPduCfg/SHORT-NAME` | PDU配置名称 |
-| DLC | `CanIfRxPduDlc` / `CanIfTxPduDlc` | PDU数据长度 |
+| DBC 字段 | AUTOSAR 参数 | 说明 |
+|---|---|---|
+| `DLC` | `EcuC/EcucPduCollection/Pdu/PduLength` | 同时维护下层与上层两个 `EcuC Pdu` 信封的字节长度 |
+| `MessageId`（去扩展标志 bit31） | `CanIfTxPduCanId` / `CanIfRxPduCanId` | 报文 CAN ID（11 位或 29 位） |
+| 帧格式与长度 | `CanIfTxPduCanIdType` / `CanIfRxPduCanIdType` | `STANDARD_CAN`、`EXTENDED_CAN`、`STANDARD_FD_CAN`、`EXTENDED_FD_CAN` |
+| `DLC` | `CanIfTxPduDlc` / `CanIfRxPduDlc` | 与关联下层 `EcuC PduLength` 同步 |
+| `MessageName` | `CanIfTx/RxPduCfg/SHORT-NAME` | 建议以报文名 + `_Tx` / `_Rx` 区分 |
 
-### 4.3 Com模块映射
+> 说明：`Can` 模块的底层邮箱 (`CanHardwareObject`)、滤波器及波特率属于硬件芯片驱动配置，不由 DBC 派生修改；请在基础编辑器 `Can` 模块配置或使用属性面板 **`🔢`** 波特率计算器完成。
 
-| DBC字段 | AUTOSAR参数 | 说明 |
-|---------|-------------|------|
-| MessageName | `ComIPdu/SHORT-NAME` | I-PDU名称 |
-| SignalName | `ComSignal/SHORT-NAME` | 信号名称 |
-| StartBit | `ComBitPosition` | 信号起始位 |
-| Length | `ComBitSize` | 信号位长度 |
-| ByteOrder | `ComSignalEndianness` | BIG_ENDIAN / LITTLE_ENDIAN |
-| ValueType | `ComSignalType` | UINT8/SINT8/UINT16/... |
-| Factor | `ComSignalInitValue` | 初始值计算参考 |
-| Min/Max | (验证用) | 参数范围检查 |
+### 4.3 PduR 与 Com 模块映射
 
-### 4.4 字节序映射
+| DBC 字段 | AUTOSAR 参数 | 说明 |
+|---|---|---|
+| 通信链条 | `PduRRoutingPath` (`PduRSrcPdu` + `PduRDestPdu`) | TX：`Com (上层Pdu) → CanIf (下层Pdu)`；RX：`CanIf (下层Pdu) → Com (上层Pdu)` |
+| `MessageName` | `ComIPdu/SHORT-NAME` | 并关联 `ComPduIdRef → 上层 EcuC Pdu`、`ComIPduDirection` |
+| `GenMsgCycleTime` | `ComTxIPdu/ComTxModeTrue/ComTxMode` | 设置 `ComTxModeMode`（`PERIODIC`/`DIRECT` 等）及 `ComTxModeTimePeriod`（单位换算为秒 `ms / 1000`） |
+| `SignalName` | `ComSignal/SHORT-NAME` | 与 `ComIPdu` 同级放在 `ComConfig` 下，经 `ComIPdu.ComIPduSignalRef` 挂载 |
+| `StartBit` / `Length` | `ComBitPosition` / `ComBitSize` | 信号在帧内的起始位与位长 |
+| `ByteOrder` (`@0`/`@1`) | `ComSignalEndianness` | `@0` → `BIG_ENDIAN` (Motorola)；`@1` → `LITTLE_ENDIAN` (Intel) |
+| `Length` + `ValueType` (`+`/`-`) | `ComSignalType` | `UINT8`/`SINT8`/`UINT16`/`SINT16`/`UINT32`/`SINT32` 等 |
+| `GenSigStartValue` | `ComSignalInitValue` | 原始总线初始值（整型/布尔原始值） |
+
+### 4.4 字节序与数据类型速查
 
 | DBC | AUTOSAR |
-|-----|---------|
+|---|---|
 | `@0` (Motorola) | `BIG_ENDIAN` |
 | `@1` (Intel) | `LITTLE_ENDIAN` |
 
-### 4.5 数据类型映射
-
 | DBC Length | DBC ValueType | AUTOSAR ComSignalType |
 |------------|---------------|----------------------|
-| 1-8 | unsigned (+) | UINT8 |
-| 1-8 | signed (-) | SINT8 |
-| 9-16 | unsigned (+) | UINT16 |
-| 9-16 | signed (-) | SINT16 |
-| 17-32 | unsigned (+) | UINT32 |
-| 17-32 | signed (-) | SINT32 |
+| 1–8 | unsigned (`+`) | `UINT8`（1 位可配 `BOOLEAN`） |
+| 1–8 | signed (`-`) | `SINT8` |
+| 9–16 | unsigned (`+`) | `UINT16` |
+| 9–16 | signed (`-`) | `SINT16` |
+| 17–32 | unsigned (`+`) | `UINT32` |
+| 17–32 | signed (`-`) | `SINT32` |
 
 ---
 
-## 5. 导入结果与AUTOSAR配置
+## 5. 派生后的 AUTOSAR 配置结构与跨模块引用原理
 
-### 5.1 生成的配置结构
+### 5.1 派生后生成/关联的配置结构
 
-导入一条DBC消息后，生成的AUTOSAR配置结构:
-
-```
-Can
-└── CanConfigSet
-    └── CanHardwareObject [EngineStatus]
-        ├── CanObjectId = 256
-        ├── CanObjectType = RECEIVE
-        ├── CanHwObjectCount = 1
-        └── CanControllerRef → /Can/CanConfigSet/CanController[0]
+```text
+EcuC
+└── EcucPduCollection
+    ├── EngineStatus_Rx_CanIf (Pdu, PduLength = 8)   <-- 下层信封
+    └── EngineStatus_Rx       (Pdu, PduLength = 8)   <-- 上层信封
 
 CanIf
 └── CanIfInitCfg
-    └── CanIfRxPduCfg [EngineStatus_Rx]
-        ├── CanIfRxPduCanId = 256
+    └── EngineStatus_Rx (CanIfRxPduCfg)
+        ├── CanIfRxPduCanId = 0x100
+        ├── CanIfRxPduCanIdType = STANDARD_CAN
         ├── CanIfRxPduDlc = 8
-        └── CanIfRxPduHrhIdRef → /Can/.../CanHardwareObject[EngineStatus]
+        ├── CanIfRxPduId = 0                         <-- RX 独立 HandleId 命名空间
+        ├── CanIfRxPduHrhIdRef → /Can/.../CanHardwareObject
+        └── CanIfRxPduRef → /EcuC/EcucPduCollection/EngineStatus_Rx_CanIf
+
+PduR
+└── PduRRoutingTables/PduRRoutingTable
+    └── EngineStatus_Rx (PduRRoutingPath)
+        ├── PduRSrcPdu  (CanIf) → PduRSrcPduRef  → EngineStatus_Rx_CanIf
+        └── PduRDestPdu (Com)   → PduRDestPduRef → EngineStatus_Rx
 
 Com
 └── ComConfig
-    └── ComIPdu [EngineStatus_IPdu]
+    ├── EngineRPM (ComSignal, 与 ComIPdu 同级)
+    │   ├── ComBitPosition = 0
+    │   ├── ComBitSize = 16
+    │   ├── ComSignalEndianness = LITTLE_ENDIAN
+    │   └── ComSignalType = UINT16
+    └── EngineStatus_Rx (ComIPdu)
         ├── ComIPduDirection = RECEIVE
-        ├── ComIPduSignalProcessing = DEFERRED
-        └── ComSignal [EngineRPM]
-            ├── ComBitPosition = 0
-            ├── ComBitSize = 16
-            ├── ComSignalEndianness = LITTLE_ENDIAN
-            └── ComSignalType = UINT16
+        ├── ComPduIdRef → /EcuC/EcucPduCollection/EngineStatus_Rx
+        └── ComIPduSignalRef → /Com/ComConfig/EngineRPM
 ```
 
-### 5.2 引用关系
+### 5.2 核心桥梁说明（为什么各层通过 `EcuC` 串联）
 
-导入会自动建立模块间的引用关系:
+AUTOSAR 标准中，**`CanIf`、`PduR` 与 `Com` 之间不直接互相引用对方容器**，而是共同指向全局 `EcuC/EcucPduCollection/Pdu`：
 
+```text
+ComIPdu.ComPduIdRef       ──┐
+                            ├──▶ 上层 EcuC Pdu (EngineStatus_Rx)
+PduRDestPdu.PduRDestPduRef┘
+
+CanIfRxPduCfg.CanIfRxPduRef ─┐
+                             ├──▶ 下层 EcuC Pdu (EngineStatus_Rx_CanIf)
+PduRSrcPdu.PduRSrcPduRef   ──┘
 ```
-PduR.PduRRoutingPath.PduRSrcPdu
-    └── PduRSrcPduRef → Com.ComConfig.ComIPdu[EngineStatus_IPdu]
 
-CanIf.CanIfRxPduCfg
-    └── CanIfRxPduRef → PduR.PduRRoutingPath.PduRDestPdu
-
-Com.ComIPdu
-    └── ComIPduHandleId (自动分配唯一ID)
-```
+正因如此，修改报文长度时必须让 `CanIf DLC` 与上下层 `EcuC PduLength` 保持一致——在 **通信配置工作台 → 页签 2** 中修改 DLC 会自动同步这三处长度。
 
 ---
 
@@ -391,11 +406,12 @@ Com.ComIPdu
 
 ### 6.5 Multiplexed信号
 
-**问题**: DBC包含多路复用信号 (Multiplexed Signals)
+**问题**: DBC包含多路复用信号 (Multiplexed Signals，如 `M` / `m0` / `m12M`)
 
-**当前限制**: 暂不支持自动导入多路复用信号
-
-**解决方案**: 手动配置或导入后手动调整
+**当前支持与注意事项**:
+- **`DbcParser` 与通用导入向导**：已支持解析标准 DBC 复用标记（如 `M`、`m0`、`m1`、`m12M`），并在 `Multiplexer` 列中输出该标记以便向导筛选或映射。
+- **Tab 5 `DBC 同步派生`**：会连同复用信号一起展开并生成/更新 `ComSignal`，同时在预览警告中提醒该报文包含复用信号；由于多个分支 (`m0`、`m1`...) 共享相同比特位置，Tab 3 位图会如实标出位域重叠告警。
+- **运行时多路复用建议**：若需要在运行时按 Selector 动态解析/组帧，请结合 `IpduM` 模块或在 `Com` 中手工只保留所需分支信号。
 
 ---
 
@@ -408,52 +424,37 @@ Com.ComIPdu
 3. **准备映射表**: 预先规划字段映射关系
 4. **备份项目**: 导入前保存当前配置
 
-### 7.2 分模块导入
+### 7.2 分模块导入 vs 一键联动派生
+- **日常 CAN 通信开发（推荐）**：在 **通信配置工作台 → 页签 5 `DBC 同步派生`** 中一次同步 `EcuC`、`CanIf`、`PduR`、`Com`，无需逐模块手工关联引用。
+- **仅单模块表格导入**：若使用通用导入向导单独导入某张配置表，建议依次检查以下层次：
 
-推荐按以下顺序分模块导入:
-
+```text
+1. Can 模块     (底层硬件对象与波特率)
+      ↓
+2. EcuC / CanIf (Pdu 信封与接口层 CAN ID / DLC)
+      ↓
+3. PduR 模块    (上下层路由路径)
+      ↓
+4. Com 模块     (ComIPdu 与 ComSignal)
 ```
-1. Can模块      (底层硬件对象)
-      ↓
-2. CanIf模块    (接口层PDU)
-      ↓
-3. PduR模块     (路由路径)
-      ↓
-4. Com模块      (通信层信号)
-```
-
-### 7.3 增量导入
-
-对于大型项目，建议:
-
-1. **按功能域分批导入**
-   - 动力域消息
-   - 底盘域消息
-   - 车身域消息
-
-2. **先导入关键消息**
-   - 诊断相关 (UDS)
-   - 网络管理 (NM)
-   - 核心功能信号
 
 ### 7.4 导入后验证
 
-```
-1. 运行完整性检查
-   工具 → 验证 → 运行所有检查
+```text
+1. 运行配置完整性检查
+   菜单 Edit → Validate Configuration (Ctrl+Shift+V / Cmd+Shift+V)
+   并在 通信配置工作台 顶部确认 10 项健康检查通过
 
 2. 检查引用完整性
-   - 所有Ref参数是否有效
-   - 是否有悬空引用
+   - 所有 EcuC Pdu Ref 是否有效
+   - PduR 路由矩阵中是否有 ⚠️ 断链
 
-3. 检查ID唯一性
-   - CanObjectId
-   - ComIPduHandleId
-   - ComSignalHandleId
+3. 检查 ID 唯一性
+   - CanIfTxPduCanId / CanIfRxPduCanId（同通道同方向同帧格式不重复）
+   - 各方向 HandleId（如有冲突可在工作台页签 2 点击「一键重排 HandleId」）
 
 4. 验证信号布局
-   - 起始位计算正确
-   - 无位置重叠
+   - 在页签 3 8×N 位域图确认无红底重叠、无橙底超出 DLC
 ```
 
 ### 7.5 版本控制

@@ -19,6 +19,7 @@ class CommChannelRow:
     hardware_channel: str = ""
     baudrate_kbps: Optional[float] = None
     fd_baudrate_kbps: Optional[float] = None
+    baudrate_estimated: bool = False
     rx_processing: str = ""
     tx_processing: str = ""
     trcv_channel_name: str = ""
@@ -33,7 +34,7 @@ class CommMessageRow:
     """End-to-end CAN/TP message chain spanning Com, PduR, CanIf, CanTp, and EcuC."""
 
     direction: str  # "TX" | "RX"
-    category: str  # "COM" | "DIAG_TP" | "ORPHAN"
+    category: str  # "COM" | "DIAG_TP" | "GATEWAY" | "ORPHAN"
     name: str
     can_id: Optional[int] = None
     can_id_type: str = "STANDARD_CAN"
@@ -57,6 +58,8 @@ class CommMessageRow:
     cantp_nsdu_name: str = ""
     has_length_mismatch: bool = False
     has_broken_chain: bool = False
+    has_can_id_duplicate: bool = False
+    has_handle_id_duplicate: bool = False
     primary_container_path: str = ""
 
     @property
@@ -104,6 +107,12 @@ class PduRRoutingRow:
     can_id_hex: str = "-"
     has_broken_ref: bool = False
     container_path: str = ""
+    dest_container_name: str = ""
+    dest_container_path: str = ""
+    dest_index: int = 1
+    dest_count: int = 1
+    has_broken_src: bool = False
+    has_broken_dest: bool = False
 
 
 @dataclass

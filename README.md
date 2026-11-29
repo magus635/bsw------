@@ -25,7 +25,8 @@ python davinci_main.py
 
 - 项目工作流：新建/打开 `.dpa` 项目，导入 EB Tresos 工程，保存项目状态。
 - 定义和值解析：支持 AUTOSAR ARXML、EB XDM/EPC 相关解析和配置值往返。
-- 图形编辑：定义层和实例层树视图、参数面板、Undo/Redo、多选删除、搜索和问题列表。
+- 图形编辑：定义层和实例层树视图、参数面板（含 CAN 波特率 `🔢` 定时计算器）、Undo/Redo、多选删除、搜索和问题列表。
+- 通信工作台：5 页签整合总线通道、`Com ↔ EcuC ↔ PduR ↔ CanIf` 端到端报文链路、8×N Motorola/Intel 信号位图、PduR 路由矩阵及 DBC 多模块一键派生。
 - 验证分析：参数规则、引用规则、跨模块依赖、影响分析和依赖图。
 - 代码生成：EB Tresos 风格模板引擎，支持 `[!IF]`、`[!LOOP]`、`[!SELECT]`、宏、XPath、`node:*`、`ecu:*` 等函数。
 - 硬件资源：芯片资源、`.properties` 解析、THA 系列示例数据和映射规则。
@@ -232,9 +233,11 @@ python davinci_main.py
 - `HOW_TO_RUN.md`：运行、测试、虚拟环境和调试命令。
 - `DEBUG_GUIDE.md`：常见排障和开发调试。
 - `PROJECT_SUMMARY.md`：当前代码架构概览。
+- `docs/COMMUNICATION_WORKBENCH_GUIDE.md`：通信配置工作台与 CAN 波特率计算器使用指南（含 AUTOSAR 通信栈原理）。
+- `docs/RTE_SCHM_WORKBENCH_GUIDE.md`：RTE / SchM 图形化配置与生成工作台使用指南。
 - `doc/XPath语言参考.md`：模板 XPath 和函数参考。
 - `doc/EB_Tresos_XDM格式解析说明.md`：EB XDM/EPC 相关说明。
-- `doc/DBC文件导入使用说明.md`：DBC 导入说明。
+- `doc/DBC文件导入使用说明.md`：DBC 格式原理、Tab 5 多模块派生与通用导入向导说明。
 - `doc/Hardware_Mapping硬件映射使用说明.md`：硬件映射说明。
 
 过期的日期型审查报告、方案草案和一次性调试产物已从仓库移除。

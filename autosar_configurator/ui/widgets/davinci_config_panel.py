@@ -26,6 +26,13 @@ from PySide6.QtCore import QSettings
 
 _log = logging.getLogger(__name__)
 
+_CAN_BAUD_CALC_TOOLTIP = (
+    "自动计算 CAN 位时序参数（PRESDIV / PropSeg / Seg1 / Seg2 / SJW）\n"
+    "• 沿父链查找 CanController/CanCpuClockRef 指向的 Mcu 时钟频率（未配则回退 80 MHz）\n"
+    "• 对齐 M_CAN / THA6 寄存器公式：Bit Time = PropSeg + Seg1 + Seg2 + 3，\n"
+    "  Baudrate = Clock / ((PRESDIV + 1) × Bit Time)"
+)
+
 # 弃用判断只认描述里明确的弃用句式。先剔除“说的是别的参数”的句子，再匹配。
 _DEPRECATION_EXCLUSIONS = [
     # "This parameter replaces the deprecated parameter X" —— deprecated 指被取代的那个
@@ -75,6 +82,7 @@ class DaVinciConfigPanel(QWidget):
         self.current_instance: Optional[EcucContainerValue] = None
         self.current_def: Optional[EcucContainerDef] = None
         self.config_manager: Optional[ConfigurationManager] = None
+        self.project = None
         self.chip_constraint_service = None  # Will be set from main window
         self.ai_help_cache: dict = {}  # Cache AI help responses
         self.reference_variant: Optional[str] = None  # Reference variant for comparison (None = Base)
@@ -1099,7 +1107,7 @@ class DaVinciConfigPanel(QWidget):
 
                 calc_btn = QToolButton()
                 calc_btn.setText("🔢")
-                calc_btn.setToolTip("Calculate timing parameters")
+                calc_btn.setToolTip(_CAN_BAUD_CALC_TOOLTIP)
                 calc_btn.setFixedSize(24, 24)
                 is_fd = (param_name == 'CanControllerFdBaudRate')
                 calc_btn.clicked.connect(lambda checked, sp=spinbox, fd=is_fd: self._on_calc_baudrate_clicked(sp, fd))
@@ -1142,7 +1150,7 @@ class DaVinciConfigPanel(QWidget):
 
                 calc_btn = QToolButton()
                 calc_btn.setText("🔢")
-                calc_btn.setToolTip("Calculate timing parameters")
+                calc_btn.setToolTip(_CAN_BAUD_CALC_TOOLTIP)
                 calc_btn.setFixedSize(24, 24)
                 is_fd = (param_name == 'CanControllerFdBaudRate')
                 calc_btn.clicked.connect(lambda checked, sp=spinbox, fd=is_fd: self._on_calc_baudrate_clicked(sp, fd))
@@ -1811,10 +1819,10 @@ class DaVinciConfigPanel(QWidget):
             QMessageBox.warning(self, "模块缺失", "找不到波特率计算模块 can_baudrate_calculator.py")
             return
         
-        baudrate_kbps = spinbox.value()
-        if baudrate_kbps <= 0:
+        if (spinbox.specialValueText() and spinbox.value() == spinbox.minimum()) or spinbox.value() <= 0:
             QMessageBox.warning(self, "无效值", "请先输入有效的波特率 (> 0)")
             return
+        baudrate_kbps = spinbox.value()
         
         # Get clock frequency from CanCpuClockRef reference
         clock_hz = self._get_can_clock_frequency()
@@ -1827,7 +1835,7 @@ class DaVinciConfigPanel(QWidget):
             )
         
         # Calculate timing parameters
-        result = calculate_can_timing(clock_hz, int(baudrate_kbps * 1000), is_fd=is_fd)
+        result = calculate_can_timing(clock_hz, int(round(baudrate_kbps * 1000)), is_fd=is_fd)
         
         if not result:
             QMessageBox.warning(
@@ -1877,31 +1885,35 @@ class DaVinciConfigPanel(QWidget):
         )
     
     def _get_can_clock_frequency(self) -> Optional[int]:
-        """Get CAN clock frequency from CanCpuClockRef reference
-        
+        """Get CAN clock frequency from CanCpuClockRef reference.
+
+        Walks up the container parent chain so both CanControllerBaudrateConfig
+        and nested CanControllerFdBaudrateConfig locate CanCpuClockRef on CanController.
+
         Returns:
             Clock frequency in Hz, or None if not found
         """
         if not self.current_instance:
             return None
-        
-        # Try to find parent CanController container to get CanCpuClockRef
-        # The current instance should be CanControllerBaudrateConfig,
-        # and its parent should be CanController which has CanCpuClockRef
+
         try:
-            parent = self.current_instance.parent
-            if parent and hasattr(parent, 'reference_values'):
-                if 'CanCpuClockRef' in parent.reference_values:
-                    ref_value = parent.reference_values['CanCpuClockRef']
-                    if ref_value.is_resolved and ref_value.target:
-                        # Get McuClockReferencePointFrequency from target
-                        target = ref_value.target
-                        if 'McuClockReferencePointFrequency' in target.parameter_values:
-                            freq_val = target.parameter_values['McuClockReferencePointFrequency'].value
+            cur = getattr(self.current_instance, 'parent', None)
+            while cur is not None:
+                refs = getattr(cur, 'reference_values', None) or {}
+                if 'CanCpuClockRef' in refs:
+                    ref_value = refs['CanCpuClockRef']
+                    target = ref_value.target if getattr(ref_value, 'is_resolved', False) else None
+                    if target is None and getattr(self, 'project', None) is not None and getattr(ref_value, 'value_ref', None):
+                        target = self.project.get_instance_by_path(ref_value.value_ref)
+                    if target is not None and 'McuClockReferencePointFrequency' in getattr(target, 'parameter_values', {}):
+                        freq_val = target.parameter_values['McuClockReferencePointFrequency'].value
+                        if freq_val is not None:
                             return int(float(freq_val))
+                    return None
+                cur = getattr(cur, 'parent', None)
         except Exception as e:
-            print(f"Error getting CAN clock frequency: {e}")
-        
+            _log.warning("Error getting CAN clock frequency: %s", e)
+
         return None
     
     def _update_parameter_in_table(self, param_name: str, value: int) -> bool:

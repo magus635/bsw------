@@ -97,6 +97,7 @@ class DbcSignal:
     init_value: Optional[float] = None
     send_type: str = ""
     comment: str = ""
+    multiplexer: str = ""
 
     def __post_init__(self):
         if self.receivers is None:
@@ -122,7 +123,7 @@ class DbcParser:
         r'BO_\s+(\d+)\s+(\w+)\s*:\s*(\d+)\s*(\w*)'
     )
     SIGNAL_PATTERN = re.compile(
-        r'SG_\s+(\w+)\s*:\s*(\d+)\|(\d+)@(\d)([+-])\s*'
+        r'SG_\s+(\w+)\s*(?:(M|m\d+M?)\s*)?:\s*(\d+)\|(\d+)@(\d)([+-])\s*'
         r'\(\s*([^,]+)\s*,\s*([^)]+)\s*\)\s*'
         r'\[\s*([^|]+)\s*\|\s*([^\]]+)\s*\]\s*'
         r'"([^"]*)"\s*(.*)$'
@@ -206,21 +207,22 @@ class DbcParser:
             if current_message is not None and current_raw_id is not None and line.startswith('SG_'):
                 sig_match = self.SIGNAL_PATTERN.match(line)
                 if sig_match:
-                    byte_order = 'big_endian' if sig_match.group(4) == '0' else 'little_endian'
-                    value_type = 'signed' if sig_match.group(5) == '-' else 'unsigned'
-                    receivers = [r.strip() for r in sig_match.group(11).split(',') if r.strip()]
+                    byte_order = 'big_endian' if sig_match.group(5) == '0' else 'little_endian'
+                    value_type = 'signed' if sig_match.group(6) == '-' else 'unsigned'
+                    receivers = [r.strip() for r in sig_match.group(12).split(',') if r.strip()]
                     signal = DbcSignal(
                         name=sig_match.group(1),
-                        start_bit=int(sig_match.group(2)),
-                        length=int(sig_match.group(3)),
+                        start_bit=int(sig_match.group(3)),
+                        length=int(sig_match.group(4)),
                         byte_order=byte_order,
                         value_type=value_type,
-                        factor=float(sig_match.group(6)),
-                        offset=float(sig_match.group(7)),
-                        min_value=float(sig_match.group(8)),
-                        max_value=float(sig_match.group(9)),
-                        unit=sig_match.group(10),
+                        factor=float(sig_match.group(7)),
+                        offset=float(sig_match.group(8)),
+                        min_value=float(sig_match.group(9)),
+                        max_value=float(sig_match.group(10)),
+                        unit=sig_match.group(11),
                         receivers=receivers,
+                        multiplexer=(sig_match.group(2) or ""),
                     )
                     current_message.signals.append(signal)
                     sig_by_key[(current_raw_id, signal.name)] = signal
@@ -404,7 +406,8 @@ class DbcImporter(BaseImporter):
             "MinValue",
             "MaxValue",
             "Unit",
-            "Receivers"
+            "Receivers",
+            "Multiplexer",
         ]
 
     def preview(self, path: Path, limit: int = 10) -> List[Dict[str, Any]]:
@@ -448,7 +451,8 @@ class DbcImporter(BaseImporter):
                     "MinValue": sig.min_value,
                     "MaxValue": sig.max_value,
                     "Unit": sig.unit,
-                    "Receivers": ", ".join(sig.receivers)
+                    "Receivers": ", ".join(sig.receivers),
+                    "Multiplexer": sig.multiplexer,
                 })
 
                 if len(records) >= limit:
@@ -460,19 +464,19 @@ class DbcImporter(BaseImporter):
         """Import data from DBC with column mapping
 
         For DBC files, the column_mapping maps DBC fields to AUTOSAR parameters.
+        When signal-level columns are mapped, emits one record per signal; otherwise
+        emits one record per message (preserving legacy ``_signals`` metadata).
         """
         result = ImportResult(success=False)
 
         try:
             messages = self._parser.parse(path)
+            uses_signal_cols = bool(set(column_mapping.keys()) & set(self.get_signal_columns()))
 
             for msg in messages:
                 try:
-                    mapped_record = {}
-
-                    # Map message-level fields
                     id_hex = f"0x{msg.id:08X}" if msg.is_extended else f"0x{msg.id:03X}"
-                    field_values = {
+                    msg_fields = {
                         "MessageId": msg.id,
                         "MessageIdHex": id_hex,
                         "MessageName": msg.name,
@@ -481,26 +485,52 @@ class DbcImporter(BaseImporter):
                         "IdType": "EXTENDED" if msg.is_extended else "STANDARD",
                     }
 
-                    for src_field, target_param in column_mapping.items():
-                        if src_field in field_values:
-                            mapped_record[target_param] = field_values[src_field]
+                    if uses_signal_cols:
+                        for sig in msg.signals:
+                            sig_fields = {
+                                **msg_fields,
+                                "SignalName": sig.name,
+                                "StartBit": sig.start_bit,
+                                "Length": sig.length,
+                                "ByteOrder": sig.byte_order,
+                                "ValueType": sig.value_type,
+                                "Factor": sig.factor,
+                                "Offset": sig.offset,
+                                "MinValue": sig.min_value,
+                                "MaxValue": sig.max_value,
+                                "Unit": sig.unit,
+                                "Receivers": ", ".join(sig.receivers),
+                                "Multiplexer": sig.multiplexer,
+                            }
+                            mapped_record = {}
+                            for src_field, target_param in column_mapping.items():
+                                if src_field in sig_fields:
+                                    mapped_record[target_param] = sig_fields[src_field]
+                            if mapped_record:
+                                result.imported_data.append(mapped_record)
+                                result.records_imported += 1
+                    else:
+                        mapped_record = {}
+                        for src_field, target_param in column_mapping.items():
+                            if src_field in msg_fields:
+                                mapped_record[target_param] = msg_fields[src_field]
 
-                    # Include signals as nested data
-                    mapped_record['_signals'] = []
-                    for sig in msg.signals:
-                        mapped_record['_signals'].append({
-                            'name': sig.name,
-                            'start_bit': sig.start_bit,
-                            'length': sig.length,
-                            'byte_order': sig.byte_order,
-                            'value_type': sig.value_type,
-                            'factor': sig.factor,
-                            'offset': sig.offset,
-                        })
+                        # Include signals as nested data for message-level callers
+                        mapped_record['_signals'] = []
+                        for sig in msg.signals:
+                            mapped_record['_signals'].append({
+                                'name': sig.name,
+                                'start_bit': sig.start_bit,
+                                'length': sig.length,
+                                'byte_order': sig.byte_order,
+                                'value_type': sig.value_type,
+                                'factor': sig.factor,
+                                'offset': sig.offset,
+                            })
 
-                    if mapped_record:
-                        result.imported_data.append(mapped_record)
-                        result.records_imported += 1
+                        if mapped_record:
+                            result.imported_data.append(mapped_record)
+                            result.records_imported += 1
 
                 except Exception as e:
                     result.errors.append(f"Message {msg.name}: {e}")

@@ -1,9 +1,9 @@
 """Pure-Python domain service aggregating and editing the AUTOSAR communication stack."""
 
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from ..config_manager import PreLockedError
-from ..model.configuration_model import EcucContainerValue, EcucReferenceValue
+from ..model.configuration_model import EcucContainerValue, EcucModuleConfiguration, EcucReferenceValue
 from ..model.ecuc_paths import strip_ecuc_prefixes
 from ...generator.rte.workbench_service import snapshot_rte_config, restore_rte_config
 from .bit_layout import analyze_pdu_bit_layout
@@ -413,9 +413,51 @@ class CommunicationWorkbenchService:
         used_comm: Set[str] = set()
         used_can_ctrls: Set[str] = set()
 
-        def _extract_baud(can_ctrl: Optional[EcucContainerValue]) -> Tuple[Optional[float], Optional[float]]:
+        def _resolve_ctrl_clock_hz(can_ctrl: Optional[EcucContainerValue]) -> Optional[int]:
             if can_ctrl is None:
-                return None, None
+                return None
+            refs = getattr(can_ctrl, "reference_values", None) or {}
+            ref_v = refs.get("CanCpuClockRef")
+            if ref_v is None:
+                return None
+            target = ref_v.target if getattr(ref_v, "is_resolved", False) else None
+            if target is None and ref_v.value_ref:
+                get_inst = getattr(self.project, "get_instance_by_path", None)
+                if callable(get_inst):
+                    target = get_inst(ref_v.value_ref)
+            if target is None:
+                return None
+            freq = _param_float(target, "McuClockReferencePointFrequency")
+            return int(freq) if freq is not None and freq > 0 else None
+
+        def _compute_baud_from_timing(
+            can_ctrl: Optional[EcucContainerValue],
+            baud_cfg: Optional[EcucContainerValue],
+            *,
+            is_fd: bool,
+        ) -> Optional[float]:
+            if can_ctrl is None or baud_cfg is None:
+                return None
+            clock_hz = _resolve_ctrl_clock_hz(can_ctrl)
+            if clock_hz is None or clock_hz <= 0:
+                return None
+            presdiv = _param_int(
+                baud_cfg,
+                "CanControllerFdBaudRatePRESDIV" if is_fd else "CanControllerPRESDIV",
+            )
+            prop = _param_int(baud_cfg, "CanControllerPropSeg")
+            seg1 = _param_int(baud_cfg, "CanControllerSeg1")
+            seg2 = _param_int(baud_cfg, "CanControllerSeg2")
+            if presdiv is None or prop is None or seg1 is None or seg2 is None:
+                return None
+            tq = prop + seg1 + seg2 + 3
+            if presdiv < 0 or tq <= 0:
+                return None
+            return round(clock_hz / ((presdiv + 1) * tq) / 1000.0, 2)
+
+        def _extract_baud(can_ctrl: Optional[EcucContainerValue]) -> Tuple[Optional[float], Optional[float], bool]:
+            if can_ctrl is None:
+                return None, None, False
             default_baud_leaf = _ref_leaf(can_ctrl, "CanControllerDefaultBaudrate")
             baud_cfg: Optional[EcucContainerValue] = None
             for sub in getattr(can_ctrl, "sub_containers", []) or []:
@@ -426,14 +468,24 @@ class CommunicationWorkbenchService:
                     if baud_cfg is None:
                         baud_cfg = sub
             if baud_cfg is None:
-                return None, None
+                return None, None, False
             arb = _param_float(baud_cfg, "CanControllerBaudRate")
+            arb_estimated = False
+            if arb is None or arb <= 0:
+                est = _compute_baud_from_timing(can_ctrl, baud_cfg, is_fd=False)
+                if est is not None and est > 0:
+                    arb = est
+                    arb_estimated = True
             fd = None
             for sub in getattr(baud_cfg, "sub_containers", []) or []:
                 if _ar_leaf(getattr(sub, "definition_ref", None)) == "CanControllerFdBaudrateConfig":
                     fd = _param_float(sub, "CanControllerFdBaudRate")
+                    if fd is None or fd <= 0:
+                        est_fd = _compute_baud_from_timing(can_ctrl, sub, is_fd=True)
+                        if est_fd is not None and est_fd > 0:
+                            fd = est_fd
                     break
-            return arb, fd
+            return arb, fd, arb_estimated
 
         for ctrl_name, canif_ctrl in sorted(canif_ctrls.items()):
             cansm_net = cansm_by_canif_ctrl.get(ctrl_name)
@@ -459,7 +511,7 @@ class CommunicationWorkbenchService:
                         nm_variant = _param_str(sub, "ComMNmVariant", "-")
                         break
 
-            arb_baud, fd_baud = _extract_baud(can_ctrl)
+            arb_baud, fd_baud, baud_estimated = _extract_baud(can_ctrl)
 
             broken = False
             can_ref_v = canif_ctrl.reference_values.get("CanIfCtrlCanCtrlRef")
@@ -489,6 +541,7 @@ class CommunicationWorkbenchService:
                     hardware_channel=_param_str(can_ctrl, "CanHardwareChannel", ""),
                     baudrate_kbps=arb_baud,
                     fd_baudrate_kbps=fd_baud,
+                    baudrate_estimated=baud_estimated,
                     rx_processing=_param_str(can_ctrl, "CanRxProcessing", ""),
                     tx_processing=_param_str(can_ctrl, "CanTxProcessing", ""),
                     trcv_channel_name=cantrcv_ch.short_name if cantrcv_ch else cantrcv_leaf,
@@ -523,7 +576,7 @@ class CommunicationWorkbenchService:
         for ctrl_name, can_ctrl in sorted(can_ctrls.items()):
             if ctrl_name in used_can_ctrls:
                 continue
-            arb_baud, fd_baud = _extract_baud(can_ctrl)
+            arb_baud, fd_baud, baud_estimated = _extract_baud(can_ctrl)
             rows.append(
                 CommChannelRow(
                     channel_name=ctrl_name,
@@ -533,6 +586,7 @@ class CommunicationWorkbenchService:
                     hardware_channel=_param_str(can_ctrl, "CanHardwareChannel", ""),
                     baudrate_kbps=arb_baud,
                     fd_baudrate_kbps=fd_baud,
+                    baudrate_estimated=baud_estimated,
                     rx_processing=_param_str(can_ctrl, "CanRxProcessing", ""),
                     tx_processing=_param_str(can_ctrl, "CanTxProcessing", ""),
                     primary_container_path=_container_path("Can", can_ctrl),
@@ -590,13 +644,13 @@ class CommunicationWorkbenchService:
             if pdu_leaf:
                 com_by_pdu[pdu_leaf] = ipdu
 
-        pdur_by_src: Dict[str, PduRRoutingRow] = {}
-        pdur_by_dest: Dict[str, PduRRoutingRow] = {}
+        pdur_by_src: Dict[str, List[PduRRoutingRow]] = {}
+        pdur_by_dest: Dict[str, List[PduRRoutingRow]] = {}
         for rr in routing_rows:
-            if rr.src_pdu_name and rr.src_pdu_name not in pdur_by_src:
-                pdur_by_src[rr.src_pdu_name] = rr
-            if rr.dest_pdu_name and rr.dest_pdu_name not in pdur_by_dest:
-                pdur_by_dest[rr.dest_pdu_name] = rr
+            if rr.src_pdu_name:
+                pdur_by_src.setdefault(rr.src_pdu_name, []).append(rr)
+            if rr.dest_pdu_name:
+                pdur_by_dest.setdefault(rr.dest_pdu_name, []).append(rr)
 
         # Map CanTp NSDU by NPDU leaf
         cantp_by_npdu: Dict[str, str] = {}
@@ -636,8 +690,10 @@ class CommunicationWorkbenchService:
                 lower_pdu_leaf = _ref_leaf(pdu_cfg, "CanIfTxPduRef")
                 ul = _param_str(pdu_cfg, "CanIfTxPduUserTxConfirmationUL", "")
                 ctrl_name = buf_ctrl.get(_ref_leaf(pdu_cfg, "CanIfTxPduBufferRef"), "")
-                routing = pdur_by_dest.get(lower_pdu_leaf)
+                routings = pdur_by_dest.get(lower_pdu_leaf, [])
+                routing = next((rr for rr in routings if rr.src_pdu_name in com_by_pdu), routings[0] if routings else None)
                 upper_pdu_leaf = routing.src_pdu_name if routing else lower_pdu_leaf
+                peer_mod = routing.src_module if routing else ""
             else:
                 can_id = _param_int(pdu_cfg, "CanIfRxPduCanId")
                 can_id_type = _param_str(pdu_cfg, "CanIfRxPduCanIdType", "STANDARD_CAN")
@@ -646,8 +702,14 @@ class CommunicationWorkbenchService:
                 lower_pdu_leaf = _ref_leaf(pdu_cfg, "CanIfRxPduRef")
                 ul = _param_str(pdu_cfg, "CanIfRxPduUserRxIndicationUL", "")
                 ctrl_name = hrh_ctrl.get(_ref_leaf(pdu_cfg, "CanIfRxPduHrhIdRef"), "")
-                routing = pdur_by_src.get(lower_pdu_leaf)
+                routings = pdur_by_src.get(lower_pdu_leaf, [])
+                routing = next((rr for rr in routings if rr.dest_pdu_name in com_by_pdu), routings[0] if routings else None)
                 upper_pdu_leaf = routing.dest_pdu_name if routing else lower_pdu_leaf
+                peer_mod = routing.dest_module if routing else ""
+                for rr in routings:
+                    c_ipdu = com_by_pdu.get(rr.dest_pdu_name)
+                    if c_ipdu is not None:
+                        visited_com.add(c_ipdu.short_name)
 
             cantp_nsdu = cantp_by_npdu.get(lower_pdu_leaf, "")
             is_tp = ("TP" in ul.upper()) or bool(cantp_nsdu)
@@ -666,8 +728,8 @@ class CommunicationWorkbenchService:
 
             sig_count = len(_get_all_refs(com_ipdu, "ComIPduSignalRef")) if com_ipdu is not None else 0
             channel = (
-                _ref_leaf(com_ipdu, "ComIPduChannelRef")
-                or ctrl_channel.get(ctrl_name, "")
+                ctrl_channel.get(ctrl_name, "")
+                or _ref_leaf(com_ipdu, "ComIPduChannelRef")
                 or ctrl_name
             )
 
@@ -679,14 +741,40 @@ class CommunicationWorkbenchService:
                     len_mismatch = True
             if lower_len is not None and upper_len is not None and lower_len != upper_len:
                 len_mismatch = True
+            if direction == "RX" and routings:
+                for rr in routings:
+                    d_len = _param_int(ecuc_pdus.get(rr.dest_pdu_name), "PduLength")
+                    if d_len is not None:
+                        if dlc is not None and dlc != d_len:
+                            len_mismatch = True
+                        if lower_len is not None and lower_len != d_len:
+                            len_mismatch = True
 
+            is_gateway = bool(
+                not is_tp
+                and com_ipdu is None
+                and routing is not None
+                and not routing.has_broken_ref
+                and peer_mod
+                and peer_mod.lower() != "com"
+            )
+            any_broken_routing = any(rr.has_broken_ref for rr in routings)
             broken_chain = bool(
-                (routing is not None and routing.has_broken_ref)
+                any_broken_routing
                 or (not lower_pdu_leaf or (self._cfg("EcuC") is not None and lower_pdu_leaf not in ecuc_pdus))
-                or (not is_tp and "PDUR" in ul.upper() and (routing is None or (self._cfg("Com") is not None and com_ipdu is None)))
+                or (
+                    not is_tp
+                    and not is_gateway
+                    and "PDUR" in ul.upper()
+                    and (routing is None or (self._cfg("Com") is not None and com_ipdu is None))
+                )
             )
 
-            category = "DIAG_TP" if is_tp else ("ORPHAN" if (com_ipdu is None and self._cfg("Com") is not None) else "COM")
+            category = (
+                "DIAG_TP"
+                if is_tp
+                else ("GATEWAY" if is_gateway else ("ORPHAN" if (com_ipdu is None and self._cfg("Com") is not None) else "COM"))
+            )
             return CommMessageRow(
                 direction=direction,
                 category=category,
@@ -729,7 +817,8 @@ class CommunicationWorkbenchService:
             pdu_leaf = _ref_leaf(ipdu, "ComPduIdRef")
             upper_len = _param_int(ecuc_pdus.get(pdu_leaf), "PduLength")
             tx_mode, cycle_ms = self._extract_com_tx_timing(ipdu) if direction == "TX" else ("", None)
-            routing = pdur_by_src.get(pdu_leaf) if direction == "TX" else pdur_by_dest.get(pdu_leaf)
+            cand_routes = pdur_by_src.get(pdu_leaf, []) if direction == "TX" else pdur_by_dest.get(pdu_leaf, [])
+            routing = cand_routes[0] if cand_routes else None
             rows.append(
                 CommMessageRow(
                     direction=direction,
@@ -751,8 +840,85 @@ class CommunicationWorkbenchService:
                 )
             )
 
+        self._annotate_message_conflicts(rows)
         rows.sort(key=lambda r: (0 if r.category != "ORPHAN" else 1, r.direction, r.can_id if r.can_id is not None else 0xFFFFFFFF, r.name))
         return rows
+
+    def _annotate_message_conflicts(self, rows: List[CommMessageRow]) -> None:
+        """Flag CAN ID and HandleId duplicates on message rows to match collect_diagnostics()."""
+        # CAN ID duplicates (same key as collect_diagnostics Rule 2)
+        seen_ids: Dict[Tuple[str, str, bool, int], List[CommMessageRow]] = {}
+        for r in rows:
+            if not r.canif_pdu_name or r.can_id is None:
+                continue
+            is_ext = "EXTENDED" in (r.can_id_type or "").upper()
+            seen_ids.setdefault((r.direction, r.channel_name or "", is_ext, r.can_id), []).append(r)
+        for dup_list in seen_ids.values():
+            if len(dup_list) > 1:
+                for r in dup_list:
+                    r.has_can_id_duplicate = True
+
+        # HandleId duplicates across CanIf / PduR / Com namespaces (same buckets as Rule 10)
+        def _dup_items(containers: Iterable[EcucContainerValue], pname: str) -> List[EcucContainerValue]:
+            by_id: Dict[int, List[EcucContainerValue]] = {}
+            for c in containers:
+                hid = _param_int(c, pname)
+                if hid is not None:
+                    by_id.setdefault(hid, []).append(c)
+            dups: List[EcucContainerValue] = []
+            for items in by_id.values():
+                if len(items) > 1:
+                    dups.extend(items)
+            return dups
+
+        dup_canif_tx: Set[str] = set()
+        dup_canif_rx: Set[str] = set()
+        if self._cfg("CanIf") is not None:
+            canif_cfg = self._cfg("CanIf")
+            dup_canif_tx = {
+                c.short_name
+                for c in _dup_items(_iter_containers_by_def(canif_cfg, "CanIfTxPduCfg"), "CanIfTxPduId")
+            }
+            dup_canif_rx = {
+                c.short_name
+                for c in _dup_items(_iter_containers_by_def(canif_cfg, "CanIfRxPduCfg"), "CanIfRxPduId")
+            }
+
+        dup_pdur_paths: Set[str] = set()
+        if self._cfg("PduR") is not None:
+            src_check_groups, _, dest_groups = self._group_pdur_handle_containers(self._cfg("PduR"))
+            for group in src_check_groups.values():
+                for c in _dup_items(group, "PduRSourcePduHandleId"):
+                    parent = getattr(c, "parent", None)
+                    if parent is not None and _ar_leaf(getattr(parent, "definition_ref", None)) == "PduRRoutingPath":
+                        dup_pdur_paths.add(parent.short_name)
+            for group in dest_groups.values():
+                for c in _dup_items(group, "PduRDestPduHandleId"):
+                    parent = getattr(c, "parent", None)
+                    if parent is not None and _ar_leaf(getattr(parent, "definition_ref", None)) == "PduRRoutingPath":
+                        dup_pdur_paths.add(parent.short_name)
+
+        dup_com_ipdus: Set[str] = set()
+        if self._cfg("Com") is not None:
+            ipdu_by_dir, sig_by_dir = self._group_com_handle_containers(self._cfg("Com"))
+            _, _, sig_to_ipdu, _ = self._collect_ipdu_signals()
+            for group in ipdu_by_dir.values():
+                for c in _dup_items(group, "ComIPduHandleId"):
+                    dup_com_ipdus.add(c.short_name)
+            for group in sig_by_dir.values():
+                for c in _dup_items(group, "ComHandleId"):
+                    parent_name = sig_to_ipdu.get(c.short_name, "")
+                    if parent_name:
+                        dup_com_ipdus.add(parent_name)
+
+        for r in rows:
+            if (
+                (r.direction == "TX" and r.canif_pdu_name in dup_canif_tx)
+                or (r.direction == "RX" and r.canif_pdu_name in dup_canif_rx)
+                or (r.pdur_path_name and r.pdur_path_name in dup_pdur_paths)
+                or (r.com_ipdu_name and r.com_ipdu_name in dup_com_ipdus)
+            ):
+                r.has_handle_id_duplicate = True
 
     # ------------------------------------------------------------------
     # Tab 3: Signals & Motorola/Intel Bit Grid
@@ -896,63 +1062,163 @@ class CommunicationWorkbenchService:
             if leaf and cid is not None:
                 can_id_by_pdu[leaf] = f"0x{cid:08X}" if "EXTENDED" in cid_t else f"0x{cid:03X}"
 
-        rows: List[PduRRoutingRow] = []
+        # Propagate CanIf CAN IDs through CanTp NSdu <-> NPdu links so TP routes show CAN IDs
+        cantp_cfg = self._cfg("CanTp")
+        if cantp_cfg is not None:
+            for nsdu_def, nsdu_ref_name, npdu_cont_def, npdu_ref_name in (
+                ("CanTpRxNSdu", "CanTpRxNSduRef", "CanTpRxNPdu", "CanTpRxNPduRef"),
+                ("CanTpTxNSdu", "CanTpTxNSduRef", "CanTpTxNPdu", "CanTpTxNPduRef"),
+            ):
+                for nsdu in _iter_containers_by_def(cantp_cfg, nsdu_def):
+                    nsdu_leaf = _ref_leaf(nsdu, nsdu_ref_name)
+                    if not nsdu_leaf or nsdu_leaf in can_id_by_pdu:
+                        continue
+                    for sub in getattr(nsdu, "sub_containers", []) or []:
+                        if _ar_leaf(getattr(sub, "definition_ref", None)) == npdu_cont_def:
+                            npdu_leaf = _ref_leaf(sub, npdu_ref_name)
+                            if npdu_leaf and npdu_leaf in can_id_by_pdu:
+                                can_id_by_pdu[nsdu_leaf] = can_id_by_pdu[npdu_leaf]
+                                break
+
+        keyed_rows: List[Tuple[str, str, int, PduRRoutingRow]] = []
         for path_c in _iter_containers_by_def(pdur_cfg, "PduRRoutingPath"):
             comm_type = _param_str(path_c, "PduRRoutingPathCommunicationType", "COMMUNICATION_INTERFACE")
             src_c = None
-            dest_c = None
+            dest_list: List[EcucContainerValue] = []
             for sub in getattr(path_c, "sub_containers", []) or []:
                 leaf = _ar_leaf(getattr(sub, "definition_ref", None))
                 if leaf == "PduRSrcPdu" and src_c is None:
                     src_c = sub
-                elif leaf == "PduRDestPdu" and dest_c is None:
-                    dest_c = sub
+                elif leaf == "PduRDestPdu":
+                    dest_list.append(sub)
 
             src_mod_raw = _ref_leaf(src_c, "PduRSrcPduPduRBswModulesRef")
-            dest_mod_raw = _ref_leaf(dest_c, "PduRDestPduPduRBswModulesRef")
             src_mod = bsw_mod_by_name.get(src_mod_raw, src_mod_raw)
-            dest_mod = bsw_mod_by_name.get(dest_mod_raw, dest_mod_raw)
-
             src_pdu = _ref_leaf(src_c, "PduRSrcPduRef")
-            dest_pdu = _ref_leaf(dest_c, "PduRDestPduRef")
+            src_hid = _param_int(src_c, "PduRSourcePduHandleId")
+            src_dir = _param_str(src_c, "PduRSrcPduDirection", "")
+            src_broken = bool((not src_pdu) or (self._cfg("EcuC") is not None and src_pdu not in ecuc_pdus))
+            src_hex = can_id_by_pdu.get(src_pdu, "")
+            path_c_path = _container_path("PduR", path_c)
 
-            direction = _param_str(src_c, "PduRSrcPduDirection", "") or _param_str(dest_c, "PduRDestPduDirection", "")
-            if not direction:
-                if dest_mod == "CanIf":
-                    direction = "TRANSMIT"
-                elif src_mod == "CanIf":
-                    direction = "RECEIVE"
-
-            broken = False
-            if self._cfg("EcuC") is not None:
-                if (src_pdu and src_pdu not in ecuc_pdus) or (dest_pdu and dest_pdu not in ecuc_pdus):
-                    broken = True
-            if not src_pdu or not dest_pdu:
-                broken = True
-
-            can_hex = can_id_by_pdu.get(src_pdu) or can_id_by_pdu.get(dest_pdu) or "-"
-            rows.append(
-                PduRRoutingRow(
-                    path_name=path_c.short_name,
-                    comm_type=comm_type,
-                    direction=direction,
-                    src_module=src_mod,
-                    src_pdu_name=src_pdu,
-                    src_handle_id=_param_int(src_c, "PduRSourcePduHandleId"),
-                    dest_module=dest_mod,
-                    dest_pdu_name=dest_pdu,
-                    dest_handle_id=_param_int(dest_c, "PduRDestPduHandleId"),
-                    can_id_hex=can_hex,
-                    has_broken_ref=broken,
-                    container_path=_container_path("PduR", path_c),
-                )
+            first_dest_dir = next(
+                (_param_str(d, "PduRDestPduDirection", "") for d in dest_list if _param_str(d, "PduRDestPduDirection", "")),
+                "",
             )
-        rows.sort(key=lambda r: (r.direction, r.path_name))
-        return rows
+            first_dest_mod = ""
+            if dest_list:
+                fdm_raw = _ref_leaf(dest_list[0], "PduRDestPduPduRBswModulesRef")
+                first_dest_mod = bsw_mod_by_name.get(fdm_raw, fdm_raw)
+            path_sort_dir = src_dir or first_dest_dir
+            if not path_sort_dir and (src_mod or first_dest_mod):
+                path_sort_dir = self.infer_pdur_direction(src_mod, first_dest_mod)
+
+            if not dest_list:
+                keyed_rows.append(
+                    (
+                        path_sort_dir,
+                        path_c.short_name,
+                        0,
+                        PduRRoutingRow(
+                            path_name=path_c.short_name,
+                            comm_type=comm_type,
+                            direction=src_dir,
+                            src_module=src_mod,
+                            src_pdu_name=src_pdu,
+                            src_handle_id=src_hid,
+                            dest_module="",
+                            dest_pdu_name="",
+                            dest_handle_id=None,
+                            can_id_hex=src_hex or "-",
+                            has_broken_ref=True,
+                            container_path=path_c_path,
+                            dest_container_name="",
+                            dest_container_path="",
+                            dest_index=0,
+                            dest_count=0,
+                            has_broken_src=src_broken,
+                            has_broken_dest=True,
+                        ),
+                    )
+                )
+                continue
+
+            dest_count = len(dest_list)
+            for d_idx, dest_c in enumerate(dest_list, start=1):
+                dest_mod_raw = _ref_leaf(dest_c, "PduRDestPduPduRBswModulesRef")
+                dest_mod = bsw_mod_by_name.get(dest_mod_raw, dest_mod_raw)
+                dest_pdu = _ref_leaf(dest_c, "PduRDestPduRef")
+                dest_dir = _param_str(dest_c, "PduRDestPduDirection", "")
+                direction = dest_dir or src_dir
+                if not direction and (src_mod or dest_mod):
+                    direction = self.infer_pdur_direction(src_mod, dest_mod)
+                dest_broken = bool((not dest_pdu) or (self._cfg("EcuC") is not None and dest_pdu not in ecuc_pdus))
+                dest_hex = can_id_by_pdu.get(dest_pdu, "")
+                if src_hex and dest_hex and src_hex != dest_hex:
+                    can_hex = f"{src_hex} → {dest_hex}"
+                else:
+                    can_hex = src_hex or dest_hex or "-"
+
+                keyed_rows.append(
+                    (
+                        path_sort_dir,
+                        path_c.short_name,
+                        d_idx,
+                        PduRRoutingRow(
+                            path_name=path_c.short_name,
+                            comm_type=comm_type,
+                            direction=direction,
+                            src_module=src_mod,
+                            src_pdu_name=src_pdu,
+                            src_handle_id=src_hid,
+                            dest_module=dest_mod,
+                            dest_pdu_name=dest_pdu,
+                            dest_handle_id=_param_int(dest_c, "PduRDestPduHandleId"),
+                            can_id_hex=can_hex,
+                            has_broken_ref=(src_broken or dest_broken),
+                            container_path=path_c_path,
+                            dest_container_name=dest_c.short_name,
+                            dest_container_path=_container_path("PduR", dest_c),
+                            dest_index=d_idx,
+                            dest_count=dest_count,
+                            has_broken_src=src_broken,
+                            has_broken_dest=dest_broken,
+                        ),
+                    )
+                )
+        keyed_rows.sort(key=lambda item: (item[0], item[1], item[2]))
+        return [item[3] for item in keyed_rows]
 
     # ------------------------------------------------------------------
     # Interactive Edits & HandleId Recompute
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def infer_pdur_direction(src_module: str, dest_module: str) -> str:
+        """Infer PduR routing direction ('TRANSMIT' or 'RECEIVE') from source and destination modules."""
+        lower_mods = {"canif", "cantp", "linif", "lintp", "frif", "frtp", "soad", "doip", "ethif"}
+        upper_mods = {"com", "dcm", "ipdum", "ldcom", "j1939dcm", "j1939rm", "nm", "cannm"}
+        src_l = (src_module or "").strip().lower()
+        dest_l = (dest_module or "").strip().lower()
+
+        src_is_upper = src_l in upper_mods
+        dest_is_upper = dest_l in upper_mods
+        src_is_lower = src_l in lower_mods or (bool(src_l) and not src_is_upper and (src_l.endswith("if") or src_l.endswith("tp")))
+        dest_is_lower = dest_l in lower_mods or (bool(dest_l) and not dest_is_upper and (dest_l.endswith("if") or dest_l.endswith("tp")))
+
+        if src_is_lower and dest_is_upper:
+            return "RECEIVE"
+        if src_is_upper and dest_is_lower:
+            return "TRANSMIT"
+        if src_is_lower and not dest_is_lower:
+            return "RECEIVE"
+        if dest_is_lower and not src_is_lower:
+            return "TRANSMIT"
+        if src_is_upper:
+            return "TRANSMIT"
+        if dest_is_upper:
+            return "RECEIVE"
+        return "TRANSMIT"
 
     def update_message_properties(
         self,
@@ -988,21 +1254,93 @@ class CommunicationWorkbenchService:
                     com_c = c
                     break
 
+        # Validate all inputs atomically before applying any mutations
+        parsed_id: Optional[int] = None
+        eff_id_type_str: Optional[str] = None
         if canif_c is not None:
+            existing_id_type = _param_str(
+                canif_c,
+                "CanIfTxPduCanIdType" if is_tx_canif else "CanIfRxPduCanIdType",
+                "STANDARD_CAN",
+            )
+            eff_id_type = can_id_type.strip() if can_id_type is not None else existing_id_type
+            if can_id_type is not None:
+                if eff_id_type not in CAN_ID_TYPES:
+                    raise ValueError(f"不支持的帧类型: {can_id_type!r}")
+                eff_id_type_str = eff_id_type
+
+            is_extended = "EXTENDED" in eff_id_type.upper()
+            is_fd = "FD" in eff_id_type.upper()
+
             if can_id is not None:
+                if isinstance(can_id, bool):
+                    raise ValueError(f"无效的 CAN ID: {can_id!r}")
                 parsed_id = can_id if isinstance(can_id, int) else _parse_int(can_id)
                 if parsed_id is None:
                     raise ValueError(f"无效的 CAN ID: {can_id!r}")
+
+            max_id = 0x1FFFFFFF if is_extended else 0x7FF
+            check_id = (
+                parsed_id
+                if parsed_id is not None
+                else _param_int(canif_c, "CanIfTxPduCanId" if is_tx_canif else "CanIfRxPduCanId")
+            )
+            if check_id is not None and (check_id < 0 or check_id > max_id):
+                kind_label = "扩展帧" if is_extended else "标准帧"
+                raise ValueError(f"{kind_label} CAN ID 超出有效范围 (0x0..0x{max_id:X}): 0x{check_id:X}")
+
+            max_dlc = 64 if is_fd else 8
+        else:
+            max_dlc = 64
+
+        parsed_dlc: Optional[int] = None
+        if dlc is not None:
+            if isinstance(dlc, bool):
+                raise ValueError(f"无效的 DLC: {dlc!r}")
+            try:
+                parsed_dlc = int(dlc)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"无效的 DLC: {dlc!r}") from exc
+            if parsed_dlc < 0 or parsed_dlc > max_dlc:
+                type_hint = eff_id_type if canif_c is not None else "CAN"
+                raise ValueError(f"{type_hint} DLC 超出有效范围 (0..{max_dlc}): {parsed_dlc}")
+        elif canif_c is not None and can_id_type is not None:
+            existing_dlc = _param_int(canif_c, "CanIfTxPduDlc" if is_tx_canif else "CanIfRxPduDlc")
+            if existing_dlc is not None and (existing_dlc < 0 or existing_dlc > max_dlc):
+                raise ValueError(
+                    f"{eff_id_type} 当前 DLC={existing_dlc} 超出有效范围 (0..{max_dlc})，请同步修改 DLC"
+                )
+
+        tx_mode_norm: Optional[str] = None
+        if tx_mode is not None:
+            tx_mode_norm = tx_mode.strip()
+            if tx_mode_norm not in COM_TX_MODES:
+                raise ValueError(f"不支持的发送模式: {tx_mode!r}")
+
+        parsed_cycle_ms: Optional[float] = None
+        if cycle_time_ms is not None:
+            if isinstance(cycle_time_ms, bool):
+                raise ValueError(f"无效的周期值: {cycle_time_ms!r}")
+            try:
+                parsed_cycle_ms = float(cycle_time_ms)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"无效的周期值: {cycle_time_ms!r}") from exc
+            if parsed_cycle_ms < 0:
+                raise ValueError(f"发送周期 (ms) 不能为负数: {parsed_cycle_ms}")
+
+        # Apply validated updates
+        if canif_c is not None:
+            if parsed_id is not None:
                 pname = "CanIfTxPduCanId" if is_tx_canif else "CanIfRxPduCanId"
                 self._set_param("CanIf", canif_c, pname, parsed_id, "ECUC-INTEGER-PARAM-DEF")
-            if can_id_type is not None:
+            if eff_id_type_str is not None:
                 pname = "CanIfTxPduCanIdType" if is_tx_canif else "CanIfRxPduCanIdType"
-                self._set_param("CanIf", canif_c, pname, can_id_type.strip(), "ECUC-ENUMERATION-PARAM-DEF")
-            if dlc is not None:
+                self._set_param("CanIf", canif_c, pname, eff_id_type_str, "ECUC-ENUMERATION-PARAM-DEF")
+            if parsed_dlc is not None:
                 pname = "CanIfTxPduDlc" if is_tx_canif else "CanIfRxPduDlc"
-                self._set_param("CanIf", canif_c, pname, int(dlc), "ECUC-INTEGER-PARAM-DEF")
+                self._set_param("CanIf", canif_c, pname, parsed_dlc, "ECUC-INTEGER-PARAM-DEF")
 
-        if dlc is not None:
+        if parsed_dlc is not None:
             ecuc_pdus = self._index_ecuc_pdus()
             linked_leaves: Set[str] = set()
             if canif_c is not None:
@@ -1016,10 +1354,10 @@ class CommunicationWorkbenchService:
             for leaf in linked_leaves:
                 epdu = ecuc_pdus.get(leaf)
                 if epdu is not None:
-                    self._set_param("EcuC", epdu, "PduLength", int(dlc), "ECUC-INTEGER-PARAM-DEF")
+                    self._set_param("EcuC", epdu, "PduLength", parsed_dlc, "ECUC-INTEGER-PARAM-DEF")
 
-        if com_c is not None and (tx_mode is not None or cycle_time_ms is not None):
-            self._apply_com_tx_timing(com_c, tx_mode=tx_mode, cycle_time_ms=cycle_time_ms)
+        if com_c is not None and (tx_mode_norm is not None or parsed_cycle_ms is not None):
+            self._apply_com_tx_timing(com_c, tx_mode=tx_mode_norm, cycle_time_ms=parsed_cycle_ms)
 
     def _apply_com_tx_timing(
         self,
@@ -1028,6 +1366,8 @@ class CommunicationWorkbenchService:
         tx_mode: Optional[str] = None,
         cycle_time_ms: Optional[float] = None,
     ) -> None:
+        if tx_mode is None and cycle_time_ms is None:
+            return
         base_com = self._module_base_def("Com")
         tx_ipdu = next(
             (s for s in getattr(com_c, "sub_containers", []) or [] if _ar_leaf(getattr(s, "definition_ref", None)) == "ComTxIPdu"),
@@ -1166,6 +1506,54 @@ class CommunicationWorkbenchService:
                 return self._container_ref_path("PduR", mod_c)
         return None
 
+    def _next_pdur_dest_handle_id(self, eff_direction: str, comm_type: str) -> int:
+        comm_tag = "TP" if "TRANSPORT" in (comm_type or "").upper() else "IF"
+        _, _, dest_groups = self._group_pdur_handle_containers(self._cfg("PduR"))
+        used_dest_hids: Set[int] = set()
+        for c in dest_groups.get((eff_direction, comm_tag), []):
+            hid = _param_int(c, "PduRDestPduHandleId")
+            if hid is not None:
+                used_dest_hids.add(hid)
+        return (max(used_dest_hids) + 1) if used_dest_hids else 0
+
+    @staticmethod
+    def _unique_dest_short_name(path_c: EcucContainerValue, base_name: str) -> str:
+        existing = {s.short_name for s in getattr(path_c, "sub_containers", []) or []}
+        if base_name not in existing:
+            return base_name
+        idx = 2
+        while f"{base_name}_{idx}" in existing:
+            idx += 1
+        return f"{base_name}_{idx}"
+
+    def _attach_pdur_dest_pdu(
+        self,
+        path_c: EcucContainerValue,
+        dest_short_name: str,
+        dest_module: str,
+        dest_pdu_leaf: str,
+        eff_direction: str,
+        dest_hid: int,
+    ) -> EcucContainerValue:
+        base = self._module_base_def("PduR")
+        dest_c = EcucContainerValue(
+            short_name=dest_short_name,
+            definition_ref=f"{base}/PduRRoutingTables/PduRRoutingTable/PduRRoutingPath/PduRDestPdu",
+            def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+        )
+        path_c.add_sub_container(dest_c)
+        try:
+            self._set_param("PduR", dest_c, "PduRDestPduHandleId", dest_hid, "ECUC-INTEGER-PARAM-DEF")
+            self._set_param("PduR", dest_c, "PduRDestPduDirection", eff_direction, "ECUC-ENUMERATION-PARAM-DEF")
+            self._set_ref("PduR", dest_c, "PduRDestPduRef", self._ref_prefix("EcuC", f"EcucPduCollection/{dest_pdu_leaf}"))
+            dest_mod_ref = self._pdur_bsw_module_ref_path(dest_module)
+            if dest_mod_ref:
+                self._set_ref("PduR", dest_c, "PduRDestPduPduRBswModulesRef", dest_mod_ref)
+        except PreLockedError:
+            path_c.remove_sub_container(dest_c)
+            raise
+        return dest_c
+
     def add_pdur_routing_path(
         self,
         path_name: str,
@@ -1175,13 +1563,73 @@ class CommunicationWorkbenchService:
         dest_pdu_leaf: str,
         *,
         comm_type: str = "COMMUNICATION_INTERFACE",
-        direction: str = "TRANSMIT",
+        direction: Optional[str] = None,
+        extra_destinations: Optional[Sequence[Tuple[Any, ...]]] = None,
     ) -> EcucContainerValue:
-        """Create a new PduRRoutingPath container with PduRSrcPdu & PduRDestPdu."""
+        """Create a new PduRRoutingPath container with PduRSrcPdu and one or more PduRDestPdu."""
+        path_name = (path_name or "").strip()
+        src_pdu_leaf = (src_pdu_leaf or "").strip()
+        dest_pdu_leaf = (dest_pdu_leaf or "").strip()
+        src_module = (src_module or "").strip()
+        dest_module = (dest_module or "").strip()
+        if not path_name or not src_pdu_leaf or not dest_pdu_leaf:
+            raise ValueError("路径名、源 EcuC PDU 和目的 EcuC PDU 均不能为空")
+
+        eff_direction = (direction or "").strip().upper() or self.infer_pdur_direction(src_module, dest_module)
+        if eff_direction not in ("TRANSMIT", "RECEIVE"):
+            raise ValueError(f"不支持的 PduR 路由方向: {eff_direction!r}")
+
+        parsed_extras: List[Tuple[str, str, str]] = []
+        if extra_destinations:
+            for item in extra_destinations:
+                if len(item) == 2:
+                    d_mod_raw, d_pdu_raw = item
+                    d_dir_raw = None
+                elif len(item) == 3:
+                    d_mod_raw, d_pdu_raw, d_dir_raw = item
+                else:
+                    raise ValueError(f"无效的附加目的条目: {item!r}")
+                d_mod = str(d_mod_raw or "").strip()
+                d_pdu = str(d_pdu_raw or "").strip()
+                if not d_pdu:
+                    raise ValueError("附加目的 EcuC PDU 不能为空")
+                d_dir = (
+                    str(d_dir_raw).strip().upper()
+                    if d_dir_raw is not None and str(d_dir_raw).strip()
+                    else (self.infer_pdur_direction(src_module, d_mod) if (src_module or d_mod) else eff_direction)
+                )
+                if d_dir not in ("TRANSMIT", "RECEIVE"):
+                    raise ValueError(f"不支持的 PduR 目的方向: {d_dir!r}")
+                parsed_extras.append((d_mod, d_pdu, d_dir))
+
         tables, table = self._find_or_create_pdur_table()
         for existing in _iter_containers_by_def(self._cfg("PduR"), "PduRRoutingPath"):
             if existing.short_name == path_name:
                 raise ValueError(f"PduRRoutingPath '{path_name}' 已存在")
+
+        comm_tag = "TP" if "TRANSPORT" in comm_type.upper() else "IF"
+        src_check_groups, src_recompute_groups, dest_groups = self._group_pdur_handle_containers(self._cfg("PduR"))
+        src_recomp_key = ("TRANSMIT", "ALL") if eff_direction == "TRANSMIT" else (eff_direction, comm_tag)
+        used_src_hids: Set[int] = set()
+        for c in src_recompute_groups.get(src_recomp_key, []) + src_check_groups.get((eff_direction, comm_tag), []):
+            hid = _param_int(c, "PduRSourcePduHandleId")
+            if hid is not None:
+                used_src_hids.add(hid)
+        next_src_hid = (max(used_src_hids) + 1) if used_src_hids else 0
+
+        next_dest_by_dir: Dict[str, int] = {}
+
+        def _alloc_dest_hid(d_dir: str) -> int:
+            if d_dir not in next_dest_by_dir:
+                used_hids: Set[int] = set()
+                for c in dest_groups.get((d_dir, comm_tag), []):
+                    hid = _param_int(c, "PduRDestPduHandleId")
+                    if hid is not None:
+                        used_hids.add(hid)
+                next_dest_by_dir[d_dir] = (max(used_hids) + 1) if used_hids else 0
+            val = next_dest_by_dir[d_dir]
+            next_dest_by_dir[d_dir] = val + 1
+            return val
 
         base = self._module_base_def("PduR")
         self._check_editable("PduR", table, None)
@@ -1203,23 +1651,30 @@ class CommunicationWorkbenchService:
                 def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
             )
             path_c.add_sub_container(src_c)
-            self._set_param("PduR", src_c, "PduRSrcPduDirection", direction, "ECUC-ENUMERATION-PARAM-DEF")
+            self._set_param("PduR", src_c, "PduRSourcePduHandleId", next_src_hid, "ECUC-INTEGER-PARAM-DEF")
+            self._set_param("PduR", src_c, "PduRSrcPduDirection", eff_direction, "ECUC-ENUMERATION-PARAM-DEF")
             self._set_ref("PduR", src_c, "PduRSrcPduRef", self._ref_prefix("EcuC", f"EcucPduCollection/{src_pdu_leaf}"))
             src_mod_ref = self._pdur_bsw_module_ref_path(src_module)
             if src_mod_ref:
                 self._set_ref("PduR", src_c, "PduRSrcPduPduRBswModulesRef", src_mod_ref)
 
-            dest_c = EcucContainerValue(
-                short_name=dest_pdu_leaf,
-                definition_ref=f"{base}/PduRRoutingTables/PduRRoutingTable/PduRRoutingPath/PduRDestPdu",
-                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            self._attach_pdur_dest_pdu(
+                path_c,
+                self._unique_dest_short_name(path_c, dest_pdu_leaf),
+                dest_module,
+                dest_pdu_leaf,
+                eff_direction,
+                _alloc_dest_hid(eff_direction),
             )
-            path_c.add_sub_container(dest_c)
-            self._set_param("PduR", dest_c, "PduRDestPduDirection", direction, "ECUC-ENUMERATION-PARAM-DEF")
-            self._set_ref("PduR", dest_c, "PduRDestPduRef", self._ref_prefix("EcuC", f"EcucPduCollection/{dest_pdu_leaf}"))
-            dest_mod_ref = self._pdur_bsw_module_ref_path(dest_module)
-            if dest_mod_ref:
-                self._set_ref("PduR", dest_c, "PduRDestPduPduRBswModulesRef", dest_mod_ref)
+            for ex_mod, ex_pdu, ex_dir in parsed_extras:
+                self._attach_pdur_dest_pdu(
+                    path_c,
+                    self._unique_dest_short_name(path_c, ex_pdu),
+                    ex_mod,
+                    ex_pdu,
+                    ex_dir,
+                    _alloc_dest_hid(ex_dir),
+                )
         except PreLockedError:
             table.remove_sub_container(path_c)
             raise
@@ -1228,34 +1683,187 @@ class CommunicationWorkbenchService:
         self._refresh_project_references()
         return path_c
 
+    def add_pdur_dest_pdu(
+        self,
+        path_name: str,
+        dest_module: str,
+        dest_pdu_leaf: str,
+        *,
+        direction: Optional[str] = None,
+        dest_name: Optional[str] = None,
+    ) -> EcucContainerValue:
+        """Append an additional PduRDestPdu branch to an existing PduRRoutingPath (1-to-N multicast/gateway)."""
+        pdur_cfg = self._cfg("PduR")
+        if pdur_cfg is None:
+            raise ValueError("当前工程未加载 PduR 模块")
+        path_c = next(
+            (c for c in _iter_containers_by_def(pdur_cfg, "PduRRoutingPath") if c.short_name == path_name),
+            None,
+        )
+        if path_c is None:
+            raise ValueError(f"未找到 PduRRoutingPath '{path_name}'")
+        dest_pdu_leaf = (dest_pdu_leaf or "").strip()
+        dest_module = (dest_module or "").strip()
+        if not dest_pdu_leaf:
+            raise ValueError("目的 EcuC PDU 不能为空")
+
+        src_c = next(
+            (s for s in getattr(path_c, "sub_containers", []) or [] if _ar_leaf(getattr(s, "definition_ref", None)) == "PduRSrcPdu"),
+            None,
+        )
+        src_mod = _ref_leaf(src_c, "PduRSrcPduPduRBswModulesRef")
+        src_mod_resolved = src_mod
+        for mod_c in _iter_containers_by_def(pdur_cfg, "PduRBswModules"):
+            if mod_c.short_name == src_mod:
+                src_mod_resolved = _ref_leaf(mod_c, "PduRBswModuleRef") or src_mod
+                break
+        src_dir = _param_str(src_c, "PduRSrcPduDirection", "").upper()
+
+        if direction is not None and direction.strip():
+            eff_direction = direction.strip().upper()
+            if eff_direction not in ("TRANSMIT", "RECEIVE"):
+                raise ValueError(f"不支持的 PduR 路由方向: {direction!r}")
+        elif src_mod_resolved or dest_module:
+            eff_direction = self.infer_pdur_direction(src_mod_resolved, dest_module)
+        else:
+            eff_direction = src_dir or "TRANSMIT"
+
+        comm_type = _param_str(path_c, "PduRRoutingPathCommunicationType", "COMMUNICATION_INTERFACE")
+        next_dest_hid = self._next_pdur_dest_handle_id(eff_direction, comm_type)
+
+        if dest_name is not None and dest_name.strip():
+            dest_short_name = dest_name.strip()
+            existing_names = {s.short_name for s in getattr(path_c, "sub_containers", []) or []}
+            if dest_short_name in existing_names:
+                raise ValueError(f"路径 '{path_name}' 下已存在目的容器 '{dest_short_name}'")
+        else:
+            dest_short_name = self._unique_dest_short_name(path_c, dest_pdu_leaf)
+
+        self._check_editable("PduR", path_c, None)
+        dest_c = self._attach_pdur_dest_pdu(
+            path_c, dest_short_name, dest_module, dest_pdu_leaf, eff_direction, next_dest_hid
+        )
+        self._mark_modified("PduR")
+        self._refresh_project_references()
+        return dest_c
+
     def update_pdur_routing_path(
         self,
         path_name: str,
         *,
         src_module: Optional[str] = None,
+        src_pdu_leaf: Optional[str] = None,
         dest_module: Optional[str] = None,
+        dest_pdu_leaf: Optional[str] = None,
         comm_type: Optional[str] = None,
+        direction: Optional[str] = None,
+        dest_name: Optional[str] = None,
+        dest_direction: Optional[str] = None,
     ) -> EcucContainerValue:
+        pdur_cfg = self._cfg("PduR")
         path_c = next(
-            (c for c in _iter_containers_by_def(self._cfg("PduR"), "PduRRoutingPath") if c.short_name == path_name),
+            (c for c in _iter_containers_by_def(pdur_cfg, "PduRRoutingPath") if c.short_name == path_name),
             None,
         )
         if path_c is None:
             raise ValueError(f"未找到 PduRRoutingPath '{path_name}'")
+        eff_dir: Optional[str] = None
+        if direction is not None:
+            eff_dir = direction.strip().upper()
+            if eff_dir not in ("TRANSMIT", "RECEIVE"):
+                raise ValueError(f"不支持的 PduR 路由方向: {direction!r}")
+        eff_dest_direction: Optional[str] = None
+        if dest_direction is not None:
+            eff_dest_direction = dest_direction.strip().upper()
+            if eff_dest_direction not in ("TRANSMIT", "RECEIVE"):
+                raise ValueError(f"不支持的 PduR 目的方向: {dest_direction!r}")
+        if src_pdu_leaf is not None and not src_pdu_leaf.strip():
+            raise ValueError("源 EcuC PDU 不能为空")
+        if dest_pdu_leaf is not None and not dest_pdu_leaf.strip():
+            raise ValueError("目的 EcuC PDU 不能为空")
+
+        src_subs = [
+            s for s in getattr(path_c, "sub_containers", []) or []
+            if _ar_leaf(getattr(s, "definition_ref", None)) == "PduRSrcPdu"
+        ]
+        dest_subs = [
+            s for s in getattr(path_c, "sub_containers", []) or []
+            if _ar_leaf(getattr(s, "definition_ref", None)) == "PduRDestPdu"
+        ]
+        target_dest: Optional[EcucContainerValue] = None
+        if dest_name is not None and dest_name.strip():
+            target_dest = next((d for d in dest_subs if d.short_name == dest_name.strip()), None)
+            if target_dest is None:
+                raise ValueError(f"路径 '{path_name}' 下未找到目的分支 '{dest_name}'")
+        elif dest_subs:
+            target_dest = dest_subs[0]
+
         if comm_type is not None:
             self._set_param("PduR", path_c, "PduRRoutingPathCommunicationType", comm_type, "ECUC-ENUMERATION-PARAM-DEF")
-        for sub in getattr(path_c, "sub_containers", []) or []:
-            leaf = _ar_leaf(getattr(sub, "definition_ref", None))
-            if leaf == "PduRSrcPdu" and src_module is not None:
+
+        src_c = src_subs[0] if src_subs else None
+        if src_c is not None:
+            if src_module is not None:
                 mref = self._pdur_bsw_module_ref_path(src_module)
                 if mref:
-                    self._set_ref("PduR", sub, "PduRSrcPduPduRBswModulesRef", mref)
-            elif leaf == "PduRDestPdu" and dest_module is not None:
+                    self._set_ref("PduR", src_c, "PduRSrcPduPduRBswModulesRef", mref)
+            if src_pdu_leaf is not None:
+                self._set_ref("PduR", src_c, "PduRSrcPduRef", self._ref_prefix("EcuC", f"EcucPduCollection/{src_pdu_leaf.strip()}"))
+            if eff_dir is not None:
+                self._set_param("PduR", src_c, "PduRSrcPduDirection", eff_dir, "ECUC-ENUMERATION-PARAM-DEF")
+
+        eff_dest_dir = eff_dest_direction if eff_dest_direction is not None else eff_dir
+        if target_dest is not None:
+            if dest_module is not None:
                 mref = self._pdur_bsw_module_ref_path(dest_module)
                 if mref:
-                    self._set_ref("PduR", sub, "PduRDestPduPduRBswModulesRef", mref)
+                    self._set_ref("PduR", target_dest, "PduRDestPduPduRBswModulesRef", mref)
+            if dest_pdu_leaf is not None:
+                self._set_ref("PduR", target_dest, "PduRDestPduRef", self._ref_prefix("EcuC", f"EcucPduCollection/{dest_pdu_leaf.strip()}"))
+            if eff_dest_dir is not None:
+                self._set_param("PduR", target_dest, "PduRDestPduDirection", eff_dest_dir, "ECUC-ENUMERATION-PARAM-DEF")
+        elif dest_pdu_leaf is not None:
+            eff_comm = comm_type or _param_str(path_c, "PduRRoutingPathCommunicationType", "COMMUNICATION_INTERFACE")
+            new_dest_dir = eff_dest_dir or _param_str(src_c, "PduRSrcPduDirection", "").upper() or self.infer_pdur_direction(src_module or "", dest_module or "")
+            self._check_editable("PduR", path_c, None)
+            self._attach_pdur_dest_pdu(
+                path_c,
+                self._unique_dest_short_name(path_c, dest_pdu_leaf.strip()),
+                dest_module or "",
+                dest_pdu_leaf.strip(),
+                new_dest_dir,
+                self._next_pdur_dest_handle_id(new_dest_dir, eff_comm),
+            )
         self._refresh_project_references()
         return path_c
+
+    def remove_pdur_dest_pdu(self, path_name: str, dest_name: str) -> bool:
+        """Remove a single PduRDestPdu branch from a 1-to-N PduRRoutingPath."""
+        pdur_cfg = self._cfg("PduR")
+        if pdur_cfg is None:
+            return False
+        path_c = next(
+            (c for c in _iter_containers_by_def(pdur_cfg, "PduRRoutingPath") if c.short_name == path_name),
+            None,
+        )
+        if path_c is None:
+            return False
+        dest_subs = [
+            s for s in getattr(path_c, "sub_containers", []) or []
+            if _ar_leaf(getattr(s, "definition_ref", None)) == "PduRDestPdu"
+        ]
+        target_dest = next((d for d in dest_subs if d.short_name == dest_name), None)
+        if target_dest is None:
+            return False
+        if len(dest_subs) <= 1:
+            raise ValueError(f"路径 '{path_name}' 仅剩最后一个目的分支，请使用「删除选中路由」删除整条路径")
+        self._check_editable("PduR", target_dest, None)
+        path_c.remove_sub_container(target_dest)
+        if hasattr(self.project, "unregister_container_references"):
+            self.project.unregister_container_references(target_dest)
+        self._mark_modified("PduR")
+        self._refresh_project_references()
+        return True
 
     def remove_pdur_routing_path(self, path_name: str) -> bool:
         pdur_cfg = self._cfg("PduR")
@@ -1275,8 +1883,76 @@ class CommunicationWorkbenchService:
         self._refresh_project_references()
         return True
 
+    @staticmethod
+    def _group_pdur_handle_containers(
+        pdur_cfg: Optional[EcucModuleConfiguration],
+    ) -> Tuple[
+        Dict[Tuple[str, str], List[EcucContainerValue]],
+        Dict[Tuple[str, str], List[EcucContainerValue]],
+        Dict[Tuple[str, str], List[EcucContainerValue]],
+    ]:
+        """Group PduRSrcPdu and PduRDestPdu containers by AUTOSAR/MICROSAR HandleId namespace."""
+        src_check_groups: Dict[Tuple[str, str], List[EcucContainerValue]] = {}
+        src_recompute_groups: Dict[Tuple[str, str], List[EcucContainerValue]] = {}
+        dest_groups: Dict[Tuple[str, str], List[EcucContainerValue]] = {}
+
+        for path_c in _iter_containers_by_def(pdur_cfg, "PduRRoutingPath"):
+            comm_raw = _param_str(path_c, "PduRRoutingPathCommunicationType", "COMMUNICATION_INTERFACE").upper()
+            comm_tag = "TP" if "TRANSPORT" in comm_raw else "IF"
+            src_list: List[EcucContainerValue] = []
+            dest_list: List[EcucContainerValue] = []
+            for sub in getattr(path_c, "sub_containers", []) or []:
+                leaf = _ar_leaf(getattr(sub, "definition_ref", None))
+                if leaf == "PduRSrcPdu":
+                    src_list.append(sub)
+                elif leaf == "PduRDestPdu":
+                    dest_list.append(sub)
+
+            fallback_dir = ""
+            for s in src_list:
+                d = _param_str(s, "PduRSrcPduDirection", "").upper()
+                if d:
+                    fallback_dir = d
+                    break
+            if not fallback_dir:
+                for d_c in dest_list:
+                    d = _param_str(d_c, "PduRDestPduDirection", "").upper()
+                    if d:
+                        fallback_dir = d
+                        break
+            fallback_dir = fallback_dir or "DEFAULT"
+
+            for s in src_list:
+                src_dir = _param_str(s, "PduRSrcPduDirection", "").upper() or fallback_dir
+                src_check_groups.setdefault((src_dir, comm_tag), []).append(s)
+                recomp_key = ("TRANSMIT", "ALL") if src_dir == "TRANSMIT" else (src_dir, comm_tag)
+                src_recompute_groups.setdefault(recomp_key, []).append(s)
+
+            for d_c in dest_list:
+                dest_dir = _param_str(d_c, "PduRDestPduDirection", "").upper() or fallback_dir
+                dest_groups.setdefault((dest_dir, comm_tag), []).append(d_c)
+
+        return src_check_groups, src_recompute_groups, dest_groups
+
+    def _group_com_handle_containers(
+        self, com_cfg: Optional[EcucModuleConfiguration]
+    ) -> Tuple[Dict[str, List[EcucContainerValue]], Dict[str, List[EcucContainerValue]]]:
+        """Group ComIPdu and ComSignal containers by direction namespace."""
+        ipdu_by_dir: Dict[str, List[EcucContainerValue]] = {}
+        for ipdu in _iter_containers_by_def(com_cfg, "ComIPdu"):
+            d_key = _param_str(ipdu, "ComIPduDirection", "SEND").upper() or "SEND"
+            ipdu_by_dir.setdefault(d_key, []).append(ipdu)
+
+        _, _, sig_to_ipdu, ipdu_dir = self._collect_ipdu_signals()
+        sig_by_dir: Dict[str, List[EcucContainerValue]] = {}
+        for sig in _iter_containers_by_def(com_cfg, "ComSignal"):
+            d_key = ipdu_dir.get(sig_to_ipdu.get(sig.short_name, ""), "UNASSIGNED")
+            sig_by_dir.setdefault(d_key, []).append(sig)
+
+        return ipdu_by_dir, sig_by_dir
+
     def recompute_handle_ids(self, modules: Iterable[str] = ("CanIf", "PduR", "Com")) -> Dict[str, int]:
-        """Re-assign dense 0..N-1 HandleIds across loaded CanIf, PduR, and Com containers."""
+        """Re-assign dense 0..N-1 HandleIds per namespace across loaded CanIf, PduR, and Com containers."""
         mod_set = set(modules)
         counts: Dict[str, int] = {}
 
@@ -1301,14 +1977,21 @@ class CommunicationWorkbenchService:
 
         if "PduR" in mod_set and self._cfg("PduR") is not None:
             pdur_cfg = self._cfg("PduR")
-            src_cnt = _assign_seq("PduR", list(_iter_containers_by_def(pdur_cfg, "PduRSrcPdu")), "PduRSourcePduHandleId")
-            dst_cnt = _assign_seq("PduR", list(_iter_containers_by_def(pdur_cfg, "PduRDestPdu")), "PduRDestPduHandleId")
+            _, src_recompute_groups, dest_groups = self._group_pdur_handle_containers(pdur_cfg)
+            src_cnt = sum(
+                _assign_seq("PduR", group, "PduRSourcePduHandleId")
+                for group in src_recompute_groups.values()
+            )
+            dst_cnt = sum(
+                _assign_seq("PduR", group, "PduRDestPduHandleId")
+                for group in dest_groups.values()
+            )
             counts["PduR"] = src_cnt + dst_cnt
 
         if "Com" in mod_set and self._cfg("Com") is not None:
-            com_cfg = self._cfg("Com")
-            ipdu_cnt = _assign_seq("Com", list(_iter_containers_by_def(com_cfg, "ComIPdu")), "ComIPduHandleId")
-            sig_cnt = _assign_seq("Com", list(_iter_containers_by_def(com_cfg, "ComSignal")), "ComHandleId")
+            ipdu_by_dir, sig_by_dir = self._group_com_handle_containers(self._cfg("Com"))
+            ipdu_cnt = sum(_assign_seq("Com", group, "ComIPduHandleId") for group in ipdu_by_dir.values())
+            sig_cnt = sum(_assign_seq("Com", group, "ComHandleId") for group in sig_by_dir.values())
             counts["Com"] = ipdu_cnt + sig_cnt
 
         return counts
@@ -1431,8 +2114,11 @@ class CommunicationWorkbenchService:
                 )
 
         # 7. PDUR_BROKEN_CHAIN (Tab 3)
+        broken_src_paths: Set[str] = set()
         for rr in self.list_pdur_routing_rows():
-            if rr.has_broken_ref:
+            if not rr.has_broken_ref:
+                continue
+            if rr.dest_count <= 1:
                 diags.append(
                     CommDiagnostic(
                         severity="warning",
@@ -1444,6 +2130,33 @@ class CommunicationWorkbenchService:
                         suggested_fix="在通信工作台页签 4 核对源/目的模块及 EcuC PDU 引用",
                     )
                 )
+            else:
+                if rr.has_broken_src and rr.path_name not in broken_src_paths:
+                    broken_src_paths.add(rr.path_name)
+                    diags.append(
+                        CommDiagnostic(
+                            severity="warning",
+                            code="PDUR_BROKEN_CHAIN",
+                            message=f"PduRRoutingPath '{rr.path_name}' 的源 EcuC PDU 引用缺失或悬空",
+                            module_name="PduR",
+                            container_path=rr.container_path,
+                            workbench_tab=3,
+                            suggested_fix="在通信工作台页签 4 核对源模块及源 EcuC PDU 引用",
+                        )
+                    )
+                if rr.has_broken_dest:
+                    dest_label = rr.dest_container_name or rr.dest_pdu_name or f"#{rr.dest_index}"
+                    diags.append(
+                        CommDiagnostic(
+                            severity="warning",
+                            code="PDUR_BROKEN_CHAIN",
+                            message=f"PduRRoutingPath '{rr.path_name}' 的目的分支 '{dest_label}' EcuC PDU 引用缺失或悬空",
+                            module_name="PduR",
+                            container_path=rr.dest_container_path or rr.container_path,
+                            workbench_tab=3,
+                            suggested_fix="在通信工作台页签 4 核对或删除异常的目的分支",
+                        )
+                    )
 
         # 8. SIGNAL_BIT_OVERLAP & 9. SIGNAL_OUT_OF_BOUNDS (Tab 2)
         for sig in self.list_signal_rows():
@@ -1501,10 +2214,18 @@ class CommunicationWorkbenchService:
             _check_dup_hid("CanIf", _iter_containers_by_def(self._cfg("CanIf"), "CanIfTxPduCfg"), "CanIfTxPduId", "CanIf TX ")
             _check_dup_hid("CanIf", _iter_containers_by_def(self._cfg("CanIf"), "CanIfRxPduCfg"), "CanIfRxPduId", "CanIf RX ")
         if self._cfg("PduR") is not None:
-            _check_dup_hid("PduR", _iter_containers_by_def(self._cfg("PduR"), "PduRSrcPdu"), "PduRSourcePduHandleId", "PduR Src ")
-            _check_dup_hid("PduR", _iter_containers_by_def(self._cfg("PduR"), "PduRDestPdu"), "PduRDestPduHandleId", "PduR Dest ")
+            src_check_groups, _, dest_groups = self._group_pdur_handle_containers(self._cfg("PduR"))
+            for (src_dir, comm_tag), group in src_check_groups.items():
+                _check_dup_hid("PduR", group, "PduRSourcePduHandleId", f"PduR Src ({comm_tag}/{src_dir}) ")
+            for (dest_dir, comm_tag), group in dest_groups.items():
+                _check_dup_hid("PduR", group, "PduRDestPduHandleId", f"PduR Dest ({comm_tag}/{dest_dir}) ")
         if self._cfg("Com") is not None:
-            _check_dup_hid("Com", _iter_containers_by_def(self._cfg("Com"), "ComIPdu"), "ComIPduHandleId", "ComIPdu ")
-            _check_dup_hid("Com", _iter_containers_by_def(self._cfg("Com"), "ComSignal"), "ComHandleId", "ComSignal ")
+            ipdu_by_dir, sig_by_dir = self._group_com_handle_containers(self._cfg("Com"))
+            for d_key, group in ipdu_by_dir.items():
+                lbl = "ComIPdu TX " if d_key == "SEND" else ("ComIPdu RX " if d_key == "RECEIVE" else f"ComIPdu ({d_key}) ")
+                _check_dup_hid("Com", group, "ComIPduHandleId", lbl)
+            for d_key, group in sig_by_dir.items():
+                lbl = "ComSignal TX " if d_key == "TX" else ("ComSignal RX " if d_key == "RX" else "ComSignal ")
+                _check_dup_hid("Com", group, "ComHandleId", lbl)
 
         return diags
