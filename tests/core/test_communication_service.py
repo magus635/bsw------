@@ -1033,3 +1033,118 @@ def test_pdur_multicast_fanout_crud_diagnostics_and_message_chains(tmp_path):
 
     svc.recompute_handle_ids(["PduR"])
     assert not [d for d in svc.collect_diagnostics() if d.code == "HANDLE_ID_DUPLICATE"]
+
+
+def test_signal_group_crud_e2e_and_derivation(tmp_path):
+    """ComSignalGroup / ComIPduGroup CRUD, E2E binding, and previewable derivation."""
+    project, mods = build_synthetic_comm_project(tmp_path)
+    svc = CommunicationWorkbenchService(project)
+    com_cfg = mods["Com"].containers[0]
+
+    # 1. IPduGroup listing (empty initially)
+    assert svc.list_ipdu_group_rows() == []
+
+    # 2. Create signal group on the TX IPdu and assign the two TX signals
+    grp = svc.create_signal_group("MCU_Status_Tx_Group", ipdu_name="MCU_Status_Tx")
+    assert grp.short_name == "MCU_Status_Tx_Group"
+    svc.assign_signal_to_group("MCU_Status_Tx_Group", "MCU_MaxTrq_EST")
+    svc.assign_signal_to_group("MCU_Status_Tx_Group", "MCU_StatusByte")
+    # Reassign (idempotent)
+    svc.assign_signal_to_group("MCU_Status_Tx_Group", "MCU_MaxTrq_EST")
+
+    rows = {r.group_name: r for r in svc.list_signal_group_rows()}
+    assert rows["MCU_Status_Tx_Group"].member_signals == ["MCU_MaxTrq_EST", "MCU_StatusByte"]
+    assert rows["MCU_Status_Tx_Group"].ipdu_name == "MCU_Status_Tx"
+    assert rows["MCU_Status_Tx_Group"].direction == "TX"
+
+    # 3. E2E binding (defaults to ComE2EMsgRef for synthetic def-less module)
+    svc.set_signal_group_e2e("MCU_Status_Tx_Group", "/MICROSAR/E2E/E2EProfile/Profile_04")
+    assert _ref_leaf_bind(svc, "MCU_Status_Tx_Group") == "Profile_04"
+
+    # 4. Remove one member, then delete the group
+    assert svc.remove_signal_from_group("MCU_Status_Tx_Group", "MCU_StatusByte") is True
+    rows = {r.group_name: r for r in svc.list_signal_group_rows()}
+    assert rows["MCU_Status_Tx_Group"].member_signals == ["MCU_MaxTrq_EST"]
+    assert svc.delete_signal_group("MCU_Status_Tx_Group") is True
+    assert svc.list_signal_group_rows() == []
+
+    # 5. Previewable batch derivation on RX IPdu
+    plan = svc.plan_signal_group_assignment(
+        "VCU_Cmd_Rx_Group", ["VCU_GearSelectorReq"], ipdu_name="VCU_Cmd_Rx"
+    )
+    assert plan.existing_group is False
+    assert plan.actions == ["assign"]
+    res = svc.apply_signal_group_assignment(plan)
+    assert res.created_group is True
+    assert res.assigned_signals == 1
+    rows = {r.group_name: r for r in svc.list_signal_group_rows()}
+    assert rows["VCU_Cmd_Rx_Group"].member_signals == ["VCU_GearSelectorReq"]
+    assert rows["VCU_Cmd_Rx_Group"].direction == "RX"
+
+    # 6. Diagnostics: broken member ref is caught, healthy groups produce none
+    diags = svc.collect_diagnostics()
+    assert not [d for d in diags if d.code in ("COM_SIGNAL_GROUP_BROKEN", "COM_IPDU_GROUP_BROKEN")]
+    broken_grp = svc.create_signal_group("Broken_Group")
+    broken_grp_ref = broken_grp
+    # Manually append a dangling ComSignalRefs entry.
+    broken_grp.add_multi_reference_value(
+        "ComSignalRefs", "/ActiveEcuC/Com/ComConfig/NoSuchSig", f"{broken_grp.definition_ref}/ComSignalRefs", 0
+    )
+    project.resolve_all_references(force=True)
+    diags = svc.collect_diagnostics()
+    assert any(d.code == "COM_SIGNAL_GROUP_BROKEN" and "NoSuchSig" in d.message for d in diags)
+
+
+def test_signal_group_e2e_fallback_to_com_signal_group_e2e_ref(tmp_path):
+    """When the Com module def declares ComSignalGroupE2ERef (and no ComE2EMsgRef),
+    set_signal_group_e2e() must write the fallback reference short-name."""
+    from autosar_configurator.core.model.definition_model import (
+        EcucContainerDef,
+        EcucReferenceDef,
+    )
+    from autosar_configurator.core.communication.service import _iter_containers_by_def
+
+    project, mods = build_synthetic_comm_project(tmp_path)
+    svc = CommunicationWorkbenchService(project)
+    com_mgr = project.module_managers["Com"]
+
+    # Give the synthetic Com def a ComSignalGroup container that only declares
+    # ComSignalGroupE2ERef (the vendor-fallback reference short-name).
+    cd = EcucContainerDef(
+        short_name="ComSignalGroup",
+        definition_ref="/MICROSAR/Com/ComConfig/ComSignalGroup",
+    )
+    cd.add_reference(
+        EcucReferenceDef(
+            short_name="ComSignalGroupE2ERef",
+            destination_ref="/MICROSAR/E2E/E2EProfile",
+            definition_ref="/MICROSAR/Com/ComConfig/ComSignalGroup/ComSignalGroupE2ERef",
+        )
+    )
+    com_mgr.module_def.containers["ComSignalGroup"] = cd
+
+    # With no ComE2EMsgRef anywhere in the def, the fallback must be chosen.
+    assert svc._com_e2e_ref_name() == "ComSignalGroupE2ERef"
+
+    svc.create_signal_group("E2E_Fallback_Group")
+    svc.set_signal_group_e2e("E2E_Fallback_Group", "/MICROSAR/E2E/E2EProfile/Profile_07")
+
+    grp = next(
+        c for c in _iter_containers_by_def(svc._cfg("Com"), "ComSignalGroup")
+        if c.short_name == "E2E_Fallback_Group"
+    )
+    refs = grp.reference_values
+    assert "ComE2EMsgRef" not in refs
+    assert "ComSignalGroupE2ERef" in refs
+    assert refs["ComSignalGroupE2ERef"].value_ref == "/MICROSAR/E2E/E2EProfile/Profile_07"
+
+
+def _ref_leaf_bind(svc, group_name):
+    from autosar_configurator.core.model.configuration_model import EcucReferenceValue
+    from autosar_configurator.core.communication.service import _iter_containers_by_def
+    grp = next(
+        c for c in _iter_containers_by_def(svc._cfg("Com"), "ComSignalGroup")
+        if c.short_name == group_name
+    )
+    r = grp.reference_values.get("ComE2EMsgRef")
+    return (r.value_ref or "").rstrip("/").rsplit("/", 1)[-1] if r else ""

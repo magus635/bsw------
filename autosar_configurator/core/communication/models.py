@@ -183,3 +183,88 @@ class DbcSyncResult:
     updated_com_signals: int = 0
     skipped_locked: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ComSignalGroupRow:
+    """A ``ComSignalGroup`` with its member ``ComSignal`` short-names, parent IPdu and E2E binding."""
+
+    group_name: str
+    ipdu_name: str = ""
+    direction: str = ""  # "TX" | "RX" | ""
+    member_signals: List[str] = field(default_factory=list)
+    e2e_profile_ref: str = ""
+    has_broken_member: bool = False
+    container_path: str = ""
+
+
+@dataclass
+class ComIPduGroupRow:
+    """A ``ComIPduGroup`` with its member ``ComIPdu`` short-names."""
+
+    group_name: str
+    direction: str = ""  # "TX" | "RX" | "MIXED" | ""
+    member_ipdus: List[str] = field(default_factory=list)
+    has_broken_member: bool = False
+    container_path: str = ""
+
+
+@dataclass
+class ComSignalGroupPlan:
+    """Preview plan for batch-creating a ``ComSignalGroup`` from selected ``ComSignal`` short-names."""
+
+    group_name: str
+    ipdu_name: str = ""
+    member_signals: List[str] = field(default_factory=list)
+    actions: List[str] = field(default_factory=list)  # per-signal: "create-group" | "assign" | "skip"
+    existing_group: bool = False
+    warnings: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ComSignalGroupResult:
+    """Mutation summary returned by :func:`apply_signal_group_assignment`."""
+
+    created_group: bool = False
+    assigned_signals: int = 0
+    skipped_locked: List[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+
+
+@dataclass
+class CanMailboxSyncItem:
+    """Single preview/mutation entry in the Can mailbox/filter/polling derivation plan."""
+
+    action: str  # "create" | "unchanged" | "skip"
+    kind: str  # "CAN_HARDWARE_OBJECT_RX" | "CAN_HARDWARE_OBJECT_TX" | "CAN_HW_FILTER" | "CAN_MAINFUNCTION_PERIOD_REF"
+    controller_name: str
+    handle_name: str = ""  # referencing CanIfHrhCfg / CanIfHthCfg short-name
+    hoh_name: str = ""  # derived CanHardwareObject short-name
+    object_type: str = ""  # "RECEIVE" | "TRANSMIT"
+    uses_polling: bool = False
+    can_id: Optional[int] = None
+    can_id_hex: str = ""
+    target_summary: str = ""
+    container_path: str = ""
+
+
+@dataclass
+class CanMailboxSyncPlan:
+    """Preview plan produced by :func:`plan_can_mailbox_sync` before mutating the Can module."""
+
+    controller_count: int = 0
+    items: List[CanMailboxSyncItem] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+    missing_modules: List[str] = field(default_factory=list)
+
+
+@dataclass
+class CanMailboxSyncResult:
+    """Mutation summary returned by :func:`apply_can_mailbox_sync`."""
+
+    created_hardware_objects: int = 0
+    created_hw_filters: int = 0
+    created_main_function_periods: int = 0
+    set_polling_period_refs: int = 0
+    skipped_locked: List[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)

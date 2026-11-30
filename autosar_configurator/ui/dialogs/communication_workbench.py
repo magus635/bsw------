@@ -1,4 +1,4 @@
-"""5-tab Communication Configuration & DBC Derivation Workbench dialog."""
+"""7-tab Communication Configuration & DBC Derivation Workbench dialog."""
 
 from pathlib import Path
 from typing import Any, Optional
@@ -19,7 +19,9 @@ from PySide6.QtWidgets import (
 
 from ...core.communication import CommunicationWorkbenchService
 from .communication_tabs import (
+    CanMailboxTab,
     ChannelsTab,
+    ComSignalGroupTab,
     DbcSyncTab,
     MessagesTab,
     PduRRoutingTab,
@@ -73,7 +75,7 @@ class CommunicationGuideDialog(QDialog):
 
 
 class CommunicationWorkbench(QDialog):
-    """Unified 5-tab workbench for CAN channels, messages, signals, PduR routing, and DBC sync."""
+    """Unified 7-tab workbench for CAN channels, messages, signals, PduR routing, DBC sync, Com signal groups / E2E, and Can mailbox derivation."""
 
     config_changed = Signal()
     navigate_to_path_requested = Signal(str)
@@ -158,12 +160,16 @@ class CommunicationWorkbench(QDialog):
         self.signals_tab = SignalsTab(self.service, self)
         self.pdur_tab = PduRRoutingTab(self.service, self)
         self.dbc_tab = DbcSyncTab(self.service, self)
+        self.signal_group_tab = ComSignalGroupTab(self.service, self)
+        self.can_mailbox_tab = CanMailboxTab(self.service, self)
 
         self.tabs.addTab(self.channels_tab, "1. 总线与通道")
         self.tabs.addTab(self.messages_tab, "2. 报文与全链路")
         self.tabs.addTab(self.signals_tab, "3. 信号矩阵与位图")
         self.tabs.addTab(self.pdur_tab, "4. PduR 路由矩阵")
         self.tabs.addTab(self.dbc_tab, "5. DBC 同步派生")
+        self.tabs.addTab(self.signal_group_tab, "6. Com 信号组 / E2E")
+        self.tabs.addTab(self.can_mailbox_tab, "7. Can 邮箱与滤波器")
         self.tabs.currentChanged.connect(self._on_current_tab_changed)
         root.addWidget(self.tabs, 1)
 
@@ -175,7 +181,7 @@ class CommunicationWorkbench(QDialog):
         btn_row.addWidget(self.revert_btn)
 
         self.help_btn = QPushButton("使用说明 (?)")
-        self.help_btn.setToolTip("打开从 AUTOSAR 通信栈原理到 5 个页签与波特率计算器的完整使用指南")
+        self.help_btn.setToolTip("打开从 AUTOSAR 通信栈原理到 7 个页签(含 Com 信号组 / E2E 与 Can 邮箱派生)与波特率计算器的完整使用指南")
         self.help_btn.clicked.connect(self._on_open_guide)
         btn_row.addWidget(self.help_btn)
         btn_row.addStretch()
@@ -189,9 +195,9 @@ class CommunicationWorkbench(QDialog):
         root.addLayout(btn_row)
 
         # Signal wiring
-        for tab in (self.channels_tab, self.messages_tab, self.signals_tab, self.pdur_tab):
+        for tab in (self.channels_tab, self.messages_tab, self.signals_tab, self.pdur_tab, self.signal_group_tab, self.can_mailbox_tab):
             tab.navigate_requested.connect(self._on_navigate_requested)
-        for tab in (self.messages_tab, self.signals_tab, self.pdur_tab, self.dbc_tab):
+        for tab in (self.messages_tab, self.signals_tab, self.pdur_tab, self.dbc_tab, self.signal_group_tab, self.can_mailbox_tab):
             tab.config_changed.connect(lambda src=tab: self._on_tab_config_changed(src))
         self.messages_tab.inspect_signals_requested.connect(self._open_signals_for_ipdu)
 
@@ -208,6 +214,8 @@ class CommunicationWorkbench(QDialog):
         self.signals_tab.reload()
         self.pdur_tab.reload()
         self.dbc_tab.reload()
+        self.signal_group_tab.reload()
+        self.can_mailbox_tab.reload()
         self._update_header_summary()
 
     def _on_current_tab_changed(self, _index: int) -> None:
@@ -220,7 +228,8 @@ class CommunicationWorkbench(QDialog):
     def _on_tab_config_changed(self, source: QWidget) -> None:
         self.has_edits = True
         self.revert_btn.setEnabled(True)
-        for tab in (self.channels_tab, self.messages_tab, self.signals_tab, self.pdur_tab, self.dbc_tab):
+        all_tabs = (self.channels_tab, self.messages_tab, self.signals_tab, self.pdur_tab, self.dbc_tab, self.signal_group_tab, self.can_mailbox_tab)
+        for tab in all_tabs:
             if tab is source:
                 continue
             if self.tabs.currentWidget() is tab:

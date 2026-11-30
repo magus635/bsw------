@@ -28,7 +28,7 @@ def test_workbench_five_tabs_edits_bit_grid_and_revert(qtbot, tmp_path):
     qtbot.addWidget(wb)
     wb.show()
 
-    assert wb.tabs.count() == 5
+    assert wb.tabs.count() == 7
     assert wb.channels_tab.table.rowCount() == 1
     assert wb.messages_tab.table.rowCount() == 2
     assert wb.signals_tab.table.rowCount() == 3
@@ -703,3 +703,94 @@ def test_tab4_pdur_multicast_add_update_remove_dest_and_doc_sync(qtbot, tmp_path
     guide_md = CommunicationGuideDialog._load_guide_markdown()
     for token in ("1 对多", "按时序估算", "512", "CanTp", "GATEWAY"):
         assert token in guide_md
+
+
+def test_tab6_signal_group_create_assign_and_e2e(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: QMessageBox.Ok)
+    project, _ = build_synthetic_comm_project(tmp_path)
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    assert wb.tabs.count() == 7
+    wb.select_tab(5)
+    tab = wb.signal_group_tab
+
+    # Create a signal group bound to the TX IPdu
+    tab.edit_group_name.setText("MCU_Status_Tx_Group")
+    tab.combo_ipdu.setCurrentText("MCU_Status_Tx")
+    tab.create_btn.click()
+    assert wb.has_edits is True
+
+    # The new group row appears
+    names = [tab.group_table.item(r, 0).text() for r in range(tab.group_table.rowCount())]
+    assert "MCU_Status_Tx_Group" in names
+
+    # Select it and assign the two TX signals
+    row = names.index("MCU_Status_Tx_Group")
+    tab.group_table.selectRow(row)
+    # signal_combo lists all ComSignals; choose MCU_MaxTrq_EST and MCU_StatusByte
+    for sig in ("MCU_MaxTrq_EST", "MCU_StatusByte"):
+        idx = tab.signal_combo.findData(sig)
+        if idx < 0:
+            idx = tab.signal_combo.findText(sig)
+        tab.signal_combo.setCurrentIndex(idx)
+        tab.assign_btn.click()
+
+    members = [tab.member_table.item(r, 0).text() for r in range(tab.member_table.rowCount())]
+    assert members == ["MCU_MaxTrq_EST", "MCU_StatusByte"]
+
+    # Bind E2E profile (default synthetic name path)
+    tab.e2e_combo.addItem("Profile_04", "Profile_04")
+    tab.e2e_combo.setCurrentText("Profile_04")
+    tab.bind_e2e_btn.click()
+    rows = {g.group_name: g for g in wb.service.list_signal_group_rows()}
+    assert rows["MCU_Status_Tx_Group"].e2e_profile_ref == "Profile_04"
+
+    # Remove a member then delete the group
+    tab.member_table.selectRow(0)
+    tab.remove_btn.click()
+    members = [tab.member_table.item(r, 0).text() for r in range(tab.member_table.rowCount())]
+    assert members == ["MCU_StatusByte"]
+    tab.delete_grp_btn.click()
+    names = [tab.group_table.item(r, 0).text() for r in range(tab.group_table.rowCount())]
+    assert "MCU_Status_Tx_Group" not in names
+
+
+def test_tab7_mailbox_preview_and_apply(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: QMessageBox.Ok)
+    project, _ = build_synthetic_comm_project(tmp_path)
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    wb.select_tab(6)
+    tab = wb.can_mailbox_tab
+    assert tab.preview_btn.isEnabled() is True
+
+    tab.preview_btn.click()
+    assert tab.apply_btn.isEnabled() is True
+    assert tab.preview_table.rowCount() >= 3  # RX hw + TX hw + filter
+
+    tab.apply_btn.click()
+    # After apply, re-preview shows nothing to create
+    tab.preview_btn.click()
+    assert tab.apply_btn.isEnabled() is False
+
+    from tests.core.test_communication_mailbox import _iter_def
+    hohs = _iter_def(wb.service._cfg("Can"), "CanHardwareObject")
+    assert len(hohs) == 2
+
+
+def test_tab7_no_can_module_hint(qtbot, tmp_path):
+    project, mods = build_synthetic_comm_project(tmp_path)
+    project.module_managers.pop("Can", None)
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+    wb.select_tab(6)
+    tab = wb.can_mailbox_tab
+    assert tab.preview_btn.isEnabled() is False
+    assert "未加载" in tab.summary_label.text()

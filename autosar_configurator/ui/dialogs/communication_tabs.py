@@ -33,13 +33,17 @@ from ...core.communication import (
     COM_SIGNAL_TYPES,
     COM_TRANSFER_PROPS,
     COM_TX_MODES,
+    CanMailboxSyncItem,
+    CanMailboxSyncPlan,
     CommChannelRow,
     CommMessageRow,
     CommSignalRow,
     CommunicationWorkbenchService,
     DbcSyncPlan,
     PduRRoutingRow,
+    apply_can_mailbox_sync,
     apply_dbc_sync,
+    plan_can_mailbox_sync,
     plan_dbc_sync,
 )
 from ...core.config_manager import PreLockedError
@@ -1545,3 +1549,446 @@ class DbcSyncTab(QWidget):
             f"ComIPdu: +{res.created_com_ipdus} / 更新 {res.updated_com_ipdus}\n"
             f"ComSignal: +{res.created_com_signals} / 更新 {res.updated_com_signals}",
         )
+
+
+# ----------------------------------------------------------------------
+# Tab 6: Com Signal Groups & E2E
+# ----------------------------------------------------------------------
+
+class ComSignalGroupTab(QWidget):
+    """ComSignalGroup / ComIPduGroup management with E2E Profile binding."""
+
+    config_changed = Signal()
+    navigate_requested = Signal(str)
+
+    def __init__(self, service: CommunicationWorkbenchService, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.service = service
+        self._loading = False
+
+        layout = QVBoxLayout(self)
+
+        hint = QLabel(
+            "ComSignalGroup 将同一报文的多个信号捆绑为原子收发组（E2E CRC/Counter 场景常用）；"
+            "ComIPduGroup 将多个报文归组供 BswM 启停联动。组内信号经 ComSignalRefs 多引用挂载。"
+        )
+        hint.setStyleSheet("color: #57606a;")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        # Toolbar
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel("新建信号组:"))
+        self.edit_group_name = QLineEdit()
+        self.edit_group_name.setPlaceholderText("组短名（如 MCU_Status_Tx_Group）")
+        self.edit_group_name.setMaximumWidth(260)
+        bar.addWidget(self.edit_group_name)
+
+        self.combo_ipdu = QComboBox()
+        self.combo_ipdu.setMinimumWidth(180)
+        bar.addWidget(self.combo_ipdu)
+
+        self.create_btn = QPushButton("新建信号组")
+        self.create_btn.clicked.connect(self._on_create_group)
+        bar.addWidget(self.create_btn)
+        bar.addStretch()
+        layout.addLayout(bar)
+
+        vsplit = QSplitter(Qt.Horizontal)
+
+        # Left: group table
+        left_box = QGroupBox("信号组 / IPdu 组")
+        ll = QVBoxLayout(left_box)
+        self.group_table = QTableWidget(0, 5)
+        self.group_table.setHorizontalHeaderLabels(["组名", "类型", "方向", "成员", "E2E"])
+        _configure_table(self.group_table)
+        self.group_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.group_table.itemSelectionChanged.connect(self._on_group_selected)
+        ll.addWidget(self.group_table)
+
+        grp_btns = QHBoxLayout()
+        self.locate_grp_btn = QPushButton("在基础编辑器中定位")
+        self.locate_grp_btn.setEnabled(False)
+        self.locate_grp_btn.clicked.connect(self._on_locate_group)
+        grp_btns.addWidget(self.locate_grp_btn)
+
+        self.delete_grp_btn = QPushButton("删除选中组")
+        self.delete_grp_btn.setEnabled(False)
+        self.delete_grp_btn.clicked.connect(self._on_delete_group)
+        grp_btns.addWidget(self.delete_grp_btn)
+        grp_btns.addStretch()
+        ll.addLayout(grp_btns)
+        vsplit.addWidget(left_box)
+
+        # Right: member editor
+        right_box = QGroupBox("组成员 / E2E 绑定")
+        rl = QVBoxLayout(right_box)
+
+        mem_row = QHBoxLayout()
+        mem_row.addWidget(QLabel("组内信号:"))
+        self.member_table = QTableWidget(0, 2)
+        self.member_table.setHorizontalHeaderLabels(["信号名", "状态"])
+        _configure_table(self.member_table)
+        self.member_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        rl.addWidget(self.member_table, 1)
+
+        sig_row = QHBoxLayout()
+        sig_row.addWidget(QLabel("可用信号:"))
+        self.signal_combo = QComboBox()
+        self.signal_combo.setMinimumWidth(200)
+        sig_row.addWidget(self.signal_combo, 1)
+
+        self.assign_btn = QPushButton("分配 →")
+        self.assign_btn.setEnabled(False)
+        self.assign_btn.clicked.connect(self._on_assign)
+        sig_row.addWidget(self.assign_btn)
+
+        self.remove_btn = QPushButton("← 移除")
+        self.remove_btn.setEnabled(False)
+        self.remove_btn.clicked.connect(self._on_remove)
+        sig_row.addWidget(self.remove_btn)
+        rl.addLayout(sig_row)
+
+        e2e_row = QHBoxLayout()
+        e2e_row.addWidget(QLabel("E2E Profile:"))
+        self.e2e_combo = QComboBox()
+        self.e2e_combo.setMinimumWidth(220)
+        self.e2e_combo.setToolTip("将选中信号组绑定到 E2E Profile（写 ComE2EMsgRef / ComSignalGroupE2ERef）")
+        e2e_row.addWidget(self.e2e_combo, 1)
+        self.bind_e2e_btn = QPushButton("绑定 E2E")
+        self.bind_e2e_btn.setEnabled(False)
+        self.bind_e2e_btn.clicked.connect(self._on_bind_e2e)
+        e2e_row.addWidget(self.bind_e2e_btn)
+        rl.addLayout(e2e_row)
+
+        vsplit.addWidget(right_box)
+        layout.addWidget(vsplit, 1)
+
+        self._selected_group: Optional[str] = None
+        self.reload()
+
+    # -- reload / selection -------------------------------------------------
+
+    def reload(self) -> None:
+        prev = self._selected_group
+        self._selected_group = None
+
+        # IPdu combo
+        self.combo_ipdu.blockSignals(True)
+        self.combo_ipdu.clear()
+        self.combo_ipdu.addItem("(不绑定 IPdu)", "")
+        for ipdu in self.service.list_message_rows():
+            if ipdu.com_ipdu_name:
+                self.combo_ipdu.addItem(ipdu.com_ipdu_name, ipdu.com_ipdu_name)
+        self.combo_ipdu.blockSignals(False)
+
+        # Available signals combo (all ComSignals)
+        self._reload_signal_combo()
+
+        # E2E profile choices
+        self.e2e_combo.blockSignals(True)
+        self.e2e_combo.clear()
+        for prof in self.service._e2e_profile_choices():
+            self.e2e_combo.addItem(prof, prof)
+        self.e2e_combo.blockSignals(False)
+
+        self._populate_groups()
+        if prev and self._selected_group is None:
+            # re-select the previously selected group if it still exists
+            for r in range(self.group_table.rowCount()):
+                if self.group_table.item(r, 0) and self.group_table.item(r, 0).text() == prev:
+                    self.group_table.selectRow(r)
+                    # selectRow may be a no-op when the row selection was preserved by setRowCount;
+                    # force a refresh so members/signal-combo repopulate for the restored group.
+                    self._on_group_selected()
+                    break
+
+    def _reload_signal_combo(self) -> None:
+        """Populate the available-signal combo with every ComSignal short-name (or those not grouped)."""
+        prev = self.signal_combo.currentData()
+        self.signal_combo.blockSignals(True)
+        self.signal_combo.clear()
+        grouped = set()
+        if self._selected_group:
+            for g in self.service.list_signal_group_rows():
+                if g.group_name == self._selected_group:
+                    grouped.update(g.member_signals)
+        for sig in self.service.list_signal_rows():
+            if sig.signal_name in grouped:
+                continue
+            self.signal_combo.addItem(sig.signal_name, sig.signal_name)
+        self.signal_combo.blockSignals(False)
+        if prev:
+            idx = self.signal_combo.findData(prev)
+            if idx >= 0:
+                self.signal_combo.setCurrentIndex(idx)
+
+    def _populate_groups(self) -> None:
+        sig_rows = self.service.list_signal_group_rows()
+        ipdu_rows = self.service.list_ipdu_group_rows()
+        total = len(sig_rows) + len(ipdu_rows)
+        self.group_table.setRowCount(total)
+        for idx, g in enumerate(sig_rows):
+            self.group_table.setItem(idx, 0, _ro_item(g.group_name))
+            self.group_table.setItem(idx, 1, _ro_item("信号组"))
+            self.group_table.setItem(idx, 2, _ro_item(g.direction))
+            self.group_table.setItem(idx, 3, _ro_item(f"{len(g.member_signals)}"))
+            self.group_table.setItem(idx, 4, _ro_item(g.e2e_profile_ref or "-"))
+            if g.has_broken_member:
+                self.group_table.item(idx, 0).setForeground(QBrush(_ERROR_COLOR))
+        for j, g in enumerate(ipdu_rows, start=len(sig_rows)):
+            self.group_table.setItem(j, 0, _ro_item(g.group_name))
+            self.group_table.setItem(j, 1, _ro_item("IPdu 组"))
+            self.group_table.setItem(j, 2, _ro_item(g.direction))
+            self.group_table.setItem(j, 3, _ro_item(f"{len(g.member_ipdus)}"))
+            self.group_table.setItem(j, 4, _ro_item("-"))
+            if g.has_broken_member:
+                self.group_table.item(j, 0).setForeground(QBrush(_ERROR_COLOR))
+        self._populate_members()
+
+    def _on_group_selected(self) -> None:
+        row = self.group_table.currentRow()
+        if row < 0:
+            self._selected_group = None
+            self.member_table.setRowCount(0)
+            self.locate_grp_btn.setEnabled(False)
+            self.delete_grp_btn.setEnabled(False)
+            self.assign_btn.setEnabled(False)
+            self.remove_btn.setEnabled(False)
+            self.bind_e2e_btn.setEnabled(False)
+            return
+        name_item = self.group_table.item(row, 0)
+        self._selected_group = name_item.text() if name_item else None
+        self.locate_grp_btn.setEnabled(bool(self._selected_group))
+        self.delete_grp_btn.setEnabled(bool(self._selected_group))
+        self.assign_btn.setEnabled(bool(self._selected_group))
+        self.remove_btn.setEnabled(bool(self._selected_group))
+        self.bind_e2e_btn.setEnabled(bool(self._selected_group))
+        self._reload_signal_combo()
+        self._populate_members()
+
+    def _populate_members(self) -> None:
+        if not self._selected_group:
+            self.member_table.setRowCount(0)
+            return
+        for g in self.service.list_signal_group_rows():
+            if g.group_name == self._selected_group:
+                self.member_table.setRowCount(len(g.member_signals))
+                for i, m in enumerate(g.member_signals):
+                    self.member_table.setItem(i, 0, _ro_item(m))
+                    self.member_table.setItem(i, 1, _ro_item("✓ 组内"))
+                return
+        # Not a signal group (IPdu group) -> show nothing meaningful
+        self.member_table.setRowCount(0)
+
+    # -- actions ------------------------------------------------------------
+
+    def _on_create_group(self) -> None:
+        name = self.edit_group_name.text().strip()
+        if not name:
+            QMessageBox.warning(self, "新建信号组", "请输入组短名。")
+            return
+        ipdu_name = self.combo_ipdu.currentData() or ""
+        try:
+            self.service.create_signal_group(name, ipdu_name=ipdu_name)
+        except PreLockedError as exc:
+            QMessageBox.warning(self, "受 Pre 锁限制", str(exc))
+            return
+        except ValueError as exc:
+            QMessageBox.warning(self, "新建信号组", str(exc))
+            return
+        self.edit_group_name.clear()
+        self.config_changed.emit()
+        self.reload()
+
+    def _on_assign(self) -> None:
+        sig_name = self.signal_combo.currentData()
+        if not sig_name or not self._selected_group:
+            return
+        try:
+            self.service.assign_signal_to_group(self._selected_group, sig_name)
+        except PreLockedError as exc:
+            QMessageBox.warning(self, "受 Pre 锁限制", str(exc))
+            return
+        except ValueError as exc:
+            QMessageBox.warning(self, "分配信号", str(exc))
+            return
+        self.config_changed.emit()
+        self.reload()
+
+    def _on_remove(self) -> None:
+        if not self._selected_group:
+            return
+        mem_row = self.member_table.currentRow()
+        if mem_row < 0:
+            QMessageBox.information(self, "移除信号", "请先在组内信号列表选择要移除的信号。")
+            return
+        item = self.member_table.item(mem_row, 0)
+        if item is None:
+            return
+        try:
+            self.service.remove_signal_from_group(self._selected_group, item.text())
+        except PreLockedError as exc:
+            QMessageBox.warning(self, "受 Pre 锁限制", str(exc))
+            return
+        self.config_changed.emit()
+        self.reload()
+
+    def _on_delete_group(self) -> None:
+        if not self._selected_group:
+            return
+        try:
+            self.service.delete_signal_group(self._selected_group)
+        except PreLockedError as exc:
+            QMessageBox.warning(self, "受 Pre 锁限制", str(exc))
+            return
+        self.config_changed.emit()
+        self.reload()
+
+    def _on_bind_e2e(self) -> None:
+        if not self._selected_group:
+            return
+        prof = self.e2e_combo.currentData()
+        if not prof:
+            QMessageBox.information(self, "绑定 E2E", "未检测到可用的 E2E Profile。")
+            return
+        try:
+            self.service.set_signal_group_e2e(self._selected_group, prof)
+        except PreLockedError as exc:
+            QMessageBox.warning(self, "受 Pre 锁限制", str(exc))
+            return
+        except ValueError as exc:
+            QMessageBox.warning(self, "绑定 E2E", str(exc))
+            return
+        self.config_changed.emit()
+        self.reload()
+
+    def _on_locate_group(self) -> None:
+        if self._selected_group:
+            self.navigate_requested.emit(f"/Com/ComConfig/{self._selected_group}")
+
+
+# ----------------------------------------------------------------------
+# Tab 7: Can Mailbox & Filter
+# ----------------------------------------------------------------------
+
+class CanMailboxTab(QWidget):
+    """Preview and generate missing Can mailbox / filter / polling configuration."""
+
+    config_changed = Signal()
+    navigate_requested = Signal(str)
+
+    def __init__(self, service: CommunicationWorkbenchService, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.service = service
+        self._current_plan: Optional[CanMailboxSyncPlan] = None
+
+        layout = QVBoxLayout(self)
+
+        hint = QLabel(
+            "从 CanIfHrhCfg / CanIfHthCfg 沿 CanIfCtrlCanCtrlRef 解析到 Can 控制器，"
+            "自动派生缺失的 CanHardwareObject（RX/TX 邮箱）、CanHwFilter（滤波器 code/mask）"
+            "以及轮询模式所需的 CanMainFunctionRWPeriodRef → CanMainFunctionRWPeriods。"
+        )
+        hint.setStyleSheet("color: #57606a;")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        btn_row = QHBoxLayout()
+        self.preview_btn = QPushButton("预览缺失配置")
+        self.preview_btn.clicked.connect(self._on_preview)
+        btn_row.addWidget(self.preview_btn)
+
+        self.apply_btn = QPushButton("生成缺失的 Can 邮箱/滤波器/Polling 周期")
+        self.apply_btn.setEnabled(False)
+        self.apply_btn.clicked.connect(self._on_apply)
+        btn_row.addWidget(self.apply_btn)
+
+        self.locate_btn = QPushButton("在基础编辑器中定位")
+        self.locate_btn.setEnabled(False)
+        self.locate_btn.clicked.connect(self._on_locate)
+        btn_row.addWidget(self.locate_btn)
+        btn_row.addStretch()
+        layout.addLayout(btn_row)
+
+        self.summary_label = QLabel("")
+        self.summary_label.setStyleSheet("color: #57606a;")
+        layout.addWidget(self.summary_label)
+
+        self.preview_table = QTableWidget(0, 6)
+        self.preview_table.setHorizontalHeaderLabels([
+            "操作",
+            "对象",
+            "控制器",
+            "关联 CanIf 句柄",
+            "CAN ID",
+            "派生摘要",
+        ])
+        _configure_table(self.preview_table)
+        self.preview_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
+        self.preview_table.itemSelectionChanged.connect(self._on_row_selected)
+        layout.addWidget(self.preview_table, 1)
+
+        self._row_objects: List[CanMailboxSyncItem] = []
+        self.reload()
+
+    def reload(self) -> None:
+        if self.service._cfg("Can") is None or self.service._cfg("CanIf") is None:
+            self.preview_btn.setEnabled(False)
+            self.summary_label.setText("未加载 Can / CanIf 模块，无法派生邮箱与滤波器。")
+            return
+        self.preview_btn.setEnabled(True)
+
+    def _on_preview(self) -> None:
+        plan = plan_can_mailbox_sync(self.service.project)
+        self._current_plan = plan
+        self._row_objects = []
+        create_cnt = sum(1 for i in plan.items if i.action == "create")
+        self.preview_table.setRowCount(len(plan.items))
+        for idx, item in enumerate(plan.items):
+            self._row_objects.append(item)
+            lbl, col = item.action, (_ERROR_COLOR if item.action == "create" else _MUTED_COLOR)
+            self.preview_table.setItem(idx, 0, _ro_item(lbl, color=col, bold=True))
+            self.preview_table.setItem(idx, 1, _ro_item(item.kind.replace("CAN_", "").replace("_", " ")))
+            self.preview_table.setItem(idx, 2, _ro_item(item.controller_name))
+            self.preview_table.setItem(idx, 3, _ro_item(item.handle_name))
+            self.preview_table.setItem(idx, 4, _ro_item(item.can_id_hex or "-"))
+            self.preview_table.setItem(idx, 5, _ro_item(item.target_summary))
+        warn_txt = ("；".join(plan.warnings)) if plan.warnings else ""
+        self.summary_label.setText(
+            f"预览完成：待生成 {create_cnt} 项，已存在 {len(plan.items) - create_cnt} 项。{warn_txt}"
+        )
+        self.apply_btn.setEnabled(create_cnt > 0)
+
+    def _on_row_selected(self) -> None:
+        row = self.preview_table.currentRow()
+        if row >= 0 and row < len(self._row_objects):
+            self.locate_btn.setEnabled(True)
+        else:
+            self.locate_btn.setEnabled(False)
+
+    def _on_apply(self) -> None:
+        if self._current_plan is None:
+            return
+        res = apply_can_mailbox_sync(self.service.project, self._current_plan)
+        if res.skipped_locked:
+            QMessageBox.warning(self, "部分项受 Pre 锁跳过", "\n".join(res.skipped_locked[:5]))
+        total = res.created_hardware_objects + res.created_hw_filters
+        if total > 0:
+            self.config_changed.emit()
+        self._on_preview()
+        QMessageBox.information(
+            self,
+            "Can 邮箱派生完成",
+            f"新建 CanHardwareObject: {res.created_hardware_objects}\n"
+            f"新建 CanHwFilter: {res.created_hw_filters}\n"
+            f"新建 Poll 周期/引用: {res.created_main_function_periods} / {res.set_polling_period_refs}",
+        )
+
+    def _on_locate(self) -> None:
+        row = self.preview_table.currentRow()
+        if row < 0 or row >= len(self._row_objects):
+            return
+        item = self._row_objects[row]
+        path = item.container_path or "/Can"
+        self.navigate_requested.emit(path)

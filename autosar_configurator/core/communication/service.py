@@ -11,7 +11,11 @@ from .models import (
     CommChannelRow,
     CommDiagnostic,
     CommMessageRow,
+    ComSignalGroupPlan,
+    ComSignalGroupResult,
+    ComSignalGroupRow,
     CommSignalRow,
+    ComIPduGroupRow,
     PduRRoutingRow,
 )
 
@@ -171,7 +175,7 @@ def _container_path(module_name: str, container: EcucContainerValue) -> str:
 
 
 class CommunicationWorkbenchService:
-    """Qt-free domain coordinator for the 5-tab Communication Workbench."""
+    """Qt-free domain coordinator for the Communication Workbench (channels, messages, signals, routing, group/E2E, mailbox)."""
 
     def __init__(self, project: Any) -> None:
         self.project = project
@@ -1031,6 +1035,295 @@ class CommunicationWorkbenchService:
         max_byte = max((b for (b, _bit) in grid.keys()), default=-1)
         display_len = max(pdu_len if pdu_len is not None else 8, max_byte + 1, 8)
         return display_len, grid, ov, oob
+
+    # ------------------------------------------------------------------
+    # Tab 6: Com Signal Groups & E2E
+    # ------------------------------------------------------------------
+
+    def list_ipdu_group_rows(self) -> List[ComIPduGroupRow]:
+        """List all ``ComIPduGroup`` containers with their member ``ComIPdu`` short-names."""
+        com_cfg = self._cfg("Com")
+        if com_cfg is None:
+            return []
+        rows: List[ComIPduGroupRow] = []
+        ipdu_names = {c.short_name for c in _iter_containers_by_def(com_cfg, "ComIPdu")}
+        for grp in _iter_containers_by_def(com_cfg, "ComIPduGroup"):
+            members = [_ar_leaf(r.value_ref) for r in _get_all_refs(grp, "ComIPduRef") if r.value_ref]
+            has_broken = any(m not in ipdu_names for m in members)
+            # Direction heuristic: TX/RX from leaf names (DaVinci/EB convention *_Tx / *_Rx).
+            lower = grp.short_name.lower()
+            direction = "RX" if "rx" in lower else ("TX" if "tx" in lower else "")
+            rows.append(
+                ComIPduGroupRow(
+                    group_name=grp.short_name,
+                    direction=direction,
+                    member_ipdus=members,
+                    has_broken_member=has_broken,
+                    container_path=_container_path("Com", grp),
+                )
+            )
+        return rows
+
+    def list_signal_group_rows(self) -> List[ComSignalGroupRow]:
+        """List all ``ComSignalGroup`` containers with members, parent IPdu, and E2E binding."""
+        com_cfg = self._cfg("Com")
+        if com_cfg is None:
+            return []
+        signals_by_name = {s.short_name: s for s in _iter_containers_by_def(com_cfg, "ComSignal")}
+        ipdu_by_sig = {
+            s: ipdu.short_name
+            for ipdu in _iter_containers_by_def(com_cfg, "ComIPdu")
+            for s in (_ar_leaf(r.value_ref) for r in _get_all_refs(ipdu, "ComIPduSignalRef"))
+            if s in signals_by_name
+        }
+        ipdu_dir = {
+            ipdu.short_name: ("RX" if "RECEIVE" in _param_str(ipdu, "ComIPduDirection", "SEND").upper() else "TX")
+            for ipdu in _iter_containers_by_def(com_cfg, "ComIPdu")
+        }
+        rows: List[ComSignalGroupRow] = []
+        for grp in _iter_containers_by_def(com_cfg, "ComSignalGroup"):
+            members = [_ar_leaf(r.value_ref) for r in _get_all_refs(grp, "ComSignalRefs") if r.value_ref]
+            ipdu_name = _ref_leaf(grp, "ComIPduRef")
+            if ipdu_name not in ipdu_dir and members:
+                ipdu_name = ipdu_by_sig.get(members[0], "") or ipdu_name
+            e2e = _ref_leaf(grp, "ComE2EMsgRef") or _ref_leaf(grp, "ComSignalGroupE2ERef")
+            rows.append(
+                ComSignalGroupRow(
+                    group_name=grp.short_name,
+                    ipdu_name=ipdu_name,
+                    direction=ipdu_dir.get(ipdu_name, ""),
+                    member_signals=members,
+                    e2e_profile_ref=e2e,
+                    has_broken_member=any(m not in signals_by_name for m in members),
+                    container_path=_container_path("Com", grp),
+                )
+            )
+        return rows
+
+    def _e2e_profile_choices(self) -> List[str]:
+        """Return short-names of E2E profile/transformer containers available to bind."""
+        com_cfg = self._cfg("Com")
+        if com_cfg is None:
+            return []
+        candidates: List[str] = []
+        for leaf in ("E2EProfile", "E2EConfig", "E2ETransformer", "E2EProfileConfiguration"):
+            for c in _iter_containers_by_def(com_cfg, leaf):
+                if c.short_name not in candidates:
+                    candidates.append(c.short_name)
+        # Also surface any sibling module's E2E containers (e.g. E2E module def).
+        for mod in ("E2E", "Com"):
+            cfg = self._cfg(mod)
+            if cfg is None:
+                continue
+            for leaf in ("E2EProfile", "E2EProfileConfiguration"):
+                for c in _iter_containers_by_def(cfg, leaf):
+                    if c.short_name not in candidates:
+                        candidates.append(c.short_name)
+        return sorted(candidates)
+
+    def create_signal_group(self, group_name: str, *, ipdu_name: str = "") -> EcucContainerValue:
+        """Create a ``ComSignalGroup`` container under ``ComConfig`` (idempotent)."""
+        com_cfg = self._cfg("Com")
+        if com_cfg is None:
+            raise ValueError("当前工程未加载 Com 模块")
+        base = self._module_base_def("Com")
+        config = next(iter(_iter_containers_by_def(com_cfg, "ComConfig")), None)
+        if config is None:
+            self._check_editable("Com", com_cfg, None)
+            config = EcucContainerValue(
+                short_name="ComConfig",
+                definition_ref=f"{base}/ComConfig",
+                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            )
+            com_cfg.add_container(config)
+            self._mark_modified("Com")
+        existing = next(
+            (c for c in _iter_containers_by_def(com_cfg, "ComSignalGroup") if c.short_name == group_name),
+            None,
+        )
+        ipdu_container = next(
+            (c for c in _iter_containers_by_def(com_cfg, "ComIPdu") if c.short_name == ipdu_name),
+            None,
+        )
+        if existing is not None:
+            if ipdu_container is not None:
+                self._set_ref("Com", existing, "ComIPduRef", self._container_ref_path("Com", ipdu_container))
+            return existing
+        self._check_editable("Com", config, None)
+        grp = EcucContainerValue(
+            short_name=group_name,
+            definition_ref=f"{base}/ComConfig/ComSignalGroup",
+            def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+        )
+        config.add_sub_container(grp)
+        if ipdu_container is not None:
+            self._set_ref("Com", grp, "ComIPduRef", self._container_ref_path("Com", ipdu_container))
+        return grp
+
+    def assign_signal_to_group(self, group_name: str, signal_name: str) -> EcucContainerValue:
+        """Append ``signal_name`` to a group's ``ComSignalRefs`` (single→multi safe)."""
+        com_cfg = self._cfg("Com")
+        if com_cfg is None:
+            raise ValueError("当前工程未加载 Com 模块")
+        grp = next(
+            (c for c in _iter_containers_by_def(com_cfg, "ComSignalGroup") if c.short_name == group_name),
+            None,
+        )
+        if grp is None:
+            raise ValueError(f"未找到 ComSignalGroup '{group_name}'")
+        sig = next(
+            (c for c in _iter_containers_by_def(com_cfg, "ComSignal") if c.short_name == signal_name),
+            None,
+        )
+        if sig is None:
+            raise ValueError(f"未找到 ComSignal '{signal_name}'")
+        self._append_ref("Com", grp, "ComSignalRefs", self._container_ref_path("Com", sig))
+        return grp
+
+    def remove_signal_from_group(self, group_name: str, signal_name: str) -> bool:
+        """Remove ``signal_name`` from a group's ``ComSignalRefs``; returns True if removed."""
+        com_cfg = self._cfg("Com")
+        if com_cfg is None:
+            return False
+        grp = next(
+            (c for c in _iter_containers_by_def(com_cfg, "ComSignalGroup") if c.short_name == group_name),
+            None,
+        )
+        if grp is None:
+            return False
+        sig_path = self._container_ref_path("Com", next(
+            (c for c in _iter_containers_by_def(com_cfg, "ComSignal") if c.short_name == signal_name), None
+        ))
+        if not sig_path:
+            return False
+        # Convert a single reference into multi before removal when needed.
+        if "ComSignalRefs" in grp.reference_values and "ComSignalRefs" not in grp.multi_reference_values:
+            single = grp.reference_values.pop("ComSignalRefs")
+            single.index = 0
+            grp.multi_reference_values["ComSignalRefs"] = [single]
+        refs = grp.multi_reference_values.get("ComSignalRefs", [])
+        for idx, r in enumerate(refs):
+            if (r.value_ref or "").strip().rstrip("/") == sig_path.strip().rstrip("/"):
+                del refs[idx]
+                self._mark_modified("Com")
+                return True
+        return False
+
+    def delete_signal_group(self, group_name: str) -> bool:
+        """Remove a ``ComSignalGroup`` container entirely (returns True if removed)."""
+        com_cfg = self._cfg("Com")
+        if com_cfg is None:
+            return False
+        config = next(iter(_iter_containers_by_def(com_cfg, "ComConfig")), None)
+        if config is None:
+            return False
+        grp = next(
+            (c for c in _iter_containers_by_def(com_cfg, "ComSignalGroup") if c.short_name == group_name),
+            None,
+        )
+        if grp is None:
+            return False
+        parent = grp.parent if getattr(grp, "parent", None) is not None else config
+        self._check_editable("Com", parent, None)
+        if getattr(grp, "parent", None) is not None:
+            grp.parent.remove_sub_container(grp)
+        else:
+            parent.remove_sub_container(grp)
+        self._mark_modified("Com")
+        return True
+
+    def set_signal_group_e2e(self, group_name: str, e2e_ref: str) -> EcucContainerValue:
+        """Bind a ``ComSignalGroup`` to an E2E profile via the module-def-compatible reference."""
+        com_cfg = self._cfg("Com")
+        if com_cfg is None:
+            raise ValueError("当前工程未加载 Com 模块")
+        grp = next(
+            (c for c in _iter_containers_by_def(com_cfg, "ComSignalGroup") if c.short_name == group_name),
+            None,
+        )
+        if grp is None:
+            raise ValueError(f"未找到 ComSignalGroup '{group_name}'")
+        ref_name = self._com_e2e_ref_name()
+        if not ref_name:
+            raise ValueError("当前 Com 模块定义未声明 ComE2EMsgRef / ComSignalGroupE2ERef，无法绑定 E2E")
+        self._set_ref("Com", grp, ref_name, e2e_ref, dest_type="ECUC-INSTANCE-REFERENCE-DEF")
+        return grp
+
+    def _com_e2e_ref_name(self) -> str:
+        """Return the E2E reference short-name present in the Com module def, or ``""``."""
+        mgr = self._mgr("Com")
+        mdef = getattr(mgr, "module_def", None) if mgr is not None else None
+        if mdef is not None:
+            stack = list(getattr(mdef, "containers", {}).values())
+            while stack:
+                cd = stack.pop(0)
+                if "ComE2EMsgRef" in getattr(cd, "references", {}):
+                    return "ComE2EMsgRef"
+                if "ComSignalGroupE2ERef" in getattr(cd, "references", {}):
+                    return "ComSignalGroupE2ERef"
+                stack[:0] = getattr(cd, "sub_containers", {}).values()
+        # Synthetic modules without a def structure: default to the standard AUTOSAR name.
+        return "ComE2EMsgRef"
+
+    def plan_signal_group_assignment(
+        self, group_name: str, signal_names: Sequence[str], *, ipdu_name: str = ""
+    ) -> ComSignalGroupPlan:
+        """Preview batch assignment of ``signal_names`` to a ``ComSignalGroup``."""
+        com_cfg = self._cfg("Com")
+        warnings: List[str] = []
+        existing_group = next(
+            (c for c in _iter_containers_by_def(com_cfg, "ComSignalGroup") if c.short_name == group_name),
+            None,
+        ) is not None
+        if existing_group and not ipdu_name:
+            ipdu_name = _ref_leaf(existing_group, "ComIPduRef") if existing_group is not None else ""
+        existing_sigs = {
+            _ar_leaf(r.value_ref)
+            for grp in _iter_containers_by_def(com_cfg, "ComSignalGroup")
+            if grp.short_name == group_name
+            for r in _get_all_refs(grp, "ComSignalRefs")
+        }
+        known_sigs = {s.short_name for s in _iter_containers_by_def(com_cfg, "ComSignal")}
+        actions: List[str] = []
+        for s in signal_names:
+            if s not in known_sigs:
+                actions.append("skip")
+                warnings.append(f"信号 '{s}' 不存在，跳过")
+            elif s in existing_sigs:
+                actions.append("skip")
+            else:
+                actions.append("assign")
+        return ComSignalGroupPlan(
+            group_name=group_name,
+            ipdu_name=ipdu_name,
+            member_signals=list(signal_names),
+            actions=actions,
+            existing_group=existing_group,
+            warnings=warnings,
+        )
+
+    def apply_signal_group_assignment(self, plan: ComSignalGroupPlan) -> ComSignalGroupResult:
+        """Create the group (if needed) and assign all ``assign``-action members."""
+        result = ComSignalGroupResult()
+        com_cfg = self._cfg("Com")
+        if com_cfg is None:
+            result.warnings.append("Com 模块未加载，跳过信号组派生")
+            return result
+        try:
+            grp = self.create_signal_group(plan.group_name, ipdu_name=plan.ipdu_name)
+            result.created_group = not plan.existing_group
+        except PreLockedError as exc:
+            result.skipped_locked.append(str(exc))
+            return result
+        for sig_name, action in zip(plan.member_signals, plan.actions):
+            if action != "assign":
+                continue
+            try:
+                self.assign_signal_to_group(grp.short_name, sig_name)
+                result.assigned_signals += 1
+            except PreLockedError as exc:
+                result.skipped_locked.append(str(exc))
+        return result
 
     # ------------------------------------------------------------------
     # Tab 4: PduR Routing Matrix
@@ -2228,4 +2521,111 @@ class CommunicationWorkbenchService:
                 lbl = "ComSignal TX " if d_key == "TX" else ("ComSignal RX " if d_key == "RX" else "ComSignal ")
                 _check_dup_hid("Com", group, "ComHandleId", lbl)
 
+        # 11. COM_SIGNAL_GROUP_BROKEN / 12. COM_IPDU_GROUP_BROKEN (Tab 6)
+        com_cfg = self._cfg("Com")
+        if com_cfg is not None:
+            known_sigs = {c.short_name for c in _iter_containers_by_def(com_cfg, "ComSignal")}
+            known_ipdus = {c.short_name for c in _iter_containers_by_def(com_cfg, "ComIPdu")}
+            for grp in _iter_containers_by_def(com_cfg, "ComSignalGroup"):
+                members = [_ar_leaf(r.value_ref) for r in _get_all_refs(grp, "ComSignalRefs") if r.value_ref]
+                bad = [m for m in members if m not in known_sigs]
+                if bad:
+                    diags.append(
+                        CommDiagnostic(
+                            severity="error",
+                            code="COM_SIGNAL_GROUP_BROKEN",
+                            message=f"ComSignalGroup '{grp.short_name}' 引用了不存在的信号：{', '.join(bad)}",
+                            module_name="Com",
+                            container_path=_container_path("Com", grp),
+                            parameter_name="ComSignalRefs",
+                            workbench_tab=5,
+                            suggested_fix="在通信工作台页签 6 检查信号组成员引用",
+                        )
+                    )
+            for grp in _iter_containers_by_def(com_cfg, "ComIPduGroup"):
+                members = [_ar_leaf(r.value_ref) for r in _get_all_refs(grp, "ComIPduRef") if r.value_ref]
+                bad = [m for m in members if m not in known_ipdus]
+                if bad:
+                    diags.append(
+                        CommDiagnostic(
+                            severity="error",
+                            code="COM_IPDU_GROUP_BROKEN",
+                            message=f"ComIPduGroup '{grp.short_name}' 引用了不存在的 IPdu：{', '.join(bad)}",
+                            module_name="Com",
+                            container_path=_container_path("Com", grp),
+                            parameter_name="ComIPduRef",
+                            workbench_tab=5,
+                            suggested_fix="在通信工作台页签 6 检查 IPdu 组成员引用",
+                        )
+                    )
+
+        # 13. CAN_HARDWARE_OBJECT_MISSING / 14. CAN_FILTER_MISSING / 15. CAN_POLLING_PERIOD_MISSING (Tab 7)
+        # Stub-safety: only surface gaps when the Can module already has mailbox objects in progress;
+        # a fresh project with zero CanHardwareObject is treated as unconfigured, not broken.
+        can_cfg = self._cfg("Can")
+        if can_cfg is not None:
+            from .can_mailbox import plan_can_mailbox_sync  # lazy: avoid circular import
+
+            existing_hw = any(
+                _ar_leaf(getattr(c, "definition_ref", None) or "") == "CanHardwareObject"
+                for c in _iter_containers_by_def(can_cfg, "CanHardwareObject")
+            ) or any(
+                getattr(c, "sub_containers", None)
+                and any(_ar_leaf(getattr(s, "definition_ref", None) or "") == "CanHardwareObject" for s in c.sub_containers)
+                for c in _iter_containers_by_def(can_cfg, "CanConfigSet")
+            )
+            if existing_hw:
+                mailbox_plan = plan_can_mailbox_sync(self.project)
+                for item in mailbox_plan.items:
+                    if item.action != "create":
+                        continue
+                    if item.kind == "CAN_HARDWARE_OBJECT_RX":
+                        diags.append(
+                            CommDiagnostic(
+                                severity="error",
+                                code="CAN_HARDWARE_OBJECT_MISSING",
+                                message=(
+                                    f"CanIfHrhCfg '{item.handle_name}' 缺少 CanHardwareObject "
+                                    f"{item.hoh_name} → {item.controller_name}"
+                                ),
+                                module_name="Can",
+                                container_path=item.container_path or "/Can",
+                                parameter_name="CanHardwareObject",
+                                workbench_tab=6,
+                                suggested_fix="在通信工作台页签 7 点击「生成缺失配置」自动派生 Can 邮箱",
+                            )
+                        )
+                    elif item.kind == "CAN_HW_FILTER":
+                        diags.append(
+                            CommDiagnostic(
+                                severity="warning",
+                                code="CAN_FILTER_MISSING",
+                                message=(
+                                    f"CanIfHrhCfg '{item.handle_name}' 的 CanHardwareObject "
+                                    f"缺少硬件滤波器（覆盖 {item.can_id_hex or 'CAN ID'}）"
+                                ),
+                                module_name="Can",
+                                container_path=item.container_path or "/Can",
+                                parameter_name="CanHwFilter",
+                                workbench_tab=6,
+                                suggested_fix="在通信工作台页签 7 生成缺失的滤波器",
+                            )
+                        )
+                    elif item.kind == "CAN_MAINFUNCTION_PERIOD_REF":
+                        diags.append(
+                            CommDiagnostic(
+                                severity="warning",
+                                code="CAN_POLLING_PERIOD_MISSING",
+                                message=(
+                                    f"控制器 {item.controller_name} 的 {item.handle_name} "
+                                    f"在轮询模式下缺少 CanMainFunctionRWPeriod 引用"
+                                ),
+                                module_name="Can",
+                                container_path=item.container_path or "/Can",
+                                parameter_name="CanMainFunctionRWPeriodRef",
+                                workbench_tab=6,
+                                suggested_fix="在通信工作台页签 7 生成 Poll 周期并挂载",
+                            )
+                        )
+    
         return diags
