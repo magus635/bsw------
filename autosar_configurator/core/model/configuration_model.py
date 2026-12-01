@@ -306,7 +306,19 @@ class EcucContainerValue:
     
     # Variant Selection: which variant this instance belongs to (None = All)
     variant: Optional[str] = None
-    
+
+    def __eq__(self, other: object) -> bool:
+        # Identity equality: the dataclass's default structural __eq__ compares
+        # every field, and parent / sub_containers / referenced_by / module_config
+        # form reference cycles. Comparing two distinct container objects then
+        # recurses infinitely (RecursionError). Containers are unique runtime
+        # objects, so object identity is the correct semantics.
+        return self is other
+
+    def __hash__(self) -> int:
+        # Keep the instance hashable and consistent with identity equality.
+        return id(self)
+
     def get_path(self) -> str:
         """Get full path of this container instance"""
         if self.parent:

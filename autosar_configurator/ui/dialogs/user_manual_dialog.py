@@ -166,18 +166,19 @@ USER_MANUAL_MD = """
 *   **5. Det / CDD 与平台服务**：集中批量切换工程全部模块的 `*DevErrorDetect` 开关，并汇总 CDD 与 `vBRS` / `vBaseEnv` / `vSet` / `VX1000` / `Crc` 扩展模块，一键注册到 `EcuMDriverInitListOne`。
 *   **撤销与全局验证**：支持 `恢复打开前状态`/`取消` 多模块回滚与 `ReplaceMultipleModulesCommand` 整批撤销；`SystemServicesRule` 在 `Ctrl+Shift+V` 验证后支持从 Problems 面板直达对应页签。
 
-### 6.5 通信配置工作台与 CAN 波特率计算器 (Can / CanIf / CanNm / PduR / Com / EcuC)
-通过 `Tools -> 通信配置工作台...`、左侧导航栏 **`📡 通信配置`**、首页工作流按钮或在模块树右键任意通信模块（含 `CanNm`）打开 **8 页签**专用工作台（完整原理教程见工程内 `docs/COMMUNICATION_WORKBENCH_GUIDE.md` 或弹窗左下 **`使用说明 (?)`**）：
-*   **底层原理**：普通报文沿 `Com ↔ EcuC (上层 Pdu) ↔ PduR (IF) ↔ EcuC (下层 Pdu) ↔ CanIf ↔ Can` 传输，诊断报文经 `Dcm ↔ PduR (TP) ↔ CanTp ↔ CanIf`，网络管理由 `CanNm ↔ ComM` 协同控制，控制面由 `ComM ↔ CanSM ↔ CanIf ↔ Can ↔ CanTrcv` 协同管理。
+### 6.5 通信配置工作台与 CAN 波特率计算器 (Can / CanIf / CanNm / IpduM / SecOC / PduR / Com / EcuC)
+通过 `Tools -> 通信配置工作台...`、左侧导航栏 **`📡 通信配置`**、首页工作流按钮或在模块树右键任意通信模块（含 `CanNm`、`IpduM`、`SecOC`）打开 **9 页签**专用工作台（完整原理教程见工程内 `docs/COMMUNICATION_WORKBENCH_GUIDE.md` 或弹窗左下 **`使用说明 (?)`**）：
+*   **底层原理**：普通报文沿 `Com ↔ EcuC (上层 Pdu) ↔ PduR (IF) ↔ EcuC (下层 Pdu) ↔ CanIf ↔ Can` 传输，复用/安全报文经 `Com ↔ PduR ↔ IpduM / SecOC ↔ PduR ↔ CanIf`，诊断报文经 `Dcm ↔ PduR (TP) ↔ CanTp ↔ CanIf`，网络管理由 `CanNm / PnInfo ↔ ComMChannel / ComMPnc` 协同控制，控制面由 `ComM ↔ CanSM ↔ CanIf ↔ Can ↔ CanTrcv` 协同管理。
 *   **1. 总线与通道**：核对控制链路连通性、收发模式与波特率（支持由定时寄存器自动估算 `~kbps (按时序估算)`）；点 **`在基础编辑器中定位`**（模态打开时先确认退出工作台再跳转）可进入 `CanControllerBaudrateConfig` 使用 **`🔢` 波特率计算器**（自动沿父链读取 `CanCpuClockRef` 真实时钟，并按 M_CAN / THA6 `Bit Time = PropSeg + Seg1 + Seg2 + 3` 公式反算最优定时寄存器参数）。
-*   **2. 报文与全链路**：查看全部 TX/RX 报文及 `COM` / `DIAG_TP` / `GATEWAY` / `ORPHAN` 链路状态，就地编辑 CAN ID、帧类型与 DLC（自动同步 `CanIf` 与上下层 `EcuC PduLength`），按发送模式保护周期字段不误覆写，检查发送周期与 `ComMainTxTimeBase` 整除关系，并支持按命名空间 **`一键重排 HandleId`**（覆盖 `CanIf`/`PduR`/`Com`/`CanNm`）。
+*   **2. 报文与全链路**：查看全部 TX/RX 报文及 `COM` / `DIAG_TP` / `GATEWAY` / `ORPHAN` 链路状态，就地编辑 CAN ID、帧类型与 DLC（自动同步 `CanIf` 与上下层 `EcuC PduLength`），按发送模式保护周期字段不误覆写，检查发送周期与 `ComMainTxTimeBase` 整除关系，并支持按命名空间 **`一键重排 HandleId`**（覆盖 `CanIf`/`PduR`/`Com`/`CanNm`/`IpduM`/`SecOC`）。
 *   **3. 信号矩阵与位图**：在 8×N `Byte × Bit 7..0` 位域图里直观排查信号重叠/越界，支持 Motorola (`BIG_ENDIAN`) / Intel (`LITTLE_ENDIAN`) 位排布、最长 `512` bit（CAN FD 64B）信号、数据类型、初值、TX 发送属性（RX 禁用）、`(未配置)` 超时及 RX 超时主周期整除校验，并呈现 `SystemSignal` / SWC 端口映射。
 *   **4. 路由与信号网关**：包含 **`PduR PDU 路由`**（`PduRRoutingPath`、`1 对多` 组播/网关扇出与空闲 HandleId 自动分配）及 **`Com 信号网关 (ComGwMapping)`** 子页签（RX `ComSignal`/`ComGroupSignal` → 1..N TX 目标信号映射、方向/位宽/目的冲突检查与 `ComSignalGateway` 启用状态联动）。
-*   **5. 同步派生 (DBC / System Extract)**：按本机 ECU 节点 (`BU_`) 预览与 `.dbc` 的差量并一键派生 `EcuC + CanIf + PduR + Com` 完整链路（勾选诊断 TP 时同步生成 `CanTp` + `PduR TP`，并支持 Multiplexed `M`/`m0` 信号解析）；也可选 **System Extract 目录** 导入整车厂通信矩阵并派生相同链路（含 `ComSystemTemplateSystemSignalRef` 回填与 `I-SIGNAL-GROUP` → `ComSignalGroup`），两类输入汇入同一 BSW 报文模型（按 CAN ID 去重）。
+*   **5. 同步派生 (DBC / System Extract)**：按本机 ECU 节点 (`BU_`) 预览与 `.dbc` 的差量并一键派生 `EcuC + CanIf + PduR + Com` 完整链路（默认勾选将含 `M`/`m<N>` 复用信号的报文自动派生为 `IpduM` 复用通道及子 PDU，勾选诊断 TP 时同步生成 `CanTp` + `PduR TP`）；也可选 **System Extract 目录** 导入整车厂通信矩阵并派生相同链路（含 `ComSystemTemplateSystemSignalRef` 回填与 `I-SIGNAL-GROUP` → `ComSignalGroup`），两类输入汇入同一 BSW 报文模型（按 CAN ID 去重）。
 *   **6. Com 信号组 / E2E**：管理 `ComSignalGroup`（`ComSignalRefs` 成员增删与 E2E Profile 绑定）及 `ComIPduGroup` 分组启停视图。
 *   **7. Can 邮箱与滤波器**：从 `CanIfHrh/HthCfg → CanController` 链路预览并一键生成缺失的 `CanHardwareObject`、`CanHwFilter` 与轮询模式 `CanMainFunctionRWPeriodRef`（受 Pre 锁保护），并校验 `CanHwFilterCode`/`CanHwFilterMask` 与 `CanIdType` 对绑定 `CanIfRxPduCfg` CAN ID 的覆盖率。
-*   **8. CanNm 网络管理**：管理 `CanNmGlobalConfig`（主周期 ms、Passive/BusLoadReduction/ComUserData/PnEira 开关）与 `CanNmChannelConfig`（`ComMChannel` 关联及 `ComMNmVariant` 检查、NodeId、NID/CBV 字节位置、毫秒级定时器及 Rx/Tx NM PDU 引用），并检查主动模式下 `MsgTimeoutTime < MsgCycleTime < TimeoutTime` 与主周期整除性。
-*   **健康检查、一键修复 (Solving)、回滚与全局验证**：顶部健康检查条一键跳转定位跨模块通信错误/告警（包括 `COM_GW_*` 自动跳至页签 4 信号网关子页签）；存在可自动修复项时显示 **`🔧 一键修复 (N)`** 预览弹窗并支持按条勾选修复（含最小硬件掩码计算、周期整除对齐、CanNm 时序/字节修复等）；支持 `恢复打开前状态`/`取消` 回滚与 `确定` 入主窗口撤销栈；`Ctrl+Shift+V` 全局验证中的 `CommunicationRule` 支持双击直达对应页签与子页签。
+*   **8. CanNm 与 PNC 网络管理**：子页签 **`CanNm 通道与时序`** 管理 `CanNmGlobalConfig` 与 `CanNmChannelConfig`（`ComMChannel`/`ComMNmVariant` 检查、NodeId、NID/CBV 字节位置、毫秒级定时器及 Rx/Tx NM PDU）；子页签 **`PNC 局部网络位图`** 编辑 `CanNmPnInfo` 偏移/长度、`Byte × Bit` `CanNmPnFilterMaskByte` 矩阵及 `ComMPnc` 簇，支持双计数模式与一键掩码同步。
+*   **9. 复用与安全 (IpduM / SecOC)**：子页签 **`IpduM 多路复用`** 管理静态/动态分段、`8×N` 复用分段位图与 Selector 重叠检查；子页签 **`SecOC 安全通信`** 管理 `DataId`、Freshness、MAC 位长、`CsmJob` 及合并/分离 (`Collection`) 结构，并支持 **`一键补全 PduR 安全链路`**。
+*   **健康检查、一键修复 (Solving)、回滚与全局验证**：内置 **42 项健康检查**（含 PNC 位图、IpduM 与 SecOC 规则），顶部健康检查条一键跳转定位并自动切到对应子页签（`COM_GW_*` / `CANNM_PNC_*` / `IPDUM_*` / `SECOC_*`）；支持 **15 类一键修复**（`🔧 一键修复 (N)` 预览按条勾选，含静态标志/Freshness/安全 PDU 长度、PNC 偏移与 FilterMask 修复）；支持 `恢复打开前状态`/`取消` 回滚与 `确定` 入主窗口撤销栈；`Ctrl+Shift+V` 全局验证中的 `CommunicationRule` 支持双击直达对应页签与子页签。
 
 ---
 

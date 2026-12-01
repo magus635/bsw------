@@ -13,7 +13,9 @@ from ..model.configuration_model import EcucContainerValue
 from .models import (
     CanNmChannelRow,
     CanNmGlobalConfigInfo,
+    CanNmPncInfo,
     ComGwMappingRow,
+    ComMPncRow,
     CommDiagnostic,
 )
 
@@ -1631,6 +1633,578 @@ def collect_com_gw_diagnostics(svc: "CommunicationWorkbenchService") -> List[Com
                     parameter_name="ComGwSignalRef",
                     workbench_tab=3,
                     suggested_fix="避免多个网关源同时写同一个 TX ComSignal",
+                )
+            )
+    return diags
+
+
+# ======================================================================
+# CanNm & ComM Partial Networking Cluster (PNC) Bit-Vector Matrix
+# ======================================================================
+
+
+def _find_cannm_pn_info(svc: "CommunicationWorkbenchService") -> Optional[EcucContainerValue]:
+    global_c = _find_cannm_global(svc)
+    if global_c is None:
+        return None
+    return next(
+        (s for s in getattr(global_c, "sub_containers", []) or [] if _ar_leaf(s.definition_ref) == "CanNmPnInfo"),
+        None,
+    )
+
+
+def _ensure_cannm_pn_info(svc: "CommunicationWorkbenchService") -> EcucContainerValue:
+    global_c = _ensure_cannm_global(svc)
+    existing = _find_cannm_pn_info(svc)
+    if existing is not None:
+        return existing
+    svc._check_editable("CanNm", global_c, None)
+    base = svc._module_base_def("CanNm")
+    pn_c = EcucContainerValue(
+        short_name="CanNmPnInfo",
+        definition_ref=f"{base}/CanNmGlobalConfig/CanNmPnInfo",
+        def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+    )
+    global_c.add_sub_container(pn_c)
+    svc._mark_modified("CanNm")
+    return pn_c
+
+
+def _find_or_create_comm_general(svc: "CommunicationWorkbenchService", create: bool = False) -> Optional[EcucContainerValue]:
+    from .service import _iter_containers_by_def
+
+    comm_cfg = svc._cfg("ComM")
+    if comm_cfg is None:
+        if create:
+            raise ValueError("当前工程未加载 ComM 模块")
+        return None
+    gen = next(iter(_iter_containers_by_def(comm_cfg, "ComMGeneral")), None)
+    if gen is not None or not create:
+        return gen
+    svc._check_editable("ComM", comm_cfg, None)
+    gen = EcucContainerValue(
+        short_name="ComMGeneral",
+        definition_ref=f"{svc._module_base_def('ComM')}/ComMGeneral",
+        def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+    )
+    comm_cfg.add_container(gen)
+    svc._mark_modified("ComM")
+    return gen
+
+
+def pnc_id_to_bit_coord(
+    pnc_id: Optional[int],
+    offset: Optional[int],
+    length: Optional[int],
+    counting_mode: str = "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE",
+) -> Optional[Tuple[int, int]]:
+    """Map ``ComMPncId`` to ``(byte_index_in_vector, bit_in_byte)`` honoring ``ComMPncIdCounting``."""
+    if pnc_id is None or length is None or length <= 0:
+        return None
+    eff_off = int(offset) if (offset is not None and offset >= 0) else 0
+    mode = (counting_mode or "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE").strip().upper()
+    if mode == "COMM_PNC_ID_COUNT_FROM_PNC_VECTOR":
+        bit_offset = int(pnc_id)
+    else:
+        bit_offset = int(pnc_id) - eff_off * 8
+    if bit_offset < 0 or bit_offset >= int(length) * 8:
+        return None
+    return (bit_offset // 8, bit_offset % 8)
+
+
+def bit_coord_to_pnc_id(
+    byte_index: int,
+    bit_in_byte: int,
+    offset: Optional[int],
+    counting_mode: str = "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE",
+) -> int:
+    """Inverse of :func:`pnc_id_to_bit_coord`."""
+    eff_off = int(offset) if (offset is not None and offset >= 0) else 0
+    bit_offset = int(byte_index) * 8 + int(bit_in_byte)
+    mode = (counting_mode or "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE").strip().upper()
+    if mode == "COMM_PNC_ID_COUNT_FROM_PNC_VECTOR":
+        return bit_offset
+    return eff_off * 8 + bit_offset
+
+
+def get_cannm_pnc_info(svc: "CommunicationWorkbenchService") -> Optional[CanNmPncInfo]:
+    """Return aggregated ``CanNmPnInfo`` and ``ComMGeneral`` PNC configuration."""
+    from .service import _container_path, _param_float, _param_int, _param_str, _ref_raw
+
+    cannm_cfg = svc._cfg("CanNm")
+    comm_cfg = svc._cfg("ComM")
+    if cannm_cfg is None and comm_cfg is None:
+        return None
+
+    global_c = _find_cannm_global(svc)
+    pn_c = _find_cannm_pn_info(svc)
+    comm_gen = _find_or_create_comm_general(svc, create=False)
+
+    counting_mode = _param_str(comm_gen, "ComMPncIdCounting", "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE") or "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE"
+    comm_pnc_support = _param_bool(comm_gen, "ComMPncSupport", False)
+    mask_bytes: Dict[int, int] = {}
+    if pn_c is not None:
+        for sub in getattr(pn_c, "sub_containers", []) or []:
+            if _ar_leaf(sub.definition_ref) == "CanNmPnFilterMaskByte":
+                idx = _param_int(sub, "CanNmPnFilterMaskByteIndex")
+                val = _param_int(sub, "CanNmPnFilterMaskByteValue")
+                if idx is not None:
+                    mask_bytes[int(idx)] = int(val if val is not None else 0) & 0xFF
+
+    rx_nsdu_ref = _ref_raw(global_c, "CanNmPnEiraRxNSduRef") if global_c is not None else ""
+    return CanNmPncInfo(
+        pn_eira_calc_enabled=_param_bool(global_c, "CanNmPnEiraCalcEnabled", False) if global_c is not None else False,
+        pn_reset_time_ms=_sec_to_ms(_param_float(global_c, "CanNmPnResetTime")) if global_c is not None else None,
+        pn_eira_rx_pdu_name=_ar_leaf(rx_nsdu_ref),
+        pn_eira_rx_pdu_ref=rx_nsdu_ref,
+        pn_info_offset=_param_int(pn_c, "CanNmPnInfoOffset") if pn_c is not None else None,
+        pn_info_length=_param_int(pn_c, "CanNmPnInfoLength") if pn_c is not None else None,
+        counting_mode=counting_mode,
+        comm_pnc_support=comm_pnc_support,
+        filter_mask_bytes=mask_bytes,
+        container_path=_container_path("CanNm", pn_c) if pn_c is not None else (_container_path("CanNm", global_c) if global_c is not None else "/CanNm"),
+    )
+
+
+def update_cannm_pnc_info(
+    svc: "CommunicationWorkbenchService",
+    *,
+    pn_eira_calc_enabled: Optional[bool] = None,
+    pn_reset_time_ms: Optional[float] = None,
+    pn_eira_rx_pdu_ref: Optional[str] = None,
+    pn_info_offset: Optional[int] = None,
+    pn_info_length: Optional[int] = None,
+    counting_mode: Optional[str] = None,
+    comm_pnc_support: Optional[bool] = None,
+    filter_mask_bytes: Optional[Dict[int, int]] = None,
+) -> Optional[EcucContainerValue]:
+    """Update ``CanNmPnInfo``, filter mask bytes, and ``ComMGeneral`` PNC fields."""
+    from .service import _param_int
+
+    pn_c: Optional[EcucContainerValue] = None
+    if any(x is not None for x in (pn_eira_calc_enabled, pn_reset_time_ms, pn_eira_rx_pdu_ref)):
+        global_c = _ensure_cannm_global(svc)
+        if pn_eira_calc_enabled is not None:
+            svc._set_param("CanNm", global_c, "CanNmPnEiraCalcEnabled", bool(pn_eira_calc_enabled), "ECUC-BOOLEAN-PARAM-DEF")
+        if pn_reset_time_ms is not None:
+            svc._set_param("CanNm", global_c, "CanNmPnResetTime", _ms_to_sec(pn_reset_time_ms, "CanNmPnResetTime"), "ECUC-FLOAT-PARAM-DEF")
+        if pn_eira_rx_pdu_ref is not None:
+            eff_ref = _resolve_pdu_ref(svc, pn_eira_rx_pdu_ref)
+            if eff_ref:
+                svc._set_ref("CanNm", global_c, "CanNmPnEiraRxNSduRef", eff_ref, dest_type="ECUC-SYMBOLIC-NAME-REFERENCE-DEF")
+            elif "CanNmPnEiraRxNSduRef" in global_c.reference_values:
+                svc._check_editable("CanNm", global_c, "CanNmPnEiraRxNSduRef")
+                del global_c.reference_values["CanNmPnEiraRxNSduRef"]
+                svc._mark_modified("CanNm")
+
+    if any(x is not None for x in (pn_info_offset, pn_info_length, filter_mask_bytes)):
+        pn_c = _ensure_cannm_pn_info(svc)
+        if pn_info_offset is not None:
+            if int(pn_info_offset) < 0:
+                raise ValueError("CanNmPnInfoOffset 不能为负数")
+            svc._set_param("CanNm", pn_c, "CanNmPnInfoOffset", int(pn_info_offset), "ECUC-INTEGER-PARAM-DEF")
+        if pn_info_length is not None:
+            if int(pn_info_length) <= 0:
+                raise ValueError("CanNmPnInfoLength 必须大于 0")
+            svc._set_param("CanNm", pn_c, "CanNmPnInfoLength", int(pn_info_length), "ECUC-INTEGER-PARAM-DEF")
+        if filter_mask_bytes is not None:
+            base_pn = pn_c.definition_ref or f"{svc._module_base_def('CanNm')}/CanNmGlobalConfig/CanNmPnInfo"
+            svc._check_editable("CanNm", pn_c, None)
+            existing_by_idx: Dict[int, EcucContainerValue] = {}
+            for sub in getattr(pn_c, "sub_containers", []) or []:
+                if _ar_leaf(sub.definition_ref) == "CanNmPnFilterMaskByte":
+                    idx = _param_int(sub, "CanNmPnFilterMaskByteIndex")
+                    if idx is not None:
+                        existing_by_idx[int(idx)] = sub
+            for byte_idx, byte_val in sorted(filter_mask_bytes.items()):
+                b_idx = int(byte_idx)
+                b_val = int(byte_val) & 0xFF
+                sub = existing_by_idx.get(b_idx)
+                if sub is None:
+                    sub = EcucContainerValue(
+                        short_name=f"CanNmPnFilterMaskByte_{b_idx}",
+                        definition_ref=f"{base_pn}/CanNmPnFilterMaskByte",
+                        def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+                    )
+                    pn_c.add_sub_container(sub)
+                svc._set_param("CanNm", sub, "CanNmPnFilterMaskByteIndex", b_idx, "ECUC-INTEGER-PARAM-DEF")
+                svc._set_param("CanNm", sub, "CanNmPnFilterMaskByteValue", b_val, "ECUC-INTEGER-PARAM-DEF")
+
+    if counting_mode is not None or comm_pnc_support is not None:
+        if svc._cfg("ComM") is not None:
+            comm_gen = _find_or_create_comm_general(svc, create=True)
+            if counting_mode is not None and counting_mode.strip():
+                svc._set_param("ComM", comm_gen, "ComMPncIdCounting", counting_mode.strip(), "ECUC-ENUMERATION-PARAM-DEF")
+            if comm_pnc_support is not None:
+                svc._set_param("ComM", comm_gen, "ComMPncSupport", bool(comm_pnc_support), "ECUC-BOOLEAN-PARAM-DEF")
+
+    svc._refresh_project_references()
+    return pn_c or _find_cannm_pn_info(svc)
+
+
+def list_comm_pnc_rows(svc: "CommunicationWorkbenchService") -> List[ComMPncRow]:
+    """Return all ``ComM/ComMConfigSet/ComMPnc`` rows enriched with vector bit status."""
+    from .service import _container_path, _get_all_refs, _iter_containers_by_def, _param_int, _ref_leaf
+
+    comm_cfg = svc._cfg("ComM")
+    if comm_cfg is None:
+        return []
+
+    pinfo = get_cannm_pnc_info(svc)
+    off = pinfo.pn_info_offset if pinfo is not None else None
+    length = pinfo.pn_info_length if pinfo is not None else None
+    mode = pinfo.counting_mode if pinfo is not None else "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE"
+    masks = pinfo.filter_mask_bytes if pinfo is not None else {}
+
+    rows: List[ComMPncRow] = []
+    seen_ids: Dict[int, int] = {}
+    for pnc in _iter_containers_by_def(comm_cfg, "ComMPnc"):
+        pid = _param_int(pnc, "ComMPncId")
+        if pid is not None:
+            seen_ids[pid] = seen_ids.get(pid, 0) + 1
+
+    for pnc in _iter_containers_by_def(comm_cfg, "ComMPnc"):
+        pid = _param_int(pnc, "ComMPncId")
+        coord = pnc_id_to_bit_coord(pid, off, length, mode) if (off is not None and length is not None) else None
+        byte_idx = coord[0] if coord is not None else None
+        bit_idx = coord[1] if coord is not None else None
+        mask_ok = bool(coord is not None and (masks.get(coord[0], 0) & (1 << coord[1])))
+        has_issue = (pid is None) or (seen_ids.get(pid, 0) > 1) or (pinfo is not None and length is not None and (coord is None or not mask_ok))
+
+        sigs: List[str] = []
+        for sub in getattr(pnc, "sub_containers", []) or []:
+            if _ar_leaf(sub.definition_ref) == "ComMPncComSignal":
+                sleaf = _ref_leaf(sub, "ComMPncComSignalRef")
+                if sleaf:
+                    sigs.append(sleaf)
+
+        rows.append(
+            ComMPncRow(
+                pnc_name=pnc.short_name,
+                pnc_id=pid,
+                channel_names=[_ar_leaf(r.value_ref) for r in _get_all_refs(pnc, "ComMChannelPerPnc") if r.value_ref],
+                ipdu_group_names=[_ar_leaf(r.value_ref) for r in _get_all_refs(pnc, "ComMIpduGroupsPerPnc") if r.value_ref],
+                routing_group_names=[_ar_leaf(r.value_ref) for r in _get_all_refs(pnc, "ComMPduRRoutingPathGroupsPerPnc") if r.value_ref],
+                com_signal_names=sigs,
+                byte_index=byte_idx,
+                bit_index=bit_idx,
+                mask_bit_enabled=mask_ok,
+                has_issue=has_issue,
+                container_path=_container_path("ComM", pnc),
+            )
+        )
+    return rows
+
+
+def add_comm_pnc(
+    svc: "CommunicationWorkbenchService",
+    *,
+    pnc_name: str,
+    pnc_id: int,
+    channel_refs: Sequence[str] = (),
+    ipdu_group_refs: Sequence[str] = (),
+    routing_group_refs: Sequence[str] = (),
+    sync_mask: bool = True,
+) -> EcucContainerValue:
+    """Create a ``ComM/ComMConfigSet/ComMPnc`` cluster container."""
+    from .service import _iter_containers_by_def
+
+    comm_cfg = svc._cfg("ComM")
+    if comm_cfg is None:
+        raise ValueError("当前工程未加载 ComM 模块")
+    pnc_name = (pnc_name or "").strip()
+    if not pnc_name:
+        raise ValueError("ComMPnc 名称不能为空")
+    if any(c.short_name == pnc_name for c in _iter_containers_by_def(comm_cfg, "ComMPnc")):
+        raise ValueError(f"ComMPnc '{pnc_name}' 已存在")
+
+    base = svc._module_base_def("ComM")
+    cfg_set = next(iter(_iter_containers_by_def(comm_cfg, "ComMConfigSet")), None)
+    if cfg_set is None:
+        svc._check_editable("ComM", comm_cfg, None)
+        cfg_set = EcucContainerValue(
+            short_name="ComMConfigSet",
+            definition_ref=f"{base}/ComMConfigSet",
+            def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+        )
+        comm_cfg.add_container(cfg_set)
+
+    svc._check_editable("ComM", cfg_set, None)
+    pnc_c = EcucContainerValue(
+        short_name=pnc_name,
+        definition_ref=f"{base}/ComMConfigSet/ComMPnc",
+        def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+    )
+    cfg_set.add_sub_container(pnc_c)
+
+    try:
+        svc._set_param("ComM", pnc_c, "ComMPncId", int(pnc_id), "ECUC-INTEGER-PARAM-DEF")
+        for ch_ref in channel_refs:
+            eff = _resolve_comm_channel_ref(svc, str(ch_ref))
+            if eff:
+                svc._append_ref("ComM", pnc_c, "ComMChannelPerPnc", eff)
+        for grp_ref in ipdu_group_refs:
+            raw = str(grp_ref or "").strip()
+            if raw:
+                eff = raw if raw.startswith("/") else svc._ref_prefix("Com", f"ComConfig/{raw}")
+                svc._append_ref("ComM", pnc_c, "ComMIpduGroupsPerPnc", eff)
+        for rgrp in routing_group_refs:
+            raw = str(rgrp or "").strip()
+            if raw:
+                eff = raw if raw.startswith("/") else svc._ref_prefix("PduR", f"PduRRoutingTables/{raw}")
+                svc._append_ref("ComM", pnc_c, "ComMPduRRoutingPathGroupsPerPnc", eff)
+    except PreLockedError:
+        cfg_set.remove_sub_container(pnc_c)
+        raise
+
+    svc._mark_modified("ComM")
+    if sync_mask and svc._cfg("CanNm") is not None:
+        try:
+            sync_pnc_filter_mask(svc)
+        except PreLockedError:
+            pass
+    svc._refresh_project_references()
+    return pnc_c
+
+
+def update_comm_pnc(
+    svc: "CommunicationWorkbenchService",
+    pnc_name: str,
+    *,
+    pnc_id: Optional[int] = None,
+    channel_refs: Optional[Sequence[str]] = None,
+    ipdu_group_refs: Optional[Sequence[str]] = None,
+    sync_mask: bool = True,
+) -> EcucContainerValue:
+    """Update fields on an existing ``ComMPnc``."""
+    from .service import _iter_containers_by_def
+
+    comm_cfg = svc._cfg("ComM")
+    if comm_cfg is None:
+        raise ValueError("当前工程未加载 ComM 模块")
+    pnc_c = next((c for c in _iter_containers_by_def(comm_cfg, "ComMPnc") if c.short_name == pnc_name), None)
+    if pnc_c is None:
+        raise ValueError(f"未找到 ComMPnc '{pnc_name}'")
+
+    if pnc_id is not None:
+        svc._set_param("ComM", pnc_c, "ComMPncId", int(pnc_id), "ECUC-INTEGER-PARAM-DEF")
+    if channel_refs is not None:
+        svc._check_editable("ComM", pnc_c, "ComMChannelPerPnc")
+        pnc_c.reference_values.pop("ComMChannelPerPnc", None)
+        pnc_c.multi_reference_values.pop("ComMChannelPerPnc", None)
+        for ch_ref in channel_refs:
+            eff = _resolve_comm_channel_ref(svc, str(ch_ref))
+            if eff:
+                svc._append_ref("ComM", pnc_c, "ComMChannelPerPnc", eff)
+    if ipdu_group_refs is not None:
+        svc._check_editable("ComM", pnc_c, "ComMIpduGroupsPerPnc")
+        pnc_c.reference_values.pop("ComMIpduGroupsPerPnc", None)
+        pnc_c.multi_reference_values.pop("ComMIpduGroupsPerPnc", None)
+        for grp_ref in ipdu_group_refs:
+            raw = str(grp_ref or "").strip()
+            if raw:
+                eff = raw if raw.startswith("/") else svc._ref_prefix("Com", f"ComConfig/{raw}")
+                svc._append_ref("ComM", pnc_c, "ComMIpduGroupsPerPnc", eff)
+    if sync_mask and svc._cfg("CanNm") is not None:
+        try:
+            sync_pnc_filter_mask(svc)
+        except PreLockedError:
+            pass
+    svc._refresh_project_references()
+    return pnc_c
+
+
+def delete_comm_pnc(svc: "CommunicationWorkbenchService", pnc_name: str, *, sync_mask: bool = True) -> bool:
+    """Remove a ``ComMPnc`` container."""
+    from .service import _iter_containers_by_def
+
+    comm_cfg = svc._cfg("ComM")
+    if comm_cfg is None:
+        return False
+    pnc_c = next((c for c in _iter_containers_by_def(comm_cfg, "ComMPnc") if c.short_name == pnc_name), None)
+    if pnc_c is None:
+        return False
+    svc._check_editable("ComM", pnc_c, None)
+    if getattr(pnc_c, "parent", None) is not None:
+        pnc_c.parent.remove_sub_container(pnc_c)
+    else:
+        comm_cfg.remove_container(pnc_c)
+    if hasattr(svc.project, "unregister_container_references"):
+        svc.project.unregister_container_references(pnc_c)
+    svc._mark_modified("ComM")
+    if sync_mask and svc._cfg("CanNm") is not None:
+        try:
+            sync_pnc_filter_mask(svc)
+        except PreLockedError:
+            pass
+    svc._refresh_project_references()
+    return True
+
+
+def sync_pnc_filter_mask(svc: "CommunicationWorkbenchService") -> Dict[int, int]:
+    """Recompute ``CanNmPnFilterMaskByte`` bitmask bytes from configured ``ComMPnc`` IDs."""
+    from .service import _iter_containers_by_def, _param_int
+
+    comm_cfg = svc._cfg("ComM")
+    cannm_cfg = svc._cfg("CanNm")
+    if cannm_cfg is None:
+        raise ValueError("当前工程未加载 CanNm 模块")
+
+    pinfo = get_cannm_pnc_info(svc)
+    off = pinfo.pn_info_offset if (pinfo and pinfo.pn_info_offset is not None and pinfo.pn_info_offset >= 0) else 2
+    mode = pinfo.counting_mode if pinfo is not None else "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE"
+    pnc_ids = [
+        pid
+        for pid in (_param_int(c, "ComMPncId") for c in (_iter_containers_by_def(comm_cfg, "ComMPnc") if comm_cfg else []))
+        if pid is not None and pid >= 0
+    ]
+    cur_len = pinfo.pn_info_length if (pinfo and pinfo.pn_info_length and pinfo.pn_info_length > 0) else 2
+    needed_len = cur_len
+    for pid in pnc_ids:
+        bit_off = pid if mode == "COMM_PNC_ID_COUNT_FROM_PNC_VECTOR" else (pid - off * 8)
+        if bit_off >= 0:
+            needed_len = max(needed_len, (bit_off // 8) + 1)
+    needed_len = min(needed_len, 62)
+
+    mask_map: Dict[int, int] = {i: 0 for i in range(needed_len)}
+    for pid in pnc_ids:
+        coord = pnc_id_to_bit_coord(pid, off, needed_len, mode)
+        if coord is not None:
+            mask_map[coord[0]] |= (1 << coord[1])
+
+    update_cannm_pnc_info(
+        svc,
+        pn_info_offset=off,
+        pn_info_length=needed_len,
+        comm_pnc_support=True if pnc_ids else None,
+        filter_mask_bytes=mask_map,
+    )
+    return mask_map
+
+
+def collect_cannm_pnc_diagnostics(svc: "CommunicationWorkbenchService") -> List[CommDiagnostic]:
+    """Validate CanNm/ComM Partial Networking offset overlap, mask sync, and duplicate PNC IDs."""
+    from .service import _container_path, _iter_containers_by_def, _param_int, _param_str
+
+    cannm_cfg = svc._cfg("CanNm")
+    comm_cfg = svc._cfg("ComM")
+    if cannm_cfg is None and comm_cfg is None:
+        return []
+
+    pinfo = get_cannm_pnc_info(svc)
+    pnc_containers = list(_iter_containers_by_def(comm_cfg, "ComMPnc")) if comm_cfg is not None else []
+    pn_channels = list(_iter_containers_by_def(cannm_cfg, "CanNmChannelConfig")) if cannm_cfg is not None else []
+    pn_active = bool(
+        (pinfo is not None and (pinfo.pn_eira_calc_enabled or pinfo.comm_pnc_support))
+        or any(_param_bool(ch, "CanNmPnEnabled", False) for ch in pn_channels)
+        or bool(pnc_containers)
+    )
+    if not pn_active:
+        return []
+
+    diags: List[CommDiagnostic] = []
+
+    # 1. Duplicate ComMPncId
+    by_id: Dict[int, List[EcucContainerValue]] = {}
+    for pnc in pnc_containers:
+        pid = _param_int(pnc, "ComMPncId")
+        if pid is not None:
+            by_id.setdefault(pid, []).append(pnc)
+    for pid, clist in by_id.items():
+        if len(clist) > 1:
+            names = ", ".join(c.short_name for c in clist)
+            for c in clist:
+                diags.append(
+                    CommDiagnostic(
+                        severity="error",
+                        code="CANNM_PNC_ID_DUPLICATE",
+                        message=f"ComMPncId={pid} 在 {names} 中重复",
+                        module_name="ComM",
+                        container_path=_container_path("ComM", c),
+                        parameter_name="ComMPncId",
+                        workbench_tab=7,
+                    )
+                )
+
+    if cannm_cfg is None or pinfo is None:
+        return diags
+
+    # 2. CanNmPnInfo offset vs NID/CBV occupied bytes & NM PDU length
+    occupied_header_bytes: Set[int] = set()
+    max_pdu_bytes = 8
+    for ch in pn_channels:
+        nid = _param_str(ch, "CanNmPduNidPosition", "CANNM_PDU_OFF").upper()
+        cbv = _param_str(ch, "CanNmPduCbvPosition", "CANNM_PDU_OFF").upper()
+        for pos in (nid, cbv):
+            if pos == "CANNM_PDU_BYTE_0":
+                occupied_header_bytes.add(0)
+            elif pos == "CANNM_PDU_BYTE_1":
+                occupied_header_bytes.add(1)
+        ud_len = _param_int(ch, "CanNmUserDataLength")
+        if ud_len is not None and ud_len > 6:
+            max_pdu_bytes = max(max_pdu_bytes, min(64, 2 + ud_len))
+
+    off = pinfo.pn_info_offset
+    length = pinfo.pn_info_length
+    offset_bad = (
+        off is None
+        or length is None
+        or off < 0
+        or length <= 0
+        or any(b in occupied_header_bytes for b in range(off, off + length))
+        or (off + length > max_pdu_bytes)
+    )
+    if offset_bad:
+        diags.append(
+            CommDiagnostic(
+                severity="error",
+                code="CANNM_PNC_OFFSET_OVERLAP",
+                message=(
+                    f"CanNmPnInfo (Offset={off}, Length={length}) 与 NID/CBV 头部字节 {sorted(occupied_header_bytes)} 冲突或超出 NM PDU ({max_pdu_bytes} B)"
+                ),
+                module_name="CanNm",
+                container_path=pinfo.container_path,
+                parameter_name="CanNmPnInfoOffset",
+                workbench_tab=7,
+                suggested_fix="调整 CanNmPnInfoOffset 避开 Byte 0/1 并保证不超出 NM PDU 长度",
+                auto_fixable=True,
+            )
+        )
+
+    # 3. Mask alignment check when offset/length valid & ComMPnc entries exist
+    if not offset_bad and off is not None and length is not None and pnc_containers:
+        expected_masks: Dict[int, int] = {i: 0 for i in range(length)}
+        unmapped_ids: List[int] = []
+        for pnc in pnc_containers:
+            pid = _param_int(pnc, "ComMPncId")
+            if pid is None:
+                continue
+            coord = pnc_id_to_bit_coord(pid, off, length, pinfo.counting_mode)
+            if coord is None:
+                unmapped_ids.append(pid)
+            else:
+                expected_masks[coord[0]] |= (1 << coord[1])
+
+        actual_masks = {i: pinfo.filter_mask_bytes.get(i, 0) & 0xFF for i in range(length)}
+        if unmapped_ids or any(expected_masks[i] != actual_masks[i] for i in range(length)):
+            auto_ok = not unmapped_ids or all(
+                0 <= (pid if pinfo.counting_mode == "COMM_PNC_ID_COUNT_FROM_PNC_VECTOR" else pid - off * 8) < (max_pdu_bytes - off) * 8
+                for pid in unmapped_ids
+            )
+            diags.append(
+                CommDiagnostic(
+                    severity="warning",
+                    code="CANNM_PNC_MASK_MISMATCH",
+                    message=(
+                        f"CanNmPnFilterMaskByte 与 ComMPnc ID 集合不一致"
+                        + (f"（越界 ID: {unmapped_ids}）" if unmapped_ids else "")
+                    ),
+                    module_name="CanNm",
+                    container_path=pinfo.container_path,
+                    parameter_name="CanNmPnFilterMaskByteValue",
+                    workbench_tab=7,
+                    suggested_fix="在页签 8「PNC 位图」点击「按 ComMPnc 一键生成滤波掩码」或使用一键修复",
+                    auto_fixable=auto_ok,
                 )
             )
     return diags

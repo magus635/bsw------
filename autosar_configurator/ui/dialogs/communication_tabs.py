@@ -1407,6 +1407,11 @@ class DbcSyncTab(QWidget):
         self.chk_include_diag.setToolTip("默认不勾选以免改动已有 CanTp/Dcm 诊断配置；需要从 DBC 同步诊断帧时勾选")
         opt_row.addWidget(self.chk_include_diag)
 
+        self.chk_derive_ipdum = QCheckBox("复用报文派生 IpduM")
+        self.chk_derive_ipdum.setChecked(True)
+        self.chk_derive_ipdum.setToolTip("工程已加载 IpduM 时，将含 M/m<N> 复用信号的报文自动派生为 IpduM 通道及静/动态分段子 PDU")
+        opt_row.addWidget(self.chk_derive_ipdum)
+
         self.preview_btn = QPushButton("预览派生差异")
         self.preview_btn.clicked.connect(self._on_preview_sync)
         opt_row.addWidget(self.preview_btn)
@@ -1448,6 +1453,7 @@ class DbcSyncTab(QWidget):
         self.channel_combo.currentIndexChanged.connect(self._invalidate_preview)
         self.chk_update_existing.toggled.connect(self._invalidate_preview)
         self.chk_include_diag.toggled.connect(self._invalidate_preview)
+        self.chk_derive_ipdum.toggled.connect(self._invalidate_preview)
         self.rb_dbc.toggled.connect(self._on_source_mode_changed)
         self.rb_extract.toggled.connect(self._on_source_mode_changed)
 
@@ -1462,6 +1468,8 @@ class DbcSyncTab(QWidget):
         )
         self.ecu_combo.setEditable(is_extract)
         self.chk_include_diag.setEnabled(not is_extract)
+        self.chk_derive_ipdum.setEnabled(not is_extract)
+        self.chk_derive_ipdum.setVisible(not is_extract)
         self.ecu_combo.setToolTip(
             "System Extract 模式：选择或输入本机 ECU 短名；PDU 短名带 _Tx/_Rx 时按后缀判断方向，否则在预览中核对"
             if is_extract
@@ -1625,6 +1633,7 @@ class DbcSyncTab(QWidget):
             channel_name=self.channel_combo.currentData() or None,
             include_diag=self.chk_include_diag.isChecked(),
             update_existing=self.chk_update_existing.isChecked(),
+            derive_ipdum=self.chk_derive_ipdum.isChecked(),
         )
         self._current_plan = plan
         self._populate_preview(plan)
@@ -1797,10 +1806,12 @@ class DbcSyncTab(QWidget):
             + res.updated_com_ipdus
             + res.created_com_signals
             + res.updated_com_signals
+            + res.created_ipdum_pathways
         )
         if total_changed > 0:
             self.config_changed.emit()
         self._on_preview_sync()
+        ipdum_msg = f"\nIpduM 通道: +{res.created_ipdum_pathways}" if res.created_ipdum_pathways else ""
         QMessageBox.information(
             self,
             "DBC 派生完成",
@@ -1808,7 +1819,8 @@ class DbcSyncTab(QWidget):
             f"CanIf PDU: +{res.created_canif_pdus} / 更新 {res.updated_canif_pdus}\n"
             f"PduR 路由: +{res.created_pdur_paths}\n"
             f"ComIPdu: +{res.created_com_ipdus} / 更新 {res.updated_com_ipdus}\n"
-            f"ComSignal: +{res.created_com_signals} / 更新 {res.updated_com_signals}",
+            f"ComSignal: +{res.created_com_signals} / 更新 {res.updated_com_signals}"
+            f"{ipdum_msg}",
         )
 
 

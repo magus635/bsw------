@@ -389,3 +389,133 @@ def test_real_startapplication1_filter_coverage_and_in_memory_solving():
     res = apply_comm_solving(svc, plan, selected_action_ids=[a.action_id for a in flt_actions])
     assert not res.failed and res.applied_count == len(flt_actions)
     assert [d for d in svc.collect_diagnostics() if d.code == "CAN_FILTER_NOT_COVERED"] == []
+
+
+def test_solving_p3b_five_families_and_ipdum_secoc_handle_ids(tmp_path):
+    from tests.core.test_communication_ipdum_secoc import _attach_ipdum_module, _attach_secoc_and_csm
+    from tests.core.test_communication_pnc import _setup_pnc_project
+
+    project, svc = _setup_pnc_project(tmp_path)
+    ipdum_cfg = _attach_ipdum_module(project, tmp_path)
+    secoc_cfg = _attach_secoc_and_csm(project, tmp_path)
+
+    # 1) IPDUM_STATIC_FLAG_MISMATCH + IpduM HandleId duplicate
+    svc.update_ipdum_global_config(static_part_exists=True)
+    svc.add_ipdum_pathway(
+        pathway_name="TxMux_0",
+        direction="TX",
+        mux_pdu_ref="MuxOut_Pdu",
+        selector_position=0,
+        selector_length=8,
+        byte_order="LITTLE_ENDIAN",
+        dynamic_parts=[
+            ("Dyn0", "MuxDyn0_Pdu", 0, [(8, 8)]),
+            ("Dyn1", "MuxDyn1_Pdu", 1, [(8, 8)]),
+        ],
+    )
+    dyn_parts = list(_iter_containers_by_def(ipdum_cfg, "IpduMTxDynamicPart"))
+    _set_p(dyn_parts[1], "IpduMTxDynamicHandleId", 0)
+
+    # 2) SECOC_FRESHNESS_TRUNC_INVALID + SECOC_PDU_LENGTH_INSUFFICIENT + SecOC HandleId duplicate
+    svc.add_secoc_pdu_processing(
+        name="SecOC_Tx_0",
+        direction="TX",
+        data_id=0x201,
+        freshness_value_id=1,
+        freshness_value_length=16,
+        freshness_value_tx_length=32,  # invalid > 16
+        auth_info_tx_length=96,        # insufficient length for 16-byte SecTx_Secured
+        auth_pdu_header_length=1,
+        authentic_pdu_ref="SecTx_Auth",
+        secured_pdu_ref="SecTx_Secured",
+        csm_job_ref="CsmJob_MacGen",
+    )
+    svc.add_secoc_pdu_processing(
+        name="SecOC_Tx_1",
+        direction="TX",
+        data_id=0x202,
+        freshness_value_id=2,
+        freshness_value_length=64,
+        freshness_value_tx_length=16,
+        auth_info_tx_length=24,
+        authentic_pdu_ref="SecTx_Auth",
+        secured_pdu_ref="SecTx_Secured",
+        csm_job_ref="CsmJob_MacGen",
+    )
+    auth_layers = list(_iter_containers_by_def(secoc_cfg, "SecOCTxAuthenticPduLayer"))
+    _set_p(auth_layers[1], "SecOCTxAuthenticLayerPduId", 0)
+
+    # 3) CANNM_PNC_OFFSET_OVERLAP + CANNM_PNC_MASK_MISMATCH
+    svc.update_cannm_pnc_info(
+        pn_info_offset=0,  # overlaps Byte 0 NID & Byte 1 CBV
+        pn_info_length=8,
+        counting_mode="COMM_PNC_ID_COUNT_FROM_NM_MESSAGE",
+        comm_pnc_support=True,
+    )
+    svc.add_comm_pnc(pnc_name="ComMPnc_16", pnc_id=16, channel_refs=["CN_CAN00"], sync_mask=False)
+
+    plan = plan_comm_solving(svc)
+    action_codes = {a.code for a in plan.actions}
+    assert {
+        "IPDUM_STATIC_FLAG_MISMATCH",
+        "SECOC_FRESHNESS_TRUNC_INVALID",
+        "SECOC_PDU_LENGTH_INSUFFICIENT",
+        "CANNM_PNC_OFFSET_OVERLAP",
+        "HANDLE_ID_DUPLICATE",
+    } <= action_codes
+
+    res = apply_comm_solving(svc, plan)
+    assert not res.failed
+    assert res.applied_count >= 5
+
+    # Once offset overlap is fixed (offset -> 2), CANNM_PNC_MASK_MISMATCH becomes actionable & repairable
+    plan2 = plan_comm_solving(svc)
+    mask_actions = [a for a in plan2.actions if a.code == "CANNM_PNC_MASK_MISMATCH"]
+    assert mask_actions
+    res2 = apply_comm_solving(svc, plan2, selected_action_ids=[a.action_id for a in mask_actions])
+    assert not res2.failed and res2.applied_count == len(mask_actions)
+
+    # Check repaired states and idempotency
+    assert svc.get_ipdum_global_config().static_part_exists is False
+    sec_row = next(r for r in svc.list_secoc_pdu_rows() if r.name == "SecOC_Tx_0")
+    assert sec_row.freshness_value_tx_length == 16
+    assert sec_row.secured_pdu_length >= 8 + 1 + 2 + 12
+    pnc_info = svc.get_cannm_pnc_info()
+    assert pnc_info.pn_info_offset >= 2
+    assert pnc_info.filter_mask_bytes.get(0, 0) & 0x01
+
+    remaining_codes = {a.code for a in plan_comm_solving(svc).actions}
+    assert not (
+        {
+            "IPDUM_STATIC_FLAG_MISMATCH",
+            "SECOC_FRESHNESS_TRUNC_INVALID",
+            "SECOC_PDU_LENGTH_INSUFFICIENT",
+            "CANNM_PNC_OFFSET_OVERLAP",
+            "CANNM_PNC_MASK_MISMATCH",
+        }
+        & remaining_codes
+    )
+    assert not any(
+        d.code == "HANDLE_ID_DUPLICATE" and d.module_name in ("IpduM", "SecOC")
+        for d in svc.collect_diagnostics()
+    )
+
+
+def test_real_projects_no_false_ipdum_secoc_pnc_diags():
+    candidates = [
+        Path("/Users/qlwang/Desktop/test3/StartApplication/StartApplication.dpa"),
+        Path("/Users/qlwang/Desktop/test3/StartApplication1/StartApplication1.dpa"),
+        Path("/Users/qlwang/Desktop/未命名文件夹/StartApplication1/StartApplication1.dpa"),
+    ]
+    existing = [p for p in candidates if p.is_file()]
+    if not existing:
+        pytest.skip("No external real-project .dpa fixtures available")
+    for dpa in existing:
+        project, _ = WorkspaceManager().load_project(dpa)
+        svc = CommunicationWorkbenchService(project)
+        bad = [
+            d
+            for d in svc.collect_diagnostics()
+            if d.code.startswith(("IPDUM_", "SECOC_", "CANNM_PNC_"))
+        ]
+        assert bad == [], f"Unexpected P3-B diagnostics in {dpa}: {bad}"

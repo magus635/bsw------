@@ -350,6 +350,12 @@ class GenerationController:
                     _log = logging.getLogger(__name__)
                     _log.debug(f"Starting generation for: {self.name}")
 
+                    # Warn early about missing Can polling-period refs before the
+                    # template [!ERROR!] surfaces the cryptic EB error. Read-only
+                    # diagnostic; never mutates the project and never blocks generation.
+                    if self.project is not None and self.name == "Can":
+                        self._warn_missing_can_polling_periods()
+
                     if self.project is not None and self.name == "Rte":
                         ok, _st, detail = _run_rte_schm_generation(
                             self.project,
@@ -403,6 +409,39 @@ class GenerationController:
                     import traceback
                     traceback.print_exc()
                     self.signals.finished.emit(self.name, "FAIL", str(e))
+
+            def _warn_missing_can_polling_periods(self) -> None:
+                """Read-only diagnostic: flag Can hardware objects that run in POLLING
+                mode but lack a ``CanMainFunctionRWPeriodRef``.
+
+                The EB Can_Cfg_Common.m template hard-fails on that condition
+                (080-00-04-ERROR) without pointing to the fix. This surfaces the
+                actionable workbench path *before* templates render. The mailbox
+                sync plan is documented read-only ("Never mutates the project");
+                a failure here must never block generation.
+                """
+                if self.project is None or self.name != "Can":
+                    return
+                log = logging.getLogger(__name__)
+                try:
+                    from ...core.communication.can_mailbox import plan_can_mailbox_sync
+
+                    plan = plan_can_mailbox_sync(self.project)
+                    missing = [
+                        it for it in plan.items
+                        if it.action == "create" and it.kind == "CAN_MAINFUNCTION_PERIOD_REF"
+                    ]
+                    if missing:
+                        names = ", ".join(it.hoh_name for it in missing[:8])
+                        log.warning(
+                            "Can 轮询模式硬件对象缺少 CanMainFunctionRWPeriodRef: %s。\n"
+                            "请打开「通信工作台 → 页签7 Can 邮箱与滤波器」并点击「生成缺失配置」，"
+                            "自动创建 CanMainFunctionRWPeriods 并挂载引用后重新生成。",
+                            names,
+                        )
+                except Exception:  # noqa: BLE001 - diagnostic must never break generation
+                    log.exception(
+                        "Can polling-period diagnostic failed (generation continues)")
 
         # --- Setup Progress ---
         self._gen_progress = QProgressDialog(

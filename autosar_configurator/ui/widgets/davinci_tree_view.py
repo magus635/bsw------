@@ -864,7 +864,7 @@ class DaVinciTreeView(QTreeWidget):
         def traverse(item):
             data = item.data(0, Qt.UserRole)
             if data and data.get("type") == "VALUE":
-                if data["instance"] == instance:
+                if data["instance"] is instance:
                     # Found it! Select and scroll to it
                     self.setCurrentItem(item)
                     self.scrollToItem(item)
@@ -1037,7 +1037,7 @@ class DaVinciTreeView(QTreeWidget):
             rte_wb_action.triggered.connect(lambda: self.open_rte_workbench_requested.emit())
             menu.addSeparator()
         elif (
-            module_name in {"Can", "CanTrcv", "CanIf", "CanSM", "CanNm", "CanTp", "PduR", "Com", "ComM"}
+            module_name in {"Can", "CanTrcv", "CanIf", "CanSM", "CanNm", "CanTp", "PduR", "Com", "ComM", "IpduM", "SecOC"}
             and self.project is not None
         ):
             comm_wb_action = menu.addAction("📡 打开通信配置工作台...")

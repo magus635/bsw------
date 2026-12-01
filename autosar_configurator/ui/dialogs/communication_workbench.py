@@ -1,4 +1,4 @@
-"""8-tab Communication Configuration, DBC/Extract Sync, Gateway & Solving Workbench dialog."""
+"""9-tab Communication Configuration, DBC/Extract Sync, Gateway, PNC, IpduM/SecOC & Solving Workbench."""
 
 from pathlib import Path
 from typing import Any, Optional
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from ...core.communication import CommunicationWorkbenchService
 from .communication_advanced_tabs import CanNmTab, CommSolvingDialog
+from .communication_p3b_tabs import IpduMSecOcTab
 from .communication_tabs import (
     CanMailboxTab,
     ChannelsTab,
@@ -34,18 +35,20 @@ _FALLBACK_COMM_GUIDE_MD = """# 通信配置工作台使用指南
 
 ## 1. 分层原理速览
 - **数据通路**：`Com (ComSignal / ComIPdu)` ↔ **`EcuC Pdu (上层)`** ↔ `PduR (RoutingPath)` ↔ **`EcuC Pdu (下层)`** ↔ `CanIf (CAN ID / DLC)` ↔ `Can (硬件控制器/邮箱)` ↔ `CanTrcv`。
-- **诊断通路**：`Dcm` ↔ `EcuC` ↔ `PduR (TRANSPORT_PROTOCOL)` ↔ `EcuC` ↔ `CanTp` ↔ `CanIf` ↔ `Can`。
-- **网络管理与控制通路**：`CanNm (CanNmGlobalConfig / CanNmChannelConfig)` ↔ `ComMChannel` ↔ `CanSMManagerNetwork` ↔ `CanIfCtrlCfg` ↔ `CanController` ↔ `CanTrcvChannel`。
+- **复用与安全通路**：`Com ↔ PduR ↔ IpduM (Static / Dynamic 复用) ↔ PduR ↔ CanIf`；`Com ↔ PduR ↔ SecOC (MAC / Freshness 鉴权) ↔ PduR ↔ CanIf`。
+- **诊断通路**：`Dcm ↔ EcuC ↔ PduR (TRANSPORT_PROTOCOL) ↔ EcuC ↔ CanTp ↔ CanIf ↔ Can`。
+- **网络管理与 PNC 通路**：`CanNm (Global / Channel / CanNmPnInfo)` ↔ `ComMChannel / ComMPnc` ↔ `CanSMManagerNetwork` ↔ `CanIfCtrlCfg` ↔ `CanController` ↔ `CanTrcvChannel`。
 
-## 2. 8 个工作台页签概览
+## 2. 9 个工作台页签概览
 1. **Tab 1（总线与通道）**：核对物理通道连通性与波特率（可在 `CanControllerBaudrateConfig` 使用 **`🔢`** 波特率计算器）。
 2. **Tab 2（报文与全链路）**：核对 CAN ID / 帧类型 / DLC / 周期，点击 **`一键重排 HandleId`** 消除组内句柄冲突。
 3. **Tab 3（信号矩阵与位图）**：在 8×N 网格排查信号重叠与越界。
 4. **Tab 4（路由与信号网关）**：子页签 **`PduR PDU 路由`**（IF/TP 与 1 对多组播）与子页签 **`Com 信号网关 (ComGwMapping)`**（RX→1..N TX 信号路由）。
-5. **Tab 5（同步派生）**：选 `.dbc` 或整车 `System Extract` 目录，预览差异并派生 `EcuC / CanIf / PduR / Com`。
+5. **Tab 5（同步派生）**：选 `.dbc` 或整车 `System Extract` 目录，预览差异并派生 `EcuC / CanIf / PduR / Com`（支持含 `M`/`m<N>` 复用信号一键派生 `IpduM`）。
 6. **Tab 6（Com 信号组 / E2E）**：管理 `ComSignalGroup`、`ComIPduGroup` 及 E2E Profile 绑定。
 7. **Tab 7（Can 邮箱与滤波器）**：自动派生 `CanHardwareObject`、`CanHwFilter` 与轮询 `CanMainFunctionRWPeriodRef`。
-8. **Tab 8（CanNm 网络管理）**：配置 `CanNm` 全局开关/周期与各通道 NID/CBV 位置及毫秒级定时器，点击顶部 **`🔧 一键修复`** 预览并批量修正可自动修复问题。
+8. **Tab 8（CanNm 与 PNC 网络管理）**：子页签 **`CanNm 通道与时序`** 配置全局开关、NID/CBV 位置与毫秒级定时器；子页签 **`PNC 局部网络位图`** 编辑 `CanNmPnInfo`、`Byte × Bit` FilterMask 与 `ComMPnc` 簇。
+9. **Tab 9（复用与安全 IpduM / SecOC）**：子页签 **`IpduM 多路复用`** 管理静态/动态分段与 8×N 复用位图；子页签 **`SecOC 安全通信`** 管理 DataId/Freshness/MAC/CsmJob 与一键补全 PduR 安全链路。
 """
 
 
@@ -79,7 +82,7 @@ class CommunicationGuideDialog(QDialog):
 
 
 class CommunicationWorkbench(QDialog):
-    """Unified 8-tab workbench for CAN channels, messages, signals, routing/ComGw, sync, signal groups/E2E, Can mailboxes, CanNm, and Solving."""
+    """Unified 9-tab workbench for CAN channels, messages, signals, routing/ComGw, sync, signal groups/E2E, Can mailboxes, CanNm/PNC, IpduM/SecOC, and Solving."""
 
     config_changed = Signal()
     navigate_to_path_requested = Signal(str)
@@ -176,6 +179,7 @@ class CommunicationWorkbench(QDialog):
         self.signal_group_tab = ComSignalGroupTab(self.service, self)
         self.can_mailbox_tab = CanMailboxTab(self.service, self)
         self.cannm_tab = CanNmTab(self.service, self)
+        self.ipdum_secoc_tab = IpduMSecOcTab(self.service, self)
 
         self.tabs.addTab(self.channels_tab, "1. 总线与通道")
         self.tabs.addTab(self.messages_tab, "2. 报文与全链路")
@@ -184,7 +188,8 @@ class CommunicationWorkbench(QDialog):
         self.tabs.addTab(self.dbc_tab, "5. 同步派生 (DBC/Extract)")
         self.tabs.addTab(self.signal_group_tab, "6. Com 信号组 / E2E")
         self.tabs.addTab(self.can_mailbox_tab, "7. Can 邮箱与滤波器")
-        self.tabs.addTab(self.cannm_tab, "8. CanNm 网络管理")
+        self.tabs.addTab(self.cannm_tab, "8. CanNm 与 PNC 网络管理")
+        self.tabs.addTab(self.ipdum_secoc_tab, "9. 复用与安全 (IpduM / SecOC)")
         self.tabs.currentChanged.connect(self._on_current_tab_changed)
         root.addWidget(self.tabs, 1)
 
@@ -197,7 +202,7 @@ class CommunicationWorkbench(QDialog):
 
         self.help_btn = QPushButton("使用说明 (?)")
         self.help_btn.setToolTip(
-            "打开从 AUTOSAR 通信栈原理到 8 个页签（含 Com 信号网关、Can 邮箱派生、CanNm 与一键修复）的完整使用指南"
+            "打开从 AUTOSAR 通信栈原理到 9 个页签（含 PNC 位图、IpduM 多路复用、SecOC 安全通信与一键修复）的完整使用指南"
         )
         self.help_btn.clicked.connect(self._on_open_guide)
         btn_row.addWidget(self.help_btn)
@@ -220,6 +225,7 @@ class CommunicationWorkbench(QDialog):
             self.signal_group_tab,
             self.can_mailbox_tab,
             self.cannm_tab,
+            self.ipdum_secoc_tab,
         ):
             tab.navigate_requested.connect(self._on_navigate_requested)
         for tab in (
@@ -230,6 +236,7 @@ class CommunicationWorkbench(QDialog):
             self.signal_group_tab,
             self.can_mailbox_tab,
             self.cannm_tab,
+            self.ipdum_secoc_tab,
         ):
             tab.config_changed.connect(lambda src=tab: self._on_tab_config_changed(src))
         self.messages_tab.inspect_signals_requested.connect(self._open_signals_for_ipdu)
@@ -246,16 +253,35 @@ class CommunicationWorkbench(QDialog):
             self.signal_group_tab,
             self.can_mailbox_tab,
             self.cannm_tab,
+            self.ipdum_secoc_tab,
         )
 
-    def select_tab(self, index: int, *, diagnostic_code: Optional[str] = None) -> None:
+    def select_tab(
+        self,
+        index: int,
+        *,
+        diagnostic_code: Optional[str] = None,
+        module_name: Optional[str] = None,
+    ) -> None:
         if 0 <= index < self.tabs.count():
             self.tabs.setCurrentIndex(index)
+            code = (diagnostic_code or "").upper()
+            mod = (module_name or "").strip().upper()
             if index == 3:
-                if (diagnostic_code or "").upper().startswith("COM_GW_"):
+                if code.startswith("COM_GW_"):
                     self.pdur_tab.show_com_gw_subtab()
                 else:
                     self.pdur_tab.show_pdur_subtab()
+            elif index == 7:
+                if code.startswith("CANNM_PNC_"):
+                    self.cannm_tab.show_pnc_subtab()
+                else:
+                    self.cannm_tab.show_channels_subtab()
+            elif index == 8:
+                if code.startswith("SECOC_") or "SECOC" in code or mod == "SECOC":
+                    self.ipdum_secoc_tab.show_secoc_subtab()
+                else:
+                    self.ipdum_secoc_tab.show_ipdum_subtab()
 
     def reload_all(self) -> None:
         self._dirty_tabs.clear()
@@ -345,14 +371,20 @@ class CommunicationWorkbench(QDialog):
         self.pending_navigate_path = path
         self.navigate_to_path_requested.emit(path)
 
-    def _activate_tab_fresh(self, tab_index: int, *, diagnostic_code: Optional[str] = None) -> None:
+    def _activate_tab_fresh(
+        self,
+        tab_index: int,
+        *,
+        diagnostic_code: Optional[str] = None,
+        module_name: Optional[str] = None,
+    ) -> None:
         if 0 <= tab_index < self.tabs.count():
             widget = self.tabs.widget(tab_index)
             if widget in self._dirty_tabs:
                 self._dirty_tabs.discard(widget)
                 if hasattr(widget, "reload"):
                     widget.reload()
-            self.select_tab(tab_index, diagnostic_code=diagnostic_code)
+            self.select_tab(tab_index, diagnostic_code=diagnostic_code, module_name=module_name)
 
     def _jump_to_signal_errors(self) -> None:
         self._activate_tab_fresh(2)
@@ -372,14 +404,30 @@ class CommunicationWorkbench(QDialog):
         if not diags:
             return
         first = diags[0]
-        self._activate_tab_fresh(first.workbench_tab, diagnostic_code=first.code)
+        self._activate_tab_fresh(
+            first.workbench_tab,
+            diagnostic_code=first.code,
+            module_name=first.module_name,
+        )
         if first.workbench_tab == 3:
             if (first.code or "").upper().startswith("COM_GW_"):
                 self.pdur_tab.com_gw_widget.search_edit.clear()
             else:
                 self.pdur_tab.search_edit.clear()
         elif first.workbench_tab == 7:
-            self.cannm_tab.search_edit.clear()
+            if (first.code or "").upper().startswith("CANNM_PNC_"):
+                self.cannm_tab.pnc_widget.search_edit.clear()
+            else:
+                self.cannm_tab.search_edit.clear()
+        elif first.workbench_tab == 8:
+            if (
+                (first.code or "").upper().startswith("SECOC_")
+                or "SECOC" in (first.message or "").upper()
+                or (first.module_name or "").upper() == "SECOC"
+            ):
+                self.ipdum_secoc_tab.secoc_widget.search_edit.clear()
+            else:
+                self.ipdum_secoc_tab.ipdum_widget.search_edit.clear()
 
     def _jump_to_warnings(self) -> None:
         diags = [d for d in self.service.collect_diagnostics() if d.severity != "error"]
@@ -387,7 +435,7 @@ class CommunicationWorkbench(QDialog):
             return
         first = diags[0]
         tab = first.workbench_tab
-        self._activate_tab_fresh(tab, diagnostic_code=first.code)
+        self._activate_tab_fresh(tab, diagnostic_code=first.code, module_name=first.module_name)
         if tab == 1:
             self.messages_tab.direction_combo.setCurrentIndex(0)
             self.messages_tab.category_combo.setCurrentIndex(0)
@@ -403,7 +451,19 @@ class CommunicationWorkbench(QDialog):
             else:
                 self.pdur_tab.search_edit.clear()
         elif tab == 7:
-            self.cannm_tab.search_edit.clear()
+            if (first.code or "").upper().startswith("CANNM_PNC_"):
+                self.cannm_tab.pnc_widget.search_edit.clear()
+            else:
+                self.cannm_tab.search_edit.clear()
+        elif tab == 8:
+            if (
+                (first.code or "").upper().startswith("SECOC_")
+                or "SECOC" in (first.message or "").upper()
+                or (first.module_name or "").upper() == "SECOC"
+            ):
+                self.ipdum_secoc_tab.secoc_widget.search_edit.clear()
+            else:
+                self.ipdum_secoc_tab.ipdum_widget.search_edit.clear()
 
     def _update_header_summary(self) -> None:
         proj_name = getattr(self.project, "name", "Project")

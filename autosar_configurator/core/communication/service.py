@@ -21,7 +21,13 @@ from .models import (
     ComSignalGroupRow,
     CommSignalRow,
     ComIPduGroupRow,
+    CanNmPncInfo,
+    ComMPncRow,
+    IpduMGlobalConfigInfo,
+    IpduMPathwayRow,
     PduRRoutingRow,
+    SecOCGlobalConfigInfo,
+    SecOCPduRow,
 )
 
 COMM_MODULES: Tuple[str, ...] = (
@@ -31,13 +37,15 @@ COMM_MODULES: Tuple[str, ...] = (
     "CanSM",
     "CanNm",
     "CanTp",
+    "IpduM",
+    "SecOC",
     "PduR",
     "Com",
     "ComM",
     "EcuC",
 )
 
-ANCHOR_PRIORITY: Tuple[str, ...] = ("Com", "PduR", "CanIf", "CanSM", "ComM", "Can", "CanNm")
+ANCHOR_PRIORITY: Tuple[str, ...] = ("Com", "PduR", "CanIf", "CanSM", "ComM", "Can", "CanNm", "IpduM", "SecOC")
 
 CAN_ID_TYPES: Tuple[str, ...] = (
     "STANDARD_CAN",
@@ -212,6 +220,9 @@ class CommunicationWorkbenchService:
     def _cfg(self, module_name: str) -> Optional[Any]:
         mgr = self._mgr(module_name)
         return getattr(mgr, "configuration", None) if mgr is not None else None
+
+    def is_module_loaded(self, module_name: str) -> bool:
+        return self._cfg(module_name) is not None
 
     def loaded_comm_modules(self) -> List[str]:
         return [m for m in COMM_MODULES if self._cfg(m) is not None]
@@ -650,6 +661,26 @@ class CommunicationWorkbenchService:
     # Tab 2: Messages & End-to-End Chains
     # ------------------------------------------------------------------
 
+    def _collect_intermediate_bridge_pdus(
+        self, routing_rows: Optional[Sequence[PduRRoutingRow]] = None
+    ) -> Set[str]:
+        """Return EcuC PDU names belonging to or PduR-linked to IpduM/SecOC bridges."""
+        from .ipdum_secoc import collect_ipdum_pdu_names, collect_secoc_pdu_names
+
+        bridged = collect_ipdum_pdu_names(self) | collect_secoc_pdu_names(self)
+        if not bridged:
+            return set()
+        linked = set(bridged)
+        rows_iter = routing_rows if routing_rows is not None else self.list_pdur_routing_rows()
+        for rr in rows_iter:
+            if rr.has_broken_ref:
+                continue
+            if rr.src_pdu_name in bridged and rr.dest_pdu_name:
+                linked.add(rr.dest_pdu_name)
+            if rr.dest_pdu_name in bridged and rr.src_pdu_name:
+                linked.add(rr.src_pdu_name)
+        return linked
+
     def list_message_rows(self) -> List[CommMessageRow]:
         """Aggregate TX/RX CAN messages and diagnostic TP PDUs end-to-end."""
         ecuc_pdus = self._index_ecuc_pdus()
@@ -700,6 +731,7 @@ class CommunicationWorkbenchService:
 
         rows: List[CommMessageRow] = []
         visited_com: Set[str] = set()
+        linked_to_bridge = self._collect_intermediate_bridge_pdus(routing_rows)
 
         def _make_canif_row(direction: str, pdu_cfg: EcucContainerValue) -> CommMessageRow:
             if direction == "TX":
@@ -775,8 +807,7 @@ class CommunicationWorkbenchService:
                 and com_ipdu is None
                 and routing is not None
                 and not routing.has_broken_ref
-                and peer_mod
-                and peer_mod.lower() != "com"
+                and ((peer_mod and peer_mod.lower() != "com") or (lower_pdu_leaf in linked_to_bridge))
             )
             any_broken_routing = any(rr.has_broken_ref for rr in routings)
             broken_chain = bool(
@@ -839,10 +870,11 @@ class CommunicationWorkbenchService:
             tx_mode, cycle_ms = self._extract_com_tx_timing(ipdu) if direction == "TX" else ("", None)
             cand_routes = pdur_by_src.get(pdu_leaf, []) if direction == "TX" else pdur_by_dest.get(pdu_leaf, [])
             routing = cand_routes[0] if cand_routes else None
+            is_bridged = bool(pdu_leaf and pdu_leaf in linked_to_bridge)
             rows.append(
                 CommMessageRow(
                     direction=direction,
-                    category="ORPHAN",
+                    category="COM" if is_bridged else "ORPHAN",
                     name=ipdu.short_name,
                     ecuc_pdu_length=upper_len,
                     tx_mode=tx_mode,
@@ -855,7 +887,7 @@ class CommunicationWorkbenchService:
                     com_ipdu_name=ipdu.short_name,
                     com_ipdu_path=_container_path("Com", ipdu),
                     com_handle_id=_param_int(ipdu, "ComIPduHandleId"),
-                    has_broken_chain=True,
+                    has_broken_chain=not is_bridged,
                     primary_container_path=_container_path("Com", ipdu),
                 )
             )
@@ -2381,9 +2413,9 @@ class CommunicationWorkbenchService:
         return ipdu_by_dir, sig_by_dir
 
     def recompute_handle_ids(
-        self, modules: Iterable[str] = ("CanIf", "PduR", "Com", "CanNm")
+        self, modules: Iterable[str] = ("CanIf", "PduR", "Com", "CanNm", "IpduM", "SecOC")
     ) -> Dict[str, int]:
-        """Re-assign dense 0..N-1 HandleIds per namespace across loaded CanIf, PduR, Com, and CanNm containers."""
+        """Re-assign dense 0..N-1 HandleIds per namespace across loaded communication modules."""
         mod_set = set(modules)
         counts: Dict[str, int] = {}
 
@@ -2433,10 +2465,27 @@ class CommunicationWorkbenchService:
             )
             counts["CanNm"] = nm_rx + nm_tx
 
+        if "IpduM" in mod_set and self._cfg("IpduM") is not None:
+            ipdum_cfg = self._cfg("IpduM")
+            counts["IpduM"] = (
+                _assign_seq("IpduM", list(_iter_containers_by_def(ipdum_cfg, "IpduMTxRequest")), "IpduMTxConfirmationPduId")
+                + _assign_seq("IpduM", list(_iter_containers_by_def(ipdum_cfg, "IpduMTxStaticPart")), "IpduMTxStaticHandleId")
+                + _assign_seq("IpduM", list(_iter_containers_by_def(ipdum_cfg, "IpduMTxDynamicPart")), "IpduMTxDynamicHandleId")
+                + _assign_seq("IpduM", list(_iter_containers_by_def(ipdum_cfg, "IpduMRxIndication")), "IpduMRxHandleId")
+            )
+
+        if "SecOC" in mod_set and self._cfg("SecOC") is not None:
+            secoc_cfg = self._cfg("SecOC")
+            counts["SecOC"] = (
+                _assign_seq("SecOC", list(_iter_containers_by_def(secoc_cfg, "SecOCTxAuthenticPduLayer")), "SecOCTxAuthenticLayerPduId")
+                + _assign_seq("SecOC", list(_iter_containers_by_def(secoc_cfg, "SecOCTxSecuredPdu")), "SecOCTxSecuredLayerPduId")
+                + _assign_seq("SecOC", list(_iter_containers_by_def(secoc_cfg, "SecOCRxSecuredPdu")), "SecOCRxSecuredLayerPduId")
+            )
+
         return counts
 
     # ------------------------------------------------------------------
-    # CanNm, ComGwMapping & Deep Solving Delegates
+    # CanNm, PNC, ComGwMapping, IpduM, SecOC & Deep Solving Delegates
     # ------------------------------------------------------------------
 
     def get_cannm_global_config(self) -> Optional[CanNmGlobalConfigInfo]:
@@ -2469,6 +2518,41 @@ class CommunicationWorkbenchService:
 
         return delete_cannm_channel(self, channel_name)
 
+    def get_cannm_pnc_info(self) -> Optional[CanNmPncInfo]:
+        from .cannm_gw import get_cannm_pnc_info
+
+        return get_cannm_pnc_info(self)
+
+    def update_cannm_pnc_info(self, **kwargs: Any) -> Optional[EcucContainerValue]:
+        from .cannm_gw import update_cannm_pnc_info
+
+        return update_cannm_pnc_info(self, **kwargs)
+
+    def list_comm_pnc_rows(self) -> List[ComMPncRow]:
+        from .cannm_gw import list_comm_pnc_rows
+
+        return list_comm_pnc_rows(self)
+
+    def add_comm_pnc(self, **kwargs: Any) -> EcucContainerValue:
+        from .cannm_gw import add_comm_pnc
+
+        return add_comm_pnc(self, **kwargs)
+
+    def update_comm_pnc(self, pnc_name: str, **kwargs: Any) -> EcucContainerValue:
+        from .cannm_gw import update_comm_pnc
+
+        return update_comm_pnc(self, pnc_name, **kwargs)
+
+    def delete_comm_pnc(self, pnc_name: str, *, sync_mask: bool = True) -> bool:
+        from .cannm_gw import delete_comm_pnc
+
+        return delete_comm_pnc(self, pnc_name, sync_mask=sync_mask)
+
+    def sync_pnc_filter_mask(self) -> Dict[int, int]:
+        from .cannm_gw import sync_pnc_filter_mask
+
+        return sync_pnc_filter_mask(self)
+
     def list_com_gw_rows(self) -> List[ComGwMappingRow]:
         from .cannm_gw import list_com_gw_rows
 
@@ -2499,6 +2583,90 @@ class CommunicationWorkbenchService:
 
         return delete_com_gw_mapping(self, mapping_name)
 
+    def get_ipdum_global_config(self) -> Optional[IpduMGlobalConfigInfo]:
+        from .ipdum_secoc import get_ipdum_global_config
+
+        return get_ipdum_global_config(self)
+
+    def update_ipdum_global_config(self, **kwargs: Any) -> EcucContainerValue:
+        from .ipdum_secoc import update_ipdum_global_config
+
+        return update_ipdum_global_config(self, **kwargs)
+
+    def list_ipdum_pathway_rows(self) -> List[IpduMPathwayRow]:
+        from .ipdum_secoc import list_ipdum_pathway_rows
+
+        return list_ipdum_pathway_rows(self)
+
+    def add_ipdum_pathway(self, **kwargs: Any) -> EcucContainerValue:
+        from .ipdum_secoc import add_ipdum_pathway
+
+        return add_ipdum_pathway(self, **kwargs)
+
+    def add_ipdum_dynamic_part(self, pathway_name: str, **kwargs: Any) -> EcucContainerValue:
+        from .ipdum_secoc import add_ipdum_dynamic_part
+
+        return add_ipdum_dynamic_part(self, pathway_name, **kwargs)
+
+    def update_ipdum_pathway(self, pathway_name: str, **kwargs: Any) -> EcucContainerValue:
+        from .ipdum_secoc import update_ipdum_pathway
+
+        return update_ipdum_pathway(self, pathway_name, **kwargs)
+
+    def delete_ipdum_pathway(self, pathway_name: str) -> bool:
+        from .ipdum_secoc import delete_ipdum_pathway
+
+        return delete_ipdum_pathway(self, pathway_name)
+
+    def get_secoc_global_config(self) -> Optional[SecOCGlobalConfigInfo]:
+        from .ipdum_secoc import get_secoc_global_config
+
+        return get_secoc_global_config(self)
+
+    def update_secoc_global_config(self, **kwargs: Any) -> EcucContainerValue:
+        from .ipdum_secoc import update_secoc_global_config
+
+        return update_secoc_global_config(self, **kwargs)
+
+    def list_secoc_pdu_rows(self) -> List[SecOCPduRow]:
+        from .ipdum_secoc import list_secoc_pdu_rows
+
+        return list_secoc_pdu_rows(self)
+
+    def add_secoc_pdu_processing(self, **kwargs: Any) -> EcucContainerValue:
+        from .ipdum_secoc import add_secoc_pdu_processing
+
+        return add_secoc_pdu_processing(self, **kwargs)
+
+    def update_secoc_pdu_processing(self, name: str, **kwargs: Any) -> EcucContainerValue:
+        from .ipdum_secoc import update_secoc_pdu_processing
+
+        return update_secoc_pdu_processing(self, name, **kwargs)
+
+    def delete_secoc_pdu_processing(self, name: str) -> bool:
+        from .ipdum_secoc import delete_secoc_pdu_processing
+
+        return delete_secoc_pdu_processing(self, name)
+
+    def wire_secoc_pdur_chain(self, processing_name: str, *, com_ipdu_name: str, canif_pdu_name: str) -> Dict[str, str]:
+        from .ipdum_secoc import wire_secoc_pdur_chain
+
+        return wire_secoc_pdur_chain(self, processing_name, com_ipdu_name=com_ipdu_name, canif_pdu_name=canif_pdu_name)
+
+    def list_csm_job_options(self) -> List[Tuple[str, str]]:
+        from .ipdum_secoc import list_csm_job_options
+
+        return list_csm_job_options(self)
+
+    def list_com_ipdu_group_options(self) -> List[Tuple[str, str]]:
+        com_cfg = self._cfg("Com")
+        if com_cfg is None:
+            return []
+        return [
+            (c.short_name, self._container_ref_path("Com", c))
+            for c in _iter_containers_by_def(com_cfg, "ComIPduGroup")
+        ]
+
     def plan_comm_solving(self) -> CommSolvingPlan:
         from .solving import plan_comm_solving
 
@@ -2527,6 +2695,13 @@ class CommunicationWorkbenchService:
             (c.short_name, self._container_ref_path("EcuC", c))
             for c in _iter_containers_by_def(self._cfg("EcuC"), "Pdu")
         ]
+
+    def list_com_ipdu_options(self) -> List[Tuple[str, str]]:
+        """Return sorted ``(short_name, container_path)`` pairs for loaded ``ComIPdu`` instances."""
+        return sorted(
+            (c.short_name, _container_path("Com", c))
+            for c in _iter_containers_by_def(self._cfg("Com"), "ComIPdu")
+        )
 
     def list_com_signal_options(self, direction: Optional[str] = None) -> List[Tuple[str, str]]:
         """Return ``(label, ref_path)`` pairs for ``ComSignal``/``ComGroupSignal`` optionally filtered by TX/RX."""
@@ -2793,6 +2968,17 @@ class CommunicationWorkbenchService:
                 "CanNm TX ",
                 workbench_tab=7,
             )
+        if self._cfg("IpduM") is not None:
+            ipdum_cfg = self._cfg("IpduM")
+            _check_dup_hid("IpduM", _iter_containers_by_def(ipdum_cfg, "IpduMTxRequest"), "IpduMTxConfirmationPduId", "IpduM TX Request ", workbench_tab=8)
+            _check_dup_hid("IpduM", _iter_containers_by_def(ipdum_cfg, "IpduMTxStaticPart"), "IpduMTxStaticHandleId", "IpduM TX Static ", workbench_tab=8)
+            _check_dup_hid("IpduM", _iter_containers_by_def(ipdum_cfg, "IpduMTxDynamicPart"), "IpduMTxDynamicHandleId", "IpduM TX Dynamic ", workbench_tab=8)
+            _check_dup_hid("IpduM", _iter_containers_by_def(ipdum_cfg, "IpduMRxIndication"), "IpduMRxHandleId", "IpduM RX Indication ", workbench_tab=8)
+        if self._cfg("SecOC") is not None:
+            secoc_cfg = self._cfg("SecOC")
+            _check_dup_hid("SecOC", _iter_containers_by_def(secoc_cfg, "SecOCTxAuthenticPduLayer"), "SecOCTxAuthenticLayerPduId", "SecOC TX Authentic ", workbench_tab=8)
+            _check_dup_hid("SecOC", _iter_containers_by_def(secoc_cfg, "SecOCTxSecuredPdu"), "SecOCTxSecuredLayerPduId", "SecOC TX Secured ", workbench_tab=8)
+            _check_dup_hid("SecOC", _iter_containers_by_def(secoc_cfg, "SecOCRxSecuredPdu"), "SecOCRxSecuredLayerPduId", "SecOC RX Secured ", workbench_tab=8)
 
         # 11. COM_SIGNAL_GROUP_BROKEN / 12. COM_IPDU_GROUP_BROKEN (Tab 6)
         com_cfg = self._cfg("Com")
@@ -2988,12 +3174,16 @@ class CommunicationWorkbenchService:
             except Exception:
                 pass
 
-        # 18..24 CanNm, ComGwMapping & Deep Period / CanHwFilter checks
-        from .cannm_gw import collect_cannm_diagnostics, collect_com_gw_diagnostics
+        # 18..42 CanNm/PNC, ComGwMapping, IpduM, SecOC & Deep Period / CanHwFilter checks
+        from .cannm_gw import collect_cannm_diagnostics, collect_cannm_pnc_diagnostics, collect_com_gw_diagnostics
+        from .ipdum_secoc import collect_ipdum_diagnostics, collect_secoc_diagnostics
         from .solving import collect_can_filter_coverage_diagnostics, collect_period_divisibility_diagnostics
 
         diags.extend(collect_cannm_diagnostics(self))
+        diags.extend(collect_cannm_pnc_diagnostics(self))
         diags.extend(collect_com_gw_diagnostics(self))
+        diags.extend(collect_ipdum_diagnostics(self))
+        diags.extend(collect_secoc_diagnostics(self))
         diags.extend(collect_period_divisibility_diagnostics(self))
         diags.extend(collect_can_filter_coverage_diagnostics(self))
 

@@ -303,9 +303,17 @@ class ImpactProblemsController:
         m_code = re.search(r"code=([A-Z0-9_]+)", details)
         if m_code:
             diag_code = m_code.group(1)
+        m_mod = re.search(r"module=([A-Za-z0-9_]+)", details)
+        mod_name = m_mod.group(1) if m_mod else getattr(msg, "module_name", None)
         if rule_name == "RteSchmRule" and hasattr(self.win, "_launch_rte_schm_workbench"):
             self.win._launch_rte_schm_workbench(initial_tab=tab_idx)
         elif rule_name == "CommunicationRule" and hasattr(self.win, "_launch_communication_workbench"):
-            self.win._launch_communication_workbench(initial_tab=tab_idx, diagnostic_code=diag_code)
+            launch_kwargs = {
+                "initial_tab": tab_idx,
+                "diagnostic_code": diag_code,
+            }
+            if mod_name:
+                launch_kwargs["module_name"] = mod_name
+            self.win._launch_communication_workbench(**launch_kwargs)
         elif rule_name == "SystemServicesRule" and hasattr(self.win, "_launch_system_services_workbench"):
             self.win._launch_system_services_workbench(initial_tab=tab_idx)

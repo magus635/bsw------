@@ -794,6 +794,158 @@ def plan_comm_solving(project_or_svc: Any) -> CommSolvingPlan:
                 )
             )
 
+        elif d.code == "IPDUM_STATIC_FLAG_MISMATCH":
+            if any(a.payload.get("kind") == "IPDUM_STATIC_FLAG" for a in actions):
+                continue
+            expected_static = any(r.static_part is not None for r in svc.list_ipdum_pathway_rows())
+            actions.append(
+                CommSolvingAction(
+                    action_id=_next_id("ipdum_st"),
+                    code=d.code,
+                    severity=d.severity,
+                    module_name="IpduM",
+                    container_path=d.container_path,
+                    workbench_tab=8,
+                    title=f"{'启用' if expected_static else '关闭'} IpduMGeneral/IpduMStaticPartExists",
+                    description=f"设置 IpduMStaticPartExists = {'true' if expected_static else 'false'}",
+                    payload={"kind": "IPDUM_STATIC_FLAG", "static_part_exists": expected_static},
+                )
+            )
+
+        elif d.code == "SECOC_FRESHNESS_TRUNC_INVALID":
+            proc = _find_container_by_path(svc, "SecOC", d.container_path)
+            if proc is None:
+                unfixable += 1
+                continue
+            if any(a.payload.get("kind") == "SECOC_FRESHNESS_TRUNC" and a.container_path == d.container_path for a in actions):
+                continue
+            fv_len = _param_int_safe(proc, "SecOCFreshnessValueLength")
+            fv_tx = _param_int_safe(proc, "SecOCFreshnessValueTxLength")
+            mac_len = _param_int_safe(proc, "SecOCAuthInfoTxLength")
+            eff_fv_len = fv_len if (fv_len is not None and fv_len >= 0) else 64
+            new_fv_tx = max(0, min(fv_tx if fv_tx is not None else 0, eff_fv_len))
+            new_mac = mac_len if (mac_len is not None and mac_len > 0) else 24
+            actions.append(
+                CommSolvingAction(
+                    action_id=_next_id("secoc_fv"),
+                    code=d.code,
+                    severity=d.severity,
+                    module_name="SecOC",
+                    container_path=d.container_path,
+                    workbench_tab=8,
+                    title=f"修正 SecOC '{proc.short_name}' Freshness/MAC 截断长度",
+                    description=f"FvTx={new_fv_tx}b (<= {eff_fv_len}b), MAC={new_mac}b",
+                    payload={
+                        "kind": "SECOC_FRESHNESS_TRUNC",
+                        "proc_path": d.container_path,
+                        "fv_tx": new_fv_tx,
+                        "mac_len": new_mac,
+                    },
+                )
+            )
+
+        elif d.code == "SECOC_PDU_LENGTH_INSUFFICIENT":
+            import math
+            from .ipdum_secoc import (
+                _ecuc_pdu_len,
+                _ecuc_pdu_map,
+                _extract_secoc_auth_layer,
+                _extract_secoc_secured_layer,
+            )
+
+            proc = _find_container_by_path(svc, "SecOC", d.container_path)
+            if proc is None:
+                unfixable += 1
+                continue
+            if any(a.payload.get("kind") == "SECOC_PDU_LENGTH" and a.container_path == d.container_path for a in actions):
+                continue
+            is_tx = _ar_leaf(proc.definition_ref) == "SecOCTxPduProcessing"
+            auth_ref, _, _ = _extract_secoc_auth_layer(proc, is_tx)
+            sec_ref, _, hdr_len, _is_split, _, _ = _extract_secoc_secured_layer(proc, is_tx)
+            ecuc_pdus = _ecuc_pdu_map(svc)
+            auth_len = _ecuc_pdu_len(ecuc_pdus, _ar_leaf(auth_ref))
+            sec_leaf = _ar_leaf(sec_ref)
+            if auth_len is None or not sec_leaf:
+                unfixable += 1
+                continue
+            fv_tx = max(0, _param_int_safe(proc, "SecOCFreshnessValueTxLength") or 0)
+            mac_len = max(0, _param_int_safe(proc, "SecOCAuthInfoTxLength") or 0)
+            req_bytes = math.ceil((auth_len * 8 + fv_tx + mac_len) / 8) + max(0, hdr_len)
+            if req_bytes > 64:
+                unfixable += 1
+                continue
+            actions.append(
+                CommSolvingAction(
+                    action_id=_next_id("secoc_len"),
+                    code=d.code,
+                    severity=d.severity,
+                    module_name="EcuC",
+                    container_path=d.container_path,
+                    workbench_tab=8,
+                    title=f"扩展 SecOC '{proc.short_name}' 安全 PDU 长度",
+                    description=f"'{sec_leaf}' PduLength/CanIf DLC → {req_bytes} B",
+                    payload={
+                        "kind": "SECOC_PDU_LENGTH",
+                        "sec_pdu_leaf": sec_leaf,
+                        "req_bytes": req_bytes,
+                        "is_tx": is_tx,
+                    },
+                )
+            )
+
+        elif d.code == "CANNM_PNC_OFFSET_OVERLAP":
+            if any(a.payload.get("kind") == "CANNM_PNC_OFFSET" for a in actions):
+                continue
+            cannm_cfg = svc._cfg("CanNm")
+            occupied: Set[int] = set()
+            max_pdu_bytes = 8
+            for ch in _iter_containers_by_def(cannm_cfg, "CanNmChannelConfig") if cannm_cfg else []:
+                for pname in ("CanNmPduNidPosition", "CanNmPduCbvPosition"):
+                    pos = _param_str(ch, pname, "CANNM_PDU_OFF").upper()
+                    if pos == "CANNM_PDU_BYTE_0":
+                        occupied.add(0)
+                    elif pos == "CANNM_PDU_BYTE_1":
+                        occupied.add(1)
+                ud = _param_int_safe(ch, "CanNmUserDataLength")
+                if ud is not None and ud > 6:
+                    max_pdu_bytes = max(max_pdu_bytes, min(64, 2 + ud))
+            new_off = (max(occupied) + 1) if occupied else 2
+            from .cannm_gw import get_cannm_pnc_info
+
+            pinfo = get_cannm_pnc_info(svc)
+            cur_len = pinfo.pn_info_length if (pinfo and pinfo.pn_info_length and pinfo.pn_info_length > 0) else 2
+            new_len = max(1, min(cur_len, max_pdu_bytes - new_off))
+            actions.append(
+                CommSolvingAction(
+                    action_id=_next_id("nm_pnc_off"),
+                    code=d.code,
+                    severity=d.severity,
+                    module_name="CanNm",
+                    container_path=d.container_path,
+                    workbench_tab=7,
+                    title="修正 CanNmPnInfo 偏移与长度",
+                    description=f"CanNmPnInfoOffset={new_off}, CanNmPnInfoLength={new_len}",
+                    payload={"kind": "CANNM_PNC_OFFSET", "offset": new_off, "length": new_len},
+                )
+            )
+
+        elif d.code == "CANNM_PNC_MASK_MISMATCH" and d.auto_fixable:
+            if any(a.payload.get("kind") == "CANNM_PNC_MASK" for a in actions):
+                continue
+            actions.append(
+                CommSolvingAction(
+                    action_id=_next_id("nm_pnc_mask"),
+                    code=d.code,
+                    severity=d.severity,
+                    module_name="CanNm",
+                    container_path=d.container_path,
+                    workbench_tab=7,
+                    title="按 ComMPnc 同步 CanNmPnFilterMaskByte",
+                    description="根据当前 ComMPnc ID 重算 PNC 过滤掩码字节并启用 ComMPncSupport",
+                    payload={"kind": "CANNM_PNC_MASK"},
+                )
+            )
+
         else:
             unfixable += 1
 
@@ -849,7 +1001,7 @@ def apply_comm_solving(
                 did_mutate = True
 
             elif kind == "HANDLE_ID_DUPLICATE":
-                target_mods = tuple(payload.get("modules") or ("CanIf", "PduR", "Com", "CanNm"))
+                target_mods = tuple(payload.get("modules") or ("CanIf", "PduR", "Com", "CanNm", "IpduM", "SecOC"))
                 svc.recompute_handle_ids(target_mods)
                 did_mutate = True
 
@@ -1006,6 +1158,67 @@ def apply_comm_solving(
                     )
                     com_cfg.add_container(gen)
                 svc._set_param("Com", gen, "ComSignalGateway", payload["value"], payload["dest_type"])
+                did_mutate = True
+
+            elif kind == "IPDUM_STATIC_FLAG":
+                svc.update_ipdum_global_config(static_part_exists=bool(payload.get("static_part_exists", False)))
+                did_mutate = True
+
+            elif kind == "SECOC_FRESHNESS_TRUNC":
+                proc = _find_container_by_path(svc, "SecOC", payload["proc_path"])
+                if proc is None:
+                    result.failed.append(f"{act.action_id}: 未找到 SecOC {payload['proc_path']}")
+                    continue
+                svc._set_param("SecOC", proc, "SecOCFreshnessValueTxLength", int(payload["fv_tx"]), "ECUC-INTEGER-PARAM-DEF")
+                svc._set_param("SecOC", proc, "SecOCAuthInfoTxLength", int(payload["mac_len"]), "ECUC-INTEGER-PARAM-DEF")
+                did_mutate = True
+
+            elif kind == "SECOC_PDU_LENGTH":
+                from .service import _param_str
+
+                req_bytes = int(payload["req_bytes"])
+                sec_leaf = payload["sec_pdu_leaf"]
+                is_tx = bool(payload.get("is_tx", True))
+                ecuc_cfg = svc._cfg("EcuC")
+                ecuc_pdus = {c.short_name: c for c in _iter_containers_by_def(ecuc_cfg, "Pdu")} if ecuc_cfg else {}
+                pdu_leaves = {sec_leaf}
+                for rr in svc.list_pdur_routing_rows():
+                    if rr.has_broken_ref:
+                        continue
+                    if is_tx and rr.src_pdu_name == sec_leaf and rr.dest_pdu_name:
+                        pdu_leaves.add(rr.dest_pdu_name)
+                    elif (not is_tx) and rr.dest_pdu_name == sec_leaf and rr.src_pdu_name:
+                        pdu_leaves.add(rr.src_pdu_name)
+                for leaf in pdu_leaves:
+                    pc = ecuc_pdus.get(leaf)
+                    if pc is not None and (_param_int_safe(pc, "PduLength") or 0) < req_bytes:
+                        svc._set_param("EcuC", pc, "PduLength", req_bytes, "ECUC-INTEGER-PARAM-DEF")
+                canif_cfg = svc._cfg("CanIf")
+                if canif_cfg is not None:
+                    c_leaf = "CanIfTxPduCfg" if is_tx else "CanIfRxPduCfg"
+                    r_p = "CanIfTxPduRef" if is_tx else "CanIfRxPduRef"
+                    d_p = "CanIfTxPduDlc" if is_tx else "CanIfRxPduDlc"
+                    t_p = "CanIfTxPduCanIdType" if is_tx else "CanIfRxPduCanIdType"
+                    for c_pdu in _iter_containers_by_def(canif_cfg, c_leaf):
+                        if _ref_leaf(c_pdu, r_p) in pdu_leaves:
+                            if (_param_int_safe(c_pdu, d_p) or 0) < req_bytes:
+                                svc._set_param("CanIf", c_pdu, d_p, req_bytes, "ECUC-INTEGER-PARAM-DEF")
+                            if req_bytes > 8:
+                                cur_t = _param_str(c_pdu, t_p, "STANDARD_CAN").upper()
+                                if "FD" not in cur_t:
+                                    fd_t = "EXTENDED_FD_CAN" if "EXTENDED" in cur_t else "STANDARD_FD_CAN"
+                                    svc._set_param("CanIf", c_pdu, t_p, fd_t, "ECUC-ENUMERATION-PARAM-DEF")
+                did_mutate = True
+
+            elif kind == "CANNM_PNC_OFFSET":
+                svc.update_cannm_pnc_info(
+                    pn_info_offset=int(payload["offset"]),
+                    pn_info_length=int(payload["length"]),
+                )
+                did_mutate = True
+
+            elif kind == "CANNM_PNC_MASK":
+                svc.sync_pnc_filter_mask()
                 did_mutate = True
 
             result.applied_count += 1

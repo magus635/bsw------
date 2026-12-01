@@ -28,7 +28,7 @@ def test_workbench_five_tabs_edits_bit_grid_and_revert(qtbot, tmp_path):
     qtbot.addWidget(wb)
     wb.show()
 
-    assert wb.tabs.count() == 8
+    assert wb.tabs.count() == 9
     assert wb.channels_tab.table.rowCount() == 1
     assert wb.messages_tab.table.rowCount() == 2
     assert wb.signals_tab.table.rowCount() == 3
@@ -779,7 +779,7 @@ def test_tab6_signal_group_create_assign_and_e2e(qtbot, tmp_path, monkeypatch):
     qtbot.addWidget(wb)
     wb.show()
 
-    assert wb.tabs.count() == 8
+    assert wb.tabs.count() == 9
     wb.select_tab(5)
     tab = wb.signal_group_tab
 
@@ -950,13 +950,17 @@ def test_tab5_extract_browse_dir_signal_group_and_guide_sync(qtbot, tmp_path, mo
     grp_row = next(g for g in wb.service.list_signal_group_rows() if g.group_name == "UI_E2E_Grp")
     assert grp_row.member_signals == ["GrpSig1", "GrpSig2"]
 
-    # Verify guide Markdown has no stray line numbers and includes Extract & 17 diagnostics
+    # Verify guide Markdown has no stray line numbers and includes 9 tabs, 42 diagnostics & 15 solving families
     guide_md = CommunicationGuideDialog._load_guide_markdown()
     assert "155\t" not in guide_md
     assert "System Extract" in guide_md
-    assert "29 项" in guide_md
+    assert "42 项" in guide_md
+    assert "15 类" in guide_md
     assert "一键修复" in guide_md
     assert "CanNm" in guide_md
+    assert "IpduM" in guide_md
+    assert "SecOC" in guide_md
+    assert "PNC" in guide_md
 
 
 def test_tab3_swc_port_column_tab6_ipdu_group_safety_and_tab7_polling_dirty(qtbot, tmp_path, monkeypatch):
@@ -1335,3 +1339,262 @@ def test_problems_activation_routes_to_cannm_tab8_and_com_gw_subtab(qtbot, tmp_p
 
     assert seen[0][0] == 7
     assert seen[1] == (3, 1)
+
+
+def test_tab8_pnc_subtab_crud_matrix_and_revert(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: QMessageBox.Ok)
+    from tests.core.test_communication_pnc import _setup_pnc_project
+
+    project, _ = _setup_pnc_project(tmp_path)
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    wb.select_tab(7, diagnostic_code="CANNM_PNC_MASK_MISMATCH")
+    assert wb.cannm_tab.sub_tabs.currentIndex() == 1
+    pnc = wb.cannm_tab.pnc_widget
+    pnc.chk_pn_eira.setChecked(True)
+    pnc.spin_pn_offset.setValue(2)
+    pnc.spin_pn_length.setValue(6)
+    pnc.chk_comm_pnc_support.setChecked(True)
+    pnc.apply_info_btn.click()
+
+    pnc.edit_pnc_name.setText("ComMPnc_16")
+    pnc.spin_pnc_id.setValue(16)
+    pnc.edit_channels.setText("CN_CAN00")
+    pnc.edit_ipdu_groups.setText("ComIPduGroup_Pnc16")
+    pnc.btn_add_pnc.click()
+
+    assert wb.has_edits is True
+    assert pnc.pnc_table.rowCount() == 1
+    assert pnc.matrix_table.rowCount() == 6
+    # Byte 0 (NM Byte 2) Bit 0 should be checked after add + auto sync_mask
+    assert pnc.matrix_table.item(0, 2).checkState() == Qt.Checked
+
+    # Toggle vector Byte 0 Bit 1 directly via interactive matrix cell -> sets FilterMask bit
+    pnc.matrix_table.item(0, 3).setCheckState(Qt.Checked)
+    assert wb.service.get_cannm_pnc_info().filter_mask_bytes[0] & 0x02
+
+    # Sync mask aligns back to exact active ComMPnc IDs
+    pnc.sync_mask_btn.click()
+    assert wb.service.get_cannm_pnc_info().filter_mask_bytes[0] == 0x01
+
+    wb._on_revert()
+    assert pnc.pnc_table.rowCount() == 0
+
+
+def test_tab9_ipdum_secoc_subtabs_bitgrid_chain_and_revert(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: QMessageBox.Ok)
+    from tests.core.test_communication_ipdum_secoc import _attach_ipdum_module, _attach_secoc_and_csm
+
+    project, _ = build_synthetic_comm_project(tmp_path)
+    _attach_ipdum_module(project, tmp_path)
+    _attach_secoc_and_csm(project, tmp_path)
+
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    # Tab 9 -> IpduM sub-tab
+    wb.select_tab(8, diagnostic_code="IPDUM_BROKEN_REF")
+    assert wb.ipdum_secoc_tab.sub_tabs.currentIndex() == 0
+    ipdum_w = wb.ipdum_secoc_tab.ipdum_widget
+    ipdum_w.chk_static_part_exists.setChecked(True)
+    ipdum_w.apply_global_btn.click()
+
+    ipdum_w.edit_pathway_name.setText("UI_TxMux")
+    ipdum_w.combo_direction.setCurrentText("TX")
+    ipdum_w.combo_mux_pdu.setEditText("MuxOut_Pdu")
+    ipdum_w.combo_byte_order.setCurrentText("LITTLE_ENDIAN")
+    ipdum_w.spin_selector_pos.setValue(0)
+    ipdum_w.spin_selector_len.setValue(8)
+    ipdum_w.combo_static_pdu.setEditText("MuxStatic_Pdu")
+    ipdum_w.edit_static_segments.setText("8:8")
+    ipdum_w.btn_add_pathway.click()
+
+    ipdum_w.table.selectRow(0)
+    ipdum_w.edit_dyn_part_name.setText("UI_Dyn0")
+    ipdum_w.spin_dyn_selector_val.setValue(0)
+    ipdum_w.combo_dyn_pdu.setEditText("MuxDyn0_Pdu")
+    ipdum_w.edit_dyn_segments.setText("16:16")
+    ipdum_w.btn_add_dynamic_part.click()
+
+    assert ipdum_w.table.rowCount() == 1
+    assert ipdum_w.bitgrid_table.rowCount() == 8
+
+    # Tab 9 -> SecOC sub-tab
+    wb.select_tab(8, diagnostic_code="SECOC_PDUR_CHAIN_INCOMPLETE")
+    assert wb.ipdum_secoc_tab.sub_tabs.currentIndex() == 1
+    sec_w = wb.ipdum_secoc_tab.secoc_widget
+    sec_w.edit_name.setText("UI_SecOC_Tx")
+    sec_w.combo_direction.setCurrentText("TX")
+    sec_w.spin_data_id.setValue(77)
+    sec_w.combo_auth_pdu.setEditText("SecTx_Auth")
+    sec_w.combo_secured_pdu.setEditText("SecTx_Secured")
+    sec_w.combo_csm_job.setEditText("CsmJob_MacGen")
+    sec_w.btn_add.click()
+
+    assert sec_w.table.rowCount() == 1
+    sec_w.table.selectRow(0)
+    sec_w.combo_chain_com_ipdu.setEditText("Com_SecTx_Ipdu")
+    sec_w.combo_chain_canif_pdu.setEditText("CanIf_SecTx_Msg")
+    sec_w.wire_chain_btn.click()
+
+    rows = {r.name: r for r in wb.service.list_secoc_pdu_rows()}
+    assert rows["UI_SecOC_Tx"].pdur_chain_complete is True
+
+    wb._on_revert()
+    assert wb.service.list_ipdum_pathway_rows() == []
+    assert wb.service.list_secoc_pdu_rows() == []
+
+
+def test_tab5_dbc_derive_ipdum_checkbox_and_extract_visibility(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: QMessageBox.Ok)
+    from tests.core.test_communication_ipdum_secoc import _attach_ipdum_module
+
+    dbc_file = tmp_path / "ui_mux.dbc"
+    dbc_file.write_text(
+        'VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: MCU VCU\n\n'
+        'BO_ 600 UI_Mux_Msg: 8 MCU\n'
+        ' SG_ UiSel M : 0|8@1+ (1,0) [0|255] "" VCU\n'
+        ' SG_ UiDyn0 m0 : 8|8@1+ (1,0) [0|255] "" VCU\n',
+        encoding="utf-8",
+    )
+
+    project, _ = build_synthetic_comm_project(tmp_path)
+    _attach_ipdum_module(project, tmp_path)
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    wb.select_tab(4)
+    dbc_tab = wb.dbc_tab
+    assert dbc_tab.chk_derive_ipdum.isChecked() is True
+    assert dbc_tab.chk_derive_ipdum.isVisible() is True
+
+    # Switching to System Extract hides/disables chk_derive_ipdum; switching back re-enables it
+    dbc_tab.rb_extract.setChecked(True)
+    assert dbc_tab.chk_derive_ipdum.isEnabled() is False
+    dbc_tab.rb_dbc.setChecked(True)
+    assert dbc_tab.chk_derive_ipdum.isEnabled() is True
+
+    dbc_tab.edit_dbc_path.setText(str(dbc_file))
+    dbc_tab._load_dbc_metadata()
+    idx_ecu = dbc_tab.ecu_combo.findText("MCU")
+    if idx_ecu >= 0:
+        dbc_tab.ecu_combo.setCurrentIndex(idx_ecu)
+    dbc_tab.preview_btn.click()
+    assert dbc_tab._current_plan is not None and dbc_tab._current_plan.derive_ipdum is True
+    dbc_tab.apply_btn.click()
+    assert any(r.pathway_name == "UI_Mux_Msg_Tx_IpduM" for r in wb.service.list_ipdum_pathway_rows())
+
+
+def test_problems_activation_routes_to_pnc_ipdum_secoc_and_solving_undo(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(ProjectController, "_auto_load_last_project", lambda self: None)
+    monkeypatch.setattr(ProjectController, "_load_last_session", lambda self: None)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_kw: QMessageBox.Discard)
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+
+    from tests.core.test_communication_ipdum_secoc import _attach_ipdum_module, _attach_secoc_and_csm
+    from tests.core.test_communication_pnc import _setup_pnc_project
+
+    project, svc = _setup_pnc_project(tmp_path)
+    _attach_ipdum_module(project, tmp_path)
+    _attach_secoc_and_csm(project, tmp_path)
+    svc.update_ipdum_global_config(static_part_exists=True)  # triggers IPDUM_STATIC_FLAG_MISMATCH with dynamic-only pathway
+    svc.add_ipdum_pathway(
+        pathway_name="TxMux_UI",
+        direction="TX",
+        mux_pdu_ref="MuxOut_Pdu",
+        selector_position=0,
+        selector_length=8,
+        byte_order="LITTLE_ENDIAN",
+        dynamic_parts=[("D0", "MuxDyn0_Pdu", 0, [(8, 8)])],
+    )
+    svc.update_cannm_pnc_info(pn_info_offset=0, pn_info_length=8, comm_pnc_support=True)  # CANNM_PNC_OFFSET_OVERLAP
+
+    win = DaVinciMainWindow()
+    qtbot.addWidget(win)
+    win.current_project = project
+    win.tree_view.set_project(project)
+    win._update_mode_actions()
+
+    # 1) Verify Problems activation sub-tab routing (Tab 8 PNC, Tab 9 IpduM, Tab 9 SecOC, Tab 9 SecOC HandleId)
+    routed = []
+
+    def _capture(self_dlg):
+        routed.append((
+            self_dlg.tabs.currentIndex(),
+            self_dlg.cannm_tab.sub_tabs.currentIndex(),
+            self_dlg.ipdum_secoc_tab.sub_tabs.currentIndex(),
+        ))
+        return 0
+
+    with monkeypatch.context() as mp:
+        mp.setattr(CommunicationWorkbench, "exec", _capture)
+        for msg in (
+            ValidationMessage(
+                severity=ValidationSeverity.ERROR,
+                message="PNC offset overlap",
+                rule_name="CommunicationRule",
+                container_path="/CanNm/CanNmGlobalConfig/CanNmPnInfo",
+                details="workbench_tab=7; code=CANNM_PNC_OFFSET_OVERLAP; module=CanNm",
+            ),
+            ValidationMessage(
+                severity=ValidationSeverity.WARNING,
+                message="IpduM static flag mismatch",
+                rule_name="CommunicationRule",
+                container_path="/IpduM/IpduMGeneral",
+                details="workbench_tab=8; code=IPDUM_STATIC_FLAG_MISMATCH; module=IpduM",
+            ),
+            ValidationMessage(
+                severity=ValidationSeverity.ERROR,
+                message="SecOC freshness trunc invalid",
+                rule_name="CommunicationRule",
+                container_path="/SecOC/SecOC_Tx",
+                details="workbench_tab=8; code=SECOC_FRESHNESS_TRUNC_INVALID; module=SecOC",
+            ),
+            ValidationMessage(
+                severity=ValidationSeverity.ERROR,
+                message="SecOC duplicate HandleId",
+                rule_name="CommunicationRule",
+                container_path="/SecOC/SecOC_Tx/SecOCTxSecuredPdu",
+                details="workbench_tab=8; code=HANDLE_ID_DUPLICATE; module=SecOC",
+            ),
+        ):
+            win.impact_problems_controller._on_problem_activated(msg)
+
+    assert routed[0][:2] == (7, 1)
+    assert (routed[1][0], routed[1][2]) == (8, 0)
+    assert (routed[2][0], routed[2][2]) == (8, 1)
+    assert (routed[3][0], routed[3][2]) == (8, 1)
+
+    # 2) Execute Solving inside modal workbench -> push to undo stack -> verify Undo / Redo
+    from autosar_configurator.ui.dialogs.communication_advanced_tabs import CommSolvingDialog
+
+    def _auto_accept_solving(self_solving):
+        self_solving._on_apply()
+        return 1
+
+    with monkeypatch.context() as mp:
+        mp.setattr(CommSolvingDialog, "exec", _auto_accept_solving)
+
+        def _accept_wb_after_solving(self_wb):
+            self_wb._on_open_solving_dialog()
+            assert self_wb.has_edits is True
+            return 1
+
+        mp.setattr(CommunicationWorkbench, "exec", _accept_wb_after_solving)
+        win._launch_communication_workbench()
+
+    assert CommunicationWorkbenchService(project).get_ipdum_global_config().static_part_exists is False
+    assert CommunicationWorkbenchService(project).get_cannm_pnc_info().pn_info_offset >= 2
+
+    win.undo_stack.undo()
+    assert CommunicationWorkbenchService(project).get_ipdum_global_config().static_part_exists is True
+    assert CommunicationWorkbenchService(project).get_cannm_pnc_info().pn_info_offset == 0
+
+    win.undo_stack.redo()
+    assert CommunicationWorkbenchService(project).get_ipdum_global_config().static_part_exists is False
+    assert CommunicationWorkbenchService(project).get_cannm_pnc_info().pn_info_offset >= 2

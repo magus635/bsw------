@@ -52,7 +52,7 @@ class CommunicationValidationRule(ValidationRule):
                     rule_name=self.name,
                     container_path=diag.container_path,
                     parameter_name=diag.parameter_name,
-                    details=f"workbench_tab={diag.workbench_tab}; code={diag.code}",
+                    details=f"workbench_tab={diag.workbench_tab}; code={diag.code}; module={diag.module_name}",
                     suggested_fix=diag.suggested_fix,
                 )
             )

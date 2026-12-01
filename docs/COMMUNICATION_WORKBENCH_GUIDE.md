@@ -1,7 +1,7 @@
 # 通信配置工作台与 CAN 波特率计算使用指南
 
 > 适用范围：AUTOSAR BSW 图形配置工具 — **通信配置工作台 (`CommunicationWorkbench`)** 与属性面板 **CAN 波特率计算器 (`🔢`)**  
-> 目标读者：刚接触 AUTOSAR Classic CAN 协议栈（`Com`、`PduR`、`CanIf`、`CanTp`、`CanNm`、`CanSM`、`ComM`、`Can`、`CanTrcv`、`EcuC`）与 DBC 网络设计的初学者与集成工程师
+> 目标读者：刚接触 AUTOSAR Classic CAN 协议栈（`Com`、`PduR`、`CanIf`、`IpduM`、`SecOC`、`CanTp`、`CanNm`、`CanSM`、`ComM`、`Can`、`CanTrcv`、`EcuC`）与 DBC 网络设计的初学者与集成工程师
 
 ---
 
@@ -12,9 +12,9 @@
   - [1.2 控制面链路：为什么通道状态也要连一串](#12-控制面链路为什么通道状态也要连一串)
   - [1.3 初学者必懂的 10 个核心术语](#13-初学者必懂的-10-个核心术语)
 - [2. 启动入口、事务回滚与保存机制](#2-启动入口事务回滚与保存机制)
-- [3. 初学者 8 步快速上手路线](#3-初学者-8-步快速上手路线)
+- [3. 初学者 10 步快速上手路线](#3-初学者-10-步快速上手路线)
 - [4. 顶部状态栏、深度健康检查与一键修复 (Solving)](#4-顶部状态栏深度健康检查与一键修复-solving)
-- [5. 八个页签逐项详解](#5-八个页签逐项详解)
+- [5. 九个页签逐项详解](#5-九个页签逐项详解)
   - [5.1 页签 1：1. 总线与通道](#51-页签-11-总线与通道)
   - [5.2 页签 2：2. 报文与全链路](#52-页签-22-报文与全链路)
   - [5.3 页签 3：3. 信号矩阵与位图（含 Motorola / Intel 原理）](#53-页签-33-信号矩阵与位图含-motorola--intel-原理)
@@ -22,7 +22,8 @@
   - [5.5 页签 5：5. 同步派生 (DBC / System Extract)](#55-页签-55-同步派生-dbc--system-extract)
   - [5.6 页签 6：6. Com 信号组 / E2E](#56-页签-66-com-信号组--e2e)
   - [5.7 页签 7：7. Can 邮箱与滤波器](#57-页签-77-can-邮箱与滤波器)
-  - [5.8 页签 8：8. CanNm 网络管理](#58-页签-88-cannm-网络管理)
+  - [5.8 页签 8：8. CanNm 与 PNC 网络管理](#58-页签-88-cannm-与-pnc-网络管理)
+  - [5.9 页签 9：9. 复用与安全 (IpduM / SecOC)](#59-页签-99-复用与安全-ipdum--secoc)
 - [6. 属性面板 CAN 波特率计算器 (`🔢`) 原理与用法](#6-属性面板-can-波特率计算器--原理与用法)
 - [7. 两种 DBC 导入入口对比（如何选择）](#7-两种-dbc-导入入口对比如何选择)
 - [8. 常见问题与排查 (FAQ)](#8-常见问题与排查-faq)
@@ -123,7 +124,7 @@ flowchart LR
 1. **顶部菜单**：**`Tools -> 通信配置工作台...`**
 2. **左侧功能导航栏**：点击 **`📡 通信配置`**
 3. **首页工作流**：点击 **`📡 通信配置工作台`** 快捷卡片
-4. **模块树右键**：在左侧模块树中右键任意通信模块（`Can`、`CanTrcv`、`CanIf`、`CanSM`、`CanNm`、`CanTp`、`PduR`、`Com`、`ComM`、`EcuC`）→ **`📡 打开通信配置工作台...`**
+4. **模块树右键**：在左侧模块树中右键任意通信模块（`Can`、`CanTrcv`、`CanIf`、`CanSM`、`CanNm`、`CanTp`、`IpduM`、`SecOC`、`PduR`、`Com`、`ComM`、`EcuC`）→ **`📡 打开通信配置工作台...`**
 
 打开后，弹窗左下角随时可点击 **`使用说明 (?)`** 查看本指南；主窗口按 **`F1`** 也可查看速查手册。
 
@@ -139,9 +140,9 @@ flowchart LR
 
 ---
 
-## 3. 初学者 9 步快速上手路线
+## 3. 初学者 10 步快速上手路线
 
-如果你刚刚导入 `.dpa` 工程，或者拿到整车厂发的 `.dbc` 文件，推荐按以下 **9 步闭环** 操作：
+如果你刚刚导入 `.dpa` 工程，或者拿到整车厂发的 `.dbc` 文件，推荐按以下 **10 步闭环** 操作：
 
 1. **步骤 1（页签 1：`1. 总线与通道`）— 先看通道全不通、波特率对不对**  
    确认 `ComM / CanSM / CanIf / Can / CanTrcv` 这一行没有橙色 `⚠️ 链路不完整`，核对硬件通道和波特率（如需调整波特率或定时寄存器，选中通道点击 **`在基础编辑器中定位`**，在 `CanControllerBaudrateConfig` 使用 **`🔢`** 计算器）。
@@ -158,27 +159,29 @@ flowchart LR
    把同一 `ComIPdu` 下需要原子收发的信号捆绑进 `ComSignalGroup`，成员经 `ComSignalRefs` 挂载，需要时绑定 E2E Profile；多报文可归入 `ComIPduGroup` 供 BswM 启停联动。
 7. **步骤 7（页签 7：`7. Can 邮箱与滤波器`）— 补齐 `Can` MCAL 硬件层与滤波器覆盖**  
    预览沿 `CanIfHrh/HthCfg → CanIfCtrlCfg → CanController` 链路缺失的 `CanHardwareObject` / `CanHwFilter` / Polling 周期，以及通过 **`🔧 一键修复`** 自动重算未覆盖 RX ID 的最小掩码 `CanHwFilter`（受 Pre 锁保护）。
-8. **步骤 8（页签 8：`8. CanNm 网络管理`）— 配置 CanNm 全局周期与通道状态机**  
-   核对全局 `CanNmMainFunctionPeriod` 与被动/降载开关，为每个网络通道维护 `NodeId`、NID/CBV 字节布局、NM 周期/超时/RepeatMessage/WaitBusSleep 时序及 RX/TX NM PDU（与 `ComMNmVariant` 联动校验）。
-9. **随后 → 提交保存 → 生成代码**  
+8. **步骤 8（页签 8：`8. CanNm 与 PNC 网络管理`）— 配置 CanNm 状态机与 PNC 局部网络掩码**  
+   在 **`CanNm 通道与时序`** 子页签核对全局周期、开关、NID/CBV 字节布局、毫秒级定时器及 NM PDU；若工程启用局部网络管理（PNC），切换至 **`PNC 局部网络位图`** 编辑 `CanNmPnInfo`、`Byte × Bit` `CanNmPnFilterMaskByte` 及 `ComMPnc` 簇并同步掩码。
+9. **步骤 9（页签 9：`9. 复用与安全 (IpduM / SecOC)`）— 维护多路复用与安全鉴权链路**  
+   在 **`IpduM 多路复用`** 子页签查看 8×N 静态/动态复用段位图与 Selector 取值；在 **`SecOC 安全通信`** 子页签维护 `DataId`、Freshness、MAC 位长、`CsmJob` 并一键补全 `Com ↔ PduR ↔ SecOC ↔ PduR ↔ CanIf` 安全路由。
+10. **随后 → 提交保存 → 生成代码**  
    点击右下角 **`确定`** 提交至撤销栈，回主窗口 **`Ctrl+Shift+S` 保存工程**，再按 **`Ctrl+G` 生成代码**。
 
 ---
 
-## 4. 顶部状态栏、29 项健康检查与一键修复详解
+## 4. 顶部状态栏、42 项健康检查与一键修复详解
 
 工作台顶部始终汇总当前工程状态：
 
 - **摘要行**：实时展示 `已加载模块`、`通道数`、`报文数`、`信号数`、`路由数`。
-- **健康检查条**：内置 **29 项跨模块检查规则**（含原 17 项检查、周期整除深查 `COM_PERIOD_NOT_MULTIPLE`、CAN 滤波器掩码覆盖 `CAN_FILTER_NOT_COVERED`、5 项 `ComGwMapping` 信号网关检查与 5 项 `CanNm` 网络管理检查），只有存在问题时才显示对应红色/黄色跳转按钮（含按分类的 `信号位域错误`、`ID/句柄冲突`、`其他配置错误` 兜底按钮与 `链路/长度告警`；全部通过时显示绿色 `✅ 通信链路与信号位域检查通过`）。点击跳转按钮会自动重载脏页签并清空旧搜索筛选，直接聚焦异常行（其中跳转到 Tab 4 的 `COM_GW_*` 诊断会自动切换到 `Com 信号网关` 子页签）。
-- **🔧 一键修复 (Solving Actions)**：当存在标记为 `auto_fixable=True` 的可安全自动修复问题时，顶部健康检查条右侧亮起 **`🔧 一键修复 (N)`** 按钮，点击弹出 `CommSolvingDialog`，支持勾选预览每条修复动作的“变更前 → 变更后”并在受 Pre 锁保护下执行批量修复。
+- **健康检查条**：内置 **42 项跨模块检查规则**（含原 29 项检查及 13 项 `IpduM / SecOC / PNC` 深度规则），只有存在问题时才显示对应红色/黄色跳转按钮（含按分类的 `信号位域错误`、`ID/句柄冲突`、`其他配置错误` 兜底按钮与 `链路/长度告警`；全部通过时显示绿色 `✅ 通信链路与信号位域检查通过`）。点击跳转按钮会自动重载脏页签并清空旧搜索筛选，直接聚焦异常行与对应子页签（如 `COM_GW_*`、`CANNM_PNC_*`、`IPDUM_*`、`SECOC_*`）。
+- **🔧 一键修复 (Solving Actions)**：当存在标记为 `auto_fixable=True` 的可安全自动修复问题（共 **15 类一键修复**，含 `IpduM` 静态标志、Freshness/安全 PDU 长度、PNC Offset/FilterMask 与 `IpduM`/`SecOC` HandleId 重排）时，顶部健康检查条右侧亮起 **`🔧 一键修复 (N)`** 按钮，点击弹出 `CommSolvingDialog`，支持勾选预览每条修复动作的“变更前 → 变更后”并在受 Pre 锁保护下执行批量修复。
 
 | 检查按钮 | 诊断码 | 级别 | 页签 | 物理含义与一键修复思路 |
 |---|---|---|---|---|
 | **❌ 信号位域错误** | `SIGNAL_BIT_OVERLAP` | Error | Tab 3 | 同一 `ComIPdu` 内两个信号的位域在 8×N 网格中发生重叠。去 Tab 3 勾选“仅显示位域冲突”，在位图上看红底 `⚠️` 格子调整起始位或位长。 |
 | **❌ 信号位域错误** | `SIGNAL_OUT_OF_BOUNDS` | Error | Tab 3 | 信号占用的最高字节超出了该报文 `DLC / PduLength`（位图中橙底标记）。去 Tab 3 减小起始位/位长，或回 Tab 2 调大报文 DLC / 启用 FD 帧型。 |
 | **❌ ID/句柄冲突** | `CAN_ID_DUPLICATE` | Error | Tab 2 | 同通道、同方向（TX 或 RX）、同帧格式（标准/扩展）下两条报文使用了相同的 CAN ID。去 Tab 2 修改其中一条的 CAN ID 或帧类型。 |
-| **❌ ID/句柄冲突** | `HANDLE_ID_DUPLICATE` | Error | Tab 2 / 8 | 同一 HandleId 命名空间内存在重复句柄（支持 `CanIf / PduR / Com / CanNm`）。在 Tab 2 点击 **`一键重排 HandleId`**，或用顶部 **`🔧 一键修复`** 自动重排（`auto_fixable`）。 |
+| **❌ ID/句柄冲突** | `HANDLE_ID_DUPLICATE` | Error | Tab 2 / 8 / 9 | 同一 HandleId 命名空间内存在重复句柄（支持 `CanIf / PduR / Com / CanNm / IpduM / SecOC`）。在 Tab 2 点击 **`一键重排 HandleId`**，或用顶部 **`🔧 一键修复`** 自动重排（`auto_fixable`）。 |
 | **⚠️ 链路/长度告警** | `CHANNEL_BROKEN_LINK` | Warning | Tab 1 | `ComM ↔ CanSM ↔ CanIf ↔ Can` 控制链路上引用缺失或目标未定义。点 `在基础编辑器中定位` 补全对应 `Ref`。 |
 | **⚠️ 链路/长度告警** | `PDU_LENGTH_MISMATCH` | Warning | Tab 2 | `CanIf DLC`、下层 `EcuC PduLength`、上层 `EcuC PduLength` 三者不相等。可在 Tab 2 点 **`应用报文修改`** 或通过 **`🔧 一键修复`** 自动拉齐（`auto_fixable`）。 |
 | **⚠️ 链路/长度告警** | `COM_ORPHAN_IPDU` | Warning | Tab 2 | `ComIPdu` 没有通过 `PduR` 连接到 `CanIf`（发不出去或收不到）。可在 Tab 4 补建路由或在 Tab 5 重新 DBC 派生。 |
@@ -204,10 +207,23 @@ flowchart LR
 | **⚠️ 链路/长度告警** | `CANNM_PERIOD_NOT_MULTIPLE` | Warning | Tab 8 | `CanNmTimeoutTime`、`CanNmMsgCycleTime`、`CanNmRepeatMessageTime` 或 `CanNmWaitBusSleepTime` 不是 `CanNmMainFunctionPeriod` 的整数倍。可通过 **`🔧 一键修复`** 对齐主周期整倍数（`auto_fixable`）。 |
 | **❌ 配置错误** | `CANNM_BROKEN_REF` | Error | Tab 8 | `CanNmComMNetworkHandleRef`、`CanNmRxPduRef` 或 `CanNmTxPduRef` 指向不存在的目标。去 Tab 8 重新绑定引用。 |
 | **⚠️ 链路/长度告警** | `CANNM_COMM_VARIANT_MISMATCH` | Warning | Tab 8 | 关联 `ComMChannel` 的 `ComMNmVariant`（如 `NONE` vs `FULL`）与 CanNm 通道/全局 `CanNmPassiveModeEnabled` 不一致。可通过 **`🔧 一键修复`** 同步 `ComMNmVariant`（`auto_fixable`）。 |
+| **❌ 配置错误** | `CANNM_PNC_OFFSET_OVERLAP` | Error | Tab 8 (PNC) | `CanNmPnInfoOffset` 落入 `NID/CBV` 字节区域或 `Offset + Length` 超过 NM PDU 长度。可通过 **`🔧 一键修复`** 自动推后偏移或裁剪长度（`auto_fixable`）。 |
+| **⚠️ 链路/长度告警** | `CANNM_PNC_MASK_MISMATCH` | Warning | Tab 8 (PNC) | `CanNmPnFilterMaskByte` 位掩码与当前 `ComMPnc` 关联列表（按 `ComMPncIdCounting` 计算的位）不一致。可点击 **`同步 Mask 掩码`** 或通过 **`🔧 一键修复`** 自动重算（`auto_fixable`）。 |
+| **❌ 配置错误** | `CANNM_PNC_ID_DUPLICATE` | Error | Tab 8 (PNC) | 存在多个 `ComMPnc` 绑定到相同 `ComMPncId`。在 Tab 8 `PNC 局部网络位图` 修改重复的 PNC ID。 |
+| **❌ 配置错误** | `IPDUM_SELECTOR_INVALID` | Error | Tab 9 (IpduM) | Selector 起始位与长度非法或超出 Mux PDU 总位宽。在 Tab 9 修正 `Selector Pos / Len`。 |
+| **❌ 配置错误** | `IPDUM_SELECTOR_DUPLICATE` | Error | Tab 9 (IpduM) | 同一 IpduM Pathway 下多个 `DynamicPart` 使用相同的 `Selector` 选择值。在 Tab 9 修正重复 Selector 值。 |
+| **❌ 信号位域错误** | `IPDUM_SEGMENT_OVERLAP` | Error | Tab 9 (IpduM) | 同一 Pathway 的 Static Part、Dynamic Part 与 Selector 位域在 8×N 位图上重叠或超出 Mux PDU 长度。 |
+| **❌ 配置错误** | `IPDUM_BROKEN_REF` | Error | Tab 9 (IpduM) | Mux PDU 或 Static/Dynamic Part 引用的 `EcuC Pdu` 不存在。在 Tab 9 重新选择有效 `EcuC Pdu`。 |
+| **⚠️ 链路/长度告警** | `IPDUM_STATIC_FLAG_MISMATCH` | Warning | Tab 9 (IpduM) | `IpduMGeneral/IpduMStaticPartExists` 与工程中实际是否存在 Static Part 不一致。可通过 **`🔧 一键修复`** 自动同步该布尔标志（`auto_fixable`）。 |
+| **❌ 配置错误** | `SECOC_DATA_ID_DUPLICATE` | Error | Tab 9 (SecOC) | 多条 TX 或多条 RX `SecOCPduProcessing` 使用了重复的 `SecOCDataId`。在 Tab 9 修改为唯一 `DataId`。 |
+| **❌ 配置错误** | `SECOC_FRESHNESS_TRUNC_INVALID` | Error | Tab 9 (SecOC) | `SecOCFreshnessValueTxLength` 大于 `SecOCFreshnessValueLength` 或二者非法。可通过 **`🔧 一键修复`** 自动钳位 `TxLength <= Length`（`auto_fixable`）。 |
+| **⚠️ 链路/长度告警** | `SECOC_PDU_LENGTH_INSUFFICIENT` | Warning | Tab 9 (SecOC) | Secured PDU 总长度不足以容纳 Authentic PDU + Header + FreshnessTx + AuthInfoTx (MAC)。可通过 **`🔧 一键修复`** 自动扩展 `Secured EcuC PduLength`（`auto_fixable`）。 |
+| **❌ 配置错误** | `SECOC_BROKEN_REF` | Error | Tab 9 (SecOC) | Authentic PDU、Secured PDU 或 `AuthServiceConfigRef (CsmJob)` 引用指向不存在的目标。 |
+| **⚠️ 链路/长度告警** | `SECOC_PDUR_CHAIN_INCOMPLETE` | Warning | Tab 9 (SecOC) | 尚未补全 `Com ↔ PduR ↔ SecOC ↔ PduR ↔ CanIf` 双向路由链。点击 **`一键补全 PduR 安全链路`** 修复。 |
 
 ---
 
-## 5. 八个页签逐项详解
+## 5. 九个页签逐项详解
 
 ### 5.1 页签 1：`1. 总线与通道`
 
@@ -307,7 +323,7 @@ flowchart LR
   - **`目标通道`**：用于填充 `ComIPduChannelRef` 并关联到 `CanIfHthCfg`/`CanIfHrhCfg` 所在通道；若只配了单个通道，留 `(自动选择首个通道)` 即可。
   - **`更新已存在报文/信号`**：按报文名/CAN ID 匹配已有链条，将新 DBC 中的 CAN ID、帧类型、DLC、发送周期以及**已存在信号的位置/位长/字节序/数据类型/初值差异**一并同步更新（`ComTransferProperty` 仅写入 TX 信号）；未变化项标记为灰色 `未变化` 不做多余改动。
   - **`包含诊断 TP 报文`**：默认不勾选，避免普通 DBC 同步误动已配置好的诊断 `CanTp`/`Dcm` 链路；勾选后可从 DBC 完整派生 **`CanIf + CanTp (CanTpRxNSdu / CanTpTxNSdu 含 RxNPdu/TxNPdu) + PduR (TRANSPORT_PROTOCOL)`** 诊断链路。
-  - **多路复用信号 (`Multiplexed M / m0`)**：工作台已可解析带 `M`/`m0` 标记的复用信号并随报文展开到 `ComSignal`，预览时会附带提示说明共用 bit 在 Tab 3 位图中会触发重叠告警（需动态复用切分时请结合 `IpduM` 或手工筛选）。
+  - **多路复用信号 (`Multiplexed M / m<N>`)**：支持将含 `M` Selector 与 `m<N>` 动态分支信号的 DBC 报文自动派生为 **`CanIf ↔ PduR ↔ IpduM ↔ PduR ↔ Com`** 完整复用链路（生成 `<Msg>_Mux`、可选 `<Msg>_Static` 及各 `<Msg>_Dyn_m<N>` 子 PDU，并为每个分支复制带 `InitValue = N` 的 `<Selector>_m<N>` 信号）；可通过 **`复用报文派生 IpduM`** 开关控制，当未加载 `IpduM` 或取消勾选时自动回退为平铺信号模式。
 - **`System Extract 目录` 模式特性**：
   - **目录扫描与帧识别**：选择含 `System/*.arxml`（自动跳过 BSW `*_ib_bswmd.arxml`）的目录，从 `CAN-FRAME-TRIGGERING` / `CAN-IPDU` 解析 CAN ID、标准/扩展标志与 CAN FD 帧型；若部分 Extract 仅提供 PDU 而省略 CAN ID，会自动按 PDU 短名匹配并发出提示，绝不静默伪造 CAN ID。
   - **`ComSystemTemplateSystemSignalRef` 回填**：自动将每个派生 `ComSignal` 绑定回对应的 `SystemSignal`，以便 Tab 3 / RTE 映射界面直接显示关联的 SWC 端口。
@@ -340,12 +356,17 @@ flowchart LR
 
 > 这正好补上页签 5 不碰 `Can` MCAL 硬件层的缺口；若栈里没有 `CanIf`/`Can` 模块或处于 Pre-COMPILE 锁定，页签禁用并提示。同时全局健康检查会按 AUTOSAR 公式 `(rx_id & mask) == (code & mask)` 核对已配置的 `CanHwFilter` 与 `CanIdType` 是否覆盖全部关联 RX PDU，未覆盖时可通过顶部 **`🔧 一键修复`** 自动算出最小硬件过滤掩码。
 
-### 5.8 页签 8：`8. CanNm 网络管理`
+### 5.8 页签 8：`8. CanNm 与 PNC 网络管理`
 
-专门管理 AUTOSAR / Vector MICROSAR `CanNm`（网络管理），无需去基础编辑器逐层翻找并心算“秒 ↔ 毫秒”换算：
-- **全局开关与主调度周期 (`CanNmGlobalConfig`)**：直接编辑毫秒级 `CanNmMainFunctionPeriod`（底层自动按 `s` 存入），并切换 `PassiveMode`、`BusLoadReduction`、`ComUserData` 与 `PnEiraCalc`。
-- **通道表格与参数区 (`CanNmChannelConfig`)**：直观管理关联 `ComMChannel`（实时显示 `ComMNmVariant`）、十六进制 `NodeId`、NM 报文中 **`NID` / `CBV` 字节位置**（`BYTE_0` / `BYTE_1` / `OFF`）、各项超时定时器（`MsgCycle`、`Timeout`、`MsgTimeout`、`RepeatMessage`、`WaitBusSleep` 均按毫秒输入）及 `CanNmRxPdu` / `CanNmTxPdu` 引用。
-- **内置约束保护与句柄重排**：自动检查 NID/CBV 冲突（含仅开启其一却设为 `BYTE_1` 的隐蔽错误）、主动模式不等式 `MsgTimeout < MsgCycle < Timeout`、主周期整除性及 `ComMNmVariant` 一致性，并将 `CanNmRxPduId` / `CanNmTxConfirmationPduId` 纳入 `HandleId` 查重与一键重排。
+包含 **`CanNm 通道与时序`** 与 **`PNC 局部网络位图`** 两个子页签，无需去基础编辑器逐层翻找并心算“秒 ↔ 毫秒”换算：
+- **子页签 1：`CanNm 通道与时序`**：直接编辑毫秒级 `CanNmMainFunctionPeriod`、全局开关（`PassiveMode` / `BusLoadReduction` / `ComUserData` / `PnEira`）及 `CanNmChannelConfig`（`ComMChannel` 与 `ComMNmVariant` 校验、十六进制 `NodeId`、`NID`/`CBV` 位置、毫秒级定时器及 `CanNmRxPdu`/`CanNmTxPdu`）。
+- **子页签 2：`PNC 局部网络位图`**：管理 `CanNmPnInfo`（`Offset` / `Length` / `CanNmPnEiraCalcEnabled` / `PnResetTime`）与 `ComMPnc` 局部网络簇；提供交互式 `Byte × Bit 0..7` **`CanNmPnFilterMaskByte` 矩阵**，支持 `COMM_PNC_ID_COUNT_FROM_NM_MESSAGE` 与 `COMM_PNC_ID_COUNT_FROM_PNC_VECTOR` 双计数模式，并支持 **`同步 Mask 掩码`** 与偏移重叠自动修复。
+
+### 5.9 页签 9：`9. 复用与安全 (IpduM / SecOC)`
+
+包含 **`IpduM 多路复用`** 与 **`SecOC 安全通信`** 两个子页签：
+- **子页签 1：`IpduM 多路复用`**：编辑 `IpduMGeneral`（`IpduMStaticPartExists`、`HeaderByteOrder`、`Tx/RxTimeBase`）与 `IpduMTxPathway` / `IpduMRxPathway`，支持追加静态/动态分段并实时呈现 **`8×N` `[S]/[ST]/[D*]` 段位图**，自动拦截 Selector 非法/重复与段位域重叠。
+- **子页签 2：`SecOC 安全通信`**：管理 `SecOCGeneral`、`SecOCTxPduProcessing` / `SecOCRxPduProcessing`（`DataId`、Freshness ID/总位宽/传输位宽、`AuthInfoTxLength`、`HeaderLength`、`CsmJob`），兼容读取合并式 `SecOC*SecuredPdu` 与分离式 `SecOC*SecuredPduCollection`（Authentic + Crypto PDU），并支持 **`一键补全 PduR 安全链路`** 自动生成 `Com ↔ PduR ↔ SecOC ↔ PduR ↔ CanIf` 双向路由与 `EcuC PduLength`。
 
 ---
 

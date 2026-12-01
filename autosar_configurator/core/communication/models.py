@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 @dataclass
@@ -153,6 +153,8 @@ class DbcSyncItem:
     existing_pdur_path: str = ""
     existing_ecuc_lower_pdu: str = ""
     existing_ecuc_upper_pdu: str = ""
+    is_multiplexed: bool = False
+    use_ipdum: bool = False
     message_obj: Any = field(default=None, repr=False)
 
 
@@ -166,6 +168,7 @@ class DbcSyncPlan:
     channel_name: Optional[str]
     include_diag: bool
     update_existing: bool
+    derive_ipdum: bool = True
     target_modules: List[str] = field(default_factory=list)
     missing_modules: List[str] = field(default_factory=list)
     items: List[DbcSyncItem] = field(default_factory=list)
@@ -184,6 +187,7 @@ class DbcSyncResult:
     updated_com_ipdus: int = 0
     created_com_signals: int = 0
     updated_com_signals: int = 0
+    created_ipdum_pathways: int = 0
     skipped_locked: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
@@ -443,3 +447,126 @@ class CommSolvingResult:
     skipped_locked: List[str] = field(default_factory=list)
     failed: List[str] = field(default_factory=list)
     applied_actions: List[str] = field(default_factory=list)
+
+
+@dataclass
+class IpduMGlobalConfigInfo:
+    """Flattened global parameters from ``IpduM/IpduMGeneral``."""
+
+    static_part_exists: bool = False
+    header_byte_order: str = ""
+    rx_time_base_sec: Optional[float] = None
+    tx_time_base_sec: Optional[float] = None
+    container_path: str = ""
+
+
+@dataclass
+class IpduMPartInfo:
+    """Static or dynamic source/target PDU segment within an IpduM pathway."""
+
+    part_name: str
+    part_kind: str  # "STATIC" | "DYNAMIC"
+    pdu_name: str = ""
+    pdu_ref: str = ""
+    handle_id: Optional[int] = None
+    selector_value: Optional[int] = None
+    segments: List[Tuple[int, int]] = field(default_factory=list)  # (pos, length) in bits
+    container_path: str = ""
+
+
+@dataclass
+class IpduMPathwayRow:
+    """Aggregated ``IpduMTxRequest`` or ``IpduMRxIndication`` pathway."""
+
+    pathway_name: str
+    direction: str  # "TX" | "RX"
+    mux_pdu_name: str = ""
+    mux_pdu_ref: str = ""
+    mux_pdu_length: Optional[int] = None
+    byte_order: str = "BIG_ENDIAN"
+    trigger_mode: str = ""
+    selector_position: Optional[int] = None
+    selector_length: Optional[int] = None
+    initial_dynamic_part: str = ""
+    handle_id: Optional[int] = None
+    static_part: Optional[IpduMPartInfo] = None
+    dynamic_parts: List[IpduMPartInfo] = field(default_factory=list)
+    has_issue: bool = False
+    container_path: str = ""
+
+
+@dataclass
+class SecOCGlobalConfigInfo:
+    """Flattened global parameters from ``SecOC/SecOCGeneral``."""
+
+    query_freshness_value: str = "CFUNC"
+    enable_forced_pass_override: bool = False
+    ignore_verification_result: bool = False
+    use_get_tx_freshness: bool = False
+    use_get_rx_freshness: bool = False
+    default_auth_pattern: Optional[int] = None
+    container_path: str = ""
+
+
+@dataclass
+class SecOCPduRow:
+    """Aggregated ``SecOCTxPduProcessing`` or ``SecOCRxPduProcessing`` entry."""
+
+    name: str
+    direction: str  # "TX" | "RX"
+    data_id: Optional[int] = None
+    freshness_value_id: Optional[int] = None
+    freshness_value_length: Optional[int] = None
+    freshness_value_tx_length: Optional[int] = None
+    auth_info_tx_length: Optional[int] = None
+    auth_pdu_header_length: int = 0
+    pdu_processing: str = "IMMEDIATE"
+    verification_propagation: str = ""
+    authentic_pdu_name: str = ""
+    authentic_pdu_ref: str = ""
+    authentic_pdu_length: Optional[int] = None
+    secured_pdu_name: str = ""
+    secured_pdu_ref: str = ""
+    secured_pdu_length: Optional[int] = None
+    is_split_collection: bool = False
+    crypto_pdu_name: str = ""
+    csm_job_name: str = ""
+    csm_job_ref: str = ""
+    auth_handle_id: Optional[int] = None
+    secured_handle_id: Optional[int] = None
+    pdur_chain_complete: bool = False
+    has_issue: bool = False
+    container_path: str = ""
+
+
+@dataclass
+class CanNmPncInfo:
+    """Aggregated ``CanNmPnInfo`` filter mask and ``ComM`` PNC counting settings."""
+
+    pn_eira_calc_enabled: bool = False
+    pn_reset_time_ms: Optional[float] = None
+    pn_eira_rx_pdu_name: str = ""
+    pn_eira_rx_pdu_ref: str = ""
+    pn_info_offset: Optional[int] = None
+    pn_info_length: Optional[int] = None
+    counting_mode: str = "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE"
+    comm_pnc_support: bool = False
+    filter_mask_bytes: Dict[int, int] = field(default_factory=dict)  # byte_idx -> 0..255
+    container_path: str = ""
+
+
+@dataclass
+class ComMPncRow:
+    """Aggregated ``ComM/ComMConfigSet/ComMPnc`` cluster with computed vector coordinates."""
+
+    pnc_name: str
+    pnc_id: Optional[int] = None
+    channel_names: List[str] = field(default_factory=list)
+    ipdu_group_names: List[str] = field(default_factory=list)
+    routing_group_names: List[str] = field(default_factory=list)
+    com_signal_names: List[str] = field(default_factory=list)
+    byte_index: Optional[int] = None
+    bit_index: Optional[int] = None
+    mask_bit_enabled: bool = False
+    has_issue: bool = False
+    container_path: str = ""

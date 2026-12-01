@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -35,6 +36,7 @@ from ...core.communication import (
 )
 from ...core.communication.cannm_gw import get_com_signal_gateway_status
 from ...core.config_manager import PreLockedError
+from .communication_p3b_tabs import CanNmPncWidget
 
 _OK_COLOR = QColor("#1b7f37")
 _WARN_COLOR = QColor("#a65e00")
@@ -97,7 +99,11 @@ class CanNmTab(QWidget):
         self._all_rows: List[CanNmChannelRow] = []
         self._visible_rows: List[CanNmChannelRow] = []
 
-        layout = QVBoxLayout(self)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        self.sub_tabs = QTabWidget()
+        channels_page = QWidget()
+        layout = QVBoxLayout(channels_page)
 
         self.empty_label = QLabel("当前工程未加载 CanNm 模块。请先在模块树中添加或导入 CanNm 模块后进行配置。")
         self.empty_label.setStyleSheet("color: #a65e00; background: #fff3e0; padding: 6px 10px; border-radius: 4px;")
@@ -263,6 +269,13 @@ class CanNmTab(QWidget):
         grid.addLayout(bottom_bar, 3, 0, 1, 8)
         layout.addWidget(self.editor_box)
 
+        self.pnc_widget = CanNmPncWidget(service, self)
+        self.pnc_widget.changed.connect(self.config_changed)
+        self.pnc_widget.locate_requested.connect(self._on_pnc_locate)
+        self.sub_tabs.addTab(channels_page, "CanNm 通道与时序")
+        self.sub_tabs.addTab(self.pnc_widget, "PNC 局部网络位图")
+        outer_layout.addWidget(self.sub_tabs)
+
         self.reload()
 
     def reload(self) -> None:
@@ -296,6 +309,8 @@ class CanNmTab(QWidget):
 
         self._all_rows = self.service.list_cannm_channel_rows() if has_cannm else []
         self._apply_filters()
+        if hasattr(self, "pnc_widget"):
+            self.pnc_widget.reload()
 
     def _apply_filters(self) -> None:
         q = self.search_edit.text().strip().lower()
@@ -485,6 +500,29 @@ class CanNmTab(QWidget):
         row = self._current_row()
         if row is not None and row.container_path:
             self.navigate_requested.emit(row.container_path)
+
+    def _on_pnc_locate(self, _module_name: str, container_path: str) -> None:
+        if container_path:
+            self.navigate_requested.emit(container_path)
+
+    def show_channels_subtab(self) -> None:
+        self.sub_tabs.setCurrentIndex(0)
+
+    def show_pnc_subtab(self) -> None:
+        self.sub_tabs.setCurrentIndex(1)
+
+    def focus_container(self, container_path: str) -> None:
+        if not container_path:
+            return
+        if "ComMPnc" in container_path or "CanNmPnInfo" in container_path or "/ComM/" in container_path:
+            self.show_pnc_subtab()
+            self.pnc_widget.focus_container(container_path)
+            return
+        self.show_channels_subtab()
+        for r_idx, r in enumerate(self._visible_rows):
+            if r.container_path and (container_path == r.container_path or container_path.startswith(r.container_path + "/")):
+                self.table.selectRow(r_idx)
+                return
 
 
 # ----------------------------------------------------------------------
