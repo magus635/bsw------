@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 from lxml import etree
 
 logger = logging.getLogger(__name__)
@@ -69,6 +69,57 @@ def _ar_path(elem: etree._Element) -> Optional[str]:
             segments.append(anc_sn)
         parent = parent.getparent()
     return "/" + "/".join(reversed(segments))
+
+
+def _descendant_int(elem: Optional[etree._Element], tag_name: str) -> Optional[int]:
+    """Read the first descendant ``<tag_name>`` as an integer (hex-aware), or None."""
+    if elem is None:
+        return None
+    for ch in elem.iter():
+        if _local(ch.tag) == tag_name and ch.text:
+            text = ch.text.strip()
+            if not text:
+                continue
+            try:
+                return int(text, 0)
+            except ValueError:
+                continue
+    return None
+
+
+def _child_int(elem: Optional[etree._Element], tag_name: str) -> Optional[int]:
+    """Read direct child ``<tag_name>`` as an integer (hex-aware), or None."""
+    text = _child_text(elem, tag_name)
+    if not text:
+        return None
+    try:
+        return int(text, 0)
+    except ValueError:
+        return None
+
+
+def _normalize_byte_order(raw: Optional[str]) -> str:
+    """Normalize AUTOSAR 4.x PACKING-BYTE-ORDER / BYTE-ORDER to Com endianness."""
+    text = (raw or "").strip().upper()
+    if not text:
+        return ""
+    if text in ("MOST-SIGNIFICANT-BYTE-FIRST", "BIG_ENDIAN", "BIG-ENDIAN"):
+        return "BIG_ENDIAN"
+    if text in ("MOST-SIGNIFICANT-BYTE-LAST", "LITTLE_ENDIAN", "LITTLE-ENDIAN"):
+        return "LITTLE_ENDIAN"
+    if text == "OPAQUE":
+        return "OPAQUE"
+    return ""
+
+
+def _ancestor_ecu_name(elem: Optional[etree._Element]) -> str:
+    """Walk up parents from a comm port to find the owning ECU-INSTANCE short-name."""
+    cur = elem.getparent() if elem is not None else None
+    while cur is not None:
+        if _local(cur.tag) == "ECU-INSTANCE":
+            return _child_text(cur, "SHORT-NAME") or ""
+        cur = cur.getparent()
+    return ""
 
 
 @dataclass
@@ -245,6 +296,55 @@ class ModeGroupData:
     initial_mode: str = ""
 
 
+@dataclass
+class ExtractSignalData:
+    """A signal belonging to a System Extract PDU, resolved to its SystemSignal."""
+
+    short_name: str
+    ar_path: str = ""
+    system_signal_ref: str = ""
+    system_signal_name: str = ""
+    # Bit layout, when present on the I-SIGNAL-TO-I-PDU-MAPPING.
+    bit_position: Optional[int] = None
+    bit_size: Optional[int] = None
+    byte_order: str = ""  # "BIG_ENDIAN" | "LITTLE_ENDIAN" | ""
+
+
+@dataclass
+class ExtractSignalGroupData:
+    """An I-SIGNAL-GROUP / SYSTEM-SIGNAL-GROUP resolved to member SystemSignals."""
+
+    short_name: str
+    ar_path: str = ""
+    system_signal_group_ref: str = ""
+    system_signal_group_name: str = ""
+    pdu_short_name: str = ""
+    member_isignal_refs: List[str] = field(default_factory=list)
+    member_system_signal_refs: List[str] = field(default_factory=list)
+    member_system_signal_names: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ExtractFrameData:
+    """A System Extract PDU resolved to CAN frame metadata for BSW derivation.
+
+    ``can_id`` may be None when the Extract carries no CAN-FRAME-TRIGGERING /
+    CAN-IPDU frame ID; callers then fall back to PDU short-name matching.
+    """
+
+    pdu_short_name: str
+    ar_path: str = ""
+    can_id: Optional[int] = None
+    is_extended: bool = False
+    is_fd: bool = False
+    dlc: int = 0
+    direction: str = ""  # "TX" | "RX" | "" (TX/RX are ECU-relative, set by the caller)
+    signals: List[ExtractSignalData] = field(default_factory=list)
+    signal_groups: List[ExtractSignalGroupData] = field(default_factory=list)
+    ecu_directions: Dict[str, List[str]] = field(default_factory=dict)
+    is_diag_tp: bool = False
+
+
 class SwcSystemIndex:
     """In-memory read-only index across SWCs, interfaces, data types, connectors, and signals."""
 
@@ -272,9 +372,36 @@ class SwcSystemIndex:
         self.event_by_path: Dict[str, SwcEventData] = {}
         self.event_owner_by_path: Dict[str, SwcTypeData] = {}
         self.source_files: List[str] = []
+        # System Extract CAN/PDU metadata for BSW communication derivation.
+        self.ecu_instances: List[str] = []
+        self.ipdu_by_path: Dict[str, str] = {}  # I-SIGNAL-I-PDU ar_path -> short_name
+        self.ipdu_length_by_path: Dict[str, int] = {}
+        self.non_com_pdu_paths: Set[str] = set()
+        self.isignal_bit_length: Dict[str, int] = {}
+        self.can_frame_defs: Dict[str, Tuple[int, str, str]] = {}
+        self.pdu_triggerings: Dict[str, Tuple[str, str, List[str]]] = {}
+        self.comm_port_ecu_dir: Dict[str, Tuple[str, str]] = {}
+        self.ipdu_group_dir_pdus: Dict[str, Tuple[str, List[str]]] = {}
+        self.ecu_ipdu_group_refs: Dict[str, List[str]] = {}
+        self._ipdu_ecu_dirs: Dict[str, Dict[str, List[str]]] = {}
+        self._raw_frame_triggerings: List[Dict[str, object]] = []
+        self.frame_by_path: Dict[str, ExtractFrameData] = {}  # frame/pdu ar_path -> metadata
+        self.signal_by_isig_mapping: Dict[str, ExtractSignalData] = {}  # mapping ar_path -> signal
+        self.sys_sig_group_members: Dict[str, List[str]] = {}  # SYSTEM-SIGNAL-GROUP ar_path -> member SYSTEM-SIGNAL-REFs
+        self.isig_group_by_path: Dict[str, ExtractSignalGroupData] = {}  # I-SIGNAL-GROUP ar_path -> data
+        self.isig_group_mapping_paths: Dict[str, str] = {}  # mapping ar_path -> I-SIGNAL-GROUP ar_path
 
     def __bool__(self) -> bool:
-        return bool(self.swc_types_by_path or self.sr_mappings or self.assembly_connectors)
+        return bool(
+            self.swc_types_by_path
+            or self.sr_mappings
+            or self.assembly_connectors
+            or self.ipdu_by_path
+            or self.frame_by_path
+            or self.isig_group_by_path
+            or self.sys_sig_group_members
+            or self.ecu_instances
+        )
 
     @classmethod
     def load_directory(cls, system_dir: Path) -> "SwcSystemIndex":
@@ -346,19 +473,159 @@ class SwcSystemIndex:
                 self._parse_composition(elem)
             elif tag in ("SENDER-RECEIVER-TO-SIGNAL-MAPPING", "SENDER-RECEIVER-TO-SIGNAL-GROUP-MAPPING"):
                 self._parse_sr_mapping(elem)
+            elif tag == "ECU-INSTANCE":
+                sn = _child_text(elem, "SHORT-NAME")
+                if sn:
+                    if sn not in self.ecu_instances:
+                        self.ecu_instances.append(sn)
+                    grefs = [
+                        _norm_path(ch.text)
+                        for ch in elem.iter()
+                        if _local(ch.tag) == "ASSOCIATED-COM-I-PDU-GROUP-REF" and ch.text and ch.text.strip()
+                    ]
+                    if grefs:
+                        self.ecu_ipdu_group_refs.setdefault(sn, []).extend(grefs)
+            elif tag in ("FRAME-PORT", "I-PDU-PORT"):
+                p = _norm_path(_ar_path(elem))
+                raw_dir = (_child_text(elem, "COMMUNICATION-DIRECTION") or "").upper()
+                norm_dir = "TX" if raw_dir == "OUT" else ("RX" if raw_dir == "IN" else "")
+                ecu_sn = _ancestor_ecu_name(elem)
+                if p and ecu_sn and norm_dir:
+                    self.comm_port_ecu_dir[p] = (ecu_sn, norm_dir)
+            elif tag == "I-SIGNAL-I-PDU-GROUP":
+                p = _norm_path(_ar_path(elem))
+                raw_dir = (_child_text(elem, "COMMUNICATION-DIRECTION") or "").upper()
+                norm_dir = "TX" if raw_dir == "OUT" else ("RX" if raw_dir == "IN" else "")
+                if p and norm_dir:
+                    pdu_refs = [
+                        _norm_path(ch.text)
+                        for ch in elem.iter()
+                        if _local(ch.tag) == "I-SIGNAL-I-PDU-REF" and ch.text and ch.text.strip()
+                    ]
+                    self.ipdu_group_dir_pdus[p] = (norm_dir, pdu_refs)
+            elif tag == "SYSTEM-SIGNAL-GROUP":
+                p = _norm_path(_ar_path(elem))
+                if p:
+                    srefs: List[str] = []
+                    for sub in elem.iter():
+                        if _local(sub.tag) == "SYSTEM-SIGNAL-REF" and sub.text:
+                            sr = _norm_path(sub.text)
+                            if sr and sr not in srefs:
+                                srefs.append(sr)
+                    self.sys_sig_group_members[p] = srefs
             elif tag == "I-SIGNAL":
                 p = _norm_path(_ar_path(elem))
                 sys_ref = _norm_path(_descendant_text(elem, "SYSTEM-SIGNAL-REF"))
                 if p and sys_ref:
                     self.isignal_to_sys_sig[p] = sys_ref
+                bit_len = _child_int(elem, "LENGTH")
+                if p and bit_len is not None:
+                    self.isignal_bit_length[p] = bit_len
+            elif tag == "I-SIGNAL-GROUP":
+                p = _norm_path(_ar_path(elem))
+                if p:
+                    sn = _child_text(elem, "SHORT-NAME") or _ar_leaf(p)
+                    ssg_ref = _norm_path(_descendant_text(elem, "SYSTEM-SIGNAL-GROUP-REF"))
+                    irefs: List[str] = []
+                    for sub in elem.iter():
+                        if _local(sub.tag) == "I-SIGNAL-REF" and sub.text:
+                            ir = _norm_path(sub.text)
+                            if ir and ir not in irefs:
+                                irefs.append(ir)
+                    self.isig_group_by_path[p] = ExtractSignalGroupData(
+                        short_name=sn,
+                        ar_path=p,
+                        system_signal_group_ref=ssg_ref,
+                        system_signal_group_name=_ar_leaf(ssg_ref),
+                        member_isignal_refs=irefs,
+                    )
+            elif tag == "I-SIGNAL-I-PDU":
+                p = _norm_path(_ar_path(elem))
+                if p:
+                    self.ipdu_by_path[p] = _child_text(elem, "SHORT-NAME") or _ar_leaf(p)
+                    pdu_len = _child_int(elem, "LENGTH")
+                    if pdu_len is not None:
+                        self.ipdu_length_by_path[p] = pdu_len
+            elif tag in ("DCM-I-PDU", "N-PDU"):
+                p = _norm_path(_ar_path(elem))
+                if p:
+                    self.non_com_pdu_paths.add(p)
+            elif tag == "CAN-FRAME":
+                p = _norm_path(_ar_path(elem))
+                if p:
+                    flen = _child_int(elem, "LENGTH")
+                    if flen is None:
+                        flen = _child_int(elem, "FRAME-LENGTH")
+                    pdu_ref = ""
+                    pdu_dest = ""
+                    for ch in elem.iter():
+                        if _local(ch.tag) == "PDU-REF" and ch.text and ch.text.strip():
+                            pdu_ref = _norm_path(ch.text)
+                            pdu_dest = (ch.get("DEST") or "").upper()
+                            break
+                    self.can_frame_defs[p] = (flen or 0, pdu_ref, pdu_dest)
+            elif tag == "PDU-TRIGGERING":
+                p = _norm_path(_ar_path(elem))
+                if p:
+                    ipdu_ref = ""
+                    ipdu_dest = ""
+                    port_refs: List[str] = []
+                    for ch in elem.iter():
+                        ctag = _local(ch.tag)
+                        if ctag == "I-PDU-REF" and ch.text and ch.text.strip() and not ipdu_ref:
+                            ipdu_ref = _norm_path(ch.text)
+                            ipdu_dest = (ch.get("DEST") or "").upper()
+                        elif ctag == "I-PDU-PORT-REF" and ch.text and ch.text.strip():
+                            pr = _norm_path(ch.text)
+                            if pr and pr not in port_refs:
+                                port_refs.append(pr)
+                    self.pdu_triggerings[p] = (ipdu_ref, ipdu_dest, port_refs)
             elif tag == "I-SIGNAL-TO-I-PDU-MAPPING":
                 p = _norm_path(_ar_path(elem))
-                iref = _norm_path(_descendant_text(elem, "I-SIGNAL-REF") or _descendant_text(elem, "I-SIGNAL-GROUP-REF"))
-                if p and iref:
-                    self.isig_mapping_to_isig[p] = iref
+                isig_ref = _norm_path(_descendant_text(elem, "I-SIGNAL-REF"))
+                grp_ref = _norm_path(_descendant_text(elem, "I-SIGNAL-GROUP-REF"))
+                if p:
+                    if grp_ref and not isig_ref:
+                        self.isig_group_mapping_paths[p] = grp_ref
+                    else:
+                        self.isig_mapping_to_isig[p] = isig_ref
+                        bit_pos = _descendant_int(elem, "START-POSITION")
+                        if bit_pos is None:
+                            bit_pos = _descendant_int(elem, "BIT-POSITION")
+                        byte_order = _normalize_byte_order(
+                            _child_text(elem, "PACKING-BYTE-ORDER")
+                            or _child_text(elem, "BYTE-ORDER")
+                            or ""
+                        )
+                        sig = ExtractSignalData(
+                            short_name=_child_text(elem, "SHORT-NAME") or _ar_leaf(p),
+                            ar_path=p,
+                            system_signal_ref="",
+                            bit_position=bit_pos,
+                            bit_size=_descendant_int(elem, "SIGNAL-LENGTH"),
+                            byte_order=byte_order,
+                        )
+                        self.signal_by_isig_mapping[p] = sig
+            elif tag == "CAN-IPDU":
+                p = _norm_path(_ar_path(elem))
+                if p:
+                    dlc = _descendant_int(elem, "LENGTH") or 0
+                    # CAN-IPDU is the PDU layer; the frame layer may carry the CAN ID.
+                    self.ipdu_by_path[p] = _child_text(elem, "SHORT-NAME") or _ar_leaf(p)
+                    if dlc:
+                        self.ipdu_length_by_path.setdefault(p, dlc)
+                    if p not in self.frame_by_path or self.frame_by_path[p].dlc == 0:
+                        self.frame_by_path[p] = ExtractFrameData(
+                            pdu_short_name=_child_text(elem, "SHORT-NAME") or _ar_leaf(p),
+                            ar_path=p,
+                            is_fd=(dlc > 8),
+                            dlc=dlc,
+                        )
+            elif tag == "CAN-FRAME-TRIGGERING":
+                self._parse_can_frame_triggering(elem)
 
     def finalize(self) -> None:
-        # Resolve I-SIGNAL-TO-I-PDU-MAPPING -> SYSTEM-SIGNAL
+        # Resolve I-SIGNAL-TO-I-PDU-MAPPING -> SYSTEM-SIGNAL and backfill I-SIGNAL LENGTH
         for mpath, isig_path in self.isig_mapping_to_isig.items():
             sys_sig = self.isignal_to_sys_sig.get(isig_path)
             if not sys_sig and isig_path:
@@ -366,6 +633,161 @@ class SwcSystemIndex:
             if sys_sig:
                 self.isig_mapping_to_sys_sig[mpath] = sys_sig
                 self.sys_sig_to_isig_mappings.setdefault(sys_sig, []).append(mpath)
+            sig_obj = self.signal_by_isig_mapping.get(mpath)
+            if sig_obj is not None and sig_obj.bit_size is None and isig_path in self.isignal_bit_length:
+                sig_obj.bit_size = self.isignal_bit_length[isig_path]
+
+        for mpath, grp_ref in self.isig_group_mapping_paths.items():
+            grp = self.isig_group_by_path.get(grp_ref)
+            sys_sig = (
+                grp.system_signal_group_ref
+                if grp is not None and grp.system_signal_group_ref
+                else grp_ref
+            )
+            if sys_sig:
+                self.isig_mapping_to_sys_sig[mpath] = sys_sig
+                self.sys_sig_to_isig_mappings.setdefault(sys_sig, []).append(mpath)
+
+        for grp in self.isig_group_by_path.values():
+            resolved_refs: List[str] = []
+            for iref in grp.member_isignal_refs:
+                sref = self.isignal_to_sys_sig.get(iref, iref)
+                if sref and sref not in resolved_refs:
+                    resolved_refs.append(sref)
+            if grp.system_signal_group_ref:
+                for sref in self.sys_sig_group_members.get(grp.system_signal_group_ref, []):
+                    if sref and sref not in resolved_refs:
+                        resolved_refs.append(sref)
+            grp.member_system_signal_refs = resolved_refs
+            grp.member_system_signal_names = [
+                _ar_leaf(r) for r in resolved_refs if _ar_leaf(r)
+            ]
+
+        # Build ECU-relative directions per I-PDU path from PDU-TRIGGERING ports & I-SIGNAL-I-PDU-GROUP
+        ipdu_ecu_dirs: Dict[str, Dict[str, List[str]]] = {}
+
+        def _add_ecu_dir(pdu_p: str, ecu_sn: str, d: str) -> None:
+            if not (pdu_p and ecu_sn and d):
+                return
+            per_ecu = ipdu_ecu_dirs.setdefault(pdu_p, {})
+            d_list = per_ecu.setdefault(ecu_sn, [])
+            if d not in d_list:
+                d_list.append(d)
+                d_list.sort()
+
+        for pt_ipdu, _pt_dest, pt_ports in self.pdu_triggerings.values():
+            if not pt_ipdu:
+                continue
+            for pr in pt_ports:
+                hit = self.comm_port_ecu_dir.get(pr)
+                if hit is not None:
+                    _add_ecu_dir(pt_ipdu, hit[0], hit[1])
+
+        for ecu_sn, grefs in self.ecu_ipdu_group_refs.items():
+            for gref in grefs:
+                grp_info = self.ipdu_group_dir_pdus.get(gref)
+                if grp_info is None:
+                    continue
+                gdir, gpdu_refs = grp_info
+                for pdu_p in gpdu_refs:
+                    _add_ecu_dir(pdu_p, ecu_sn, gdir)
+
+        self._ipdu_ecu_dirs = ipdu_ecu_dirs
+
+        # Resolve deferred CAN-FRAME-TRIGGERING entries against CAN-FRAME / PDU-TRIGGERING / PORTS
+        for raw in self._raw_frame_triggerings:
+            frame_path = str(raw["frame_path"])
+            can_id = raw["can_id"]  # Optional[int]
+            pdu_ref = str(raw["direct_pdu_ref"])
+            pdu_dest = ""
+            dlc = int(raw["direct_dlc"] or 0)
+            port_refs = list(raw["frame_port_refs"])
+
+            frame_ref = str(raw["frame_ref"])
+            if frame_ref and frame_ref in self.can_frame_defs:
+                cf_len, cf_pdu, cf_dest = self.can_frame_defs[frame_ref]
+                if not dlc and cf_len:
+                    dlc = cf_len
+                if not pdu_ref and cf_pdu:
+                    pdu_ref = cf_pdu
+                    pdu_dest = cf_dest
+
+            for pt_ref in raw["pdu_trig_refs"]:
+                pt = self.pdu_triggerings.get(pt_ref)
+                if pt is None:
+                    continue
+                pt_pdu, pt_dest, pt_ports = pt
+                for pr in pt_ports:
+                    if pr not in port_refs:
+                        port_refs.append(pr)
+                if pt_pdu and (not pdu_ref or pt_dest == "I-SIGNAL-I-PDU"):
+                    pdu_ref = pt_pdu
+                    pdu_dest = pt_dest
+
+            if not dlc and pdu_ref in self.ipdu_length_by_path:
+                dlc = self.ipdu_length_by_path[pdu_ref]
+
+            is_diag_tp = bool(
+                pdu_dest in ("DCM-I-PDU", "N-PDU") or pdu_ref in self.non_com_pdu_paths
+            )
+            ecu_dirs: Dict[str, List[str]] = {}
+            for pr in port_refs:
+                hit = self.comm_port_ecu_dir.get(pr)
+                if hit is not None:
+                    d_list = ecu_dirs.setdefault(hit[0], [])
+                    if hit[1] not in d_list:
+                        d_list.append(hit[1])
+                        d_list.sort()
+            if pdu_ref and pdu_ref in ipdu_ecu_dirs:
+                for ecu_sn, dirs in ipdu_ecu_dirs[pdu_ref].items():
+                    d_list = ecu_dirs.setdefault(ecu_sn, [])
+                    for d in dirs:
+                        if d not in d_list:
+                            d_list.append(d)
+                    d_list.sort()
+
+            addr_mode = str(raw["addressing_mode"])
+            frame_type = str(raw["frame_type"])
+            is_fd = bool(raw["fd_support"] or ("FD" in frame_type) or (dlc > 8))
+            is_ext = bool(
+                ("EXTENDED" in addr_mode)
+                or ("EXTENDED" in frame_type)
+                or (can_id is not None and can_id > 0x7FF)
+            )
+            target_path = pdu_ref or frame_path
+            prev = self.frame_by_path.get(target_path)
+            if prev is not None:
+                eff_dlc = dlc if dlc else prev.dlc
+                eff_can_id = can_id if can_id is not None else prev.can_id
+                merged_dirs: Dict[str, List[str]] = {k: list(v) for k, v in prev.ecu_directions.items()}
+                for ecu_sn, dirs in ecu_dirs.items():
+                    d_list = merged_dirs.setdefault(ecu_sn, [])
+                    for d in dirs:
+                        if d not in d_list:
+                            d_list.append(d)
+                    d_list.sort()
+                self.frame_by_path[target_path] = ExtractFrameData(
+                    pdu_short_name=_ar_leaf(target_path),
+                    ar_path=target_path,
+                    can_id=eff_can_id,
+                    is_extended=bool(is_ext or prev.is_extended),
+                    is_fd=bool(is_fd or prev.is_fd or eff_dlc > 8),
+                    dlc=eff_dlc,
+                    direction=prev.direction,
+                    ecu_directions=merged_dirs,
+                    is_diag_tp=bool(is_diag_tp or prev.is_diag_tp),
+                )
+            else:
+                self.frame_by_path[target_path] = ExtractFrameData(
+                    pdu_short_name=_ar_leaf(target_path),
+                    ar_path=target_path,
+                    can_id=can_id,
+                    is_extended=is_ext,
+                    is_fd=is_fd,
+                    dlc=dlc or 0,
+                    ecu_directions=ecu_dirs,
+                    is_diag_tp=is_diag_tp,
+                )
 
         # Link delegation connectors (outer composition port -> inner SWC prototype + port)
         deleg_by_outer: Dict[str, DelegationConnectorData] = {}
@@ -417,6 +839,171 @@ class SwcSystemIndex:
                     ev.runnable_symbol = r.symbol or r.short_name
                 elif ev.runnable_ref:
                     ev.runnable_symbol = _ar_leaf(ev.runnable_ref)
+
+    def ipdu_frame(self, pdu_ref: str) -> Optional[ExtractFrameData]:
+        """Return resolved frame metadata for an I-SIGNAL-I-PDU path, if any."""
+        pdu_path = _norm_path(pdu_ref)
+        direct = self.frame_by_path.get(pdu_path)
+        if direct is not None:
+            return direct
+        for f in self.frame_by_path.values():
+            if f.pdu_short_name and f.pdu_short_name == _ar_leaf(pdu_path):
+                return f
+        if pdu_path in self.ipdu_by_path:
+            return ExtractFrameData(
+                pdu_short_name=self.ipdu_by_path[pdu_path],
+                ar_path=pdu_path,
+            )
+        return None
+
+    def _build_ipdu_frames(self, include_diag_tp: bool = False) -> List[ExtractFrameData]:
+        """List normalized Extract frames (PDU + signals, without signal group attachment)."""
+        by_pdu: Dict[str, ExtractFrameData] = {}
+        for f in self.frame_by_path.values():
+            if f.is_diag_tp and not include_diag_tp:
+                continue
+            key = f.pdu_short_name or _ar_leaf(f.ar_path)
+            if not key:
+                continue
+            prev = by_pdu.get(key)
+            if prev is None:
+                by_pdu[key] = f
+            elif f.can_id is not None or f.dlc or f.ecu_directions:
+                # Preserve DLC / FD info / ECU directions across CAN-IPDU and triggering records.
+                eff_dlc = f.dlc if f.dlc else prev.dlc
+                eff_can_id = f.can_id if f.can_id is not None else prev.can_id
+                merged_dirs: Dict[str, List[str]] = {k: list(v) for k, v in prev.ecu_directions.items()}
+                for ecu_sn, dirs in f.ecu_directions.items():
+                    d_list = merged_dirs.setdefault(ecu_sn, [])
+                    for d in dirs:
+                        if d not in d_list:
+                            d_list.append(d)
+                    d_list.sort()
+                by_pdu[key] = ExtractFrameData(
+                    pdu_short_name=f.pdu_short_name,
+                    ar_path=f.ar_path,
+                    can_id=eff_can_id,
+                    is_extended=bool(f.is_extended or prev.is_extended),
+                    is_fd=bool(f.is_fd or prev.is_fd or eff_dlc > 8),
+                    dlc=eff_dlc,
+                    direction=f.direction or prev.direction,
+                    ecu_directions=merged_dirs,
+                    is_diag_tp=bool(f.is_diag_tp or prev.is_diag_tp),
+                )
+        for pdu_path, pdu_name in self.ipdu_by_path.items():
+            if pdu_path in self.non_com_pdu_paths and not include_diag_tp:
+                continue
+            if pdu_name and pdu_name not in by_pdu:
+                dlc = self.ipdu_length_by_path.get(pdu_path, 0)
+                by_pdu[pdu_name] = ExtractFrameData(
+                    pdu_short_name=pdu_name,
+                    ar_path=pdu_path,
+                    is_fd=(dlc > 8),
+                    dlc=dlc,
+                    ecu_directions={k: list(v) for k, v in self._ipdu_ecu_dirs.get(pdu_path, {}).items()},
+                )
+        out = []
+        for f in by_pdu.values():
+            signals: List[ExtractSignalData] = []
+            for mp, isig in self.isig_mapping_to_isig.items():
+                if not self._mapping_under_pdu(mp, f):
+                    continue
+                sig = self.signal_by_isig_mapping.get(mp) or ExtractSignalData(
+                    short_name=_ar_leaf(mp),
+                    ar_path=mp,
+                )
+                if sig.bit_size is None and isig in self.isignal_bit_length:
+                    sig.bit_size = self.isignal_bit_length[isig]
+                sig.system_signal_ref = self.isig_mapping_to_sys_sig.get(mp, "")
+                sig.system_signal_name = _ar_leaf(sig.system_signal_ref)
+                signals.append(sig)
+            f.signals = sorted(signals, key=lambda s: (s.bit_position is None, s.bit_position or 0, s.short_name))
+            out.append(f)
+        return out
+
+    def _resolve_signal_groups(self, frames: List[ExtractFrameData]) -> List[ExtractSignalGroupData]:
+        groups: List[ExtractSignalGroupData] = []
+        seen_ssg: set = set()
+        for grp in self.isig_group_by_path.values():
+            groups.append(
+                ExtractSignalGroupData(
+                    short_name=grp.short_name,
+                    ar_path=grp.ar_path,
+                    system_signal_group_ref=grp.system_signal_group_ref,
+                    system_signal_group_name=grp.system_signal_group_name,
+                    member_isignal_refs=list(grp.member_isignal_refs),
+                    member_system_signal_refs=list(grp.member_system_signal_refs),
+                    member_system_signal_names=list(grp.member_system_signal_names),
+                )
+            )
+            if grp.system_signal_group_ref:
+                seen_ssg.add(grp.system_signal_group_ref)
+
+        for ssg_path, s_refs in self.sys_sig_group_members.items():
+            if ssg_path in seen_ssg:
+                continue
+            groups.append(
+                ExtractSignalGroupData(
+                    short_name=_ar_leaf(ssg_path),
+                    ar_path=ssg_path,
+                    system_signal_group_ref=ssg_path,
+                    system_signal_group_name=_ar_leaf(ssg_path),
+                    member_system_signal_refs=list(s_refs),
+                    member_system_signal_names=[_ar_leaf(r) for r in s_refs if _ar_leaf(r)],
+                )
+            )
+
+        for grp in groups:
+            pdu_name = ""
+            for mpath, grp_ref in self.isig_group_mapping_paths.items():
+                if grp_ref != grp.ar_path and (not grp.system_signal_group_ref or grp_ref != grp.system_signal_group_ref):
+                    continue
+                for f in frames:
+                    if self._mapping_under_pdu(mpath, f):
+                        pdu_name = f.pdu_short_name
+                        break
+                if pdu_name:
+                    break
+            if not pdu_name and grp.member_system_signal_names:
+                member_set = set(grp.member_system_signal_names)
+                for f in frames:
+                    if any((s.system_signal_name in member_set or s.short_name in member_set) for s in f.signals):
+                        pdu_name = f.pdu_short_name
+                        break
+            grp.pdu_short_name = pdu_name
+        return groups
+
+    def ipdu_frames(self, include_diag_tp: bool = False) -> List[ExtractFrameData]:
+        """List normalized Extract frames (PDU + optional CAN metadata & signal groups)."""
+        out = self._build_ipdu_frames(include_diag_tp=include_diag_tp)
+        all_groups = self._resolve_signal_groups(out)
+        groups_by_pdu: Dict[str, List[ExtractSignalGroupData]] = {}
+        for g in all_groups:
+            if g.pdu_short_name:
+                groups_by_pdu.setdefault(g.pdu_short_name, []).append(g)
+        for f in out:
+            f.signal_groups = groups_by_pdu.get(f.pdu_short_name, [])
+        return out
+
+    def signal_groups(self) -> List[ExtractSignalGroupData]:
+        """List resolved I-SIGNAL-GROUP / SYSTEM-SIGNAL-GROUP entries across the Extract."""
+        return self._resolve_signal_groups(self._build_ipdu_frames())
+
+    def _mapping_under_pdu(self, mapping_path: str, frame: ExtractFrameData) -> bool:
+        """Best-effort: is ``mapping_path`` a child of ``frame``'s PDU path?"""
+        for ipdu_path, ipdu_name in self.ipdu_by_path.items():
+            if ipdu_name == frame.pdu_short_name and ipdu_path and mapping_path.startswith(ipdu_path + "/"):
+                return True
+        pdu_path = frame.ar_path
+        if pdu_path and mapping_path.startswith(pdu_path + "/"):
+            return True
+        leaf = _ar_leaf(mapping_path)
+        if not (frame.pdu_short_name and leaf):
+            return False
+        segments = mapping_path.strip("/").split("/")
+        if frame.pdu_short_name in segments:
+            return True
+        return frame.pdu_short_name in mapping_path
 
     def resolve_impl_type(self, type_ref: Optional[str]) -> Optional[SwcDataType]:
         ref = _norm_path(type_ref)
@@ -926,3 +1513,52 @@ class SwcSystemIndex:
                     system_signal_ref=sys_ref,
                 )
             )
+
+    def _parse_can_frame_triggering(self, elem: etree._Element) -> None:
+        """Record CAN-FRAME-TRIGGERING metadata for resolution in finalize().
+
+        AUTOSAR 4.x flat extracts emit CAN-FRAME-TRIGGERING before CAN-FRAME,
+        PDU-TRIGGERING, and ECU-INSTANCE comm ports, so reference resolution is
+        deferred to ``finalize()``.
+        """
+        frame_path = _norm_path(_ar_path(elem))
+        if not frame_path:
+            return
+        frame_id = _descendant_int(elem, "IDENTIFIER")
+        if frame_id is None:
+            frame_id = _descendant_int(elem, "CAN-FRAME-IDENTIFIER")
+        if frame_id is None:
+            frame_id = _descendant_int(elem, "FRAME-IDENTIFIER")
+        if frame_id is None:
+            frame_id = _descendant_int(elem, "FRAME-ID")
+        if frame_id is None:
+            frame_id = _descendant_int(elem, "CAN-ID")
+        direct_pdu_ref = _norm_path(
+            _descendant_text(elem, "CAN-IPDU-REF")
+            or _descendant_text(elem, "I-PDU-REF")
+        )
+        frame_ref = _norm_path(_descendant_text(elem, "FRAME-REF"))
+        pdu_trig_refs = [
+            _norm_path(ch.text)
+            for ch in elem.iter()
+            if _local(ch.tag) == "PDU-TRIGGERING-REF" and ch.text and ch.text.strip()
+        ]
+        frame_port_refs = [
+            _norm_path(ch.text)
+            for ch in elem.iter()
+            if _local(ch.tag) == "FRAME-PORT-REF" and ch.text and ch.text.strip()
+        ]
+        self._raw_frame_triggerings.append(
+            {
+                "frame_path": frame_path,
+                "can_id": frame_id,
+                "addressing_mode": (_descendant_text(elem, "CAN-ADDRESSING-MODE") or "").upper(),
+                "fd_support": (_descendant_text(elem, "CAN-FD-FRAME-SUPPORT") or "").strip().lower() in ("true", "1"),
+                "frame_type": (_descendant_text(elem, "FRAME-TYPE") or "").upper(),
+                "direct_dlc": _descendant_int(elem, "FRAME-LENGTH") or 0,
+                "direct_pdu_ref": direct_pdu_ref,
+                "frame_ref": frame_ref,
+                "pdu_trig_refs": pdu_trig_refs,
+                "frame_port_refs": frame_port_refs,
+            }
+        )

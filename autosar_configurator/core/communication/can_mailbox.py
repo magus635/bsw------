@@ -135,6 +135,47 @@ def _hw_filters(can_cfg: Any) -> List[EcucContainerValue]:
     return list(_iter_containers_by_def(can_cfg, "CanHwFilter"))
 
 
+def _hoh_hw_filters(hoh: Optional[EcucContainerValue]) -> List[EcucContainerValue]:
+    if hoh is None:
+        return []
+    return [
+        s
+        for s in (getattr(hoh, "sub_containers", []) or [])
+        if _ar_leaf(getattr(s, "definition_ref", None) or "") == "CanHwFilter"
+    ]
+
+
+def _find_existing_hoh_for_handle(
+    can_cfg: Any,
+    handle: EcucContainerValue,
+    direction: str,
+) -> Optional[EcucContainerValue]:
+    """Resolve an existing ``CanHardwareObject`` via IdSymRef leaf, handle name, or ``_Hoh`` suffix."""
+    hohs = _hw_objects(can_cfg)
+    if not hohs:
+        return None
+    by_name = {o.short_name: o for o in hohs}
+    sym_ref_name = "CanIfHrhIdSymRef" if direction == "receive" else "CanIfHthIdSymRef"
+    sym_leaf = _ref_leaf(handle, sym_ref_name)
+    if sym_leaf and sym_leaf in by_name:
+        return by_name[sym_leaf]
+    if handle.short_name in by_name:
+        return by_name[handle.short_name]
+    derived = _hoh_name(handle.short_name)
+    if derived in by_name:
+        return by_name[derived]
+    return None
+
+
+def _next_can_object_id(can_cfg: Any) -> int:
+    used = [
+        val
+        for val in (_param_int(o, "CanObjectId") for o in _hw_objects(can_cfg))
+        if val is not None
+    ]
+    return (max(used) + 1) if used else 0
+
+
 def _main_function_periods(can_cfg: Any) -> List[EcucContainerValue]:
     return list(_iter_containers_by_def(can_cfg, "CanMainFunctionRWPeriods"))
 
@@ -159,9 +200,14 @@ def _rx_pdu_for_hrh(canif_cfg: Any, hrh: EcucContainerValue) -> Optional[EcucCon
     """Find the CanIfRxPduCfg bound to an HRH (via CanIfRxPduHrhIdRef or CAN ID)."""
     if canif_cfg is None:
         return None
+    sym_leaf = _ref_leaf(hrh, "CanIfHrhIdSymRef")
     for rx in _iter_containers_by_def(canif_cfg, "CanIfRxPduCfg"):
         leaf = _ref_leaf(rx, "CanIfRxPduHrhIdRef")
-        if leaf and (leaf == hrh.short_name or leaf == _hoh_name(hrh.short_name)):
+        if leaf and (
+            leaf == hrh.short_name
+            or leaf == _hoh_name(hrh.short_name)
+            or (sym_leaf and leaf == sym_leaf)
+        ):
             return rx
     hrh_cid = _param_int(hrh, "CanIfHrhCanId")
     if hrh_cid is not None:
@@ -169,6 +215,26 @@ def _rx_pdu_for_hrh(canif_cfg: Any, hrh: EcucContainerValue) -> Optional[EcucCon
             if _param_int(rx, "CanIfRxPduCanId") == hrh_cid:
                 return rx
     return None
+
+
+def _tx_hth_uses_extended(canif_cfg: Any, hth_name: str) -> bool:
+    """Best-effort check whether any CanIfTxPduCfg mapped to ``hth_name`` uses extended IDs."""
+    if canif_cfg is None or not hth_name:
+        return False
+    buf_names = {
+        b.short_name
+        for b in _iter_containers_by_def(canif_cfg, "CanIfBufferCfg")
+        if _ref_leaf(b, "CanIfBufferHthRef") == hth_name
+    }
+    if not buf_names:
+        return False
+    for tx in _iter_containers_by_def(canif_cfg, "CanIfTxPduCfg"):
+        if _ref_leaf(tx, "CanIfTxPduBufferRef") in buf_names:
+            cid = _param_int(tx, "CanIfTxPduCanId")
+            ctype = _param_str(tx, "CanIfTxPduCanIdType", "").upper()
+            if "EXTENDED" in ctype or (cid is not None and cid > 0x7FF):
+                return True
+    return False
 
 
 def _period_container(can_cfg: Any, ctrl_leaf: str) -> Optional[EcucContainerValue]:
@@ -235,11 +301,27 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
             continue
         ctrl_name = ctrl.short_name
         object_type = "RECEIVE" if direction == "receive" else "TRANSMIT"
-        hoh_name = _hoh_name(handle_name)
         uses_polling = _controller_uses_polling(ctrl, direction)
 
+        # Resolve existing HOH via CanIf*IdSymRef -> handle_name -> <handle>_Hoh.
+        existing_hoh = _find_existing_hoh_for_handle(can_cfg, handle, direction)
+        hoh_name = existing_hoh.short_name if existing_hoh is not None else _hoh_name(handle_name)
+
+        rx_pdu: Optional[EcucContainerValue] = None
+        cid: Optional[int] = None
+        cid_type = "STANDARD_CAN"
+        hexlbl = ""
+        if direction == "receive":
+            rx_pdu = _rx_pdu_for_hrh(canif_cfg, handle)
+            if rx_pdu is not None:
+                cid = _param_int(rx_pdu, "CanIfRxPduCanId")
+                cid_type = _param_str(rx_pdu, "CanIfRxPduCanIdType", "STANDARD_CAN")
+                hexlbl = _can_id_hex(cid, cid_type)
+            is_ext = bool("EXTENDED" in cid_type.upper() or (cid is not None and cid > 0x7FF))
+        else:
+            is_ext = _tx_hth_uses_extended(canif_cfg, handle_name)
+
         # 1. Hardware object
-        existing_hoh = next((o for o in _hw_objects(can_cfg) if o.short_name == hoh_name), None)
         if existing_hoh is None:
             plan.items.append(
                 CanMailboxSyncItem(
@@ -250,6 +332,7 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
                     hoh_name=hoh_name,
                     object_type=object_type,
                     uses_polling=uses_polling,
+                    is_extended=is_ext,
                     target_summary=(
                         f"新建 CanHardwareObject {hoh_name} → {ctrl_name}（{object_type}"
                         + ("，轮询" if uses_polling else "，中断") + "）"
@@ -264,9 +347,10 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
                     kind="CAN_HARDWARE_OBJECT_RX" if direction == "receive" else "CAN_HARDWARE_OBJECT_TX",
                     controller_name=ctrl_name,
                     handle_name=handle_name,
-                    hoh_name=existing_hoh.short_name,
+                    hoh_name=hoh_name,
                     object_type=_param_str(existing_hoh, "CanObjectType", object_type),
                     uses_polling=uses_polling,
+                    is_extended=is_ext,
                     target_summary=f"已存在 CanHardwareObject {existing_hoh.short_name}",
                     container_path=_container_path("Can", existing_hoh),
                 )
@@ -274,15 +358,13 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
 
         # 2. Receive filter under the hardware object
         if direction == "receive":
-            rx_pdu = _rx_pdu_for_hrh(canif_cfg, handle)
             if rx_pdu is None:
                 plan.warnings.append(f"CanIfHrhCfg '{handle_name}' 未匹配到 CanIfRxPduCfg，无法派生滤波器")
             else:
-                cid = _param_int(rx_pdu, "CanIfRxPduCanId")
-                cid_type = _param_str(rx_pdu, "CanIfRxPduCanIdType", "STANDARD_CAN")
-                hexlbl = _can_id_hex(cid, cid_type)
                 filter_name = _filter_name(handle_name)
-                existing_flt = next((f for f in _hw_filters(can_cfg) if f.short_name == filter_name), None)
+                existing_flt = next(iter(_hoh_hw_filters(existing_hoh)), None)
+                if existing_flt is None:
+                    existing_flt = next((f for f in _hw_filters(can_cfg) if f.short_name == filter_name), None)
                 if existing_flt is None:
                     plan.items.append(
                         CanMailboxSyncItem(
@@ -293,6 +375,7 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
                             hoh_name=hoh_name,
                             can_id=cid,
                             can_id_hex=hexlbl,
+                            is_extended=is_ext,
                             target_summary=f"新建 CanHwFilter {filter_name}（覆盖 {hexlbl}）",
                             container_path=_container_path("Can", existing_hoh or handle),
                         )
@@ -307,6 +390,7 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
                             hoh_name=hoh_name,
                             can_id=cid,
                             can_id_hex=hexlbl,
+                            is_extended=is_ext,
                             target_summary=f"已存在 CanHwFilter {existing_flt.short_name}",
                             container_path=_container_path("Can", existing_flt),
                         )
@@ -314,8 +398,21 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
 
         # 3. Polling period ref (only when the controller polls this direction)
         if uses_polling:
-            period = _period_container(can_cfg, ctrl_leaf)
-            if period is None:
+            periods = _main_function_periods(can_cfg)
+            period_names = {p.short_name for p in periods}
+            existing_period_leaf = (
+                _ref_leaf(existing_hoh, "CanMainFunctionRWPeriodRef")
+                if existing_hoh is not None
+                else ""
+            )
+            has_valid_ref = bool(existing_period_leaf and existing_period_leaf in period_names)
+            if existing_hoh is None or not has_valid_ref:
+                period = periods[0] if periods else None
+                summary = (
+                    f"绑定 CanMainFunctionRWPeriodRef → {period.short_name}（{hoh_name}）"
+                    if period is not None
+                    else f"新建 CanMainFunctionRWPeriods 供 {hoh_name} 轮询引用"
+                )
                 plan.items.append(
                     CanMailboxSyncItem(
                         action="create",
@@ -324,8 +421,8 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
                         handle_name=handle_name,
                         hoh_name=hoh_name,
                         uses_polling=True,
-                        target_summary=f"新建 CanMainFunctionRWPeriods 供 {hoh_name} 轮询引用",
-                        container_path=_container_path("Can", config_set),
+                        target_summary=summary,
+                        container_path=_container_path("Can", existing_hoh or config_set),
                     )
                 )
             else:
@@ -337,8 +434,8 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
                         handle_name=handle_name,
                         hoh_name=hoh_name,
                         uses_polling=True,
-                        target_summary="已存在 CanMainFunctionRWPeriods 可引用",
-                        container_path=_container_path("Can", period),
+                        target_summary=f"已绑定 CanMainFunctionRWPeriodRef → {existing_period_leaf}",
+                        container_path=_container_path("Can", existing_hoh),
                     )
                 )
     return plan
@@ -372,19 +469,32 @@ def apply_can_mailbox_sync(project: Any, plan: CanMailboxSyncPlan) -> CanMailbox
             continue
         try:
             if item.kind in ("CAN_HARDWARE_OBJECT_RX", "CAN_HARDWARE_OBJECT_TX"):
-                _create_hardware_object(svc, can_cfg, config_set, item)
+                _create_hardware_object(svc, can_cfg, config_set, item, result)
                 result.created_hardware_objects += 1
             elif item.kind == "CAN_HW_FILTER":
-                _create_hw_filter(svc, can_cfg, config_set, item)
-                result.created_hw_filters += 1
+                created_flt = _create_hw_filter(svc, can_cfg, config_set, item)
+                if created_flt is not None:
+                    result.created_hw_filters += 1
+                elif _find_hoh(can_cfg, item.hoh_name) is None:
+                    result.warnings.append(
+                        f"未找到宿主 CanHardwareObject '{item.hoh_name}'，跳过创建 CanHwFilter"
+                    )
             elif item.kind == "CAN_MAINFUNCTION_PERIOD_REF":
-                _set_polling_ref(svc, can_cfg, config_set, item)
-                result.set_polling_period_refs += 1
+                created_period, set_ref = _set_polling_ref(svc, can_cfg, config_set, item)
+                if created_period:
+                    result.created_main_function_periods += 1
+                if set_ref:
+                    result.set_polling_period_refs += 1
         except PreLockedError as exc:
             result.skipped_locked.append(str(exc))
             continue
 
-    if result.created_hardware_objects or result.created_hw_filters or result.created_main_function_periods:
+    if (
+        result.created_hardware_objects
+        or result.created_hw_filters
+        or result.created_main_function_periods
+        or result.set_polling_period_refs
+    ):
         svc._refresh_project_references()
     return result
 
@@ -394,9 +504,11 @@ def _create_hardware_object(
     can_cfg: Any,
     config_set: EcucContainerValue,
     item: CanMailboxSyncItem,
+    result: Optional[CanMailboxSyncResult] = None,
 ) -> EcucContainerValue:
     base = svc._module_base_def("Can")
     svc._check_editable("Can", config_set, None)
+    next_obj_id = _next_can_object_id(can_cfg)
     hoh = EcucContainerValue(
         short_name=item.hoh_name,
         definition_ref=f"{base}/CanConfigSet/CanHardwareObject",
@@ -404,13 +516,42 @@ def _create_hardware_object(
     )
     config_set.add_sub_container(hoh)
     svc._set_param("Can", hoh, "CanObjectType", item.object_type, "ECUC-ENUMERATION-PARAM-DEF")
-    svc._set_param("Can", hoh, "CanHandleType", "FULL_CAN", "ECUC-ENUMERATION-PARAM-DEF")
+    svc._set_param("Can", hoh, "CanHandleType", "FULL", "ECUC-ENUMERATION-PARAM-DEF")
+    svc._set_param("Can", hoh, "CanIdType", "EXTENDED" if item.is_extended else "STANDARD", "ECUC-ENUMERATION-PARAM-DEF")
+    svc._set_param("Can", hoh, "CanHwObjectCount", 1, "ECUC-INTEGER-PARAM-DEF")
+    svc._set_param("Can", hoh, "CanObjectId", next_obj_id, "ECUC-INTEGER-PARAM-DEF")
     svc._set_param("Can", hoh, "CanHardwareObjectUsesPolling", bool(item.uses_polling), "ECUC-BOOLEAN-PARAM-DEF")
     if item.controller_name:
         svc._set_ref(
             "Can", hoh, "CanControllerRef",
             svc._ref_prefix("Can", f"CanConfigSet/{item.controller_name}"),
         )
+
+    # Wire back CanIfHrhIdSymRef / CanIfHthIdSymRef when empty or dangling so CanIf<->Can stays consistent.
+    canif_cfg = svc._cfg("CanIf")
+    if canif_cfg is not None and item.handle_name:
+        is_rx = item.object_type == "RECEIVE"
+        def_leaf = "CanIfHrhCfg" if is_rx else "CanIfHthCfg"
+        sym_ref_name = "CanIfHrhIdSymRef" if is_rx else "CanIfHthIdSymRef"
+        handle = next(
+            (c for c in _iter_containers_by_def(canif_cfg, def_leaf) if c.short_name == item.handle_name),
+            None,
+        )
+        if handle is not None:
+            cur_leaf = _ref_leaf(handle, sym_ref_name)
+            known_hoh_names = {o.short_name for o in _hw_objects(can_cfg)}
+            if not cur_leaf or cur_leaf not in known_hoh_names:
+                try:
+                    svc._set_ref(
+                        "CanIf",
+                        handle,
+                        sym_ref_name,
+                        svc._container_ref_path("Can", hoh),
+                        dest_type="ECUC-SYMBOLIC-NAME-REFERENCE-DEF",
+                    )
+                except PreLockedError as exc:
+                    if result is not None:
+                        result.skipped_locked.append(str(exc))
     return hoh
 
 
@@ -420,26 +561,28 @@ def _create_hw_filter(
     config_set: EcucContainerValue,
     item: CanMailboxSyncItem,
 ) -> Optional[EcucContainerValue]:
+    host = _find_hoh(can_cfg, item.hoh_name)
+    if host is None:
+        return None
+    if _hoh_hw_filters(host):
+        return None
     base = svc._module_base_def("Can")
     filter_name = _filter_name(item.handle_name)
-    existing = next((f for f in _hw_filters(can_cfg) if f.short_name == filter_name), None)
-    if existing is not None:
-        return existing
-    svc._check_editable("Can", config_set, None)
+    if any(f.short_name == filter_name for f in _hw_filters(can_cfg)):
+        return None
+    svc._check_editable("Can", host, None)
     flt = EcucContainerValue(
         short_name=filter_name,
         definition_ref=f"{base}/CanConfigSet/CanHardwareObject/CanHwFilter",
         def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
     )
-    host = _find_hoh(can_cfg, item.hoh_name)
-    if host is not None:
-        host.add_sub_container(flt)
-    else:
-        config_set.add_sub_container(flt)
+    host.add_sub_container(flt)
     if item.can_id is not None:
         svc._set_param("Can", flt, "CanHwFilterCode", int(item.can_id), "ECUC-INTEGER-PARAM-DEF")
-        mask = 0x1FFFFFFF if "EXTENDED" in (item.can_id_hex or "") else 0x7FF
+        mask = 0x1FFFFFFF if (item.is_extended or item.can_id > 0x7FF) else 0x7FF
         svc._set_param("Can", flt, "CanHwFilterMask", mask, "ECUC-INTEGER-PARAM-DEF")
+    else:
+        svc._mark_modified("Can")
     return flt
 
 
@@ -452,47 +595,50 @@ def _set_polling_ref(
     can_cfg: Any,
     config_set: EcucContainerValue,
     item: CanMailboxSyncItem,
-) -> None:
+) -> Tuple[bool, bool]:
     """Ensure a ``CanMainFunctionRWPeriods`` container and wire ``CanMainFunctionRWPeriodRef``."""
     if not item.hoh_name:
-        return
+        return False, False
+    created_period = False
     period = _period_container(can_cfg, item.controller_name)
     if period is None:
-        period = _ensure_period_container(svc, can_cfg, config_set)
+        period, created_period = _ensure_period_container(svc, can_cfg, config_set)
         if period is None:
-            return
+            return created_period, False
     host = _find_hoh(can_cfg, item.hoh_name)
     if host is None:
-        return
+        return created_period, False
     svc._set_ref("Can", host, "CanMainFunctionRWPeriodRef", svc._container_ref_path("Can", period))
     svc._set_param("Can", host, "CanHardwareObjectUsesPolling", True, "ECUC-BOOLEAN-PARAM-DEF")
+    return created_period, True
 
 
 def _ensure_period_container(
     svc: CommunicationWorkbenchService,
     can_cfg: Any,
     config_set: EcucContainerValue,
-) -> Optional[EcucContainerValue]:
-    """Create ``CanGeneral/CanMainFunctionRWPeriods`` with a ``CanMainFunctionPeriod`` FLOAT."""
+) -> Tuple[Optional[EcucContainerValue], bool]:
+    """Ensure ``CanGeneral/CanMainFunctionRWPeriods`` exists (at module top level) with 1 ms period."""
     base = svc._module_base_def("Can")
     existing = _period_container(can_cfg, "")
     if existing is not None:
-        return existing
-    svc._check_editable("Can", config_set, None)
+        return existing, False
     general = next(iter(_iter_containers_by_def(can_cfg, "CanGeneral")), None)
     if general is None:
+        svc._check_editable("Can", can_cfg, None)
         general = EcucContainerValue(
             short_name="CanGeneral",
             definition_ref=f"{base}/CanGeneral",
             def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
         )
-        config_set.add_sub_container(general)
+        can_cfg.add_container(general)
         svc._mark_modified("Can")
+    svc._check_editable("Can", general, None)
     rw = EcucContainerValue(
         short_name="CanMainFunctionRWPeriods",
         definition_ref=f"{base}/CanGeneral/CanMainFunctionRWPeriods",
         def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
     )
     general.add_sub_container(rw)
-    svc._set_param("Can", rw, "CanMainFunctionPeriod", 10.0, "ECUC-FLOAT-PARAM-DEF")
-    return rw
+    svc._set_param("Can", rw, "CanMainFunctionPeriod", 0.001, "ECUC-FLOAT-PARAM-DEF")
+    return rw, True

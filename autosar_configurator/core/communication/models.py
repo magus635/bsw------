@@ -86,6 +86,8 @@ class CommSignalRow:
     timeout_sec: Optional[float] = None
     handle_id: Optional[int] = None
     system_signal_ref: str = ""
+    system_signal_name: str = ""
+    swc_port: str = ""
     container_path: str = ""
     has_overlap: bool = False
     out_of_bounds: bool = False
@@ -127,6 +129,7 @@ class CommDiagnostic:
     parameter_name: Optional[str] = None
     workbench_tab: int = 0
     suggested_fix: Optional[str] = None
+    auto_fixable: bool = False
 
 
 @dataclass
@@ -220,6 +223,14 @@ class ComSignalGroupPlan:
     existing_group: bool = False
     warnings: List[str] = field(default_factory=list)
 
+    @property
+    def action(self) -> str:
+        if not self.existing_group:
+            return "create"
+        if "assign" in self.actions:
+            return "update"
+        return "unchanged"
+
 
 @dataclass
 class ComSignalGroupResult:
@@ -244,6 +255,7 @@ class CanMailboxSyncItem:
     uses_polling: bool = False
     can_id: Optional[int] = None
     can_id_hex: str = ""
+    is_extended: bool = False
     target_summary: str = ""
     container_path: str = ""
 
@@ -268,3 +280,166 @@ class CanMailboxSyncResult:
     set_polling_period_refs: int = 0
     skipped_locked: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ExtractSyncItem:
+    """Single preview/mutation entry in the System Extract -> BSW derivation plan."""
+
+    action: str  # "create" | "update" | "unchanged" | "skip"
+    direction: str  # "TX" | "RX"
+    pdu_short_name: str
+    can_id: Optional[int] = None
+    can_id_hex: str = ""
+    is_extended: bool = False
+    dlc: int = 0
+    signal_count: int = 0
+    frame_obj: Optional[Any] = None  # ExtractFrameData
+    target_summary: str = ""
+    existing_canif_pdu: str = ""
+    existing_com_ipdu: str = ""
+    existing_pdur_path: str = ""
+    existing_ecuc_lower_pdu: str = ""
+    existing_ecuc_upper_pdu: str = ""
+
+
+@dataclass
+class ExtractSyncPlan:
+    """Preview plan produced by :func:`plan_extract_sync` before mutating any module."""
+
+    system_dir: str = ""
+    ecu_short_name: str = ""
+    items: List[ExtractSyncItem] = field(default_factory=list)
+    signal_groups: List[ComSignalGroupPlan] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+    missing_modules: List[str] = field(default_factory=list)
+    unmapped_signals: List[str] = field(default_factory=list)
+    unmapped_pdus: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ExtractSyncResult:
+    """Mutation summary returned by :func:`apply_extract_sync`."""
+
+    created_ecuc_pdus: int = 0
+    updated_ecuc_pdus: int = 0
+    created_canif_pdus: int = 0
+    updated_canif_pdus: int = 0
+    created_pdur_paths: int = 0
+    created_com_ipdus: int = 0
+    updated_com_ipdus: int = 0
+    created_com_signals: int = 0
+    updated_com_signals: int = 0
+    created_signal_groups: int = 0
+    assigned_group_signals: int = 0
+    skipped_locked: List[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+
+
+@dataclass
+class CanNmGlobalConfigInfo:
+    """Flattened global parameters from ``CanNm/CanNmGlobalConfig``."""
+
+    main_function_period_sec: Optional[float] = None
+    passive_mode_enabled: bool = False
+    bus_load_reduction_enabled: bool = False
+    bus_synchronization_enabled: bool = False
+    com_user_data_support: bool = False
+    pn_eira_calc_enabled: bool = False
+    container_path: str = ""
+
+
+@dataclass
+class CanNmChannelRow:
+    """Aggregated ``CanNmChannelConfig`` row with resolved ComM variant and NM PDUs."""
+
+    channel_name: str
+    comm_channel_name: str = ""
+    comm_channel_ref: str = ""
+    comm_nm_variant: str = ""
+    node_id: Optional[int] = None
+    nid_position: str = "CANNM_PDU_OFF"
+    cbv_position: str = "CANNM_PDU_OFF"
+    timeout_time_ms: Optional[float] = None
+    msg_cycle_time_ms: Optional[float] = None
+    msg_cycle_offset_ms: Optional[float] = None
+    msg_timeout_time_ms: Optional[float] = None
+    repeat_message_time_ms: Optional[float] = None
+    wait_bus_sleep_time_ms: Optional[float] = None
+    immediate_nm_transmissions: Optional[int] = None
+    immediate_nm_cycle_time_ms: Optional[float] = None
+    user_data_length: Optional[int] = None
+    active_wakeup_bit_enabled: bool = False
+    pn_enabled: bool = False
+    rx_pdu_names: List[str] = field(default_factory=list)
+    rx_pdu_refs: List[str] = field(default_factory=list)
+    rx_pdu_ids: List[Optional[int]] = field(default_factory=list)
+    tx_pdu_name: str = ""
+    tx_pdu_ref: str = ""
+    tx_pdu_id: Optional[int] = None
+    user_data_tx_pdu_name: str = ""
+    has_issue: bool = False
+    container_path: str = ""
+
+
+@dataclass
+class ComGwMappingRow:
+    """Flattened 1-to-N destination branch row for ``Com/ComConfig/ComGwMapping``."""
+
+    mapping_name: str
+    source_kind: str = "MISSING"  # "SIGNAL" | "DESCRIPTION" | "MISSING"
+    source_signal_name: str = ""
+    source_signal_ref: str = ""
+    source_ipdu_name: str = ""
+    source_direction: str = ""
+    source_bit_size: Optional[int] = None
+    dest_container_name: str = ""
+    dest_index: int = 1
+    dest_count: int = 1
+    dest_kind: str = "MISSING"  # "SIGNAL" | "DESCRIPTION" | "MISSING"
+    dest_signal_name: str = ""
+    dest_signal_ref: str = ""
+    dest_ipdu_name: str = ""
+    dest_direction: str = ""
+    dest_bit_size: Optional[int] = None
+    has_broken_src: bool = False
+    has_broken_dest: bool = False
+    has_direction_error: bool = False
+    has_size_mismatch: bool = False
+    has_dest_conflict: bool = False
+    container_path: str = ""
+    dest_container_path: str = ""
+
+
+@dataclass
+class CommSolvingAction:
+    """Single deterministic Solving Action preview item derived from diagnostics."""
+
+    action_id: str
+    code: str
+    severity: str
+    module_name: str
+    container_path: str
+    workbench_tab: int
+    title: str
+    description: str
+    payload: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class CommSolvingPlan:
+    """Preview plan generated by :func:`plan_comm_solving` before applying fixes."""
+
+    actions: List[CommSolvingAction] = field(default_factory=list)
+    unfixable_count: int = 0
+    warnings: List[str] = field(default_factory=list)
+
+
+@dataclass
+class CommSolvingResult:
+    """Outcome summary returned by :func:`apply_comm_solving`."""
+
+    applied_count: int = 0
+    skipped_locked: List[str] = field(default_factory=list)
+    failed: List[str] = field(default_factory=list)
+    applied_actions: List[str] = field(default_factory=list)

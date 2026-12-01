@@ -146,3 +146,129 @@ def test_mailbox_polling_mode_derives_rw_period_ref(tmp_path):
     # Re-plan is idempotent in polling mode too.
     plan2 = plan_can_mailbox_sync(project)
     assert all(i.action == "unchanged" for i in plan2.items)
+
+
+def test_mailbox_resolves_idsymref_in_hoh_filter_and_existing_period_missing_ref(tmp_path):
+    """Existing HOH linked via CanIf*IdSymRef + nested 'CanHwFilter' are reused, while missing RWPeriodRef is planned as create."""
+    from tests.core.test_communication_service import _add_container, _set_p, _set_r
+
+    project, mods = build_synthetic_comm_project(tmp_path)
+    can_cfg = mods["Can"]
+    canif_cfg = mods["CanIf"]
+    config_set = next(c for c in _iter_def(can_cfg, "CanConfigSet"))
+    ctrl = next(c for c in _iter_def(can_cfg, "CanController"))
+    _set_p(ctrl, "CanRxProcessing", "POLLING", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_p(ctrl, "CanTxProcessing", "POLLING", "ECUC-ENUMERATION-PARAM-DEF")
+
+    # Existing HOHs with DaVinci/THA6 names (not *_Hoh) + CanMainFunctionRWPeriods_0 present,
+    # TX HOH already has RWPeriodRef, RX HOH lacks RWPeriodRef and uses child named 'CanHwFilter'.
+    general = _add_container(can_cfg, "CanGeneral", "/MICROSAR/Can/CanGeneral")
+    _add_container(general, "CanMainFunctionRWPeriods_0", "/MICROSAR/Can/CanGeneral/CanMainFunctionRWPeriods")
+
+    tx_hoh = _add_container(config_set, "Existing_Tx_Obj", "/MICROSAR/Can/CanConfigSet/CanHardwareObject")
+    _set_p(tx_hoh, "CanObjectType", "TRANSMIT", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_r(tx_hoh, "CanMainFunctionRWPeriodRef", "/ActiveEcuC/Can/CanGeneral/CanMainFunctionRWPeriods_0")
+
+    rx_hoh = _add_container(config_set, "Existing_Rx_Obj", "/MICROSAR/Can/CanConfigSet/CanHardwareObject")
+    _set_p(rx_hoh, "CanObjectType", "RECEIVE", "ECUC-ENUMERATION-PARAM-DEF")
+    _add_container(rx_hoh, "CanHwFilter", "/MICROSAR/Can/CanConfigSet/CanHardwareObject/CanHwFilter")
+
+    hth = next(c for c in _iter_def(canif_cfg, "CanIfHthCfg"))
+    _set_r(hth, "CanIfHthIdSymRef", "/ActiveEcuC/Can/CanConfigSet/Existing_Tx_Obj")
+    hrh = next(c for c in _iter_def(canif_cfg, "CanIfHrhCfg"))
+    _set_r(hrh, "CanIfHrhIdSymRef", "/ActiveEcuC/Can/CanConfigSet/Existing_Rx_Obj")
+
+    plan = plan_can_mailbox_sync(project)
+    creates = [i for i in plan.items if i.action == "create"]
+    assert len(creates) == 1
+    assert creates[0].kind == "CAN_MAINFUNCTION_PERIOD_REF"
+    assert creates[0].hoh_name == "Existing_Rx_Obj"
+
+    res = apply_can_mailbox_sync(project, plan)
+    assert res.created_hardware_objects == 0
+    assert res.created_hw_filters == 0
+    assert res.created_main_function_periods == 0
+    assert res.set_polling_period_refs == 1
+    assert rx_hoh.reference_values["CanMainFunctionRWPeriodRef"].value_ref.endswith(
+        "CanGeneral/CanMainFunctionRWPeriods_0"
+    )
+
+    plan2 = plan_can_mailbox_sync(project)
+    assert all(i.action == "unchanged" for i in plan2.items)
+
+
+def test_mailbox_created_params_top_level_can_general_and_extended_mask(tmp_path):
+    """Created objects use CanHandleType='FULL', CanObjectId/Count/IdType, top-level CanGeneral (0.001s), extended 0x1FFFFFFF mask, and no CanConfigSet filter fallback."""
+    from autosar_configurator.core.communication.can_mailbox import _create_hw_filter
+    from autosar_configurator.core.communication.models import CanMailboxSyncItem
+    from autosar_configurator.core.communication.service import CommunicationWorkbenchService
+    from tests.core.test_communication_service import _set_p
+
+    project, mods = build_synthetic_comm_project(tmp_path)
+    can_cfg = mods["Can"]
+    canif_cfg = mods["CanIf"]
+    ctrl = next(c for c in _iter_def(can_cfg, "CanController"))
+    _set_p(ctrl, "CanRxProcessing", "POLLING", "ECUC-ENUMERATION-PARAM-DEF")
+    rx_pdu = next(c for c in _iter_def(canif_cfg, "CanIfRxPduCfg"))
+    # Even a small CAN ID marked EXTENDED_CAN must get 0x1FFFFFFF filter mask.
+    _set_p(rx_pdu, "CanIfRxPduCanId", 0x100)
+    _set_p(rx_pdu, "CanIfRxPduCanIdType", "EXTENDED_CAN", "ECUC-ENUMERATION-PARAM-DEF")
+
+    plan = plan_can_mailbox_sync(project)
+    res = apply_can_mailbox_sync(project, plan)
+    assert res.created_main_function_periods == 1
+    assert res.set_polling_period_refs == 1
+
+    # CanGeneral lives at top level of Can configuration, NOT inside CanConfigSet
+    assert any(c.short_name == "CanGeneral" for c in can_cfg.containers)
+    config_set = next(c for c in can_cfg.containers if c.short_name == "CanConfigSet")
+    assert not any(s.short_name == "CanGeneral" for s in config_set.sub_containers)
+    rw = next(iter(_iter_def(can_cfg, "CanMainFunctionRWPeriods")))
+    assert rw.parameter_values["CanMainFunctionPeriod"].value == pytest.approx(0.001)
+
+    hohs = {h.short_name: h for h in _iter_def(can_cfg, "CanHardwareObject")}
+    for h in hohs.values():
+        assert h.parameter_values["CanHandleType"].value == "FULL"
+        assert h.parameter_values["CanHwObjectCount"].value == 1
+        assert "CanObjectId" in h.parameter_values
+    assert len({h.parameter_values["CanObjectId"].value for h in hohs.values()}) == 2
+    assert hohs["CanIfHrhCfg_0_Hoh"].parameter_values["CanIdType"].value == "EXTENDED"
+
+    flt = next(iter(_iter_def(can_cfg, "CanHwFilter")))
+    assert flt.parameter_values["CanHwFilterCode"].value == 0x100
+    assert flt.parameter_values["CanHwFilterMask"].value == 0x1FFFFFFF
+
+    # IdSymRef wired back into CanIf
+    hrh = next(c for c in _iter_def(canif_cfg, "CanIfHrhCfg"))
+    assert hrh.reference_values["CanIfHrhIdSymRef"].value_ref.endswith("CanIfHrhCfg_0_Hoh")
+
+    # Missing host must return None without placing CanHwFilter under CanConfigSet
+    orphan_item = CanMailboxSyncItem(
+        action="create",
+        kind="CAN_HW_FILTER",
+        controller_name="CanController_0",
+        handle_name="MissingHandle",
+        hoh_name="NonExistent_Hoh",
+        can_id=0x123,
+    )
+    assert _create_hw_filter(CommunicationWorkbenchService(project), can_cfg, config_set, orphan_item) is None
+    assert not any("CanHwFilter" in (s.definition_ref or "") for s in config_set.sub_containers)
+
+
+def test_diagnostics_flags_missing_tx_and_rx_hardware_object(tmp_path):
+    """When Can already has HOHs configured, missing TX hardware objects must also raise CAN_HARDWARE_OBJECT_MISSING."""
+    from autosar_configurator.core.communication.service import CommunicationWorkbenchService
+    from tests.core.test_communication_service import _add_container, _set_p
+
+    project, mods = build_synthetic_comm_project(tmp_path)
+    can_cfg = mods["Can"]
+    config_set = next(c for c in _iter_def(can_cfg, "CanConfigSet"))
+    # Create only the RX HOH (leave TX CanIfHthCfg_0 without HOH)
+    rx_hoh = _add_container(config_set, "CanIfHrhCfg_0_Hoh", "/MICROSAR/Can/CanConfigSet/CanHardwareObject")
+    _set_p(rx_hoh, "CanObjectType", "RECEIVE", "ECUC-ENUMERATION-PARAM-DEF")
+
+    svc = CommunicationWorkbenchService(project)
+    diags = [d for d in svc.collect_diagnostics() if d.code == "CAN_HARDWARE_OBJECT_MISSING"]
+    assert len(diags) == 1
+    assert "CanIfHthCfg" in diags[0].message
+    assert "CanIfHthCfg_0" in diags[0].message

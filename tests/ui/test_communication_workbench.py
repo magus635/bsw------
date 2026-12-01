@@ -28,7 +28,7 @@ def test_workbench_five_tabs_edits_bit_grid_and_revert(qtbot, tmp_path):
     qtbot.addWidget(wb)
     wb.show()
 
-    assert wb.tabs.count() == 7
+    assert wb.tabs.count() == 8
     assert wb.channels_tab.table.rowCount() == 1
     assert wb.messages_tab.table.rowCount() == 2
     assert wb.signals_tab.table.rowCount() == 3
@@ -143,6 +143,72 @@ def test_workbench_pdur_crud_and_dbc_sync_tab(qtbot, tmp_path, monkeypatch):
     assert any(m.name == "VCU_NewMsg_Rx" for m in wb.service.list_message_rows())
 
 
+def test_tab5_extract_source_selector_and_sync(qtbot, tmp_path, monkeypatch):
+    """Tab 5 System Extract source: toggle, preview, apply derive BSW matrix."""
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+    project, _ = build_synthetic_comm_project(tmp_path)
+
+    sys_dir = tmp_path / "extract" / "System"
+    sys_dir.mkdir(parents=True)
+    (sys_dir / "Communication.arxml").write_text(
+        dedent("""\
+            <?xml version="1.0" encoding="UTF-8"?>
+            <AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+              <AR-PACKAGES>
+                <AR-PACKAGE><SHORT-NAME>Signal</SHORT-NAME><ELEMENTS>
+                  <SYSTEM-SIGNAL><SHORT-NAME>ExtSigA</SHORT-NAME></SYSTEM-SIGNAL>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>ISignal</SHORT-NAME><ELEMENTS>
+                  <I-SIGNAL><SHORT-NAME>ExtSigA_oECU</SHORT-NAME><SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/ExtSigA</SYSTEM-SIGNAL-REF></I-SIGNAL>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>PDU</SHORT-NAME><AR-PACKAGES>
+                  <AR-PACKAGE><SHORT-NAME>ExtPkg</SHORT-NAME><ELEMENTS>
+                    <I-SIGNAL-I-PDU><SHORT-NAME>ExtFrame_Tx</SHORT-NAME><I-SIGNAL-TO-PDU-MAPPINGS>
+                      <I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>ExtSigA</SHORT-NAME>
+                        <I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/ExtSigA_oECU</I-SIGNAL-REF>
+                      </I-SIGNAL-TO-I-PDU-MAPPING>
+                    </I-SIGNAL-TO-PDU-MAPPINGS></I-SIGNAL-I-PDU>
+                  </ELEMENTS></AR-PACKAGE>
+                </AR-PACKAGES></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>Frames</SHORT-NAME><ELEMENTS>
+                  <CAN-FRAME-TRIGGERING><SHORT-NAME>ExtFrame_Frame</SHORT-NAME>
+                    <FRAME-IDENTIFIER>0x311</FRAME-IDENTIFIER>
+                    <FRAME-LENGTH>8</FRAME-LENGTH>
+                    <CAN-IPDU-REF DEST="I-SIGNAL-I-PDU">/PDU/ExtPkg/ExtFrame_Tx</CAN-IPDU-REF>
+                  </CAN-FRAME-TRIGGERING>
+                </ELEMENTS></AR-PACKAGE>
+              </AR-PACKAGES>
+            </AUTOSAR>
+        """),
+        encoding="utf-8",
+    )
+
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+    wb.select_tab(4)
+
+    # Toggle to System Extract source.
+    wb.dbc_tab.rb_extract.setChecked(True)
+    wb.dbc_tab.edit_dbc_path.setText(str(sys_dir.parent))
+    wb.dbc_tab._load_dbc_metadata()
+    assert wb.dbc_tab.summary_label.text().startswith("已加载 System Extract")
+
+    # ECU combo may be empty (no SWC types in comm-only extract); preview requires a node.
+    # Force the node combo to the default project node so the plan can classify by suffix.
+    if wb.dbc_tab.ecu_combo.count() == 0:
+        wb.dbc_tab.ecu_combo.addItem("ECU1", "ECU1")
+        wb.dbc_tab.ecu_combo.setCurrentIndex(0)
+
+    wb.dbc_tab.preview_btn.click()
+    assert wb.dbc_tab.preview_table.rowCount() >= 1
+    assert wb.dbc_tab.apply_btn.isEnabled() is True
+
+    wb.dbc_tab.apply_btn.click()
+    assert wb.has_edits is True
+    assert any(m.name.startswith("ExtFrame_Tx") for m in wb.service.list_message_rows())
+
+
 def test_main_window_launch_cancel_rollback_and_undo_redo(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(ProjectController, "_auto_load_last_project", lambda self: None)
     monkeypatch.setattr(ProjectController, "_load_last_session", lambda self: None)
@@ -236,7 +302,7 @@ def test_problems_activation_and_no_comm_modules_prompt(qtbot, tmp_path, monkeyp
     )
     with patch.object(win, "_launch_communication_workbench") as launch_mock:
         win.impact_problems_controller._on_problem_activated(msg)
-        launch_mock.assert_called_once_with(initial_tab=2)
+        launch_mock.assert_called_once_with(initial_tab=2, diagnostic_code="SIGNAL_BIT_OVERLAP")
 
 
 def test_tab2_conflict_filter_and_banner_jump(qtbot, tmp_path, monkeypatch):
@@ -713,7 +779,7 @@ def test_tab6_signal_group_create_assign_and_e2e(qtbot, tmp_path, monkeypatch):
     qtbot.addWidget(wb)
     wb.show()
 
-    assert wb.tabs.count() == 7
+    assert wb.tabs.count() == 8
     wb.select_tab(5)
     tab = wb.signal_group_tab
 
@@ -794,3 +860,478 @@ def test_tab7_no_can_module_hint(qtbot, tmp_path):
     tab = wb.can_mailbox_tab
     assert tab.preview_btn.isEnabled() is False
     assert "未加载" in tab.summary_label.text()
+
+
+def test_tab5_extract_browse_dir_signal_group_and_guide_sync(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+    project, _ = build_synthetic_comm_project(tmp_path)
+
+    sys_dir = tmp_path / "ui_extract" / "System"
+    sys_dir.mkdir(parents=True)
+    (sys_dir / "Communication.arxml").write_text(
+        dedent("""\
+            <?xml version="1.0" encoding="UTF-8"?>
+            <AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+              <AR-PACKAGES>
+                <AR-PACKAGE><SHORT-NAME>Signal</SHORT-NAME><ELEMENTS>
+                  <SYSTEM-SIGNAL><SHORT-NAME>GrpSig1</SHORT-NAME></SYSTEM-SIGNAL>
+                  <SYSTEM-SIGNAL><SHORT-NAME>GrpSig2</SHORT-NAME></SYSTEM-SIGNAL>
+                  <SYSTEM-SIGNAL-GROUP><SHORT-NAME>UI_E2E_Grp</SHORT-NAME>
+                    <SYSTEM-SIGNAL-REFS>
+                      <SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/GrpSig1</SYSTEM-SIGNAL-REF>
+                      <SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/GrpSig2</SYSTEM-SIGNAL-REF>
+                    </SYSTEM-SIGNAL-REFS>
+                  </SYSTEM-SIGNAL-GROUP>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>ISignal</SHORT-NAME><ELEMENTS>
+                  <I-SIGNAL><SHORT-NAME>GrpSig1_oECU</SHORT-NAME><SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/GrpSig1</SYSTEM-SIGNAL-REF></I-SIGNAL>
+                  <I-SIGNAL><SHORT-NAME>GrpSig2_oECU</SHORT-NAME><SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/GrpSig2</SYSTEM-SIGNAL-REF></I-SIGNAL>
+                  <I-SIGNAL-GROUP><SHORT-NAME>UI_E2E_Grp_ISig</SHORT-NAME>
+                    <SYSTEM-SIGNAL-GROUP-REF DEST="SYSTEM-SIGNAL-GROUP">/Signal/UI_E2E_Grp</SYSTEM-SIGNAL-GROUP-REF>
+                    <I-SIGNAL-REFS>
+                      <I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/GrpSig1_oECU</I-SIGNAL-REF>
+                      <I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/GrpSig2_oECU</I-SIGNAL-REF>
+                    </I-SIGNAL-REFS>
+                  </I-SIGNAL-GROUP>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>PDU</SHORT-NAME><ELEMENTS>
+                  <I-SIGNAL-I-PDU><SHORT-NAME>UiGrpMsg_Tx</SHORT-NAME><I-SIGNAL-TO-PDU-MAPPINGS>
+                    <I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>GrpSig1</SHORT-NAME><I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/GrpSig1_oECU</I-SIGNAL-REF></I-SIGNAL-TO-I-PDU-MAPPING>
+                    <I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>GrpSig2</SHORT-NAME><I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/GrpSig2_oECU</I-SIGNAL-REF></I-SIGNAL-TO-I-PDU-MAPPING>
+                    <I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>UI_E2E_Map</SHORT-NAME><I-SIGNAL-GROUP-REF DEST="I-SIGNAL-GROUP">/ISignal/UI_E2E_Grp_ISig</I-SIGNAL-GROUP-REF></I-SIGNAL-TO-I-PDU-MAPPING>
+                  </I-SIGNAL-TO-PDU-MAPPINGS></I-SIGNAL-I-PDU>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>Frames</SHORT-NAME><ELEMENTS>
+                  <CAN-FRAME-TRIGGERING><SHORT-NAME>UiGrpMsg_Frame</SHORT-NAME>
+                    <FRAME-IDENTIFIER>0x412</FRAME-IDENTIFIER>
+                    <FRAME-LENGTH>8</FRAME-LENGTH>
+                    <CAN-IPDU-REF DEST="I-SIGNAL-I-PDU">/PDU/UiGrpMsg_Tx</CAN-IPDU-REF>
+                  </CAN-FRAME-TRIGGERING>
+                </ELEMENTS></AR-PACKAGE>
+              </AR-PACKAGES>
+            </AUTOSAR>
+        """),
+        encoding="utf-8",
+    )
+
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+    wb.select_tab(4)
+    tab = wb.dbc_tab
+
+    # Switching to System Extract mode updates label, enables editable ECU box, and routes browse_btn to getExistingDirectory
+    assert tab.file_row_label.text() == "DBC 文件:"
+    tab.rb_extract.setChecked(True)
+    assert tab.file_row_label.text() == "Extract 目录:"
+    assert tab.ecu_combo.isEditable() is True
+    assert tab.chk_include_diag.isEnabled() is False
+
+    dir_calls = []
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_a, **_kw: (dir_calls.append(True) or str(sys_dir.parent)))
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("Must not call getOpenFileName in Extract mode")))
+    tab.browse_btn.click()
+    assert dir_calls == [True]
+    assert tab.ecu_combo.count() >= 1  # fallback "ECU" populated
+
+    tab.preview_btn.click()
+    cats = [tab.preview_table.item(r, 2).text() for r in range(tab.preview_table.rowCount())]
+    names = [tab.preview_table.item(r, 3).text() for r in range(tab.preview_table.rowCount())]
+    assert "SIG_GRP" in cats
+    assert "UI_E2E_Grp" in names
+    assert tab.apply_btn.isEnabled() is True
+
+    tab.apply_btn.click()
+    wb.select_tab(5)
+    grp_names = [wb.signal_group_tab.group_table.item(r, 0).text() for r in range(wb.signal_group_tab.group_table.rowCount())]
+    assert "UI_E2E_Grp" in grp_names
+    grp_row = next(g for g in wb.service.list_signal_group_rows() if g.group_name == "UI_E2E_Grp")
+    assert grp_row.member_signals == ["GrpSig1", "GrpSig2"]
+
+    # Verify guide Markdown has no stray line numbers and includes Extract & 17 diagnostics
+    guide_md = CommunicationGuideDialog._load_guide_markdown()
+    assert "155\t" not in guide_md
+    assert "System Extract" in guide_md
+    assert "29 项" in guide_md
+    assert "一键修复" in guide_md
+    assert "CanNm" in guide_md
+
+
+def test_tab3_swc_port_column_tab6_ipdu_group_safety_and_tab7_polling_dirty(qtbot, tmp_path, monkeypatch):
+    """P1-#4 Tab 3 SWC port column, P1-#6 Tab 6 IPduGroup selection gating/display, P0-#2 Tab 7 polling dirty flag."""
+    from tests.core.test_communication_service import _add_container, _set_p, _set_r
+    from tests.core.test_communication_mailbox import _iter_def
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: QMessageBox.Ok)
+
+    project, mods = build_synthetic_comm_project(tmp_path)
+
+    # 1. Setup System Extract SR mapping matched via SystemSignal (com_signal="")
+    sys_dir = tmp_path / "sw_extract" / "System"
+    sys_dir.mkdir(parents=True)
+    (sys_dir / "FlatExtract.arxml").write_text(
+        dedent("""\
+            <?xml version="1.0" encoding="UTF-8"?>
+            <AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+              <AR-PACKAGES>
+                <AR-PACKAGE><SHORT-NAME>Signal</SHORT-NAME><ELEMENTS>
+                  <SYSTEM-SIGNAL><SHORT-NAME>SysGearReq</SHORT-NAME></SYSTEM-SIGNAL>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>SwcMapping</SHORT-NAME><ELEMENTS>
+                  <SENDER-RECEIVER-TO-SIGNAL-MAPPING><SHORT-NAME>MapGear</SHORT-NAME>
+                    <DATA-ELEMENT-IREF>
+                      <CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/Comp/MotorCtrl</CONTEXT-COMPONENT-REF>
+                      <CONTEXT-PORT-REF DEST="R-PORT-PROTOTYPE">/Swc/MotorCtrl/RpGearReq</CONTEXT-PORT-REF>
+                      <TARGET-DATA-PROTOTYPE-REF DEST="VARIABLE-DATA-PROTOTYPE">/If/IfGear/Val</TARGET-DATA-PROTOTYPE-REF>
+                    </DATA-ELEMENT-IREF>
+                    <SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/SysGearReq</SYSTEM-SIGNAL-REF>
+                  </SENDER-RECEIVER-TO-SIGNAL-MAPPING>
+                </ELEMENTS></AR-PACKAGE>
+              </AR-PACKAGES>
+            </AUTOSAR>
+        """),
+        encoding="utf-8",
+    )
+    setattr(project, "communication_extract_sync_dir", str(sys_dir.parent))
+    com_cfg = mods["Com"].containers[0]
+    sig_rx = next(c for c in com_cfg.sub_containers if c.short_name == "VCU_GearSelectorReq")
+    sig_rx.set_reference_value(
+        "ComSystemTemplateSystemSignalRef",
+        "/Signal/SysGearReq",
+        f"{sig_rx.definition_ref}/ComSystemTemplateSystemSignalRef",
+    )
+
+    # 2. Setup ComIPduGroup with reverse ComIPdu.ComIPduGroupRef
+    _add_container(com_cfg, "MCU_Grp_Tx", "/MICROSAR/Com/ComConfig/ComIPduGroup")
+    ipdu_tx = next(c for c in com_cfg.sub_containers if c.short_name == "MCU_Status_Tx")
+    _set_r(ipdu_tx, "ComIPduGroupRef", "/ActiveEcuC/Com/ComConfig/MCU_Grp_Tx")
+
+    # 3. Setup Can with existing HOH/Filter but POLLING missing CanMainFunctionRWPeriodRef
+    can_cfg = mods["Can"]
+    config_set = can_cfg.containers[0]
+    ctrl = config_set.sub_containers[0]
+    _set_p(ctrl, "CanRxProcessing", "POLLING", "ECUC-ENUMERATION-PARAM-DEF")
+    _set_p(ctrl, "CanTxProcessing", "POLLING", "ECUC-ENUMERATION-PARAM-DEF")
+    general = _add_container(can_cfg, "CanGeneral", "/MICROSAR/Can/CanGeneral")
+    _add_container(general, "CanMainFunctionRWPeriods_0", "/MICROSAR/Can/CanGeneral/CanMainFunctionRWPeriods")
+    tx_hoh = _add_container(config_set, "CanIfHthCfg_0_Hoh", "/MICROSAR/Can/CanConfigSet/CanHardwareObject")
+    _set_p(tx_hoh, "CanObjectType", "TRANSMIT", "ECUC-ENUMERATION-PARAM-DEF")
+    rx_hoh = _add_container(config_set, "CanIfHrhCfg_0_Hoh", "/MICROSAR/Can/CanConfigSet/CanHardwareObject")
+    _set_p(rx_hoh, "CanObjectType", "RECEIVE", "ECUC-ENUMERATION-PARAM-DEF")
+    _add_container(rx_hoh, "CanIfHrhCfg_0_Flt", "/MICROSAR/Can/CanConfigSet/CanHardwareObject/CanHwFilter")
+    project.resolve_all_references(force=True)
+
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    # Tab 3 column 10 shows SWC port
+    wb.select_tab(2)
+    tab3 = wb.signals_tab
+    assert tab3.table.columnCount() == 11
+    rx_sig_row = next(
+        r for r in range(tab3.table.rowCount())
+        if tab3.table.item(r, 0).text() == "VCU_GearSelectorReq"
+    )
+    assert tab3.table.item(rx_sig_row, 10).text() == "MotorCtrl/RpGearReq"
+
+    # Tab 6 selecting IPdu group shows member_ipdus and disables signal-group actions
+    wb.select_tab(5)
+    tab6 = wb.signal_group_tab
+    grp_row = next(
+        r for r in range(tab6.group_table.rowCount())
+        if tab6.group_table.item(r, 0).text() == "MCU_Grp_Tx"
+    )
+    tab6.group_table.selectRow(grp_row)
+    assert tab6.locate_grp_btn.isEnabled() is True
+    assert tab6.assign_btn.isEnabled() is False
+    assert tab6.remove_btn.isEnabled() is False
+    assert tab6.bind_e2e_btn.isEnabled() is False
+    assert tab6.delete_grp_btn.isEnabled() is False
+    assert tab6.member_table.rowCount() == 1
+    assert tab6.member_table.item(0, 0).text() == "MCU_Status_Tx"
+
+    # Tab 7 polling-only apply marks wb.has_edits True
+    assert wb.has_edits is False
+    wb.select_tab(6)
+    tab7 = wb.can_mailbox_tab
+    tab7.preview_btn.click()
+    assert tab7.apply_btn.isEnabled() is True
+    tab7.apply_btn.click()
+    assert wb.has_edits is True
+    assert all(
+        "CanMainFunctionRWPeriodRef" in h.reference_values
+        for h in _iter_def(can_cfg, "CanHardwareObject")
+    )
+
+
+def test_tab8_cannm_editor_and_revert(qtbot, tmp_path, monkeypatch):
+    import pytest
+    from autosar_configurator.ui.dialogs.communication_advanced_tabs import Qt
+    from tests.core.test_communication_cannm_gw import _attach_cannm_module
+
+    warn_calls = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: warn_calls.append(_a) or QMessageBox.Ok)
+
+    project, _ = build_synthetic_comm_project(tmp_path)
+    _attach_cannm_module(project, tmp_path)
+
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    wb.select_tab(7)
+    assert wb.tabs.currentIndex() == 7
+    tab = wb.cannm_tab
+    assert not tab.empty_label.isVisible()
+
+    # Global config update
+    tab.spin_main_period_ms.setValue(10.0)
+    tab.chk_bus_load_reduction.setChecked(True)
+    tab.apply_global_btn.click()
+    ginfo = wb.service.get_cannm_global_config()
+    assert ginfo is not None and ginfo.main_function_period_sec == pytest.approx(0.01)
+    assert ginfo.bus_load_reduction_enabled is True
+
+    # Add channel
+    tab.edit_channel_name.setText("CanNmCh_UI")
+    c_idx = tab.combo_comm_channel.findText("CN_CAN00", Qt.MatchContains)
+    assert c_idx >= 0
+    tab.combo_comm_channel.setCurrentIndex(c_idx)
+    tab.spin_node_id.setValue(0x33)
+    tab.combo_nid_pos.setCurrentIndex(tab.combo_nid_pos.findData("CANNM_PDU_BYTE_0"))
+    tab.combo_cbv_pos.setCurrentIndex(tab.combo_cbv_pos.findData("CANNM_PDU_BYTE_1"))
+    tab.combo_rx_pdu.setCurrentIndex(tab.combo_rx_pdu.findText("NM_Rx_Pdu"))
+    tab.combo_tx_pdu.setCurrentIndex(tab.combo_tx_pdu.findText("NM_Tx_Pdu"))
+    tab.spin_msg_cycle_ms.setValue(100.0)
+    tab.btn_add_channel.click()
+
+    assert not warn_calls
+    assert tab.table.rowCount() == 1
+    assert wb.service.list_cannm_channel_rows()[0].node_id == 0x33
+
+    # Update & delete channel
+    tab.table.selectRow(0)
+    tab.spin_msg_cycle_ms.setValue(200.0)
+    tab.btn_update_channel.click()
+    assert wb.service.list_cannm_channel_rows()[0].msg_cycle_time_ms == pytest.approx(200.0)
+
+    tab.table.selectRow(0)
+    tab.delete_channel_btn.click()
+    assert tab.table.rowCount() == 0
+
+    # Re-add and verify Revert restores initial empty snapshot
+    tab.edit_channel_name.setText("CanNmCh_Temp")
+    tab.btn_add_channel.click()
+    assert tab.table.rowCount() == 1
+    wb.revert_btn.click()
+    assert wb.service.list_cannm_channel_rows() == []
+
+
+def test_tab4_com_gw_subtab_1_to_n_workflow(qtbot, tmp_path, monkeypatch):
+    from autosar_configurator.ui.dialogs.communication_advanced_tabs import Qt
+    from tests.core.test_communication_cannm_gw import (
+        _add_gw_signals_and_group,
+        _attach_com_gw_bswmd,
+    )
+
+    warn_calls = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: warn_calls.append(_a) or QMessageBox.Ok)
+
+    project, _ = build_synthetic_comm_project(tmp_path)
+    _attach_com_gw_bswmd(project)
+    _add_gw_signals_and_group(project)
+
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    wb.select_tab(3)
+    assert wb.pdur_tab.sub_tabs.count() == 2
+    wb.pdur_tab.show_com_gw_subtab()
+    assert wb.pdur_tab.sub_tabs.currentIndex() == 1
+
+    gw = wb.pdur_tab.com_gw_widget
+    gw.edit_mapping_name.setText("Gw_UI_Fan")
+    s_idx = gw.combo_src_signal.findText("VCU_GearSelectorReq", Qt.MatchStartsWith)
+    d1_idx = gw.combo_dest_signal.findText("MCU_GearEcho  (", Qt.MatchStartsWith)
+    assert s_idx >= 0 and d1_idx >= 0
+    gw.combo_src_signal.setCurrentIndex(s_idx)
+    gw.combo_dest_signal.setCurrentIndex(d1_idx)
+    gw.btn_add_mapping.click()
+
+    assert not warn_calls
+    assert gw.table.rowCount() == 1
+    assert "MINIMALSIGNALPROCESSING" in gw.gw_status_label.text()
+
+    # Add second destination branch (1-to-N)
+    gw.table.selectRow(0)
+    d2_idx = gw.combo_dest_signal.findText("GrpTxGear  (", Qt.MatchStartsWith)
+    assert d2_idx >= 0
+    gw.combo_dest_signal.setCurrentIndex(d2_idx)
+    gw.btn_add_dest.click()
+    assert gw.table.rowCount() == 2
+
+    # Remove GrpTxGear branch
+    grp_row = next(idx for idx, r in enumerate(gw._visible_rows) if r.dest_signal_name == "GrpTxGear")
+    gw.table.selectRow(grp_row)
+    gw.remove_dest_btn.click()
+    assert gw.table.rowCount() == 1
+    assert gw._visible_rows[0].dest_signal_name == "MCU_GearEcho"
+
+
+def test_solving_dialog_banner_apply_revert_and_undo_redo(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from autosar_configurator.core.communication import apply_comm_solving
+    from autosar_configurator.ui.dialogs.communication_advanced_tabs import CommSolvingDialog, Qt
+    from tests.core.test_communication_cannm_gw import (
+        _add_gw_signals_and_group,
+        _attach_cannm_module,
+        _attach_com_gw_bswmd,
+    )
+    from tests.core.test_communication_solving import _add_com_main_functions
+    from tests.core.test_communication_service import _set_p
+
+    monkeypatch.setattr(ProjectController, "_auto_load_last_project", lambda self: None)
+    monkeypatch.setattr(ProjectController, "_load_last_session", lambda self: None)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_kw: QMessageBox.Discard)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: QMessageBox.Ok)
+
+    project, mods = build_synthetic_comm_project(tmp_path)
+    _attach_cannm_module(project, tmp_path)
+    _attach_com_gw_bswmd(project)
+    _add_gw_signals_and_group(project)
+    _add_com_main_functions(project, tx_sec=0.01, rx_sec=0.01)
+
+    svc_setup = CommunicationWorkbenchService(project)
+    svc_setup.update_cannm_global_config(main_function_period_ms=10.0)
+    svc_setup.add_cannm_channel(
+        channel_name="CanNmCh_UI",
+        comm_channel_ref="CN_CAN00",
+        nid_position="CANNM_PDU_BYTE_0",
+        cbv_position="CANNM_PDU_BYTE_0",
+        rx_pdu_ref="NM_Rx_Pdu",
+        tx_pdu_ref="NM_Tx_Pdu",
+    )
+    svc_setup.add_com_gw_mapping(
+        mapping_name="Gw_Dis",
+        source_signal_ref="VCU_GearSelectorReq",
+        dest_signal_refs=["MCU_GearEcho"],
+        enable_gateway=False,
+    )
+    com_root = mods["Com"].containers[0]
+    ipdu_tx = next(c for c in com_root.sub_containers if c.short_name == "MCU_Status_Tx")
+    _set_p(ipdu_tx.sub_containers[0].sub_containers[0].sub_containers[0], "ComTxModeTimePeriod", 0.025, "ECUC-FLOAT-PARAM-DEF")
+
+    # 1) Workbench health banner + selective apply + full apply + reject revert
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    assert wb.btn_solve_issues.isVisible()
+    assert "一键修复" in wb.btn_solve_issues.text()
+
+    dlg = CommSolvingDialog(wb.service, wb)
+    qtbot.addWidget(dlg)
+    initial_rows = dlg.table.rowCount()
+    assert initial_rows >= 3
+
+    dlg.deselect_all_btn.click()
+    dlg.table.item(0, 0).setCheckState(Qt.Checked)
+    dlg._on_apply()
+    assert dlg.result is not None and dlg.result.applied_count == 1
+
+    wb.has_edits = True
+    wb.reload_all()
+
+    dlg2 = CommSolvingDialog(wb.service, wb)
+    qtbot.addWidget(dlg2)
+    assert dlg2.table.rowCount() == initial_rows - 1
+    dlg2._on_apply()
+    wb.reload_all()
+
+    assert not wb.btn_solve_issues.isVisible()
+    assert wb.service.plan_comm_solving().actions == []
+
+    # Cancel/reject rolls back all edits cleanly
+    wb.reject()
+    assert wb.service.plan_comm_solving().actions
+
+    # 2) MainWindow integration -> ReplaceMultipleModulesCommand Undo/Redo
+    win = DaVinciMainWindow()
+    qtbot.addWidget(win)
+    win.current_project = project
+    win.tree_view.set_project(project)
+    win._update_mode_actions()
+
+    def _accept_solve(self_dlg):
+        res = apply_comm_solving(self_dlg.service)
+        assert res.applied_count >= 3
+        self_dlg.has_edits = True
+        return 1
+
+    with monkeypatch.context() as mp:
+        mp.setattr(CommunicationWorkbench, "exec", _accept_solve)
+        win.home_dashboard.tool_comm_btn.click()
+
+    QApplication.processEvents()
+    assert win.undo_stack.count() == 1
+    assert isinstance(win.undo_stack.command(0), ReplaceMultipleModulesCommand)
+    assert CommunicationWorkbenchService(project).plan_comm_solving().actions == []
+
+    win.undo_stack.undo()
+    undone_codes = {d.code for d in CommunicationWorkbenchService(project).collect_diagnostics()}
+    assert {"COM_PERIOD_NOT_MULTIPLE", "CANNM_NID_CBV_CONFLICT", "COM_GW_DISABLED"}.issubset(undone_codes)
+
+    win.undo_stack.redo()
+    assert CommunicationWorkbenchService(project).plan_comm_solving().actions == []
+
+
+def test_problems_activation_routes_to_cannm_tab8_and_com_gw_subtab(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(ProjectController, "_auto_load_last_project", lambda self: None)
+    monkeypatch.setattr(ProjectController, "_load_last_session", lambda self: None)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_kw: QMessageBox.Discard)
+
+    project, _ = build_synthetic_comm_project(tmp_path)
+    from tests.core.test_communication_cannm_gw import _attach_cannm_module
+
+    _attach_cannm_module(project, tmp_path)
+
+    win = DaVinciMainWindow()
+    qtbot.addWidget(win)
+    win.current_project = project
+    win.tree_view.set_project(project)
+    win._update_mode_actions()
+
+    seen = []
+
+    def _capture_tabs(self_dlg):
+        seen.append((self_dlg.tabs.currentIndex(), self_dlg.pdur_tab.sub_tabs.currentIndex()))
+        return 0
+
+    with monkeypatch.context() as mp:
+        mp.setattr(CommunicationWorkbench, "exec", _capture_tabs)
+        win.impact_problems_controller._on_problem_activated(
+            ValidationMessage(
+                severity=ValidationSeverity.ERROR,
+                message="CanNm NID/CBV overlap",
+                rule_name="CommunicationRule",
+                container_path="/CanNm/CanNmGlobalConfig/Ch0",
+                details="workbench_tab=7; code=CANNM_NID_CBV_CONFLICT",
+            )
+        )
+        win.impact_problems_controller._on_problem_activated(
+            ValidationMessage(
+                severity=ValidationSeverity.WARNING,
+                message="GW bit size mismatch",
+                rule_name="CommunicationRule",
+                container_path="/Com/ComConfig/Gw0",
+                details="workbench_tab=3; code=COM_GW_SIZE_MISMATCH",
+            )
+        )
+
+    assert seen[0][0] == 7
+    assert seen[1] == (3, 1)

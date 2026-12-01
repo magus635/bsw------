@@ -295,13 +295,17 @@ class ImpactProblemsController:
         import re
 
         tab_idx = 0
+        diag_code = None
         details = getattr(msg, "details", "") or ""
         m = re.search(r"workbench_tab=(\d+)", details)
         if m:
             tab_idx = int(m.group(1))
+        m_code = re.search(r"code=([A-Z0-9_]+)", details)
+        if m_code:
+            diag_code = m_code.group(1)
         if rule_name == "RteSchmRule" and hasattr(self.win, "_launch_rte_schm_workbench"):
             self.win._launch_rte_schm_workbench(initial_tab=tab_idx)
         elif rule_name == "CommunicationRule" and hasattr(self.win, "_launch_communication_workbench"):
-            self.win._launch_communication_workbench(initial_tab=tab_idx)
+            self.win._launch_communication_workbench(initial_tab=tab_idx, diagnostic_code=diag_code)
         elif rule_name == "SystemServicesRule" and hasattr(self.win, "_launch_system_services_workbench"):
             self.win._launch_system_services_workbench(initial_tab=tab_idx)

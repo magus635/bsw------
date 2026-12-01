@@ -338,6 +338,13 @@ def build_phase23_project(tmp_path: Path):
                     </I-SIGNAL-TO-PDU-MAPPINGS></I-SIGNAL-I-PDU>
                   </ELEMENTS></AR-PACKAGE>
                 </AR-PACKAGES></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>Frames</SHORT-NAME><ELEMENTS>
+                  <CAN-FRAME-TRIGGERING><SHORT-NAME>MCU_Out_Frame</SHORT-NAME>
+                    <FRAME-IDENTIFIER>0x224</FRAME-IDENTIFIER>
+                    <FRAME-LENGTH>8</FRAME-LENGTH>
+                    <CAN-IPDU-REF DEST="I-SIGNAL-I-PDU">/PDU/MCU_Out/MCU_Out_PDU</CAN-IPDU-REF>
+                  </CAN-FRAME-TRIGGERING>
+                </ELEMENTS></AR-PACKAGE>
               </AR-PACKAGES>
             </AUTOSAR>
         """),
@@ -499,6 +506,89 @@ def test_swc_parser_indexes_types_interfaces_connectors_and_isignal(tmp_path):
     assert ("MotorCtrl", "SigPP_Proto_TrqMeas") in idx.sr_mapping_by_comp_port
     assert idx.resolve_c_type_name("/DataTypes/SigTrq_ADT") == "SigTrq_Type"
     assert idx.swc_types_by_name["ComM"].ports["UR_CN_CAN00"].port_arg_values[0][1] == "0"
+    # CAN-FRAME-TRIGGERING frame metadata resolves to the PDU with its CAN ID.
+    frame = idx.ipdu_frame("/PDU/MCU_Out/MCU_Out_PDU")
+    assert frame is not None
+    assert frame.can_id == 0x224
+    assert frame.dlc == 8
+    assert frame.is_extended is False
+    frames = idx.ipdu_frames()
+    assert any(f.pdu_short_name == "MCU_Out_PDU" and f.can_id == 0x224 for f in frames)
+    assert any(s.system_signal_name == "TrqMeas" for f in frames for s in f.signals)
+
+
+def test_swc_parser_extract_fd_flag_and_signal_group(tmp_path):
+    from autosar_configurator.generator.rte.swc_parser import SwcSystemIndex
+
+    sys_dir = tmp_path / "sys"
+    sys_dir.mkdir()
+    (sys_dir / "Extract.arxml").write_text(
+        dedent("""\
+            <?xml version="1.0" encoding="UTF-8"?>
+            <AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+              <AR-PACKAGES>
+                <AR-PACKAGE><SHORT-NAME>Signal</SHORT-NAME><ELEMENTS>
+                  <SYSTEM-SIGNAL><SHORT-NAME>SigA</SHORT-NAME></SYSTEM-SIGNAL>
+                  <SYSTEM-SIGNAL><SHORT-NAME>SigB</SHORT-NAME></SYSTEM-SIGNAL>
+                  <SYSTEM-SIGNAL-GROUP><SHORT-NAME>GrpAB_Sys</SHORT-NAME>
+                    <SYSTEM-SIGNAL-REFS>
+                      <SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/SigA</SYSTEM-SIGNAL-REF>
+                      <SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/SigB</SYSTEM-SIGNAL-REF>
+                    </SYSTEM-SIGNAL-REFS>
+                  </SYSTEM-SIGNAL-GROUP>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>ISignal</SHORT-NAME><ELEMENTS>
+                  <I-SIGNAL><SHORT-NAME>SigA_oECU</SHORT-NAME><SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/SigA</SYSTEM-SIGNAL-REF></I-SIGNAL>
+                  <I-SIGNAL><SHORT-NAME>SigB_oECU</SHORT-NAME><SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/SigB</SYSTEM-SIGNAL-REF></I-SIGNAL>
+                  <I-SIGNAL-GROUP><SHORT-NAME>GrpAB_ISig</SHORT-NAME>
+                    <SYSTEM-SIGNAL-GROUP-REF DEST="SYSTEM-SIGNAL-GROUP">/Signal/GrpAB_Sys</SYSTEM-SIGNAL-GROUP-REF>
+                    <I-SIGNAL-REFS>
+                      <I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/SigA_oECU</I-SIGNAL-REF>
+                      <I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/SigB_oECU</I-SIGNAL-REF>
+                    </I-SIGNAL-REFS>
+                  </I-SIGNAL-GROUP>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>PDU</SHORT-NAME><ELEMENTS>
+                  <I-SIGNAL-I-PDU><SHORT-NAME>FdMsg_Tx</SHORT-NAME><I-SIGNAL-TO-PDU-MAPPINGS>
+                    <I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>SigA</SHORT-NAME>
+                      <I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/SigA_oECU</I-SIGNAL-REF>
+                    </I-SIGNAL-TO-I-PDU-MAPPING>
+                    <I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>SigB</SHORT-NAME>
+                      <I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/SigB_oECU</I-SIGNAL-REF>
+                    </I-SIGNAL-TO-I-PDU-MAPPING>
+                    <I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>GrpAB_Map</SHORT-NAME>
+                      <I-SIGNAL-GROUP-REF DEST="I-SIGNAL-GROUP">/ISignal/GrpAB_ISig</I-SIGNAL-GROUP-REF>
+                    </I-SIGNAL-TO-I-PDU-MAPPING>
+                  </I-SIGNAL-TO-PDU-MAPPINGS></I-SIGNAL-I-PDU>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>Frames</SHORT-NAME><ELEMENTS>
+                  <CAN-FRAME-TRIGGERING><SHORT-NAME>FdMsg_Frame</SHORT-NAME>
+                    <FRAME-IDENTIFIER>0x120</FRAME-IDENTIFIER>
+                    <FRAME-LENGTH>16</FRAME-LENGTH>
+                    <FRAME-TYPE>CAN-FD</FRAME-TYPE>
+                    <CAN-IPDU-REF DEST="I-SIGNAL-I-PDU">/PDU/FdMsg_Tx</CAN-IPDU-REF>
+                  </CAN-FRAME-TRIGGERING>
+                </ELEMENTS></AR-PACKAGE>
+              </AR-PACKAGES>
+            </AUTOSAR>
+        """),
+        encoding="utf-8",
+    )
+    idx = SwcSystemIndex.load_directory(sys_dir)
+    frames = idx.ipdu_frames()
+    assert len(frames) == 1
+    f = frames[0]
+    assert f.can_id == 0x120
+    assert f.is_fd is True
+    assert f.is_extended is False
+    # Group mapping must NOT leak as a flat signal
+    assert [s.system_signal_name for s in f.signals] == ["SigA", "SigB"]
+    groups = idx.signal_groups()
+    assert len(groups) == 1
+    assert groups[0].system_signal_group_name == "GrpAB_Sys"
+    assert groups[0].pdu_short_name == "FdMsg_Tx"
+    assert groups[0].member_system_signal_names == ["SigA", "SigB"]
+    assert idx.isig_mapping_to_sys_sig.get("/PDU/FdMsg_Tx/GrpAB_Map") == "/Signal/GrpAB_Sys"
 
 
 def test_data_mapping_service_mapping_auto_match_and_dpa_roundtrip(tmp_path):

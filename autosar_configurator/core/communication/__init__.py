@@ -2,14 +2,22 @@
 
 from .bit_layout import analyze_pdu_bit_layout, compute_signal_bits
 from .can_mailbox import apply_can_mailbox_sync, plan_can_mailbox_sync
+from .cannm_gw import CANNM_PDU_POSITIONS
 from .dbc_sync import apply_dbc_sync, plan_dbc_sync
+from .extract_sync import apply_extract_sync, plan_extract_sync
 from .models import (
     CanMailboxSyncItem,
     CanMailboxSyncPlan,
     CanMailboxSyncResult,
+    CanNmChannelRow,
+    CanNmGlobalConfigInfo,
+    ComGwMappingRow,
     CommChannelRow,
     CommDiagnostic,
     CommMessageRow,
+    CommSolvingAction,
+    CommSolvingPlan,
+    CommSolvingResult,
     ComSignalGroupPlan,
     ComSignalGroupResult,
     ComSignalGroupRow,
@@ -18,6 +26,9 @@ from .models import (
     DbcSyncItem,
     DbcSyncPlan,
     DbcSyncResult,
+    ExtractSyncItem,
+    ExtractSyncPlan,
+    ExtractSyncResult,
     PduRRoutingRow,
 )
 from .service import (
@@ -30,10 +41,16 @@ from .service import (
     COM_TX_MODES,
     CommunicationWorkbenchService,
 )
+from .solving import (
+    apply_comm_solving,
+    compute_minimal_covering_filter,
+    plan_comm_solving,
+)
 
 __all__ = [
     "ANCHOR_PRIORITY",
     "CAN_ID_TYPES",
+    "CANNM_PDU_POSITIONS",
     "COMM_MODULES",
     "COM_ENDIANNESS",
     "COM_SIGNAL_TYPES",
@@ -42,9 +59,15 @@ __all__ = [
     "CanMailboxSyncItem",
     "CanMailboxSyncPlan",
     "CanMailboxSyncResult",
+    "CanNmChannelRow",
+    "CanNmGlobalConfigInfo",
+    "ComGwMappingRow",
     "CommChannelRow",
     "CommDiagnostic",
     "CommMessageRow",
+    "CommSolvingAction",
+    "CommSolvingPlan",
+    "CommSolvingResult",
     "ComSignalGroupPlan",
     "ComSignalGroupResult",
     "ComSignalGroupRow",
@@ -54,11 +77,19 @@ __all__ = [
     "DbcSyncItem",
     "DbcSyncPlan",
     "DbcSyncResult",
+    "ExtractSyncItem",
+    "ExtractSyncPlan",
+    "ExtractSyncResult",
     "PduRRoutingRow",
     "analyze_pdu_bit_layout",
     "apply_can_mailbox_sync",
+    "apply_comm_solving",
     "apply_dbc_sync",
+    "apply_extract_sync",
+    "compute_minimal_covering_filter",
     "compute_signal_bits",
     "plan_can_mailbox_sync",
+    "plan_comm_solving",
     "plan_dbc_sync",
+    "plan_extract_sync",
 ]

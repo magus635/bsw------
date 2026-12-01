@@ -8,9 +8,14 @@ from ..model.ecuc_paths import strip_ecuc_prefixes
 from ...generator.rte.workbench_service import snapshot_rte_config, restore_rte_config
 from .bit_layout import analyze_pdu_bit_layout
 from .models import (
+    CanNmChannelRow,
+    CanNmGlobalConfigInfo,
+    ComGwMappingRow,
     CommChannelRow,
     CommDiagnostic,
     CommMessageRow,
+    CommSolvingPlan,
+    CommSolvingResult,
     ComSignalGroupPlan,
     ComSignalGroupResult,
     ComSignalGroupRow,
@@ -24,6 +29,7 @@ COMM_MODULES: Tuple[str, ...] = (
     "CanTrcv",
     "CanIf",
     "CanSM",
+    "CanNm",
     "CanTp",
     "PduR",
     "Com",
@@ -31,7 +37,7 @@ COMM_MODULES: Tuple[str, ...] = (
     "EcuC",
 )
 
-ANCHOR_PRIORITY: Tuple[str, ...] = ("Com", "PduR", "CanIf", "CanSM", "ComM", "Can")
+ANCHOR_PRIORITY: Tuple[str, ...] = ("Com", "PduR", "CanIf", "CanSM", "ComM", "Can", "CanNm")
 
 CAN_ID_TYPES: Tuple[str, ...] = (
     "STANDARD_CAN",
@@ -134,6 +140,16 @@ def _ref_leaf(container: Optional[EcucContainerValue], ref_name: str) -> str:
     for r in refs:
         if r.value_ref:
             return _ar_leaf(r.value_ref)
+    return ""
+
+
+def _ref_raw(container: Optional[EcucContainerValue], ref_name: str) -> str:
+    if container is None:
+        return ""
+    refs = _get_all_refs(container, ref_name)
+    for r in refs:
+        if r.value_ref and r.value_ref.strip():
+            return r.value_ref.strip().rstrip("/")
     return ""
 
 
@@ -986,6 +1002,40 @@ class CommunicationWorkbenchService:
             oob_by_ipdu[pname] = oob
 
         rows: List[CommSignalRow] = []
+        # SWC port surfacing: reverse-lookup effective data mappings by com_signal OR SystemSignal.
+        swc_idx = None
+        swc_by_com_signal: Dict[str, List[str]] = {}
+        swc_by_sys_ref: Dict[str, List[str]] = {}
+        swc_by_sys_name: Dict[str, List[str]] = {}
+        try:
+            from pathlib import Path
+            from ...generator.rte.extractor import RteModelExtractor
+            from ...generator.rte.swc_parser import SwcSystemIndex
+
+            swc_idx = RteModelExtractor._load_swc_index(self.project)
+            if not swc_idx:
+                sync_dir = getattr(self.project, "communication_extract_sync_dir", "")
+                if sync_dir and Path(sync_dir).is_dir():
+                    swc_idx = SwcSystemIndex.load_directory(Path(sync_dir))
+            if swc_idx:
+                eff = RteModelExtractor.resolve_effective_data_mappings(self.project, swc_idx)
+                for (comp, port), m in eff.items():
+                    label = f"{comp}/{port}"
+                    cs = (m.get("com_signal") or "").strip()
+                    if cs:
+                        swc_by_com_signal.setdefault(cs, []).append(label)
+                    sref = (m.get("system_signal_ref") or "").strip().rstrip("/")
+                    if sref:
+                        swc_by_sys_ref.setdefault(sref, []).append(label)
+                    sname = (m.get("system_signal_name") or "").strip() or _ar_leaf(sref)
+                    if sname:
+                        swc_by_sys_name.setdefault(sname, []).append(label)
+        except Exception:
+            swc_idx = None
+            swc_by_com_signal = {}
+            swc_by_sys_ref = {}
+            swc_by_sys_name = {}
+
         for sig_name in sorted(signals_by_name):
             sig = signals_by_name[sig_name]
             parent_ipdu = sig_to_ipdu.get(sig_name, "")
@@ -993,6 +1043,20 @@ class CommunicationWorkbenchService:
                 continue
             ov_set = overlap_by_ipdu.get(parent_ipdu, set())
             oob_set = oob_by_ipdu.get(parent_ipdu, set())
+            raw_sys_ref = _ref_raw(sig, "ComSystemTemplateSystemSignalRef")
+            resolved_sys_ref = (
+                swc_idx.resolve_system_signal_for_com_ref(raw_sys_ref)
+                if (swc_idx and raw_sys_ref)
+                else raw_sys_ref
+            )
+            resolved_sys_name = _ar_leaf(resolved_sys_ref) if resolved_sys_ref else ""
+            swc_labels = (
+                swc_by_com_signal.get(sig_name)
+                or (swc_by_sys_ref.get(resolved_sys_ref) if resolved_sys_ref else None)
+                or (swc_by_sys_ref.get(raw_sys_ref) if raw_sys_ref else None)
+                or (swc_by_sys_name.get(resolved_sys_name) if resolved_sys_name else None)
+                or []
+            )
             rows.append(
                 CommSignalRow(
                     signal_name=sig_name,
@@ -1006,7 +1070,9 @@ class CommunicationWorkbenchService:
                     transfer_property=_param_str(sig, "ComTransferProperty", "PENDING"),
                     timeout_sec=_param_float(sig, "ComTimeout"),
                     handle_id=_param_int(sig, "ComHandleId"),
-                    system_signal_ref=_ref_leaf(sig, "ComSystemTemplateSystemSignalRef"),
+                    system_signal_ref=resolved_sys_ref,
+                    system_signal_name=resolved_sys_name,
+                    swc_port=", ".join(sorted(set(swc_labels))),
                     container_path=_container_path("Com", sig),
                     has_overlap=sig_name in ov_set,
                     out_of_bounds=sig_name in oob_set,
@@ -1045,14 +1111,39 @@ class CommunicationWorkbenchService:
         com_cfg = self._cfg("Com")
         if com_cfg is None:
             return []
+        ipdu_list = list(_iter_containers_by_def(com_cfg, "ComIPdu"))
+        ipdu_names = {c.short_name for c in ipdu_list}
+        ipdu_dirs = {
+            c.short_name: ("RX" if "RECEIVE" in _param_str(c, "ComIPduDirection", "SEND").upper() else "TX")
+            for c in ipdu_list
+        }
+        # AUTOSAR 4.x / MICROSAR stores ComIPduGroupRef on each ComIPdu (many-to-many).
+        reverse_members: Dict[str, List[str]] = {}
+        for ipdu in ipdu_list:
+            for r in _get_all_refs(ipdu, "ComIPduGroupRef"):
+                if r.value_ref:
+                    gleaf = _ar_leaf(r.value_ref)
+                    if gleaf:
+                        reverse_members.setdefault(gleaf, []).append(ipdu.short_name)
+
         rows: List[ComIPduGroupRow] = []
-        ipdu_names = {c.short_name for c in _iter_containers_by_def(com_cfg, "ComIPdu")}
         for grp in _iter_containers_by_def(com_cfg, "ComIPduGroup"):
-            members = [_ar_leaf(r.value_ref) for r in _get_all_refs(grp, "ComIPduRef") if r.value_ref]
+            legacy_members = [_ar_leaf(r.value_ref) for r in _get_all_refs(grp, "ComIPduRef") if r.value_ref]
+            members: List[str] = []
+            seen_m: Set[str] = set()
+            for m in reverse_members.get(grp.short_name, []) + legacy_members:
+                if m and m not in seen_m:
+                    seen_m.add(m)
+                    members.append(m)
             has_broken = any(m not in ipdu_names for m in members)
-            # Direction heuristic: TX/RX from leaf names (DaVinci/EB convention *_Tx / *_Rx).
-            lower = grp.short_name.lower()
-            direction = "RX" if "rx" in lower else ("TX" if "tx" in lower else "")
+            member_dir_set = {ipdu_dirs[m] for m in members if m in ipdu_dirs}
+            if len(member_dir_set) == 1:
+                direction = next(iter(member_dir_set))
+            elif len(member_dir_set) > 1:
+                direction = "MIXED"
+            else:
+                lower = grp.short_name.lower()
+                direction = "RX" if "rx" in lower else ("TX" if "tx" in lower else "")
             rows.append(
                 ComIPduGroupRow(
                     group_name=grp.short_name,
@@ -1070,22 +1161,43 @@ class CommunicationWorkbenchService:
         if com_cfg is None:
             return []
         signals_by_name = {s.short_name: s for s in _iter_containers_by_def(com_cfg, "ComSignal")}
+        ipdu_list = list(_iter_containers_by_def(com_cfg, "ComIPdu"))
         ipdu_by_sig = {
             s: ipdu.short_name
-            for ipdu in _iter_containers_by_def(com_cfg, "ComIPdu")
+            for ipdu in ipdu_list
             for s in (_ar_leaf(r.value_ref) for r in _get_all_refs(ipdu, "ComIPduSignalRef"))
             if s in signals_by_name
         }
+        ipdu_by_sig_group: Dict[str, str] = {}
+        for ipdu in ipdu_list:
+            for r in _get_all_refs(ipdu, "ComIPduSignalGroupRef"):
+                if r.value_ref:
+                    sg_leaf = _ar_leaf(r.value_ref)
+                    if sg_leaf:
+                        ipdu_by_sig_group.setdefault(sg_leaf, ipdu.short_name)
         ipdu_dir = {
             ipdu.short_name: ("RX" if "RECEIVE" in _param_str(ipdu, "ComIPduDirection", "SEND").upper() else "TX")
-            for ipdu in _iter_containers_by_def(com_cfg, "ComIPdu")
+            for ipdu in ipdu_list
         }
         rows: List[ComSignalGroupRow] = []
         for grp in _iter_containers_by_def(com_cfg, "ComSignalGroup"):
-            members = [_ar_leaf(r.value_ref) for r in _get_all_refs(grp, "ComSignalRefs") if r.value_ref]
+            ref_members = [_ar_leaf(r.value_ref) for r in _get_all_refs(grp, "ComSignalRefs") if r.value_ref]
+            sub_group_sigs = [
+                sub.short_name
+                for sub in (getattr(grp, "sub_containers", []) or [])
+                if _ar_leaf(getattr(sub, "definition_ref", None) or "") == "ComGroupSignal"
+            ]
+            if ref_members:
+                members = ref_members
+                has_broken = any(m not in signals_by_name for m in ref_members)
+            else:
+                members = sub_group_sigs
+                has_broken = False
             ipdu_name = _ref_leaf(grp, "ComIPduRef")
-            if ipdu_name not in ipdu_dir and members:
-                ipdu_name = ipdu_by_sig.get(members[0], "") or ipdu_name
+            if ipdu_name not in ipdu_dir:
+                ipdu_name = ipdu_by_sig_group.get(grp.short_name, "") or (
+                    ipdu_by_sig.get(members[0], "") if members else ""
+                ) or ipdu_name
             e2e = _ref_leaf(grp, "ComE2EMsgRef") or _ref_leaf(grp, "ComSignalGroupE2ERef")
             rows.append(
                 ComSignalGroupRow(
@@ -1094,7 +1206,7 @@ class CommunicationWorkbenchService:
                     direction=ipdu_dir.get(ipdu_name, ""),
                     member_signals=members,
                     e2e_profile_ref=e2e,
-                    has_broken_member=any(m not in signals_by_name for m in members),
+                    has_broken_member=has_broken,
                     container_path=_container_path("Com", grp),
                 )
             )
@@ -1181,7 +1293,7 @@ class CommunicationWorkbenchService:
         return grp
 
     def remove_signal_from_group(self, group_name: str, signal_name: str) -> bool:
-        """Remove ``signal_name`` from a group's ``ComSignalRefs``; returns True if removed."""
+        """Remove ``signal_name`` from a group's ``ComSignalRefs`` (including dangling refs)."""
         com_cfg = self._cfg("Com")
         if com_cfg is None:
             return False
@@ -1191,19 +1303,42 @@ class CommunicationWorkbenchService:
         )
         if grp is None:
             return False
-        sig_path = self._container_ref_path("Com", next(
-            (c for c in _iter_containers_by_def(com_cfg, "ComSignal") if c.short_name == signal_name), None
-        ))
-        if not sig_path:
+        sig_c = next(
+            (c for c in _iter_containers_by_def(com_cfg, "ComSignal") if c.short_name == signal_name),
+            None,
+        )
+        sig_path = (
+            self._container_ref_path("Com", sig_c).strip().rstrip("/")
+            if sig_c is not None
+            else ""
+        )
+
+        def _matches(ref_obj: EcucReferenceValue) -> bool:
+            raw = (ref_obj.value_ref or "").strip().rstrip("/")
+            if not raw:
+                return False
+            if sig_path and raw == sig_path:
+                return True
+            return _ar_leaf(raw) == signal_name
+
+        has_match = any(_matches(r) for r in _get_all_refs(grp, "ComSignalRefs"))
+        if not has_match:
             return False
+
+        self._check_editable("Com", grp, "ComSignalRefs")
         # Convert a single reference into multi before removal when needed.
         if "ComSignalRefs" in grp.reference_values and "ComSignalRefs" not in grp.multi_reference_values:
             single = grp.reference_values.pop("ComSignalRefs")
             single.index = 0
             grp.multi_reference_values["ComSignalRefs"] = [single]
+        elif "ComSignalRefs" in grp.reference_values:
+            if _matches(grp.reference_values["ComSignalRefs"]):
+                del grp.reference_values["ComSignalRefs"]
+                self._mark_modified("Com")
+                return True
         refs = grp.multi_reference_values.get("ComSignalRefs", [])
         for idx, r in enumerate(refs):
-            if (r.value_ref or "").strip().rstrip("/") == sig_path.strip().rstrip("/"):
+            if _matches(r):
                 del refs[idx]
                 self._mark_modified("Com")
                 return True
@@ -1271,12 +1406,13 @@ class CommunicationWorkbenchService:
         """Preview batch assignment of ``signal_names`` to a ``ComSignalGroup``."""
         com_cfg = self._cfg("Com")
         warnings: List[str] = []
-        existing_group = next(
+        existing_grp_c = next(
             (c for c in _iter_containers_by_def(com_cfg, "ComSignalGroup") if c.short_name == group_name),
             None,
-        ) is not None
-        if existing_group and not ipdu_name:
-            ipdu_name = _ref_leaf(existing_group, "ComIPduRef") if existing_group is not None else ""
+        )
+        existing_group = existing_grp_c is not None
+        if existing_grp_c is not None and not ipdu_name:
+            ipdu_name = _ref_leaf(existing_grp_c, "ComIPduRef")
         existing_sigs = {
             _ar_leaf(r.value_ref)
             for grp in _iter_containers_by_def(com_cfg, "ComSignalGroup")
@@ -2244,8 +2380,10 @@ class CommunicationWorkbenchService:
 
         return ipdu_by_dir, sig_by_dir
 
-    def recompute_handle_ids(self, modules: Iterable[str] = ("CanIf", "PduR", "Com")) -> Dict[str, int]:
-        """Re-assign dense 0..N-1 HandleIds per namespace across loaded CanIf, PduR, and Com containers."""
+    def recompute_handle_ids(
+        self, modules: Iterable[str] = ("CanIf", "PduR", "Com", "CanNm")
+    ) -> Dict[str, int]:
+        """Re-assign dense 0..N-1 HandleIds per namespace across loaded CanIf, PduR, Com, and CanNm containers."""
         mod_set = set(modules)
         counts: Dict[str, int] = {}
 
@@ -2287,7 +2425,123 @@ class CommunicationWorkbenchService:
             sig_cnt = sum(_assign_seq("Com", group, "ComHandleId") for group in sig_by_dir.values())
             counts["Com"] = ipdu_cnt + sig_cnt
 
+        if "CanNm" in mod_set and self._cfg("CanNm") is not None:
+            cannm_cfg = self._cfg("CanNm")
+            nm_rx = _assign_seq("CanNm", list(_iter_containers_by_def(cannm_cfg, "CanNmRxPdu")), "CanNmRxPduId")
+            nm_tx = _assign_seq(
+                "CanNm", list(_iter_containers_by_def(cannm_cfg, "CanNmTxPdu")), "CanNmTxConfirmationPduId"
+            )
+            counts["CanNm"] = nm_rx + nm_tx
+
         return counts
+
+    # ------------------------------------------------------------------
+    # CanNm, ComGwMapping & Deep Solving Delegates
+    # ------------------------------------------------------------------
+
+    def get_cannm_global_config(self) -> Optional[CanNmGlobalConfigInfo]:
+        from .cannm_gw import get_cannm_global_config
+
+        return get_cannm_global_config(self)
+
+    def update_cannm_global_config(self, **kwargs: Any) -> EcucContainerValue:
+        from .cannm_gw import update_cannm_global_config
+
+        return update_cannm_global_config(self, **kwargs)
+
+    def list_cannm_channel_rows(self) -> List[CanNmChannelRow]:
+        from .cannm_gw import list_cannm_channel_rows
+
+        return list_cannm_channel_rows(self)
+
+    def add_cannm_channel(self, **kwargs: Any) -> EcucContainerValue:
+        from .cannm_gw import add_cannm_channel
+
+        return add_cannm_channel(self, **kwargs)
+
+    def update_cannm_channel(self, channel_name: str, **kwargs: Any) -> EcucContainerValue:
+        from .cannm_gw import update_cannm_channel
+
+        return update_cannm_channel(self, channel_name, **kwargs)
+
+    def delete_cannm_channel(self, channel_name: str) -> bool:
+        from .cannm_gw import delete_cannm_channel
+
+        return delete_cannm_channel(self, channel_name)
+
+    def list_com_gw_rows(self) -> List[ComGwMappingRow]:
+        from .cannm_gw import list_com_gw_rows
+
+        return list_com_gw_rows(self)
+
+    def add_com_gw_mapping(self, **kwargs: Any) -> EcucContainerValue:
+        from .cannm_gw import add_com_gw_mapping
+
+        return add_com_gw_mapping(self, **kwargs)
+
+    def add_com_gw_destination(self, mapping_name: str, dest_signal_ref: str) -> EcucContainerValue:
+        from .cannm_gw import add_com_gw_destination
+
+        return add_com_gw_destination(self, mapping_name, dest_signal_ref)
+
+    def update_com_gw_mapping(self, mapping_name: str, **kwargs: Any) -> EcucContainerValue:
+        from .cannm_gw import update_com_gw_mapping
+
+        return update_com_gw_mapping(self, mapping_name, **kwargs)
+
+    def remove_com_gw_destination(self, mapping_name: str, dest_container_name: str) -> bool:
+        from .cannm_gw import remove_com_gw_destination
+
+        return remove_com_gw_destination(self, mapping_name, dest_container_name)
+
+    def delete_com_gw_mapping(self, mapping_name: str) -> bool:
+        from .cannm_gw import delete_com_gw_mapping
+
+        return delete_com_gw_mapping(self, mapping_name)
+
+    def plan_comm_solving(self) -> CommSolvingPlan:
+        from .solving import plan_comm_solving
+
+        return plan_comm_solving(self)
+
+    def apply_comm_solving(
+        self,
+        plan: Optional[CommSolvingPlan] = None,
+        *,
+        selected_action_ids: Optional[Iterable[str]] = None,
+    ) -> CommSolvingResult:
+        from .solving import apply_comm_solving
+
+        return apply_comm_solving(self, plan, selected_action_ids=selected_action_ids)
+
+    def list_comm_channel_options(self) -> List[Tuple[str, str]]:
+        """Return ``(short_name, ref_path)`` pairs for loaded ``ComMChannel`` instances."""
+        return [
+            (c.short_name, self._container_ref_path("ComM", c))
+            for c in _iter_containers_by_def(self._cfg("ComM"), "ComMChannel")
+        ]
+
+    def list_ecuc_pdu_options(self) -> List[Tuple[str, str]]:
+        """Return ``(short_name, ref_path)`` pairs for loaded ``EcuC/Pdu`` instances."""
+        return [
+            (c.short_name, self._container_ref_path("EcuC", c))
+            for c in _iter_containers_by_def(self._cfg("EcuC"), "Pdu")
+        ]
+
+    def list_com_signal_options(self, direction: Optional[str] = None) -> List[Tuple[str, str]]:
+        """Return ``(label, ref_path)`` pairs for ``ComSignal``/``ComGroupSignal`` optionally filtered by TX/RX."""
+        from .cannm_gw import _build_com_signal_index
+
+        idx = _build_com_signal_index(self)
+        target_dir = (direction or "").strip().upper()
+        opts: List[Tuple[str, str]] = []
+        for sname, (_c, ipdu_name, sig_dir, bsize, ref_path) in sorted(idx.items()):
+            if target_dir and sig_dir and sig_dir != target_dir:
+                continue
+            size_txt = f"{bsize}b" if bsize is not None else "?b"
+            label = f"{sname}  ({ipdu_name or '-'} | {sig_dir or '?'} | {size_txt})"
+            opts.append((label, ref_path))
+        return opts
 
     # ------------------------------------------------------------------
     # Cross-Module Validation Diagnostics (10 rules)
@@ -2359,6 +2613,7 @@ class CommunicationWorkbenchService:
                         parameter_name="CanIfTxPduDlc" if m.direction == "TX" else "CanIfRxPduDlc",
                         workbench_tab=1,
                         suggested_fix="在通信工作台页签 2 重新应用 DLC 以同步 EcuC PduLength",
+                        auto_fixable=True,
                     )
                 )
             if m.category == "ORPHAN" and m.com_ipdu_name and not m.canif_pdu_name and self._cfg("CanIf") is not None:
@@ -2480,8 +2735,15 @@ class CommunicationWorkbenchService:
                     )
                 )
 
-        # 10. HANDLE_ID_DUPLICATE (Tab 1)
-        def _check_dup_hid(mod: str, containers: Iterable[EcucContainerValue], pname: str, label: str) -> None:
+        # 10. HANDLE_ID_DUPLICATE (Tab 1 / Tab 8)
+        def _check_dup_hid(
+            mod: str,
+            containers: Iterable[EcucContainerValue],
+            pname: str,
+            label: str,
+            *,
+            workbench_tab: int = 1,
+        ) -> None:
             by_id: Dict[int, List[EcucContainerValue]] = {}
             for c in containers:
                 hid = _param_int(c, pname)
@@ -2498,8 +2760,9 @@ class CommunicationWorkbenchService:
                             module_name=mod,
                             container_path=_container_path(mod, first),
                             parameter_name=pname,
-                            workbench_tab=1,
-                            suggested_fix="在通信工作台页签 2 点击「一键重排 HandleId」自动修复",
+                            workbench_tab=workbench_tab,
+                            suggested_fix="在通信工作台页签 2 点击「一键重排 HandleId」或使用一键修复",
+                            auto_fixable=True,
                         )
                     )
 
@@ -2520,6 +2783,16 @@ class CommunicationWorkbenchService:
             for d_key, group in sig_by_dir.items():
                 lbl = "ComSignal TX " if d_key == "TX" else ("ComSignal RX " if d_key == "RX" else "ComSignal ")
                 _check_dup_hid("Com", group, "ComHandleId", lbl)
+        if self._cfg("CanNm") is not None:
+            cannm_cfg = self._cfg("CanNm")
+            _check_dup_hid("CanNm", _iter_containers_by_def(cannm_cfg, "CanNmRxPdu"), "CanNmRxPduId", "CanNm RX ", workbench_tab=7)
+            _check_dup_hid(
+                "CanNm",
+                _iter_containers_by_def(cannm_cfg, "CanNmTxPdu"),
+                "CanNmTxConfirmationPduId",
+                "CanNm TX ",
+                workbench_tab=7,
+            )
 
         # 11. COM_SIGNAL_GROUP_BROKEN / 12. COM_IPDU_GROUP_BROKEN (Tab 6)
         com_cfg = self._cfg("Com")
@@ -2539,9 +2812,11 @@ class CommunicationWorkbenchService:
                             container_path=_container_path("Com", grp),
                             parameter_name="ComSignalRefs",
                             workbench_tab=5,
-                            suggested_fix="在通信工作台页签 6 检查信号组成员引用",
+                            suggested_fix="在通信工作台页签 6 检查信号组成员引用或使用一键修复清理",
+                            auto_fixable=True,
                         )
                     )
+            known_ipdu_groups = {c.short_name for c in _iter_containers_by_def(com_cfg, "ComIPduGroup")}
             for grp in _iter_containers_by_def(com_cfg, "ComIPduGroup"):
                 members = [_ar_leaf(r.value_ref) for r in _get_all_refs(grp, "ComIPduRef") if r.value_ref]
                 bad = [m for m in members if m not in known_ipdus]
@@ -2555,7 +2830,25 @@ class CommunicationWorkbenchService:
                             container_path=_container_path("Com", grp),
                             parameter_name="ComIPduRef",
                             workbench_tab=5,
-                            suggested_fix="在通信工作台页签 6 检查 IPdu 组成员引用",
+                            suggested_fix="在通信工作台页签 6 检查 IPdu 组成员引用或使用一键修复清理",
+                            auto_fixable=True,
+                        )
+                    )
+            for ipdu in _iter_containers_by_def(com_cfg, "ComIPdu"):
+                grefs = [_ar_leaf(r.value_ref) for r in _get_all_refs(ipdu, "ComIPduGroupRef") if r.value_ref]
+                bad_g = [g for g in grefs if g not in known_ipdu_groups]
+                if bad_g:
+                    diags.append(
+                        CommDiagnostic(
+                            severity="error",
+                            code="COM_IPDU_GROUP_BROKEN",
+                            message=f"ComIPdu '{ipdu.short_name}' 引用了不存在的 IPdu 组：{', '.join(bad_g)}",
+                            module_name="Com",
+                            container_path=_container_path("Com", ipdu),
+                            parameter_name="ComIPduGroupRef",
+                            workbench_tab=5,
+                            suggested_fix="在通信工作台页签 6 检查 ComIPduGroupRef 引用或使用一键修复清理",
+                            auto_fixable=True,
                         )
                     )
 
@@ -2579,13 +2872,14 @@ class CommunicationWorkbenchService:
                 for item in mailbox_plan.items:
                     if item.action != "create":
                         continue
-                    if item.kind == "CAN_HARDWARE_OBJECT_RX":
+                    if item.kind in ("CAN_HARDWARE_OBJECT_RX", "CAN_HARDWARE_OBJECT_TX"):
+                        hdl_tag = "CanIfHrhCfg" if item.kind == "CAN_HARDWARE_OBJECT_RX" else "CanIfHthCfg"
                         diags.append(
                             CommDiagnostic(
                                 severity="error",
                                 code="CAN_HARDWARE_OBJECT_MISSING",
                                 message=(
-                                    f"CanIfHrhCfg '{item.handle_name}' 缺少 CanHardwareObject "
+                                    f"{hdl_tag} '{item.handle_name}' 缺少 CanHardwareObject "
                                     f"{item.hoh_name} → {item.controller_name}"
                                 ),
                                 module_name="Can",
@@ -2593,6 +2887,7 @@ class CommunicationWorkbenchService:
                                 parameter_name="CanHardwareObject",
                                 workbench_tab=6,
                                 suggested_fix="在通信工作台页签 7 点击「生成缺失配置」自动派生 Can 邮箱",
+                                auto_fixable=True,
                             )
                         )
                     elif item.kind == "CAN_HW_FILTER":
@@ -2609,6 +2904,7 @@ class CommunicationWorkbenchService:
                                 parameter_name="CanHwFilter",
                                 workbench_tab=6,
                                 suggested_fix="在通信工作台页签 7 生成缺失的滤波器",
+                                auto_fixable=True,
                             )
                         )
                     elif item.kind == "CAN_MAINFUNCTION_PERIOD_REF":
@@ -2625,7 +2921,80 @@ class CommunicationWorkbenchService:
                                 parameter_name="CanMainFunctionRWPeriodRef",
                                 workbench_tab=6,
                                 suggested_fix="在通信工作台页签 7 生成 Poll 周期并挂载",
+                                auto_fixable=True,
                             )
                         )
-    
+
+        # 16/17. EXTRACT_SIGNAL_UNMAPPED / EXTRACT_PDU_UNMAPPED (Tab 5, sync-scoped)
+        if getattr(self.project, "communication_extract_sync_ran", False):
+            try:
+                from pathlib import Path
+                from ...generator.rte.extractor import RteModelExtractor
+                from ...generator.rte.swc_parser import SwcSystemIndex
+
+                swc_idx = RteModelExtractor._load_swc_index(self.project)
+                if not swc_idx:
+                    sync_dir = getattr(self.project, "communication_extract_sync_dir", "")
+                    if sync_dir and Path(sync_dir).is_dir():
+                        swc_idx = SwcSystemIndex.load_directory(Path(sync_dir))
+                if swc_idx:
+                    msg_rows = self.list_message_rows()
+                    sig_rows = self.list_signal_rows()
+                    for frame in swc_idx.ipdu_frames():
+                        matched = any(
+                            (r.can_id is not None and frame.can_id is not None and r.can_id == frame.can_id)
+                            or r.name == frame.pdu_short_name
+                            or r.name.startswith(f"{frame.pdu_short_name}_")
+                            for r in msg_rows
+                        )
+                        if not matched:
+                            diags.append(
+                                CommDiagnostic(
+                                    severity="warning",
+                                    code="EXTRACT_PDU_UNMAPPED",
+                                    message=(
+                                        f"System Extract PDU '{frame.pdu_short_name}' "
+                                        f"尚未同步到通信矩阵"
+                                    ),
+                                    module_name="EcuC",
+                                    container_path="/EcuC",
+                                    parameter_name="Pdu",
+                                    workbench_tab=4,
+                                    suggested_fix="在通信工作台页签 5 选择 System Extract 目录并应用同步",
+                                )
+                            )
+                        for sig in frame.signals:
+                            if sig.system_signal_name and not any(
+                                _ar_leaf(s.system_signal_ref) == sig.system_signal_name
+                                or s.system_signal_name == sig.system_signal_name
+                                or s.signal_name == sig.system_signal_name
+                                for s in sig_rows
+                            ):
+                                diags.append(
+                                    CommDiagnostic(
+                                        severity="warning",
+                                        code="EXTRACT_SIGNAL_UNMAPPED",
+                                        message=(
+                                            f"SystemSignal '{sig.system_signal_name}' "
+                                            f"无对应 ComSignal 目标"
+                                        ),
+                                        module_name="Com",
+                                        container_path="/Com",
+                                        parameter_name="ComSignal",
+                                        workbench_tab=4,
+                                        suggested_fix="在通信工作台页签 5 重新同步以派生缺失信号",
+                                    )
+                                )
+            except Exception:
+                pass
+
+        # 18..24 CanNm, ComGwMapping & Deep Period / CanHwFilter checks
+        from .cannm_gw import collect_cannm_diagnostics, collect_com_gw_diagnostics
+        from .solving import collect_can_filter_coverage_diagnostics, collect_period_divisibility_diagnostics
+
+        diags.extend(collect_cannm_diagnostics(self))
+        diags.extend(collect_com_gw_diagnostics(self))
+        diags.extend(collect_period_divisibility_diagnostics(self))
+        diags.extend(collect_can_filter_coverage_diagnostics(self))
+
         return diags

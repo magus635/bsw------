@@ -1,7 +1,7 @@
 """Five tab widgets for the Communication Configuration Workbench."""
 
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont
@@ -19,13 +19,17 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QRadioButton,
     QSpinBox,
     QSplitter,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
+
+from .communication_advanced_tabs import ComGwMappingWidget
 
 from ...core.communication import (
     CAN_ID_TYPES,
@@ -40,12 +44,16 @@ from ...core.communication import (
     CommSignalRow,
     CommunicationWorkbenchService,
     DbcSyncPlan,
+    ExtractSyncPlan,
     PduRRoutingRow,
     apply_can_mailbox_sync,
     apply_dbc_sync,
+    apply_extract_sync,
     plan_can_mailbox_sync,
     plan_dbc_sync,
+    plan_extract_sync,
 )
+from ...core.communication.service import _iter_containers_by_def
 from ...core.config_manager import PreLockedError
 from ...core.importers.dbc_importer import DbcParser
 
@@ -623,7 +631,7 @@ class SignalsTab(QWidget):
         vsplit = QSplitter(Qt.Vertical)
 
         # Signal matrix table
-        self.table = QTableWidget(0, 10)
+        self.table = QTableWidget(0, 11)
         self.table.setHorizontalHeaderLabels([
             "信号名称",
             "所属 ComIPdu",
@@ -635,6 +643,7 @@ class SignalsTab(QWidget):
             "初值",
             "发送属性 / 超时",
             "位域状态",
+            "SWC 端口 / SystemSignal",
         ])
         _configure_table(self.table)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
@@ -760,7 +769,13 @@ class SignalsTab(QWidget):
                 continue
             if only_issues and not (r.has_overlap or r.out_of_bounds):
                 continue
-            if q and q not in r.signal_name.lower() and q not in r.ipdu_name.lower():
+            if (
+                q
+                and q not in r.signal_name.lower()
+                and q not in r.ipdu_name.lower()
+                and q not in (r.swc_port or "").lower()
+                and q not in (r.system_signal_name or "").lower()
+            ):
                 continue
             self._visible_rows.append(r)
 
@@ -783,6 +798,16 @@ class SignalsTab(QWidget):
                 else:
                     st_txt, st_col = "✅ 正常", _OK_COLOR
 
+                if r.swc_port:
+                    swc_item = _ro_item(r.swc_port)
+                    if r.system_signal_name:
+                        swc_item.setToolTip(f"SWC: {r.swc_port}\nSystemSignal: {r.system_signal_name}")
+                elif r.system_signal_name:
+                    swc_item = _ro_item(f"(SysSig) {r.system_signal_name}", color=_MUTED_COLOR)
+                    swc_item.setToolTip(f"SystemSignal: {r.system_signal_ref or r.system_signal_name}")
+                else:
+                    swc_item = _ro_item("-", color=_MUTED_COLOR)
+
                 items = [
                     _ro_item(r.signal_name, bold=True),
                     _ro_item(r.ipdu_name or "-"),
@@ -794,6 +819,7 @@ class SignalsTab(QWidget):
                     _ro_item(r.init_value),
                     _ro_item(tp_txt),
                     _ro_item(st_txt, color=st_col),
+                    swc_item,
                 ]
                 for c_idx, it in enumerate(items):
                     self.table.setItem(idx, c_idx, it)
@@ -945,7 +971,13 @@ class PduRRoutingTab(QWidget):
         self._all_rows: List[PduRRoutingRow] = []
         self._visible_rows: List[PduRRoutingRow] = []
 
-        layout = QVBoxLayout(self)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        self.sub_tabs = QTabWidget()
+        outer_layout.addWidget(self.sub_tabs, 1)
+
+        self.pdur_pane = QWidget()
+        layout = QVBoxLayout(self.pdur_pane)
 
         pdur_hint = QLabel(
             "PduR 路由器通过引用 EcuC/EcucPduCollection/Pdu 串联上下层模块（IF 走 Com↔CanIf，TP 走 Dcm↔CanTp）；"
@@ -1060,11 +1092,25 @@ class PduRRoutingTab(QWidget):
         grid.setColumnStretch(7, 1)
         layout.addWidget(add_box)
 
+        self.com_gw_widget = ComGwMappingWidget(self.service, self)
+        self.com_gw_widget.config_changed.connect(self.config_changed.emit)
+        self.com_gw_widget.navigate_requested.connect(self.navigate_requested.emit)
+
+        self.sub_tabs.addTab(self.pdur_pane, "PduR PDU 路由")
+        self.sub_tabs.addTab(self.com_gw_widget, "Com 信号网关 (ComGwMapping)")
+
         self.reload()
+
+    def show_pdur_subtab(self) -> None:
+        self.sub_tabs.setCurrentIndex(0)
+
+    def show_com_gw_subtab(self) -> None:
+        self.sub_tabs.setCurrentIndex(1)
 
     def reload(self) -> None:
         self._all_rows = self.service.list_pdur_routing_rows()
         self._apply_filters()
+        self.com_gw_widget.reload()
 
     def _apply_filters(self) -> None:
         q = self.search_edit.text().strip().lower()
@@ -1315,11 +1361,22 @@ class DbcSyncTab(QWidget):
 
         layout = QVBoxLayout(self)
 
-        cfg_box = QGroupBox("DBC 通信矩阵导入与多模块自动派生")
+        cfg_box = QGroupBox("通信矩阵导入与多模块自动派生")
         cl = QVBoxLayout(cfg_box)
 
+        src_row = QHBoxLayout()
+        src_row.addWidget(QLabel("输入源:"))
+        self.rb_dbc = QRadioButton(".dbc 文件")
+        self.rb_dbc.setChecked(True)
+        self.rb_extract = QRadioButton("System Extract 目录")
+        src_row.addWidget(self.rb_dbc)
+        src_row.addWidget(self.rb_extract)
+        src_row.addStretch(1)
+        cl.addLayout(src_row)
+
         file_row = QHBoxLayout()
-        file_row.addWidget(QLabel("DBC 文件:"))
+        self.file_row_label = QLabel("DBC 文件:")
+        file_row.addWidget(self.file_row_label)
         self.edit_dbc_path = QLineEdit()
         self.edit_dbc_path.setPlaceholderText("选择 .dbc 文件路径...")
         self.edit_dbc_path.editingFinished.connect(self._load_dbc_metadata)
@@ -1391,9 +1448,44 @@ class DbcSyncTab(QWidget):
         self.channel_combo.currentIndexChanged.connect(self._invalidate_preview)
         self.chk_update_existing.toggled.connect(self._invalidate_preview)
         self.chk_include_diag.toggled.connect(self._invalidate_preview)
+        self.rb_dbc.toggled.connect(self._on_source_mode_changed)
+        self.rb_extract.toggled.connect(self._on_source_mode_changed)
 
         self.reload()
         self._auto_detect_project_dbc()
+
+    def _on_source_mode_changed(self) -> None:
+        is_extract = self.rb_extract.isChecked()
+        self.file_row_label.setText("Extract 目录:" if is_extract else "DBC 文件:")
+        self.edit_dbc_path.setPlaceholderText(
+            "选择 System Extract 目录（含 System/Communication.arxml...）" if is_extract else "选择 .dbc 文件路径..."
+        )
+        self.ecu_combo.setEditable(is_extract)
+        self.chk_include_diag.setEnabled(not is_extract)
+        self.ecu_combo.setToolTip(
+            "System Extract 模式：选择或输入本机 ECU 短名；PDU 短名带 _Tx/_Rx 时按后缀判断方向，否则在预览中核对"
+            if is_extract
+            else "本机发送的报文派生为 TX，本机作为信号接收方的报文派生为 RX，其余节点间报文自动跳过"
+        )
+        self._invalidate_preview()
+
+    def _on_browse_dbc(self) -> None:
+        if self.rb_extract.isChecked():
+            proj_path = getattr(self.service.project, "path", None)
+            start = str(Path(proj_path).parent) if proj_path else str(Path.home())
+            dir_path = QFileDialog.getExistingDirectory(self, "选择 System Extract 目录", start)
+            if dir_path:
+                self.edit_dbc_path.setText(dir_path)
+                self._load_dbc_metadata()
+            return
+        proj_path = getattr(self.service.project, "path", None)
+        start = str(Path(proj_path).parent) if proj_path else str(Path.home())
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "选择 DBC 通信矩阵文件", start, "DBC Files (*.dbc);;All Files (*)"
+        )
+        if file_path:
+            self.edit_dbc_path.setText(file_path)
+            self._load_dbc_metadata()
 
     def _invalidate_preview(self) -> None:
         had_plan = self._current_plan is not None
@@ -1427,19 +1519,14 @@ class DbcSyncTab(QWidget):
             self.edit_dbc_path.setText(str(candidates[0]))
             self._load_dbc_metadata()
 
-    def _on_browse_dbc(self) -> None:
-        proj_path = getattr(self.service.project, "path", None)
-        start = str(Path(proj_path).parent) if proj_path else str(Path.home())
-        file_path, _ = QFileDialog.getOpenFileName(
-            self, "选择 DBC 通信矩阵文件", start, "DBC Files (*.dbc);;All Files (*)"
-        )
-        if file_path:
-            self.edit_dbc_path.setText(file_path)
-            self._load_dbc_metadata()
-
     def _load_dbc_metadata(self) -> None:
         raw = self.edit_dbc_path.text().strip()
-        if not raw or not Path(raw).is_file():
+        if not raw:
+            return
+        if self.rb_extract.isChecked():
+            self._load_extract_metadata(raw)
+            return
+        if not Path(raw).is_file():
             return
         try:
             db = DbcParser().parse_database(Path(raw))
@@ -1466,9 +1553,63 @@ class DbcSyncTab(QWidget):
             f"已加载 DBC：{db.db_name} | 节点: {', '.join(db.ecu_nodes) or '-'} | 共 {len(db.messages)} 条报文"
         )
 
+    def _load_extract_metadata(self, raw: str) -> None:
+        """Load System Extract directory: list ECU/Pdu short-names for selection."""
+        dir_path = Path(raw)
+        if not dir_path.is_dir():
+            self._invalidate_preview()
+            self.summary_label.setText(f"❌ System Extract 目录不存在: {dir_path}")
+            return
+        try:
+            from ...generator.rte.swc_parser import SwcSystemIndex
+
+            idx = SwcSystemIndex.load_directory(dir_path)
+        except Exception as exc:
+            self._invalidate_preview()
+            self.summary_label.setText(f"❌ 无法解析 System Extract: {exc}")
+            return
+        if not idx:
+            self._invalidate_preview()
+            self.summary_label.setText(f"❌ 未在 {dir_path} 下找到可解析的 ARXML")
+            return
+        self._invalidate_preview()
+        prev = self.ecu_combo.currentText().strip()
+        self.ecu_combo.blockSignals(True)
+        try:
+            self.ecu_combo.clear()
+            names = sorted(
+                set(getattr(idx, "ecu_instances", []) or [])
+                | {swc.short_name for swc in idx.swc_types_by_name.values()}
+            )
+            if not names:
+                names = ["ECU"]
+            for n in names:
+                self.ecu_combo.addItem(n, n)
+            if prev:
+                idx_found = self.ecu_combo.findText(prev)
+                if idx_found >= 0:
+                    self.ecu_combo.setCurrentIndex(idx_found)
+                else:
+                    self.ecu_combo.setEditText(prev)
+        finally:
+            self.ecu_combo.blockSignals(False)
+        frames = idx.ipdu_frames()
+        sig_groups = idx.signal_groups()
+        grp_info = f" | 信号组 {len(sig_groups)} 个" if sig_groups else ""
+        self.summary_label.setText(
+            f"已加载 System Extract：{len(idx.source_files)} 个 ARXML | {len(frames)} 个 PDU/帧{grp_info} | "
+            f"ECU/SWC {len(idx.ecu_instances) or len(idx.swc_types_by_name)} 个"
+        )
+
     def _on_preview_sync(self) -> None:
         raw = self.edit_dbc_path.text().strip()
-        if not raw or not Path(raw).is_file():
+        if not raw:
+            QMessageBox.warning(self, "预览派生差异", "请先选择输入源（.dbc 文件或 System Extract 目录）。")
+            return
+        if self.rb_extract.isChecked():
+            self._on_preview_extract(raw)
+            return
+        if not Path(raw).is_file():
             QMessageBox.warning(self, "DBC 预览", "请先选择一个有效的 .dbc 文件。")
             return
         if self.ecu_combo.count() == 0:
@@ -1487,6 +1628,26 @@ class DbcSyncTab(QWidget):
         )
         self._current_plan = plan
         self._populate_preview(plan)
+
+    def _on_preview_extract(self, raw: str) -> None:
+        dir_path = Path(raw)
+        if not dir_path.is_dir():
+            QMessageBox.warning(self, "System Extract 预览", "请选择有效的 System Extract 目录。")
+            return
+        if self.ecu_combo.count() == 0:
+            self._load_extract_metadata(raw)
+        ecu_node = self.ecu_combo.currentText().strip()
+        if not ecu_node:
+            QMessageBox.warning(self, "System Extract 预览", "未选择本机 ECU 短名。")
+            return
+        plan = plan_extract_sync(
+            self.service.project,
+            str(dir_path),
+            ecu_short_name=ecu_node,
+            update_existing=self.chk_update_existing.isChecked(),
+        )
+        self._current_plan = plan
+        self._populate_extract_preview(plan)
 
     def _populate_preview(self, plan: DbcSyncPlan) -> None:
         self.preview_table.setRowCount(len(plan.items))
@@ -1517,8 +1678,108 @@ class DbcSyncTab(QWidget):
         )
         self.apply_btn.setEnabled(create_cnt + update_cnt > 0)
 
+    def _populate_extract_preview(self, plan: ExtractSyncPlan) -> None:
+        grp_rows = list(getattr(plan, "signal_groups", []) or [])
+        self.preview_table.setRowCount(len(plan.items) + len(grp_rows))
+        create_cnt = sum(1 for i in plan.items if i.action == "create")
+        update_cnt = sum(1 for i in plan.items if i.action == "update")
+        unchanged_cnt = sum(1 for i in plan.items if i.action == "unchanged")
+
+        for idx, item in enumerate(plan.items):
+            lbl, col = _SYNC_ACTION_LABELS.get(item.action, (item.action, _MUTED_COLOR))
+            items = [
+                _ro_item(lbl, color=col, bold=True),
+                _ro_item(item.direction),
+                _ro_item("COM"),
+                _ro_item(item.pdu_short_name),
+                _ro_item(item.can_id_hex or "-"),
+                _ro_item(str(item.dlc)),
+                _ro_item("-"),
+                _ro_item(item.target_summary),
+            ]
+            for c_idx, it in enumerate(items):
+                self.preview_table.setItem(idx, c_idx, it)
+
+        grp_actionable = 0
+        base_idx = len(plan.items)
+        for offset, grp in enumerate(grp_rows):
+            act = grp.action
+            if act in ("create", "update"):
+                grp_actionable += 1
+            lbl, col = _SYNC_ACTION_LABELS.get(act, (act, _MUTED_COLOR))
+            assign_cnt = sum(1 for a in grp.actions if a == "assign")
+            items = [
+                _ro_item(lbl, color=col, bold=True),
+                _ro_item("-"),
+                _ro_item("SIG_GRP"),
+                _ro_item(grp.group_name),
+                _ro_item("-"),
+                _ro_item("-"),
+                _ro_item("-"),
+                _ro_item(
+                    f"信号组 ({grp.ipdu_name or '-'}): "
+                    + (
+                        f"{assign_cnt}/{len(grp.member_signals)} 成员待绑定"
+                        if assign_cnt
+                        else f"{len(grp.member_signals)} 成员已同步"
+                    )
+                ),
+            ]
+            for c_idx, it in enumerate(items):
+                self.preview_table.setItem(base_idx + offset, c_idx, it)
+
+        extra = ""
+        if grp_rows:
+            extra += f" | 信号组 {len(grp_rows)} ({grp_actionable} 待变更)"
+        if plan.unmapped_signals:
+            extra += f" | {len(plan.unmapped_signals)} 个未映射 SystemSignal"
+        self.summary_label.setText(
+            f"System Extract 预览（节点 {plan.ecu_short_name}）："
+            f"新建 {create_cnt}，更新 {update_cnt}，未变化 {unchanged_cnt}{extra}"
+        )
+        self.apply_btn.setEnabled(create_cnt + update_cnt + grp_actionable > 0)
+
     def _on_apply_sync(self) -> None:
         if self._current_plan is None:
+            return
+        if isinstance(self._current_plan, ExtractSyncPlan):
+            res = apply_extract_sync(self.service.project, self._current_plan)
+            if res.skipped_locked:
+                QMessageBox.warning(
+                    self,
+                    "部分项受 Pre 锁跳过",
+                    "\n".join(res.skipped_locked[:5]),
+                )
+            total_changed = (
+                res.created_ecuc_pdus
+                + res.created_canif_pdus
+                + res.updated_canif_pdus
+                + res.created_pdur_paths
+                + res.created_com_ipdus
+                + res.updated_com_ipdus
+                + res.created_com_signals
+                + res.updated_com_signals
+                + res.created_signal_groups
+                + res.assigned_group_signals
+            )
+            if total_changed > 0:
+                self.config_changed.emit()
+            self._on_preview_sync()
+            grp_msg = (
+                f"\nComSignalGroup: +{res.created_signal_groups} / 绑定成员 +{res.assigned_group_signals}"
+                if (res.created_signal_groups or res.assigned_group_signals)
+                else ""
+            )
+            QMessageBox.information(
+                self,
+                "System Extract 派生完成",
+                f"新建 EcuC PDU: {res.created_ecuc_pdus}\n"
+                f"CanIf PDU: +{res.created_canif_pdus} / 更新 {res.updated_canif_pdus}\n"
+                f"PduR 路由: +{res.created_pdur_paths}\n"
+                f"ComIPdu: +{res.created_com_ipdus} / 更新 {res.updated_com_ipdus}\n"
+                f"ComSignal: +{res.created_com_signals} / 更新 {res.updated_com_signals}"
+                f"{grp_msg}",
+            )
             return
         res = apply_dbc_sync(self.service.project, self._current_plan)
         if res.skipped_locked:
@@ -1665,13 +1926,19 @@ class ComSignalGroupTab(QWidget):
         layout.addWidget(vsplit, 1)
 
         self._selected_group: Optional[str] = None
+        self._selected_kind: Optional[str] = None
+        self._selected_container_path: str = ""
+        self._group_row_meta: List[Tuple[str, Any]] = []
         self.reload()
 
     # -- reload / selection -------------------------------------------------
 
     def reload(self) -> None:
+        prev_kind = self._selected_kind
         prev = self._selected_group
         self._selected_group = None
+        self._selected_kind = None
+        self._selected_container_path = ""
 
         # IPdu combo
         self.combo_ipdu.blockSignals(True)
@@ -1695,8 +1962,8 @@ class ComSignalGroupTab(QWidget):
         self._populate_groups()
         if prev and self._selected_group is None:
             # re-select the previously selected group if it still exists
-            for r in range(self.group_table.rowCount()):
-                if self.group_table.item(r, 0) and self.group_table.item(r, 0).text() == prev:
+            for r, (k, g_obj) in enumerate(self._group_row_meta):
+                if g_obj.group_name == prev and (prev_kind is None or k == prev_kind):
                     self.group_table.selectRow(r)
                     # selectRow may be a no-op when the row selection was preserved by setRowCount;
                     # force a refresh so members/signal-combo repopulate for the restored group.
@@ -1709,7 +1976,7 @@ class ComSignalGroupTab(QWidget):
         self.signal_combo.blockSignals(True)
         self.signal_combo.clear()
         grouped = set()
-        if self._selected_group:
+        if self._selected_kind == "signal_group" and self._selected_group:
             for g in self.service.list_signal_group_rows():
                 if g.group_name == self._selected_group:
                     grouped.update(g.member_signals)
@@ -1727,8 +1994,10 @@ class ComSignalGroupTab(QWidget):
         sig_rows = self.service.list_signal_group_rows()
         ipdu_rows = self.service.list_ipdu_group_rows()
         total = len(sig_rows) + len(ipdu_rows)
+        self._group_row_meta = []
         self.group_table.setRowCount(total)
         for idx, g in enumerate(sig_rows):
+            self._group_row_meta.append(("signal_group", g))
             self.group_table.setItem(idx, 0, _ro_item(g.group_name))
             self.group_table.setItem(idx, 1, _ro_item("信号组"))
             self.group_table.setItem(idx, 2, _ro_item(g.direction))
@@ -1737,6 +2006,7 @@ class ComSignalGroupTab(QWidget):
             if g.has_broken_member:
                 self.group_table.item(idx, 0).setForeground(QBrush(_ERROR_COLOR))
         for j, g in enumerate(ipdu_rows, start=len(sig_rows)):
+            self._group_row_meta.append(("ipdu_group", g))
             self.group_table.setItem(j, 0, _ro_item(g.group_name))
             self.group_table.setItem(j, 1, _ro_item("IPdu 组"))
             self.group_table.setItem(j, 2, _ro_item(g.direction))
@@ -1748,37 +2018,69 @@ class ComSignalGroupTab(QWidget):
 
     def _on_group_selected(self) -> None:
         row = self.group_table.currentRow()
-        if row < 0:
+        if row < 0 or row >= len(self._group_row_meta):
             self._selected_group = None
+            self._selected_kind = None
+            self._selected_container_path = ""
             self.member_table.setRowCount(0)
             self.locate_grp_btn.setEnabled(False)
             self.delete_grp_btn.setEnabled(False)
             self.assign_btn.setEnabled(False)
             self.remove_btn.setEnabled(False)
             self.bind_e2e_btn.setEnabled(False)
+            self.signal_combo.setEnabled(False)
+            self.e2e_combo.setEnabled(False)
             return
-        name_item = self.group_table.item(row, 0)
-        self._selected_group = name_item.text() if name_item else None
+        kind, g_obj = self._group_row_meta[row]
+        self._selected_kind = kind
+        self._selected_group = g_obj.group_name
+        self._selected_container_path = getattr(g_obj, "container_path", "") or ""
+        is_sig = kind == "signal_group"
         self.locate_grp_btn.setEnabled(bool(self._selected_group))
-        self.delete_grp_btn.setEnabled(bool(self._selected_group))
-        self.assign_btn.setEnabled(bool(self._selected_group))
-        self.remove_btn.setEnabled(bool(self._selected_group))
-        self.bind_e2e_btn.setEnabled(bool(self._selected_group))
+        self.delete_grp_btn.setEnabled(is_sig)
+        self.assign_btn.setEnabled(is_sig)
+        self.remove_btn.setEnabled(is_sig)
+        self.bind_e2e_btn.setEnabled(is_sig)
+        self.signal_combo.setEnabled(is_sig)
+        self.e2e_combo.setEnabled(is_sig)
         self._reload_signal_combo()
         self._populate_members()
 
     def _populate_members(self) -> None:
-        if not self._selected_group:
+        if not self._selected_group or not self._selected_kind:
             self.member_table.setRowCount(0)
             return
-        for g in self.service.list_signal_group_rows():
-            if g.group_name == self._selected_group:
-                self.member_table.setRowCount(len(g.member_signals))
-                for i, m in enumerate(g.member_signals):
-                    self.member_table.setItem(i, 0, _ro_item(m))
-                    self.member_table.setItem(i, 1, _ro_item("✓ 组内"))
-                return
-        # Not a signal group (IPdu group) -> show nothing meaningful
+        com_cfg = self.service._cfg("Com")
+        if self._selected_kind == "signal_group":
+            self.member_table.setHorizontalHeaderLabels(["信号名", "状态"])
+            known_sigs = {c.short_name for c in _iter_containers_by_def(com_cfg, "ComSignal")}
+            for g in self.service.list_signal_group_rows():
+                if g.group_name == self._selected_group:
+                    self.member_table.setRowCount(len(g.member_signals))
+                    for i, m in enumerate(g.member_signals):
+                        self.member_table.setItem(i, 0, _ro_item(m))
+                        ok = (not g.has_broken_member) or (m in known_sigs)
+                        self.member_table.setItem(
+                            i,
+                            1,
+                            _ro_item("✓ 组内" if ok else "❌ 缺失", color=None if ok else _ERROR_COLOR),
+                        )
+                    return
+        elif self._selected_kind == "ipdu_group":
+            self.member_table.setHorizontalHeaderLabels(["ComIPdu 成员", "状态"])
+            known_ipdus = {c.short_name for c in _iter_containers_by_def(com_cfg, "ComIPdu")}
+            for g in self.service.list_ipdu_group_rows():
+                if g.group_name == self._selected_group:
+                    self.member_table.setRowCount(len(g.member_ipdus))
+                    for i, m in enumerate(g.member_ipdus):
+                        self.member_table.setItem(i, 0, _ro_item(m))
+                        ok = m in known_ipdus
+                        self.member_table.setItem(
+                            i,
+                            1,
+                            _ro_item("✓ IPdu 组内" if ok else "❌ 缺失", color=None if ok else _ERROR_COLOR),
+                        )
+                    return
         self.member_table.setRowCount(0)
 
     # -- actions ------------------------------------------------------------
@@ -1803,7 +2105,7 @@ class ComSignalGroupTab(QWidget):
 
     def _on_assign(self) -> None:
         sig_name = self.signal_combo.currentData()
-        if not sig_name or not self._selected_group:
+        if self._selected_kind != "signal_group" or not sig_name or not self._selected_group:
             return
         try:
             self.service.assign_signal_to_group(self._selected_group, sig_name)
@@ -1817,7 +2119,7 @@ class ComSignalGroupTab(QWidget):
         self.reload()
 
     def _on_remove(self) -> None:
-        if not self._selected_group:
+        if self._selected_kind != "signal_group" or not self._selected_group:
             return
         mem_row = self.member_table.currentRow()
         if mem_row < 0:
@@ -1827,26 +2129,28 @@ class ComSignalGroupTab(QWidget):
         if item is None:
             return
         try:
-            self.service.remove_signal_from_group(self._selected_group, item.text())
+            removed = self.service.remove_signal_from_group(self._selected_group, item.text())
         except PreLockedError as exc:
             QMessageBox.warning(self, "受 Pre 锁限制", str(exc))
             return
-        self.config_changed.emit()
+        if removed:
+            self.config_changed.emit()
         self.reload()
 
     def _on_delete_group(self) -> None:
-        if not self._selected_group:
+        if self._selected_kind != "signal_group" or not self._selected_group:
             return
         try:
-            self.service.delete_signal_group(self._selected_group)
+            deleted = self.service.delete_signal_group(self._selected_group)
         except PreLockedError as exc:
             QMessageBox.warning(self, "受 Pre 锁限制", str(exc))
             return
-        self.config_changed.emit()
+        if deleted:
+            self.config_changed.emit()
         self.reload()
 
     def _on_bind_e2e(self) -> None:
-        if not self._selected_group:
+        if self._selected_kind != "signal_group" or not self._selected_group:
             return
         prof = self.e2e_combo.currentData()
         if not prof:
@@ -1865,7 +2169,9 @@ class ComSignalGroupTab(QWidget):
 
     def _on_locate_group(self) -> None:
         if self._selected_group:
-            self.navigate_requested.emit(f"/Com/ComConfig/{self._selected_group}")
+            self.navigate_requested.emit(
+                self._selected_container_path or f"/Com/ComConfig/{self._selected_group}"
+            )
 
 
 # ----------------------------------------------------------------------
@@ -1973,7 +2279,12 @@ class CanMailboxTab(QWidget):
         res = apply_can_mailbox_sync(self.service.project, self._current_plan)
         if res.skipped_locked:
             QMessageBox.warning(self, "部分项受 Pre 锁跳过", "\n".join(res.skipped_locked[:5]))
-        total = res.created_hardware_objects + res.created_hw_filters
+        total = (
+            res.created_hardware_objects
+            + res.created_hw_filters
+            + res.created_main_function_periods
+            + res.set_polling_period_refs
+        )
         if total > 0:
             self.config_changed.emit()
         self._on_preview()

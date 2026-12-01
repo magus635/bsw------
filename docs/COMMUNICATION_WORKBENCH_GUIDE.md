@@ -1,7 +1,7 @@
 # 通信配置工作台与 CAN 波特率计算使用指南
 
 > 适用范围：AUTOSAR BSW 图形配置工具 — **通信配置工作台 (`CommunicationWorkbench`)** 与属性面板 **CAN 波特率计算器 (`🔢`)**  
-> 目标读者：刚接触 AUTOSAR Classic CAN 协议栈（`Com`、`PduR`、`CanIf`、`CanTp`、`CanSM`、`ComM`、`Can`、`CanTrcv`、`EcuC`）与 DBC 网络设计的初学者与集成工程师
+> 目标读者：刚接触 AUTOSAR Classic CAN 协议栈（`Com`、`PduR`、`CanIf`、`CanTp`、`CanNm`、`CanSM`、`ComM`、`Can`、`CanTrcv`、`EcuC`）与 DBC 网络设计的初学者与集成工程师
 
 ---
 
@@ -13,15 +13,16 @@
   - [1.3 初学者必懂的 10 个核心术语](#13-初学者必懂的-10-个核心术语)
 - [2. 启动入口、事务回滚与保存机制](#2-启动入口事务回滚与保存机制)
 - [3. 初学者 8 步快速上手路线](#3-初学者-8-步快速上手路线)
-- [4. 顶部状态栏与 15 条健康检查详解](#4-顶部状态栏与-15-条健康检查详解)
-- [5. 七个页签逐项详解](#5-七个页签逐项详解)
+- [4. 顶部状态栏、深度健康检查与一键修复 (Solving)](#4-顶部状态栏深度健康检查与一键修复-solving)
+- [5. 八个页签逐项详解](#5-八个页签逐项详解)
   - [5.1 页签 1：1. 总线与通道](#51-页签-11-总线与通道)
   - [5.2 页签 2：2. 报文与全链路](#52-页签-22-报文与全链路)
   - [5.3 页签 3：3. 信号矩阵与位图（含 Motorola / Intel 原理）](#53-页签-33-信号矩阵与位图含-motorola--intel-原理)
-  - [5.4 页签 4：4. PduR 路由矩阵](#54-页签-44-pdur-路由矩阵)
-  - [5.5 页签 5：5. DBC 同步派生](#55-页签-55-dbc-同步派生)
+  - [5.4 页签 4：4. 路由与信号网关 (PduR + ComGwMapping)](#54-页签-44-路由与信号网关-pdur--comgwmapping)
+  - [5.5 页签 5：5. 同步派生 (DBC / System Extract)](#55-页签-55-同步派生-dbc--system-extract)
   - [5.6 页签 6：6. Com 信号组 / E2E](#56-页签-66-com-信号组--e2e)
   - [5.7 页签 7：7. Can 邮箱与滤波器](#57-页签-77-can-邮箱与滤波器)
+  - [5.8 页签 8：8. CanNm 网络管理](#58-页签-88-cannm-网络管理)
 - [6. 属性面板 CAN 波特率计算器 (`🔢`) 原理与用法](#6-属性面板-can-波特率计算器--原理与用法)
 - [7. 两种 DBC 导入入口对比（如何选择）](#7-两种-dbc-导入入口对比如何选择)
 - [8. 常见问题与排查 (FAQ)](#8-常见问题与排查-faq)
@@ -122,7 +123,7 @@ flowchart LR
 1. **顶部菜单**：**`Tools -> 通信配置工作台...`**
 2. **左侧功能导航栏**：点击 **`📡 通信配置`**
 3. **首页工作流**：点击 **`📡 通信配置工作台`** 快捷卡片
-4. **模块树右键**：在左侧模块树中右键任意通信模块（`Can`、`CanTrcv`、`CanIf`、`CanSM`、`CanTp`、`PduR`、`Com`、`ComM`、`EcuC`）→ **`📡 打开通信配置工作台...`**
+4. **模块树右键**：在左侧模块树中右键任意通信模块（`Can`、`CanTrcv`、`CanIf`、`CanSM`、`CanNm`、`CanTp`、`PduR`、`Com`、`ComM`、`EcuC`）→ **`📡 打开通信配置工作台...`**
 
 打开后，弹窗左下角随时可点击 **`使用说明 (?)`** 查看本指南；主窗口按 **`F1`** 也可查看速查手册。
 
@@ -138,57 +139,75 @@ flowchart LR
 
 ---
 
-## 3. 初学者 8 步快速上手路线
+## 3. 初学者 9 步快速上手路线
 
-如果你刚刚导入 `.dpa` 工程，或者拿到整车厂发的 `.dbc` 文件，推荐按以下 **8 步闭环** 操作：
+如果你刚刚导入 `.dpa` 工程，或者拿到整车厂发的 `.dbc` 文件，推荐按以下 **9 步闭环** 操作：
 
 1. **步骤 1（页签 1：`1. 总线与通道`）— 先看通道全不通、波特率对不对**  
    确认 `ComM / CanSM / CanIf / Can / CanTrcv` 这一行没有橙色 `⚠️ 链路不完整`，核对硬件通道和波特率（如需调整波特率或定时寄存器，选中通道点击 **`在基础编辑器中定位`**，在 `CanControllerBaudrateConfig` 使用 **`🔢`** 计算器）。
-2. **步骤 2（页签 5：`5. DBC 同步派生`）— 从 `.dbc` 批量生成通信链路**  
-   选择 `.dbc` 文件与 **本机 ECU 节点 (`BU_`)**，点击 **`预览派生差异`** 确认 TX/RX 方向、CAN ID、DLC 和周期，再点击 **`执行多模块派生`**，一次性同步创建/更新 `EcuC + CanIf + PduR + Com` 四个模块。
+2. **步骤 2（页签 5：`5. 同步派生 (DBC / System Extract)`）— 从 `.dbc` 或 System Extract 批量生成通信链路**  
+   选择 **`.dbc 文件`** 或 **`System Extract 目录`** 与 **本机 ECU 节点**，点击 **`预览派生差异`** 确认 TX/RX 方向、CAN ID、DLC、周期及信号组，再点击 **`执行多模块派生`**，一次性同步创建/更新 `EcuC + CanIf + PduR + Com`（含 Extract 中的 `ComSignalGroup`）。
 3. **步骤 3（页签 2：`2. 报文与全链路`）— 核对端到端报文并清理红黄告警**  
-   查看顶部健康检查条是否有红色/黄色按钮；如有，直接点快捷按钮跳到这里。调整个别名报文的 CAN ID、帧类型、DLC 或 TX 周期；若存在 `句柄冲突`，点击 **`一键重排 HandleId`**。
+   查看顶部健康检查条是否有红色/黄色按钮，或直接点击 **`🔧 一键修复 (N)`** 查看可自动修复项。调整个别报文的 CAN ID、帧类型、DLC 或 TX 周期；若存在 `句柄冲突`，点击 **`一键重排 HandleId`**。
 4. **步骤 4（页签 3：`3. 信号矩阵与位图`）— 看 8×N 网格排位防重叠、防越界**  
    切换目标 `ComIPdu`，在下方 `Byte × Bit 7..0` 位域图里检查所有信号块是否为干净的彩色单占格，调整 `ComBitPosition`、`ComBitSize`、字节序（Motorola/Intel）、数据类型、初值及 RX 超时。
-154	   常规信号路由已由 DBC 同步自动建好；若需补充诊断 `CanTp ↔ Dcm` 或网关路由，在页签 4 选中或新增路径后确认 **`确定`**。
-
-155	6. **步骤 6（页签 6：`6. Com 信号组 / E2E`）— 管理信号组与 E2E**  
-156	   把同一 `ComIPdu` 下需要原子收发的信号捆绑进 `ComSignalGroup`，成员经 `ComSignalRefs` 挂载，需要时绑定 E2E Profile；多报文可归入 `ComIPduGroup` 供 BswM 启停联动。
-157	7. **步骤 7（页签 7：`7. Can 邮箱与滤波器`）— 补齐 `Can` MCAL 硬件层**  
-158	   预览沿 `CanIfHrh/HthCfg → CanIfCtrlCfg → CanController` 链路缺失的 `CanHardwareObject` / `CanHwFilter` / Polling 周期，确认后一键生成（受 Pre 锁保护）。
-159	8. **随后 → 提交保存 → 生成代码**  
-160	   回主窗口 **`Ctrl+Shift+S` 保存工程**，再按 **`Ctrl+G` 生成代码**。
+5. **步骤 5（页签 4：`4. 路由与信号网关`）— 维护 PduR PDU 路由与 Com 信号网关 (`ComGwMapping`)**  
+   - **`PduR PDU 路由` 子页签**：常规 PDU 路由已由 DBC / Extract 同步自动建好；可补充诊断 `CanTp ↔ Dcm` 或 1 对多 PDU 扇出路由。  
+   - **`Com 信号网关 (ComGwMapping)` 子页签**：当需要按信号粒度的 1 对多路由或跨帧打包转发时，新建/编辑 `ComGwMapping` 映射（自动检查 RX→TX 方向、位宽一致及 `ComSignalGateway` 启用状态）。
+6. **步骤 6（页签 6：`6. Com 信号组 / E2E`）— 管理信号组与 E2E**  
+   把同一 `ComIPdu` 下需要原子收发的信号捆绑进 `ComSignalGroup`，成员经 `ComSignalRefs` 挂载，需要时绑定 E2E Profile；多报文可归入 `ComIPduGroup` 供 BswM 启停联动。
+7. **步骤 7（页签 7：`7. Can 邮箱与滤波器`）— 补齐 `Can` MCAL 硬件层与滤波器覆盖**  
+   预览沿 `CanIfHrh/HthCfg → CanIfCtrlCfg → CanController` 链路缺失的 `CanHardwareObject` / `CanHwFilter` / Polling 周期，以及通过 **`🔧 一键修复`** 自动重算未覆盖 RX ID 的最小掩码 `CanHwFilter`（受 Pre 锁保护）。
+8. **步骤 8（页签 8：`8. CanNm 网络管理`）— 配置 CanNm 全局周期与通道状态机**  
+   核对全局 `CanNmMainFunctionPeriod` 与被动/降载开关，为每个网络通道维护 `NodeId`、NID/CBV 字节布局、NM 周期/超时/RepeatMessage/WaitBusSleep 时序及 RX/TX NM PDU（与 `ComMNmVariant` 联动校验）。
+9. **随后 → 提交保存 → 生成代码**  
+   点击右下角 **`确定`** 提交至撤销栈，回主窗口 **`Ctrl+Shift+S` 保存工程**，再按 **`Ctrl+G` 生成代码**。
 
 ---
 
-## 4. 顶部状态栏与 15 条健康检查详解
+## 4. 顶部状态栏、29 项健康检查与一键修复详解
 
 工作台顶部始终汇总当前工程状态：
 
 - **摘要行**：实时展示 `已加载模块`、`通道数`、`报文数`、`信号数`、`路由数`。
-- **健康检查条**：内置 **15 条跨模块检查规则**（原有 10 条与新增的 `ComSignalGroup` / `ComIPduGroup` 引用检查，以及 `Can` 邮箱 / 滤波器 / Polling 周期检查），只有存在问题时才显示对应红色/黄色跳转按钮（含按分类的 `信号位域错误`、`ID/句柄冲突`、`其他配置错误` 兜底按钮与 `链路/长度告警`；全部通过时显示绿色 `✅ 通信链路与信号位域检查通过`）。点击跳转按钮会自动重载脏页签并清空旧搜索筛选，直接聚焦异常行：
+- **健康检查条**：内置 **29 项跨模块检查规则**（含原 17 项检查、周期整除深查 `COM_PERIOD_NOT_MULTIPLE`、CAN 滤波器掩码覆盖 `CAN_FILTER_NOT_COVERED`、5 项 `ComGwMapping` 信号网关检查与 5 项 `CanNm` 网络管理检查），只有存在问题时才显示对应红色/黄色跳转按钮（含按分类的 `信号位域错误`、`ID/句柄冲突`、`其他配置错误` 兜底按钮与 `链路/长度告警`；全部通过时显示绿色 `✅ 通信链路与信号位域检查通过`）。点击跳转按钮会自动重载脏页签并清空旧搜索筛选，直接聚焦异常行（其中跳转到 Tab 4 的 `COM_GW_*` 诊断会自动切换到 `Com 信号网关` 子页签）。
+- **🔧 一键修复 (Solving Actions)**：当存在标记为 `auto_fixable=True` 的可安全自动修复问题时，顶部健康检查条右侧亮起 **`🔧 一键修复 (N)`** 按钮，点击弹出 `CommSolvingDialog`，支持勾选预览每条修复动作的“变更前 → 变更后”并在受 Pre 锁保护下执行批量修复。
 
 | 检查按钮 | 诊断码 | 级别 | 页签 | 物理含义与一键修复思路 |
 |---|---|---|---|---|
 | **❌ 信号位域错误** | `SIGNAL_BIT_OVERLAP` | Error | Tab 3 | 同一 `ComIPdu` 内两个信号的位域在 8×N 网格中发生重叠。去 Tab 3 勾选“仅显示位域冲突”，在位图上看红底 `⚠️` 格子调整起始位或位长。 |
 | **❌ 信号位域错误** | `SIGNAL_OUT_OF_BOUNDS` | Error | Tab 3 | 信号占用的最高字节超出了该报文 `DLC / PduLength`（位图中橙底标记）。去 Tab 3 减小起始位/位长，或回 Tab 2 调大报文 DLC / 启用 FD 帧型。 |
 | **❌ ID/句柄冲突** | `CAN_ID_DUPLICATE` | Error | Tab 2 | 同通道、同方向（TX 或 RX）、同帧格式（标准/扩展）下两条报文使用了相同的 CAN ID。去 Tab 2 修改其中一条的 CAN ID 或帧类型。 |
-| **❌ ID/句柄冲突** | `HANDLE_ID_DUPLICATE` | Error | Tab 2 | 同一 HandleId 命名空间内存在重复句柄（例如两条 TX `CanIfTxPduCfg` 共用 `0`，或同方向两个 `ComSignal` 共用 `0`）。在 Tab 2 直接点击 **`一键重排 HandleId`** 自动修复。 |
+| **❌ ID/句柄冲突** | `HANDLE_ID_DUPLICATE` | Error | Tab 2 / 8 | 同一 HandleId 命名空间内存在重复句柄（支持 `CanIf / PduR / Com / CanNm`）。在 Tab 2 点击 **`一键重排 HandleId`**，或用顶部 **`🔧 一键修复`** 自动重排（`auto_fixable`）。 |
 | **⚠️ 链路/长度告警** | `CHANNEL_BROKEN_LINK` | Warning | Tab 1 | `ComM ↔ CanSM ↔ CanIf ↔ Can` 控制链路上引用缺失或目标未定义。点 `在基础编辑器中定位` 补全对应 `Ref`。 |
-| **⚠️ 链路/长度告警** | `PDU_LENGTH_MISMATCH` | Warning | Tab 2 | `CanIf DLC`、下层 `EcuC PduLength`、上层 `EcuC PduLength` 三者不相等。选中该行确认正确的 DLC 后点击 **`应用报文修改`** 自动拉齐三处长度。 |
+| **⚠️ 链路/长度告警** | `PDU_LENGTH_MISMATCH` | Warning | Tab 2 | `CanIf DLC`、下层 `EcuC PduLength`、上层 `EcuC PduLength` 三者不相等。可在 Tab 2 点 **`应用报文修改`** 或通过 **`🔧 一键修复`** 自动拉齐（`auto_fixable`）。 |
 | **⚠️ 链路/长度告警** | `COM_ORPHAN_IPDU` | Warning | Tab 2 | `ComIPdu` 没有通过 `PduR` 连接到 `CanIf`（发不出去或收不到）。可在 Tab 4 补建路由或在 Tab 5 重新 DBC 派生。 |
 | **⚠️ 链路/长度告警** | `CANIF_ORPHAN_PDU` | Warning | Tab 2 | `CanIf` 的普通 `PDUR` PDU 找不到上层 `PduR / ComIPdu`。检查 `PduRRoutingPath` 与 `EcuC` 引用，或由 Tab 5 补全（纯 CAN 网关路由会归为 `GATEWAY` 而非误报 `ORPHAN`）。 |
 | **⚠️ 链路/长度告警** | `COM_TX_PERIOD_ZERO` | Warning | Tab 2 | TX `ComIPdu` 发送模式为 `PERIODIC` 或 `MIXED`，但周期 `ComTxModeTimePeriod <= 0`（会导致周期调度无效或除零）。在 Tab 2 填入合法周期 `(ms)`。 |
+| **⚠️ 链路/长度告警** | `COM_PERIOD_NOT_MULTIPLE` | Warning | Tab 2 / 3 | `ComIPdu` 的 TX 周期或接收信号 `ComTimeout` 不是对应 `ComMainFunctionTx/Rx`（或 `ComTimeBase`）的整数倍。可通过 **`🔧 一键修复`** 就近对齐到主函数周期的整倍数（`auto_fixable`）。 |
 | **⚠️ 链路/长度告警** | `PDUR_BROKEN_CHAIN` | Warning | Tab 4 | `PduRRoutingPath` 的源 `EcuC Pdu` 或某条 1 对多目的分支的 `EcuC Pdu` 在 `EcuC/EcucPduCollection` 中不存在或未填写（源异常去重提示，各异常目的分支逐条提示）。去 Tab 4 核对、修改或删除异常目的分支。 |
-| **❌ 配置错误** | `COM_SIGNAL_GROUP_BROKEN` | Error | Tab 6 | `ComSignalGroup` 的 `ComSignalRefs` 挂到了不存在的 `ComSignal`。去 Tab 6 检查信号组成员（或在基础编辑器定位）。 |
-| **❌ 配置错误** | `COM_IPDU_GROUP_BROKEN` | Error | Tab 6 | `ComIPduGroup` 的 `ComIPduRefs` 挂到了不存在的 `ComIPdu`。去 Tab 6 检查 IPdu 组成员。 |
-| **❌ 配置错误** | `CAN_HARDWARE_OBJECT_MISSING` | Error | Tab 7 | 有 `CanIfHrhCfg`/`CanIfHthCfg` 引用了 Can 控制器，但其 `CanHardwareObject` 邮箱未配置。去 Tab 7 点击 **`生成缺失的 Can 邮箱/滤波器/Polling 周期`**。 |
-| **⚠️ 链路/长度告警** | `CAN_FILTER_MISSING` | Warning | Tab 7 | RX 邮箱缺少硬件滤波器（或覆盖的 CAN ID 与关联 `CanIfRxPduCfg` 不一致）。去 Tab 7 生成滤波器。 |
-| **⚠️ 链路/长度告警** | `CAN_POLLING_PERIOD_MISSING` | Warning | Tab 7 | 控制器该方向为轮询 / 混合模式，但硬件对象未挂 `CanMainFunctionRWPeriodRef`。去 Tab 7 生成并挂载。 |
+| **⚠️ 链路/长度告警** | `COM_GW_DISABLED` | Warning | Tab 4 | 工程已配置 `ComGwMapping` 信号网关，但 `ComGeneral/ComSignalGateway` 仍为 `NONE` 或未启用。可通过 **`🔧 一键修复`** 自动设为 BSWMD 合法非 `NONE` 枚举值（`auto_fixable`）。 |
+| **❌ 配置错误** | `COM_GW_BROKEN_REF` | Error | Tab 4 | `ComGwMapping` 的源信号或目的信号引用的 `ComSignal / ComGroupSignal` 不存在。去 Tab 4 `Com 信号网关` 子页签重新绑定。 |
+| **❌ 配置错误** | `COM_GW_DIRECTION_INVALID` | Error | Tab 4 | 信号网关源信号不属于 RX `ComIPdu`，或目的信号不属于 TX `ComIPdu`。去 Tab 4 `Com 信号网关` 子页签检查归属方向。 |
+| **⚠️ 链路/长度告警** | `COM_GW_SIZE_MISMATCH` | Warning | Tab 4 | 信号网关源信号与目的信号 `ComBitSize` 不一致，转发时可能截断或补零。去 Tab 4 `Com 信号网关` 子页签调整信号位宽。 |
+| **❌ 配置错误** | `COM_GW_DEST_CONFLICT` | Error | Tab 4 | 同一目标 TX 信号被多个 `ComGwMapping` 写入，或同一映射内目的信号重复。去 Tab 4 `Com 信号网关` 子页签清理重复目的分支。 |
+| **❌ 配置错误** | `COM_SIGNAL_GROUP_BROKEN` | Error | Tab 6 | `ComSignalGroup` 的 `ComSignalRefs` 挂到了不存在的 `ComSignal`。去 Tab 6 检查或通过 **`🔧 一键修复`** 清理悬空引用（`auto_fixable`）。 |
+| **❌ 配置错误** | `COM_IPDU_GROUP_BROKEN` | Error | Tab 6 | `ComIPduGroup` 的 `ComIPduRefs` 挂到了不存在的 `ComIPdu`。去 Tab 6 检查或通过 **`🔧 一键修复`** 清理悬空引用（`auto_fixable`）。 |
+| **❌ 配置错误** | `CAN_HARDWARE_OBJECT_MISSING` | Error | Tab 7 | 有 `CanIfHrhCfg`/`CanIfHthCfg` 引用了 Can 控制器，但其 `CanHardwareObject` 邮箱未配置。去 Tab 7 或通过 **`🔧 一键修复`** 一键补齐（`auto_fixable`）。 |
+| **⚠️ 链路/长度告警** | `CAN_FILTER_MISSING` | Warning | Tab 7 | RX 邮箱缺少硬件滤波器。去 Tab 7 或通过 **`🔧 一键修复`** 生成滤波器（`auto_fixable`）。 |
+| **⚠️ 链路/长度告警** | `CAN_FILTER_NOT_COVERED` | Warning | Tab 7 | 现有 RX `CanHwFilter` 的 `(Code, Mask)` 按 AUTOSAR 掩码语义无法覆盖关联的全部 `CanIfRxPduCfg` CAN ID / 帧格式。可通过 **`🔧 一键修复`** 计算最小覆盖掩码 `(Code, Mask)` 并补齐 `MIXED` 帧型（`auto_fixable`）。 |
+| **⚠️ 链路/长度告警** | `CAN_POLLING_PERIOD_MISSING` | Warning | Tab 7 | 控制器该方向为轮询 / 混合模式，但硬件对象未挂 `CanMainFunctionRWPeriodRef`。去 Tab 7 或通过 **`🔧 一键修复`** 自动生成并挂载（`auto_fixable`）。 |
+| **⚠️ 链路/长度告警** | `EXTRACT_PDU_UNMAPPED` | Warning | Tab 5 | 执行过 System Extract 同步后，Extract 中存在尚未同步到通信矩阵的 PDU。在 Tab 5 重新选择 System Extract 目录并应用派生。 |
+| **⚠️ 链路/长度告警** | `EXTRACT_SIGNAL_UNMAPPED` | Warning | Tab 5 | 执行过 System Extract 同步后，Extract 中的 `SystemSignal` 尚无对应的 `ComSignal` 目标。在 Tab 5 重新同步以派生缺失信号。 |
+| **❌ 配置错误** | `CANNM_NID_CBV_CONFLICT` | Error | Tab 8 | 通道启用 `CanNmNodeIdEnabled` 但 `CanNmPduNidPosition` 为 `OFF`，或与 `CanNmPduCbvPosition` 占用了同一字节。可通过 **`🔧 一键修复`** 自动规避到互不冲突字节（`auto_fixable`）。 |
+| **❌ 配置错误** | `CANNM_TIMING_INVALID` | Error | Tab 8 | 主动模式下 `CanNmMsgCycleTime <= 0`、`CanNmTimeoutTime < CanNmMsgCycleTime` 或 `CanNmWaitBusSleepTime <= 0` 等时序非法。可通过 **`🔧 一键修复`** 自动钳位修复（`auto_fixable`）。 |
+| **⚠️ 链路/长度告警** | `CANNM_PERIOD_NOT_MULTIPLE` | Warning | Tab 8 | `CanNmTimeoutTime`、`CanNmMsgCycleTime`、`CanNmRepeatMessageTime` 或 `CanNmWaitBusSleepTime` 不是 `CanNmMainFunctionPeriod` 的整数倍。可通过 **`🔧 一键修复`** 对齐主周期整倍数（`auto_fixable`）。 |
+| **❌ 配置错误** | `CANNM_BROKEN_REF` | Error | Tab 8 | `CanNmComMNetworkHandleRef`、`CanNmRxPduRef` 或 `CanNmTxPduRef` 指向不存在的目标。去 Tab 8 重新绑定引用。 |
+| **⚠️ 链路/长度告警** | `CANNM_COMM_VARIANT_MISMATCH` | Warning | Tab 8 | 关联 `ComMChannel` 的 `ComMNmVariant`（如 `NONE` vs `FULL`）与 CanNm 通道/全局 `CanNmPassiveModeEnabled` 不一致。可通过 **`🔧 一键修复`** 同步 `ComMNmVariant`（`auto_fixable`）。 |
 
 ---
 
-## 5. 七个页签逐项详解
+## 5. 八个页签逐项详解
 
 ### 5.1 页签 1：`1. 总线与通道`
 
@@ -220,7 +239,7 @@ flowchart LR
 
 ### 5.3 页签 3：`3. 信号矩阵与位图（含 Motorola / Intel 原理）`
 
-上半部分列出 `ComSignal` 参数，左下角实时画出 **`Byte 0..N-1 × Bit 7..0`（MSB 在左 Bit 7，LSB 在右 Bit 0）** 的硬件总线帧位图，右下角可就地修改单个信号属性。
+上半部分列出 `ComSignal` 参数（已同步回填 `ComSystemTemplateSystemSignalRef` 与 SWC Sender/Receiver 端口映射 `swc_port` 供核对），左下角实时画出 **`Byte 0..N-1 × Bit 7..0`（MSB 在左 Bit 7，LSB 在右 Bit 0）** 的硬件总线帧位图，右下角可就地修改单个信号属性。
 
 #### Motorola (`BIG_ENDIAN`) vs Intel (`LITTLE_ENDIAN`) 为什么经常看晕？
 
@@ -254,7 +273,11 @@ flowchart LR
   - `*_WITHOUT_REPETITION`：触发但不按重发次数重复发。
 - **`超时 (s)` (`ComTimeout`)**：主要用于 RX 信号接收超时监控；数值为 `0` 时界面显示 **`(未配置)`**，设为 `0` 并应用会自动清除 `ComTimeout` 参数（表示不启用该信号超时）。
 
-### 5.4 页签 4：`4. PduR 路由矩阵`
+### 5.4 页签 4：`4. 路由与信号网关 (PduR + ComGwMapping)`
+
+页签 4 包含两个二级子页签，分别管理 **PDU 级路由** 与 **信号级网关**：
+
+#### 子页签 1：`PduR PDU 路由`
 
 展示并维护 `PduRRoutingPath`（`PduR` 路由表中每一条转发规则），包括通信类型（`COMMUNICATION_INTERFACE` 接口型 vs `TRANSPORT_PROTOCOL` 传输协议型）、方向、关联 CAN ID（支持穿透 `CanTpRxNSdu` / `CanTpTxNSdu` 解析诊断路由的真实 CAN ID；若网关路由发生 ID 转换会显示 `源ID → 目的ID`）、源/目的模块、源/目的 `EcuC Pdu` 与源句柄 `PduRSourcePduHandleId`。
 
@@ -268,33 +291,45 @@ flowchart LR
   - **方向自动推断**：在 `方向` 选 **`自动推断`** 时，从下层（`CanIf`、`CanTp`、`LinIf` 等）发往上层（`Com`、`Dcm` 等）自动设为 **`RECEIVE`**；反之为 **`TRANSMIT`**。例如新增诊断接收路由 `CanTp -> Dcm` 时会自动识别为 `RECEIVE` + `TRANSPORT_PROTOCOL`。
   - **自动分配 HandleId**：点击 **`添加路由`** 或 **`追加目的 (1对多)`** 时，工具会在对应 `(方向, IF/TP)` 命名空间内自动查找最大已用 ID 并分配下一个不冲突的 `PduRSourcePduHandleId` 与 `PduRDestPduHandleId`。
 
-### 5.5 页签 5：`5. DBC 同步派生`
+#### 子页签 2：`Com 信号网关 (ComGwMapping)`
 
-把整车厂提供的 `.dbc` 文件与当前工程现有 ECUC 做差量比对后，**一键同步派生相关通信链条**，并自动保持 `HandleId` 连续不冲突。
+用于异构 CAN 通道之间的 **信号级转发**（将 RX 报文里的某个 `ComSignal` / `ComGroupSignal` 解包后重打包写入 1..N 个 TX 目标信号）：
+- **双模式兼容**：同时解析 AUTOSAR 规范扁平 choice 容器（`ComGwSource/ComGwSignal`、`ComGwDestination/ComGwSignal` 等）与嵌套 wrapper 写法，新增或追加分支一律按规范 choice 结构写出。
+- **1 对多信号扇出**：选中既有 `ComGwMapping` 后可在下方切换目的信号并点击 **`追加目的信号 (1对多)`**，同时支持 **`更新选中分支`**、**`删除选中目的分支`** 与整条删除。
+- **全局开关与校验**：上方实时显示 `ComGeneral/ComSignalGateway` 状态，创建信号网关时自动启用非 `NONE` 处理模式（或在存在 `NONE` 时通过 **`🔧 一键修复`** 同步开启），并校验源 `RECEIVE` / 目的 `SEND` 方向合法性、源目的位宽一致性和目的信号写入冲突。
 
-- **关键选项原理说明**：
+### 5.5 页签 5：`5. 同步派生 (DBC / System Extract)`
+
+支持 **`.dbc 文件`** 与 **整车厂 `System Extract 目录`** 双输入源（顶部单选切换），与当前工程现有 ECUC 做差量比对后，**一键同步派生 `EcuC + CanIf + PduR + Com`（及 Extract 内的 `ComSignalGroup`）**，两种输入源汇入同一套 BSW 模型（按 `(方向, CAN ID, 标准/扩展)` 自动去重），并自动保持 `HandleId` 连续不冲突。
+
+- **`.dbc` 模式关键选项**：
   - **`本机 ECU 节点 (BU_)`**：工具需要知道“我是车上的哪颗控制器”。若报文由本节点发出 (`Transmitter == 本机`) → 派生为 **TX**；若本节点出现在信号接收者 (`Receivers`) 中 → 派生为 **RX**；**与本节点完全无关的报文会自动过滤**，不会污染工程。
   - **`目标通道`**：用于填充 `ComIPduChannelRef` 并关联到 `CanIfHthCfg`/`CanIfHrhCfg` 所在通道；若只配了单个通道，留 `(自动选择首个通道)` 即可。
   - **`更新已存在报文/信号`**：按报文名/CAN ID 匹配已有链条，将新 DBC 中的 CAN ID、帧类型、DLC、发送周期以及**已存在信号的位置/位长/字节序/数据类型/初值差异**一并同步更新（`ComTransferProperty` 仅写入 TX 信号）；未变化项标记为灰色 `未变化` 不做多余改动。
   - **`包含诊断 TP 报文`**：默认不勾选，避免普通 DBC 同步误动已配置好的诊断 `CanTp`/`Dcm` 链路；勾选后可从 DBC 完整派生 **`CanIf + CanTp (CanTpRxNSdu / CanTpTxNSdu 含 RxNPdu/TxNPdu) + PduR (TRANSPORT_PROTOCOL)`** 诊断链路。
-  - **旧预览自动失效 & 只读锁定保护**：修改 DBC 路径、本机 ECU、通道或任意勾选框时，旧预览计划会自动清空并禁用执行按钮，需重新点 **`预览派生差异`** 确认后再执行；若因 `PreLockedError` 或基线一致导致实际 0 项变更，工作台不会误标为“有未提交修改”。
   - **多路复用信号 (`Multiplexed M / m0`)**：工作台已可解析带 `M`/`m0` 标记的复用信号并随报文展开到 `ComSignal`，预览时会附带提示说明共用 bit 在 Tab 3 位图中会触发重叠告警（需动态复用切分时请结合 `IpduM` 或手工筛选）。
-- **能力边界提醒**：DBC 同步负责 **`EcuC / CanIf / PduR / Com`（含可选 `CanTp`）** 通信链路派生，**不会修改 `Can` MCAL 模块的波特率、时钟引用**——波特率算在页签 1 和 `🔢`，硬件邮箱/滤波器则由 **页签 7** 根据 `CanIfHrh/HthCfg` 链路自动派生（见 5.7）。`Can` 硬件层的其余细节（分区、错误检测、SJA1002 等）仍需在基础编辑器按芯片实际外设配置。
+- **`System Extract 目录` 模式特性**：
+  - **目录扫描与帧识别**：选择含 `System/*.arxml`（自动跳过 BSW `*_ib_bswmd.arxml`）的目录，从 `CAN-FRAME-TRIGGERING` / `CAN-IPDU` 解析 CAN ID、标准/扩展标志与 CAN FD 帧型；若部分 Extract 仅提供 PDU 而省略 CAN ID，会自动按 PDU 短名匹配并发出提示，绝不静默伪造 CAN ID。
+  - **`ComSystemTemplateSystemSignalRef` 回填**：自动将每个派生 `ComSignal` 绑定回对应的 `SystemSignal`，以便 Tab 3 / RTE 映射界面直接显示关联的 SWC 端口。
+  - **信号组自动派生 (`SIG_GRP`)**：若 Extract 声明了 `I-SIGNAL-GROUP` / `SYSTEM-SIGNAL-GROUP`，预览表会自动列出 **`SIG_GRP`** 行并在执行时幂等生成 `ComSignalGroup`（含 `ComIPduRef` 与成员 `ComSignalRefs`），可在 Tab 6 继续微调或绑定 E2E。
+- **公共保护与能力边界**：
+  - **旧预览自动失效 & 只读锁定保护**：修改输入源、路径、本机 ECU、通道或任意勾选框时，旧预览计划会自动清空并禁用执行按钮，需重新点 **`预览派生差异`** 确认后再执行；若因 `PreLockedError` 或基线一致导致实际 0 项变更，工作台不会误标为“有未提交修改”。
+  - **能力边界提醒**：同步派生负责 **`EcuC / CanIf / PduR / Com`（含可选 `CanTp` 与 `ComSignalGroup`）** 上层通信链路，**不会修改 `Can` MCAL 模块的波特率、时钟引用**——波特率算在页签 1 和 `🔢`，硬件邮箱/滤波器/Polling 周期则由 **页签 7** 根据 `CanIfHrh/HthCfg` 链路自动派生（见 5.7）。`Can` 硬件层的其余细节（分区、错误检测等）仍需在基础编辑器按芯片实际外设配置。
 
 ---
 
 ### 5.6 页签 6：`6. Com 信号组 / E2E`
 
-把同一 `ComIPdu` 下需要**原子收发**的多个 `ComSignal` 捆绑成 `ComSignalGroup`（成员经 `ComSignalRefs` 多引用挂载），并可绑定 **E2E 保护**配置的 Profile（写 `ComE2EMsgRef`，模块定义存在该引用时）。多报文归入 `ComIPduGroup` 供 BswM 启停联动。
+把同一 `ComIPdu` 下需要**原子收发**的多个 `ComSignal` 捆绑成 `ComSignalGroup`（成员经 `ComSignalRefs` 多引用挂载），并可绑定 **E2E 保护**配置的 Profile（写 `ComE2EMsgRef` 或 `ComSignalGroupE2ERef`，取决于模块定义）。多报文归入 `ComIPduGroup` 供 BswM 启停联动。
 
 - 左侧表：信号组（成员数 / 方向 / E2E 引用）与 IPdu 组；成员异常 / 悬空引用标红。
 - 右侧：选中组后查看成员、从“可用信号”列表**分配 / 移除**，并通过 E2E Profile 下拉**绑定**（无可用 Profile 时按钮提示不可用）。
-- **新建**在上方工具栏输入组名 + 选 IPdu（可不选）；删除组前有确认语义（直接删除并可走工作台回滚）。
-- 典型用途：E2E 帧（CRC/Counter 信号归一组）、BswM 通信使能按 `ComIPduGroup` 分组管理。
+- **新建**在上方工具栏输入组名 + 选 IPdu（可不选）；删除组直接从 `ComConfig` 移除并支持工作台快照回滚。
+- 典型用途：E2E 帧（CRC/Counter 信号归一组，也可直接由 Tab 5 System Extract 中的 `I-SIGNAL-GROUP` 派生）、BswM 通信使能按 `ComIPduGroup` 分组管理。
 
 ---
 
-## 5.7 页签 7：`7. Can 邮箱与滤波器`
+### 5.7 页签 7：`7. Can 邮箱与滤波器`
 
 从 `CanIfHrhCfg`（RX）/ `CanIfHthCfg`（TX）沿 `CanIfCtrlCanCtrlRef` 解析到 `Can` 控制器，预览并一键补齐：
 
@@ -303,9 +338,18 @@ flowchart LR
 - **轮询支持**：当控制器 `CanRxProcessing`/`CanTxProcessing` 为 `POLLING`/`MIXED` 时，确保 `CanHardwareObjectUsesPolling` 并挂 `CanMainFunctionRWPeriodRef` → `CanMainFunctionRWPeriods`（在 `CanGeneral` 下）；
 - 全部走预览 → 一键生成 → 受 Pre 锁保护，已有项标“已存在”且重跑幂等。
 
-> 这正好补上 DBC 派生（页签 5）不碰 `Can` MCAL 硬件层的缺口；若栈里没有 `CanIf`/`Can` 模块或处于 Pre-COMPILE 锁定，页签 Disabled 并提示。
+> 这正好补上页签 5 不碰 `Can` MCAL 硬件层的缺口；若栈里没有 `CanIf`/`Can` 模块或处于 Pre-COMPILE 锁定，页签禁用并提示。同时全局健康检查会按 AUTOSAR 公式 `(rx_id & mask) == (code & mask)` 核对已配置的 `CanHwFilter` 与 `CanIdType` 是否覆盖全部关联 RX PDU，未覆盖时可通过顶部 **`🔧 一键修复`** 自动算出最小硬件过滤掩码。
+
+### 5.8 页签 8：`8. CanNm 网络管理`
+
+专门管理 AUTOSAR / Vector MICROSAR `CanNm`（网络管理），无需去基础编辑器逐层翻找并心算“秒 ↔ 毫秒”换算：
+- **全局开关与主调度周期 (`CanNmGlobalConfig`)**：直接编辑毫秒级 `CanNmMainFunctionPeriod`（底层自动按 `s` 存入），并切换 `PassiveMode`、`BusLoadReduction`、`ComUserData` 与 `PnEiraCalc`。
+- **通道表格与参数区 (`CanNmChannelConfig`)**：直观管理关联 `ComMChannel`（实时显示 `ComMNmVariant`）、十六进制 `NodeId`、NM 报文中 **`NID` / `CBV` 字节位置**（`BYTE_0` / `BYTE_1` / `OFF`）、各项超时定时器（`MsgCycle`、`Timeout`、`MsgTimeout`、`RepeatMessage`、`WaitBusSleep` 均按毫秒输入）及 `CanNmRxPdu` / `CanNmTxPdu` 引用。
+- **内置约束保护与句柄重排**：自动检查 NID/CBV 冲突（含仅开启其一却设为 `BYTE_1` 的隐蔽错误）、主动模式不等式 `MsgTimeout < MsgCycle < Timeout`、主周期整除性及 `ComMNmVariant` 一致性，并将 `CanNmRxPduId` / `CanNmTxConfirmationPduId` 纳入 `HandleId` 查重与一键重排。
 
 ---
+
+## 6. 属性面板 CAN 波特率计算器 (`🔢`) 原理与用法
 
 在 **基础编辑器 (`Basic Editor`)** 中选中 `Can` 模块下的：
 - `CanControllerBaudrateConfig` → **`CanControllerBaudRate`**（经典 / 仲裁段波特率，单位 kbps，右侧有 **`🔢`** 按钮）
@@ -334,7 +378,7 @@ flowchart LR
 
 | 入口 | 定位与适用场景 | 会修改哪些模块 | 是否推荐用于日常 CAN 开发 |
 |---|---|---|---|
-| **通信配置工作台 → `5. DBC 同步派生`** | **专用于 AUTOSAR 通信栈端到端生成**：按本机 ECU 自动分 TX/RX、生成上下层 `EcuC Pdu`、建立 `CanIf + PduR + Com` 完整链路、自动保留历史配置并做差量对比与 HandleId 防重 | `EcuC`、`CanIf`、`PduR`、`Com`（不乱动 `Can` MCAL 驱动） | **首选推荐** |
+| **通信配置工作台 → `5. 同步派生 (DBC / System Extract)`** | **专用于 AUTOSAR 通信栈端到端生成**：支持 `.dbc` 与整车 `System Extract` 目录，按本机 ECU 分 TX/RX、生成上下层 `EcuC Pdu`、建立 `CanIf + PduR + Com`（及 `ComSignalGroup`）链路、自动保留历史配置并做差量对比与 HandleId 防重 | `EcuC`、`CanIf`、`PduR`、`Com`（不乱动 `Can` MCAL 驱动） | **首选推荐** |
 | **菜单 `File/Wizards -> Import from Excel / CSV / DBC...`（快捷键 `Ctrl+I`）** | 通用单表格字段映射向导：将任意文件列一对一映射到用户自选的单一模块容器字段 | 仅向导中手动指定的单个模块（无跨模块联动派生） | 仅用于导入单模块自定义清单或非标准表映射 |
 
 ---
@@ -363,9 +407,9 @@ Vector DBC / AUTOSAR 对 Motorola (`BIG_ENDIAN`) 信号约定 `ComBitPosition` �
 </details>
 
 <details>
-<summary><strong>Q4：为什么做完 DBC 同步派生后，代码生成 `Can` 模块还会报 `CanMainFunctionRWPeriodRef` 等硬件错误？</strong></summary>
+<summary><strong>Q4：为什么做完 DBC / System Extract 同步派生后，代码生成 `Can` 模块还会报 `CanMainFunctionRWPeriodRef` 等硬件错误？</strong></summary>
 
-`5. DBC 同步派生` 只负责上层通信矩阵（`EcuC / CanIf / PduR / Com`），不会擅自更改 MCAL 芯片驱动模块 `Can` 的轮询周期引用、硬件邮箱 (`CanHardwareObject`)、滤波器 (`CanHwFilter`) 或总线时钟。在基础编辑器检查 `Can` 模块的控制器时钟、周期引用与硬件收发邮箱后再统一执行代码生成。
+`5. 同步派生` 只负责上层通信矩阵（`EcuC / CanIf / PduR / Com`），不会擅自更改 MCAL 芯片驱动模块 `Can`。请切到 **页签 7 `7. Can 邮箱与滤波器`** 预览并一键补齐 `CanHardwareObject`、`CanHwFilter` 与轮询模式 `CanMainFunctionRWPeriodRef`（或到基础编辑器检查时钟引用），再统一执行代码生成。
 
 </details>
 

@@ -1037,7 +1037,7 @@ class DaVinciTreeView(QTreeWidget):
             rte_wb_action.triggered.connect(lambda: self.open_rte_workbench_requested.emit())
             menu.addSeparator()
         elif (
-            module_name in {"Can", "CanTrcv", "CanIf", "CanSM", "CanTp", "PduR", "Com", "ComM"}
+            module_name in {"Can", "CanTrcv", "CanIf", "CanSM", "CanNm", "CanTp", "PduR", "Com", "ComM"}
             and self.project is not None
         ):
             comm_wb_action = menu.addAction("📡 打开通信配置工作台...")

@@ -1148,3 +1148,105 @@ def _ref_leaf_bind(svc, group_name):
     )
     r = grp.reference_values.get("ComE2EMsgRef")
     return (r.value_ref or "").rstrip("/").rsplit("/", 1)[-1] if r else ""
+
+
+def test_ipdu_group_reverse_com_ipdu_group_ref_and_dangling_signal_removal(tmp_path):
+    """P0-#3 reverse ComIPdu.ComIPduGroupRef, P1-#5 dangling signal removal, P1-#6 MICROSAR ComGroupSignal."""
+    project, mods = build_synthetic_comm_project(tmp_path)
+    svc = CommunicationWorkbenchService(project)
+    com_cfg = mods["Com"].containers[0]
+
+    # ComIPduGroup with AUTOSAR 4.x / MICROSAR reverse ComIPduGroupRef from ComIPdu
+    grp_tx = _add_container(com_cfg, "MCU_Grp_Tx", "/MICROSAR/Com/ComConfig/ComIPduGroup")
+    ipdu_tx = next(c for c in com_cfg.sub_containers if c.short_name == "MCU_Status_Tx")
+    _set_r(ipdu_tx, "ComIPduGroupRef", "/ActiveEcuC/Com/ComConfig/MCU_Grp_Tx")
+
+    # MICROSAR ComSignalGroup with ComGroupSignal sub-containers & reverse ComIPduSignalGroupRef
+    ms_grp = _add_container(com_cfg, "MS_SigGrp", "/MICROSAR/Com/ComConfig/ComSignalGroup")
+    _add_container(ms_grp, "Member_A", "/MICROSAR/Com/ComConfig/ComSignalGroup/ComGroupSignal")
+    _add_container(ms_grp, "Member_B", "/MICROSAR/Com/ComConfig/ComSignalGroup/ComGroupSignal")
+    _set_r(ipdu_tx, "ComIPduSignalGroupRef", "/ActiveEcuC/Com/ComConfig/MS_SigGrp")
+    project.resolve_all_references(force=True)
+
+    ipdu_groups = {g.group_name: g for g in svc.list_ipdu_group_rows()}
+    assert ipdu_groups["MCU_Grp_Tx"].member_ipdus == ["MCU_Status_Tx"]
+    assert ipdu_groups["MCU_Grp_Tx"].direction == "TX"
+    assert ipdu_groups["MCU_Grp_Tx"].has_broken_member is False
+
+    sig_groups = {g.group_name: g for g in svc.list_signal_group_rows()}
+    assert sig_groups["MS_SigGrp"].member_signals == ["Member_A", "Member_B"]
+    assert sig_groups["MS_SigGrp"].ipdu_name == "MCU_Status_Tx"
+    assert sig_groups["MS_SigGrp"].has_broken_member is False
+
+    # Dangling ComIPdu.ComIPduGroupRef raises COM_IPDU_GROUP_BROKEN
+    ipdu_rx = next(c for c in com_cfg.sub_containers if c.short_name == "VCU_Cmd_Rx")
+    _set_r(ipdu_rx, "ComIPduGroupRef", "/ActiveEcuC/Com/ComConfig/NonExistent_Group")
+    assert any(
+        d.code == "COM_IPDU_GROUP_BROKEN" and "VCU_Cmd_Rx" in d.message
+        for d in svc.collect_diagnostics()
+    )
+
+    # Removing a dangling ComSignalRefs member must succeed without AttributeError
+    broken_grp = svc.create_signal_group("Dangling_Cleanup_Grp", ipdu_name="MCU_Status_Tx")
+    broken_grp.add_multi_reference_value(
+        "ComSignalRefs",
+        "/ActiveEcuC/Com/ComConfig/DeletedSignal",
+        f"{broken_grp.definition_ref}/ComSignalRefs",
+        0,
+    )
+    assert svc.remove_signal_from_group("Dangling_Cleanup_Grp", "DeletedSignal") is True
+    assert svc.remove_signal_from_group("Dangling_Cleanup_Grp", "DeletedSignal") is False
+    sg_after = next(g for g in svc.list_signal_group_rows() if g.group_name == "Dangling_Cleanup_Grp")
+    assert sg_after.member_signals == []
+    assert sg_after.has_broken_member is False
+
+
+def test_startapplication_extract_ipdu_groups_and_swc_ports_readonly():
+    """Read-only acceptance test on real StartApplication.dpa (Extract match, ComIPduGroup, SWC ports)."""
+    from autosar_configurator.core.communication import plan_extract_sync
+
+    real_dpa = Path("/Users/qlwang/Desktop/test3/StartApplication/StartApplication.dpa")
+    if not real_dpa.is_file():
+        pytest.skip("External StartApplication.dpa fixture not available")
+    project, _ = WorkspaceManager().load_project(real_dpa)
+    svc = CommunicationWorkbenchService(project)
+
+    ipdu_groups = {g.group_name: g for g in svc.list_ipdu_group_rows()}
+    assert len(ipdu_groups["MCU_oMotorDomain_Tx_53eea0d5"].member_ipdus) == 6
+    assert ipdu_groups["MCU_oMotorDomain_Tx_53eea0d5"].direction == "TX"
+    assert len(ipdu_groups["MCU_oMotorDomain_Rx_05b40753"].member_ipdus) == 4
+    assert ipdu_groups["MCU_oMotorDomain_Rx_05b40753"].direction == "RX"
+
+    sig_rows = svc.list_signal_rows()
+    with_swc = [s for s in sig_rows if s.swc_port]
+    assert len(with_swc) >= 30
+
+    plan = plan_extract_sync(project, str(real_dpa.parent / "system"), ecu_short_name="MCU")
+    assert len(plan.items) == 10
+    assert sum(1 for i in plan.items if i.direction == "TX") == 6
+    assert sum(1 for i in plan.items if i.direction == "RX") == 4
+    assert all(i.action == "unchanged" for i in plan.items)
+    assert all(i.can_id is not None and i.dlc == 8 and i.signal_count > 0 for i in plan.items)
+    assert plan.unmapped_signals == []
+
+
+def test_startapplication1_can_mailbox_plan_and_diagnostics_readonly():
+    """Read-only acceptance test on real StartApplication1.dpa (zero false Can mailbox/filter/polling gaps)."""
+    from autosar_configurator.core.communication import plan_can_mailbox_sync
+
+    real_dpa = Path("/Users/qlwang/Desktop/test3/StartApplication1/StartApplication1.dpa")
+    if not real_dpa.is_file():
+        pytest.skip("External StartApplication1.dpa fixture not available")
+    project, _ = WorkspaceManager().load_project(real_dpa)
+    svc = CommunicationWorkbenchService(project)
+
+    plan = plan_can_mailbox_sync(project)
+    creates = [i for i in plan.items if i.action == "create"]
+    assert creates == []
+    assert len(plan.items) == 5
+
+    mailbox_diags = [
+        d for d in svc.collect_diagnostics()
+        if d.code in ("CAN_HARDWARE_OBJECT_MISSING", "CAN_FILTER_MISSING", "CAN_POLLING_PERIOD_MISSING")
+    ]
+    assert mailbox_diags == []

@@ -1266,8 +1266,14 @@ class DaVinciMainWindow(QMainWindow):
         dialog.settings_changed.connect(lambda: self.save_project_action.setEnabled(True))
         dialog.exec()
 
-    def _launch_communication_workbench(self, _checked: bool = False, *, initial_tab: Optional[int] = None):
-        """Open the 5-tab Communication Configuration & DBC Derivation workbench."""
+    def _launch_communication_workbench(
+        self,
+        _checked: bool = False,
+        *,
+        initial_tab: Optional[int] = None,
+        diagnostic_code: Optional[str] = None,
+    ):
+        """Open the 8-tab Communication Configuration, DBC/Extract Derivation & Solving workbench."""
         if not self.current_project:
             QMessageBox.information(self, "通信配置工作台", "请先打开一个项目。")
             return
@@ -1282,7 +1288,7 @@ class DaVinciMainWindow(QMainWindow):
             msg.setWindowTitle("未检测到通信栈模块")
             msg.setIcon(QMessageBox.Question)
             msg.setText(
-                "当前项目尚未加载 CAN 通信栈模块（Can / CanTrcv / CanIf / CanSM / ComM / PduR / Com / CanTp / EcuC）。"
+                "当前项目尚未加载 CAN 通信栈模块（Can / CanTrcv / CanIf / CanSM / CanNm / ComM / PduR / Com / CanTp / EcuC）。"
             )
             msg.setInformativeText("您可以先集成或添加通信栈模块，也可以直接打开空白工作台查看。")
             btn_add = msg.addButton("添加 / 集成模块...", QMessageBox.AcceptRole)
@@ -1301,7 +1307,7 @@ class DaVinciMainWindow(QMainWindow):
 
         dialog = CommunicationWorkbench(self.current_project, parent=self)
         if initial_tab is not None and hasattr(dialog, "select_tab"):
-            dialog.select_tab(initial_tab)
+            dialog.select_tab(initial_tab, diagnostic_code=diagnostic_code)
 
         if dialog.exec() == QDialog.Accepted and getattr(dialog, "has_edits", False):
             after_snapshots = dialog.service.capture_snapshots()
