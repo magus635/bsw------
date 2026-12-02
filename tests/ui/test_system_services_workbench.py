@@ -207,3 +207,90 @@ def test_det_tab_diagnostics_pill_and_revert_non_service_det(qtbot, tmp_path):
     wb.revert_btn.click()
     assert project.module_managers["Can"].configuration.containers[0].parameter_values["CanDevErrorDetect"].value is False
 
+
+def test_system_services_guide_dialog_adapts_to_active_tab(qtbot, tmp_path, monkeypatch):
+    from autosar_configurator.ui.dialogs.system_services_guide_content import (
+        FULL_GUIDE_KEY,
+        GUIDE_TOPICS,
+        get_guide_topic,
+        resolve_guide_key,
+    )
+    from autosar_configurator.ui.dialogs.system_services_workbench import SystemServicesGuideDialog
+
+    # 1) All 5 workbench tabs resolve to 5 distinct progressive beginner topics
+    keys = [resolve_guide_key(i) for i in range(5)]
+    assert len(set(keys)) == 5
+    assert len(GUIDE_TOPICS) == 5
+    for k in keys:
+        title, md = get_guide_topic(k)
+        assert title.strip()
+        assert md.strip()
+        assert "先懂原理" in md
+        assert "影响什么功能" in md
+        assert "操作步骤" in md
+        assert "常见告警" in md
+        assert "健康检查" in md
+
+    project, _ = build_synthetic_services_project(tmp_path)
+    wb = SystemServicesWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    cases = [
+        (0, "tab0", "EcuMDriverInitList", "EcuMWakeupSource"),
+        (1, "tab1", "BswMActionList", "ModeRequestPort"),
+        (2, "tab2", "StackMonitoring", "ScheduleTable"),
+        (3, "tab3", "DcmDslBufferSize", "DcmDsdService"),
+        (4, "tab4", "DetEnableDet", "注册选中模块到 EcuM InitListOne"),
+    ]
+
+    for tab_idx, expected_key, tok1, tok2 in cases:
+        wb.select_tab(tab_idx)
+        expected_title, _ = get_guide_topic(expected_key)
+        assert wb.help_btn.text() == "使用说明 (?)"
+        assert expected_title in wb.help_btn.toolTip()
+
+        dlg = SystemServicesGuideDialog(wb)
+        qtbot.addWidget(dlg)
+        assert dlg.current_guide_key == expected_key
+        assert expected_title in dlg.windowTitle()
+        rendered = dlg.browser.toPlainText()
+        assert "健康检查" in rendered
+        assert tok1 in rendered and tok2 in rendered
+
+    # 2) Clicking help_btn uses current tab context and supports full-guide / topic switching
+    wb.select_tab(3)
+    opened = []
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            SystemServicesGuideDialog,
+            "exec",
+            lambda self_dlg: (opened.append((self_dlg.current_guide_key, self_dlg.browser.toPlainText())), 0)[1],
+        )
+        wb.help_btn.click()
+    assert len(opened) == 1
+    assert opened[0][0] == "tab3"
+    assert "DcmDslBufferSize" in opened[0][1]
+
+    dlg = SystemServicesGuideDialog(wb)
+    qtbot.addWidget(dlg)
+    assert dlg.current_guide_key == "tab3"
+    assert dlg.full_guide_btn.text() == "查看完整手册"
+
+    dlg.full_guide_btn.click()
+    assert dlg.current_guide_key == FULL_GUIDE_KEY
+    assert dlg.full_guide_btn.text() == "返回当前页签说明"
+    full_text = dlg.browser.toPlainText()
+    assert "EcuMDriverInitList" in full_text
+    assert "DetEnableDet" in full_text
+
+    dlg.full_guide_btn.click()
+    assert dlg.current_guide_key == "tab3"
+    assert "DcmDslBufferSize" in dlg.browser.toPlainText()
+
+    idx_tab0 = dlg.topic_combo.findData("tab0")
+    assert idx_tab0 >= 0
+    dlg.topic_combo.setCurrentIndex(idx_tab0)
+    assert dlg.current_guide_key == "tab0"
+    assert "EcuMWakeupSource" in dlg.browser.toPlainText()
+
