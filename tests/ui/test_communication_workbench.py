@@ -1745,3 +1745,111 @@ def test_tab5_incremental_update_subtab_review_audit_and_undo_redo(qtbot, tmp_pa
         m.get("name") == "Msg_Added"
         for m in (CommunicationWorkbenchService(project).get_comm_matrix_baseline() or {}).get("messages", {}).values()
     )
+
+
+def test_communication_guide_dialog_adapts_to_active_tab_and_subtabs(qtbot, tmp_path, monkeypatch):
+    from autosar_configurator.ui.dialogs.communication_guide_content import (
+        FULL_GUIDE_KEY,
+        GUIDE_TOPICS,
+        get_guide_topic,
+        resolve_guide_key,
+    )
+
+    # 1) All 13 workbench tab/sub-tab combinations resolve to 13 distinct targeted topics
+    combos = [
+        (0, 0),
+        (1, 0),
+        (2, 0),
+        (3, 0),
+        (3, 1),
+        (4, 0),
+        (4, 1),
+        (5, 0),
+        (6, 0),
+        (7, 0),
+        (7, 1),
+        (8, 0),
+        (8, 1),
+    ]
+    resolved_keys = [resolve_guide_key(t, s) for t, s in combos]
+    assert len(set(resolved_keys)) == 13
+    assert len(GUIDE_TOPICS) == 13
+    for k in resolved_keys:
+        title, md = get_guide_topic(k)
+        assert title.strip()
+        assert md.strip()
+        assert "先懂原理" in md
+        assert "影响什么功能" in md
+        assert "操作步骤" in md
+        assert "常见告警" in md
+
+    project, _ = build_synthetic_comm_project(tmp_path)
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    cases = [
+        (0, None, "tab0", "CanControllerBaudRate", "CHANNEL_BROKEN_LINK"),
+        (2, None, "tab2", "Motorola", "SIGNAL_BIT_OVERLAP"),
+        (3, 0, "tab3_0", "PduRRoutingPath", "追加目的 (1对多)"),
+        (3, 1, "tab3_1", "ComGwMapping", "COM_GW_SIZE_MISMATCH"),
+        (4, 0, "tab4_0", "System Extract", "预览派生差异"),
+        (4, 1, "tab4_1", "3-Way", "comm_matrix_baseline.json"),
+        (7, 0, "tab7_0", "CanNmChannelConfig", "CANNM_NID_CBV_CONFLICT"),
+        (7, 1, "tab7_1", "CanNmPnFilterMaskByte", "同步 Mask 掩码"),
+        (8, 0, "tab8_0", "IpduMStaticPartExists", "IPDUM_SEGMENT_OVERLAP"),
+        (8, 1, "tab8_1", "SecOCDataId", "一键补全 PduR 安全链路"),
+    ]
+
+    for tab_idx, sub_idx, expected_key, tok1, tok2 in cases:
+        wb.select_tab(tab_idx)
+        cur_w = wb.tabs.currentWidget()
+        if sub_idx is not None and hasattr(cur_w, "sub_tabs"):
+            cur_w.sub_tabs.setCurrentIndex(sub_idx)
+
+        expected_title, _ = get_guide_topic(expected_key)
+        assert wb.help_btn.text() == "使用说明 (?)"
+        assert expected_title in wb.help_btn.toolTip()
+
+        dlg = CommunicationGuideDialog(wb)
+        qtbot.addWidget(dlg)
+        assert dlg.current_guide_key == expected_key
+        assert expected_title in dlg.windowTitle()
+        rendered = dlg.browser.toPlainText()
+        assert tok1 in rendered and tok2 in rendered
+
+    # 2) Clicking wb.help_btn passes active context & switching full/other topics works
+    wb.select_tab(4)
+    wb.dbc_tab.show_update_subtab()
+    opened = []
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            CommunicationGuideDialog,
+            "exec",
+            lambda self_dlg: (opened.append((self_dlg.current_guide_key, self_dlg.browser.toPlainText())), 0)[1],
+        )
+        wb.help_btn.click()
+    assert len(opened) == 1
+    assert opened[0][0] == "tab4_1"
+    assert "3-Way" in opened[0][1]
+
+    dlg = CommunicationGuideDialog(wb)
+    qtbot.addWidget(dlg)
+    assert dlg.current_guide_key == "tab4_1"
+    assert dlg.full_guide_btn.text() == "查看完整手册"
+
+    dlg.full_guide_btn.click()
+    assert dlg.current_guide_key == FULL_GUIDE_KEY
+    assert dlg.full_guide_btn.text() == "返回当前页签说明"
+    assert "PropSeg + Seg1 + Seg2 + 3" in dlg.browser.toPlainText()
+
+    dlg.full_guide_btn.click()
+    assert dlg.current_guide_key == "tab4_1"
+    assert "comm_matrix_baseline.json" in dlg.browser.toPlainText()
+
+    idx_tab6 = dlg.topic_combo.findData("tab6")
+    assert idx_tab6 >= 0
+    dlg.topic_combo.setCurrentIndex(idx_tab6)
+    assert dlg.current_guide_key == "tab6"
+    assert "CanHwFilter" in dlg.browser.toPlainText()
+
