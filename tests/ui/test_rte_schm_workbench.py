@@ -765,3 +765,92 @@ def test_launch_rte_workbench_missing_rte_activates_library_package(qtbot, tmp_p
     assert "Rte" in project.module_managers
     assert project.module_managers["Rte"].module_def.ar_path == "/MICROSAR/Rte"
     assert not (proj_dir / "modules" / "custom" / "Rte").exists()
+
+
+def test_rte_schm_guide_dialog_adapts_to_active_tab(qtbot, tmp_path, monkeypatch):
+    from autosar_configurator.ui.dialogs.rte_schm_guide_content import (
+        FULL_GUIDE_KEY,
+        GUIDE_TOPICS,
+        get_guide_topic,
+        resolve_guide_key,
+    )
+    from autosar_configurator.ui.dialogs.rte_schm_workbench import RteSchmGuideDialog
+
+    # 1) All 6 workbench tabs resolve to 6 distinct progressive beginner topics
+    keys = [resolve_guide_key(i) for i in range(6)]
+    assert len(set(keys)) == 6
+    assert len(GUIDE_TOPICS) == 6
+    for k in keys:
+        title, md = get_guide_topic(k)
+        assert title.strip()
+        assert md.strip()
+        assert "先懂原理" in md
+        assert "影响什么功能" in md
+        assert "操作步骤" in md
+        assert "常见告警" in md
+        assert "RTE / SchM" in md
+        assert "健康检查" in md
+
+    project, _, _ = _build_synthetic_project(tmp_path)
+    wb = RteSchmWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    cases = [
+        (0, "tab0", "RteBswModuleInstance", "清理未加载实例"),
+        (1, "tab1", "ALL_INTERRUPT_BLOCKING", "OsSpinlock"),
+        (2, "tab2", "RteBswPositionInTask", "切换到推荐 Task"),
+        (3, "tab3", "ComSignal", "自动匹配 ComSignal"),
+        (4, "tab4", "ServiceComponent", "自动连接服务端口"),
+        (5, "tab5", "RteEnableMultiCore", "立即生成 RTE / SchM"),
+    ]
+
+    for tab_idx, expected_key, tok1, tok2 in cases:
+        wb.select_tab(tab_idx)
+        expected_title, _ = get_guide_topic(expected_key)
+        assert wb.help_btn.text() == "使用说明 (?)"
+        assert expected_title in wb.help_btn.toolTip()
+
+        dlg = RteSchmGuideDialog(wb)
+        qtbot.addWidget(dlg)
+        assert dlg.current_guide_key == expected_key
+        assert expected_title in dlg.windowTitle()
+        rendered = dlg.browser.toPlainText()
+        assert "RTE / SchM" in rendered
+        assert "健康检查" in rendered
+        assert tok1 in rendered and tok2 in rendered
+
+    # 2) Clicking help_btn uses current tab context and supports full-guide / topic switching
+    wb.select_tab(3)
+    opened = []
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            RteSchmGuideDialog,
+            "exec",
+            lambda self_dlg: (opened.append((self_dlg.current_guide_key, self_dlg.browser.toPlainText())), 0)[1],
+        )
+        wb.help_btn.click()
+    assert len(opened) == 1
+    assert opened[0][0] == "tab3"
+    assert "自动匹配 ComSignal" in opened[0][1]
+
+    dlg = RteSchmGuideDialog(wb)
+    qtbot.addWidget(dlg)
+    assert dlg.current_guide_key == "tab3"
+    assert dlg.full_guide_btn.text() == "查看完整手册"
+
+    dlg.full_guide_btn.click()
+    assert dlg.current_guide_key == FULL_GUIDE_KEY
+    assert dlg.full_guide_btn.text() == "返回当前页签说明"
+    assert "RteGeneration" in dlg.browser.toPlainText()
+
+    dlg.full_guide_btn.click()
+    assert dlg.current_guide_key == "tab3"
+    assert "自动匹配 ComSignal" in dlg.browser.toPlainText()
+
+    idx_tab4 = dlg.topic_combo.findData("tab4")
+    assert idx_tab4 >= 0
+    dlg.topic_combo.setCurrentIndex(idx_tab4)
+    assert dlg.current_guide_key == "tab4"
+    assert "ServiceComponent" in dlg.browser.toPlainText()
+

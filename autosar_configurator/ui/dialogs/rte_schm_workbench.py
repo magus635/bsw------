@@ -44,6 +44,14 @@ from ...generator.rte.workbench_service import (
     RteWorkbenchService,
     compute_preview_diff,
 )
+from .rte_schm_guide_content import (
+    FULL_GUIDE_KEY,
+    FULL_GUIDE_TITLE,
+    GUIDE_TOPICS,
+    get_guide_title,
+    get_guide_topic,
+    resolve_guide_key,
+)
 from .rte_schm_phase23_tabs import DataMappingTab, ServiceMappingTab
 from .rte_schm_tabs import (
     ExclusiveAreasTab,
@@ -196,22 +204,110 @@ class CAndDiffHighlighter(QSyntaxHighlighter):
 
 
 class RteSchmGuideDialog(QDialog):
-    """Built-in documentation dialog rendering ``docs/RTE_SCHM_WORKBENCH_GUIDE.md``."""
+    """Built-in context-sensitive documentation dialog for ``RteSchmWorkbench``."""
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, *, tab_index: Optional[int] = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("RTE / SchM 工作台使用指南")
-        self.setMinimumSize(860, 640)
+        self.setMinimumSize(900, 680)
+
+        if tab_index is None and parent is not None and hasattr(parent, "current_guide_context"):
+            tab_index = parent.current_guide_context()
+
+        initial_key = resolve_guide_key(tab_index)
+        self._initial_tab_key: Optional[str] = initial_key if initial_key != FULL_GUIDE_KEY else None
+        self.current_guide_key: str = initial_key
 
         layout = QVBoxLayout(self)
+
+        nav_row = QHBoxLayout()
+        nav_row.addWidget(QLabel("说明主题:"))
+        self.topic_combo = QComboBox()
+        for key, title, _md in GUIDE_TOPICS:
+            self.topic_combo.addItem(title, key)
+        self.topic_combo.addItem(FULL_GUIDE_TITLE, FULL_GUIDE_KEY)
+        self.topic_combo.currentIndexChanged.connect(self._on_topic_combo_changed)
+        nav_row.addWidget(self.topic_combo, 1)
+
+        self.full_guide_btn = QPushButton("查看完整手册")
+        self.full_guide_btn.clicked.connect(self._on_toggle_full_guide)
+        nav_row.addWidget(self.full_guide_btn)
+        layout.addLayout(nav_row)
+
         self.browser = QTextBrowser()
         self.browser.setOpenExternalLinks(True)
-        self.browser.setMarkdown(self._load_guide_markdown())
+        self.browser.document().setDefaultStyleSheet(
+            """
+            body { color: #1f2328; font-size: 13px; line-height: 1.5; }
+            h1 { color: #0969da; font-size: 18px; margin-top: 4px; margin-bottom: 10px; }
+            h2 { color: #1f2328; font-size: 15px; margin-top: 14px; margin-bottom: 6px; border-bottom: 1px solid #d0d7de; padding-bottom: 3px; }
+            h3 { color: #24292f; font-size: 13.5px; margin-top: 10px; margin-bottom: 4px; }
+            table { border-collapse: collapse; margin-top: 6px; margin-bottom: 10px; width: 100%; }
+            th { background-color: #f6f8fa; color: #1f2328; font-weight: bold; text-align: left; border: 1px solid #d0d7de; padding: 6px 8px; }
+            td { border: 1px solid #d0d7de; padding: 5px 8px; vertical-align: top; }
+            pre { background-color: #f6f8fa; border: 1px solid #d0d7de; padding: 8px 10px; font-family: monospace; font-size: 12px; }
+            code { background-color: #f6f8fa; font-family: monospace; padding: 1px 3px; }
+            blockquote { color: #57606a; border-left: 3px solid #0969da; padding-left: 10px; margin-left: 2px; background-color: #f8fbff; }
+            """
+        )
         layout.addWidget(self.browser, 1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+        self.select_guide_key(initial_key)
+
+    def select_guide_key(self, key: str) -> None:
+        """Switch displayed documentation to a specific tab topic or the full guide."""
+        if key == FULL_GUIDE_KEY:
+            target_key = FULL_GUIDE_KEY
+            title = FULL_GUIDE_TITLE
+            md = self._load_guide_markdown()
+        else:
+            title, md = get_guide_topic(key)
+            if not md:
+                target_key = FULL_GUIDE_KEY
+                title = FULL_GUIDE_TITLE
+                md = self._load_guide_markdown()
+            else:
+                target_key = key
+
+        self.current_guide_key = target_key
+        self.topic_combo.blockSignals(True)
+        try:
+            idx = self.topic_combo.findData(target_key)
+            if idx >= 0:
+                self.topic_combo.setCurrentIndex(idx)
+        finally:
+            self.topic_combo.blockSignals(False)
+
+        self.browser.setMarkdown(md)
+        scrollbar = self.browser.verticalScrollBar()
+        if scrollbar is not None:
+            scrollbar.setValue(0)
+        self.setWindowTitle(f"RTE / SchM 工作台使用说明 — {title}")
+
+        if target_key == FULL_GUIDE_KEY:
+            if self._initial_tab_key:
+                self.full_guide_btn.setText("返回当前页签说明")
+                self.full_guide_btn.setEnabled(True)
+            else:
+                self.full_guide_btn.setText("当前已为完整手册")
+                self.full_guide_btn.setEnabled(False)
+        else:
+            self.full_guide_btn.setText("查看完整手册")
+            self.full_guide_btn.setEnabled(True)
+
+    def _on_topic_combo_changed(self, _index: int) -> None:
+        key = self.topic_combo.currentData()
+        if isinstance(key, str):
+            self.select_guide_key(key)
+
+    def _on_toggle_full_guide(self) -> None:
+        if self.current_guide_key == FULL_GUIDE_KEY and self._initial_tab_key:
+            self.select_guide_key(self._initial_tab_key)
+        else:
+            self.select_guide_key(FULL_GUIDE_KEY)
 
     @staticmethod
     def _load_guide_markdown() -> str:
@@ -931,10 +1027,22 @@ class RteSchmWorkbench(QDialog):
         self.generate_tab.memmap_settings_changed.connect(self.memmap_settings_changed.emit)
 
         self._update_header_summary()
+        self._update_help_button_context()
+
+    def current_guide_context(self) -> int:
+        """Return active tab index for context-sensitive guide lookup."""
+        return self.tabs.currentIndex()
+
+    def _update_help_button_context(self) -> None:
+        title = get_guide_title(self.current_guide_context())
+        self.help_btn.setToolTip(
+            f"查看当前页签「{title}」的针对性原理与参数说明（弹窗内可随时切换至其他页签或完整手册）"
+        )
 
     def select_tab(self, index: int) -> None:
         if 0 <= index < self.tabs.count():
             self.tabs.setCurrentIndex(index)
+            self._update_help_button_context()
 
     def reload_all(self, *, rescan_ib: bool = False) -> None:
         if rescan_ib:
@@ -957,6 +1065,7 @@ class RteSchmWorkbench(QDialog):
                 cur.refresh_preview()
             elif hasattr(cur, "reload"):
                 cur.reload()
+        self._update_help_button_context()
 
     def _on_tab_config_changed(self, source: QWidget) -> None:
         self.has_edits = True
@@ -1002,7 +1111,7 @@ class RteSchmWorkbench(QDialog):
         super().reject()
 
     def _on_open_help(self) -> None:
-        RteSchmGuideDialog(self).exec()
+        RteSchmGuideDialog(self, tab_index=self.current_guide_context()).exec()
 
     def _jump_to_ea_issues(self) -> None:
         self.tabs.setCurrentWidget(self.ea_tab)
