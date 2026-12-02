@@ -680,13 +680,25 @@ class ReplaceMultipleModulesCommand(QUndoCommand):
 
     def _apply(self, snapshots) -> None:
         from ..generator.rte.workbench_service import restore_rte_config
+        from ..core.communication.update_workflow import (
+            BASELINE_DIRTY_SENTINEL,
+            BASELINE_SENTINEL,
+            set_project_comm_baseline,
+        )
 
         managers = getattr(self.project, "module_managers", {}) or {}
         for mod_name, snap in (snapshots or {}).items():
+            if mod_name in (BASELINE_SENTINEL, BASELINE_DIRTY_SENTINEL):
+                continue
             mgr = managers.get(mod_name)
             cfg = getattr(mgr, "configuration", None) if mgr is not None else None
             if cfg is not None and snap is not None:
                 restore_rte_config(cfg, snap, project=None)
+
+        if self.project is not None and isinstance(snapshots, dict) and BASELINE_SENTINEL in snapshots:
+            set_project_comm_baseline(self.project, snapshots[BASELINE_SENTINEL])
+            if BASELINE_DIRTY_SENTINEL in snapshots:
+                setattr(self.project, "comm_matrix_baseline_dirty", bool(snapshots[BASELINE_DIRTY_SENTINEL]))
 
         if self.project is not None:
             resolve_fn = getattr(self.project, "resolve_all_references", None)

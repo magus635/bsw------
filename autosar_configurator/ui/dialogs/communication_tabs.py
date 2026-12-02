@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from .communication_advanced_tabs import ComGwMappingWidget
+from .communication_update_tab import CommUpdateWorkflowWidget
 
 from ...core.communication import (
     CAN_ID_TYPES,
@@ -1359,7 +1360,11 @@ class DbcSyncTab(QWidget):
         self.service = service
         self._current_plan: Optional[DbcSyncPlan] = None
 
-        layout = QVBoxLayout(self)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        self.sub_tabs = QTabWidget()
+        sync_page = QWidget()
+        layout = QVBoxLayout(sync_page)
 
         cfg_box = QGroupBox("通信矩阵导入与多模块自动派生")
         cl = QVBoxLayout(cfg_box)
@@ -1457,8 +1462,20 @@ class DbcSyncTab(QWidget):
         self.rb_dbc.toggled.connect(self._on_source_mode_changed)
         self.rb_extract.toggled.connect(self._on_source_mode_changed)
 
+        self.update_widget = CommUpdateWorkflowWidget(service, self)
+        self.update_widget.config_changed.connect(self.config_changed)
+        self.sub_tabs.addTab(sync_page, "快速同步派生 (DBC / Extract)")
+        self.sub_tabs.addTab(self.update_widget, "增量 Update 审阅 (3-Way Diff)")
+        outer_layout.addWidget(self.sub_tabs)
+
         self.reload()
         self._auto_detect_project_dbc()
+
+    def show_sync_subtab(self) -> None:
+        self.sub_tabs.setCurrentIndex(0)
+
+    def show_update_subtab(self) -> None:
+        self.sub_tabs.setCurrentIndex(1)
 
     def _on_source_mode_changed(self) -> None:
         is_extract = self.rb_extract.isChecked()
@@ -1516,6 +1533,8 @@ class DbcSyncTab(QWidget):
                 self.channel_combo.setCurrentIndex(idx)
         finally:
             self.channel_combo.blockSignals(False)
+        if hasattr(self, "update_widget"):
+            self.update_widget.reload()
 
     def _auto_detect_project_dbc(self) -> None:
         proj_path = getattr(self.service.project, "path", None)

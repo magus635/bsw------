@@ -1598,3 +1598,114 @@ def test_problems_activation_routes_to_pnc_ipdum_secoc_and_solving_undo(qtbot, t
     win.undo_stack.redo()
     assert CommunicationWorkbenchService(project).get_ipdum_global_config().static_part_exists is False
     assert CommunicationWorkbenchService(project).get_cannm_pnc_info().pn_info_offset >= 2
+
+
+def test_tab5_incremental_update_subtab_review_audit_and_undo_redo(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(ProjectController, "_auto_load_last_project", lambda self: None)
+    monkeypatch.setattr(ProjectController, "_load_last_session", lambda self: None)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_kw: QMessageBox.Discard)
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: QMessageBox.Ok)
+
+    from autosar_configurator.core.communication import apply_dbc_sync, plan_dbc_sync
+    from tests.core.test_communication_update_workflow import _write_dbc_v1, _write_dbc_v2
+
+    project, _ = build_synthetic_comm_project(tmp_path)
+    svc = CommunicationWorkbenchService(project)
+    dbc1 = _write_dbc_v1(tmp_path / "ui_v1.dbc")
+    dbc2 = _write_dbc_v2(tmp_path / "ui_v2.dbc")
+
+    # Seed v1 + manual local edits
+    apply_dbc_sync(project, plan_dbc_sync(project, dbc1, ecu_node="MCU"))
+    svc.update_message_properties("Msg_Keep_Tx", "Msg_Keep_Tx", cycle_time_ms=35.0)
+    svc.update_signal_properties("Sig_Conflict", init_value="42")
+
+    # 1) Direct CommunicationWorkbench Tab 5 Update sub-tab + revert test
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    wb.select_tab(4)
+    assert wb.dbc_tab.sub_tabs.count() == 2
+    assert hasattr(wb.dbc_tab, "chk_derive_ipdum")
+    wb.dbc_tab.show_update_subtab()
+    assert wb.dbc_tab.sub_tabs.currentIndex() == 1
+
+    upd = wb.dbc_tab.update_widget
+    upd.edit_source_path.setText(str(dbc2))
+    upd._load_source_metadata()
+    idx_ecu = upd.ecu_combo.findText("MCU")
+    if idx_ecu >= 0:
+        upd.ecu_combo.setCurrentIndex(idx_ecu)
+    upd.preview_btn.click()
+
+    assert upd.item_table.rowCount() >= 5
+    # Verify conflict row populates 3-column field diff table (Base | Active | New)
+    conf_row = next(
+        r for r in range(upd.item_table.rowCount())
+        if "Sig_Conflict" in upd.item_table.item(r, 3).text()
+    )
+    upd.item_table.selectRow(conf_row)
+    assert upd.field_table.rowCount() >= 1
+    assert upd.field_table.item(0, 1).text() == "0"
+    assert upd.field_table.item(0, 2).text() == "42"
+    assert upd.field_table.item(0, 3).text() == "77"
+
+    md_report = wb.service.format_update_audit_report(upd._current_plan)
+    assert "Sig_Conflict" in md_report
+
+    upd.apply_btn.click()
+    assert wb.has_edits is True
+    assert any(m.name == "Msg_Added_Tx" for m in wb.service.list_message_rows())
+    assert next(s for s in wb.service.list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "42"
+
+    # Revert restores BOTH ECUC & comm_matrix_baseline cleanly
+    wb._on_revert()
+    assert not any(m.name == "Msg_Added_Tx" for m in wb.service.list_message_rows())
+
+    # 2) MainWindow Undo/Redo integration for Update Workflow + baseline
+    win = DaVinciMainWindow()
+    qtbot.addWidget(win)
+    win.current_project = project
+    win.tree_view.set_project(project)
+    win._update_mode_actions()
+
+    def _apply_update_in_modal(self_wb):
+        self_wb.dbc_tab.show_update_subtab()
+        u = self_wb.dbc_tab.update_widget
+        u.edit_source_path.setText(str(dbc2))
+        u._load_source_metadata()
+        idx = u.ecu_combo.findText("MCU")
+        if idx >= 0:
+            u.ecu_combo.setCurrentIndex(idx)
+        u._on_preview_update()
+        # Accept the Signal Conflict via UI combo/override
+        for r in range(u.item_table.rowCount()):
+            if "Sig_Conflict" in u.item_table.item(r, 3).text():
+                cb = u.item_table.cellWidget(r, 0)
+                cb.setCurrentIndex(cb.findData("accept_new"))
+                break
+        u._on_apply_update()
+        self_wb.has_edits = True
+        return 1
+
+    with monkeypatch.context() as mp:
+        mp.setattr(CommunicationWorkbench, "exec", _apply_update_in_modal)
+        win._launch_communication_workbench()
+
+    assert next(s for s in CommunicationWorkbenchService(project).list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "77"
+    assert "0x105" in str(CommunicationWorkbenchService(project).get_comm_matrix_baseline()) or any(
+        "Msg_Added" in k for k in CommunicationWorkbenchService(project).get_comm_matrix_baseline().get("messages", {})
+    )
+
+    win.undo_stack.undo()
+    assert next(s for s in CommunicationWorkbenchService(project).list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "42"
+    assert not any(
+        "Msg_Added" in k for k in (CommunicationWorkbenchService(project).get_comm_matrix_baseline() or {}).get("messages", {})
+    )
+
+    win.undo_stack.redo()
+    assert next(s for s in CommunicationWorkbenchService(project).list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "77"
+    assert any(
+        "Msg_Added" in k for k in CommunicationWorkbenchService(project).get_comm_matrix_baseline().get("messages", {})
+    )

@@ -570,3 +570,72 @@ class ComMPncRow:
     mask_bit_enabled: bool = False
     has_issue: bool = False
     container_path: str = ""
+
+
+@dataclass
+class CommFieldDiff:
+    """Three-way per-field comparison across ``Base``, ``Active ECUC``, and ``New Matrix``."""
+
+    field_name: str
+    field_label: str
+    base_value: Any
+    active_value: Any
+    new_value: Any
+    kind: str  # "fast_forward" | "local_preserved" | "conflict" | "unchanged"
+
+
+@dataclass
+class CommUpdateItem:
+    """One reviewable delta entry in a 3-way incremental communication matrix update plan."""
+
+    item_id: str
+    entity_kind: str  # "message" | "signal" | "signal_group"
+    entity_key: str
+    display_name: str
+    parent_name: str = ""
+    direction: str = ""
+    can_id_hex: str = ""
+    change_kind: str = "unchanged"  # "add" | "update" | "local_preserved" | "conflict" | "delete" | "delete_conflict" | "local_only" | "unchanged"
+    resolution: str = "skip"  # "accept_new" | "keep_local" | "delete" | "skip"
+    field_diffs: List[CommFieldDiff] = field(default_factory=list)
+    impact_refs: List[str] = field(default_factory=list)
+    summary: str = ""
+    existing_targets: Dict[str, str] = field(default_factory=dict)
+    new_snapshot: Optional[Dict[str, Any]] = None
+    base_snapshot: Optional[Dict[str, Any]] = None
+    source_payload: Any = None
+
+
+@dataclass
+class CommUpdatePlan:
+    """Three-way incremental update diff plan across DBC / System Extract, Baseline, and Active ECUC."""
+
+    source_type: str  # "dbc" | "extract"
+    source_path: str
+    ecu_node: str
+    channel_name: Optional[str] = None
+    has_baseline: bool = False
+    baseline_source: str = ""
+    baseline_timestamp: str = ""
+    derive_ipdum: bool = True
+    include_diag: bool = False
+    items: List[CommUpdateItem] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+    parsed_new_baseline: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class CommUpdateResult:
+    """Outcome summary returned by :func:`apply_comm_update`."""
+
+    added_messages: int = 0
+    updated_messages: int = 0
+    deleted_messages: int = 0
+    added_signals: int = 0
+    updated_signals: int = 0
+    deleted_signals: int = 0
+    updated_signal_groups: int = 0
+    preserved_local_fields: int = 0
+    skipped_locked: List[str] = field(default_factory=list)
+    failed: List[str] = field(default_factory=list)
+    audit_log: List[str] = field(default_factory=list)

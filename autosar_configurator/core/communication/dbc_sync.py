@@ -953,4 +953,8 @@ def apply_dbc_sync(project: Any, plan: DbcSyncPlan) -> DbcSyncResult:
     if any_changed:
         svc.recompute_handle_ids()
         svc._refresh_project_references()
+    if any_changed or plan.items:
+        from .update_workflow import update_baseline_from_dbc_plan
+
+        update_baseline_from_dbc_plan(project, plan)
     return result

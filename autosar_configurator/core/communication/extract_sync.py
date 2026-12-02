@@ -675,4 +675,7 @@ def apply_extract_sync(project: Any, plan: ExtractSyncPlan) -> ExtractSyncResult
         setattr(project, "communication_extract_sync_ran", True)
         if plan.system_dir:
             setattr(project, "communication_extract_sync_dir", str(plan.system_dir))
+        from .update_workflow import update_baseline_from_extract_plan
+
+        update_baseline_from_extract_plan(project, plan)
     return result

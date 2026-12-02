@@ -2566,6 +2566,11 @@ class WorkspaceManager:
         with open(self.current_project.path, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2)
 
+        if getattr(self.current_project, "comm_matrix_baseline_dirty", False):
+            from .communication.update_workflow import save_comm_matrix_baseline
+
+            save_comm_matrix_baseline(self.current_project)
+
         # Copy EB templates (generate_PB) to project save directory.
         # Link mode never copies: templates/{Module} are symlinks into the
         # original EB tree, created at import time.

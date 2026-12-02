@@ -1,5 +1,6 @@
 """Pure-Python domain service aggregating and editing the AUTOSAR communication stack."""
 
+import copy
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from ..config_manager import PreLockedError
@@ -16,6 +17,8 @@ from .models import (
     CommMessageRow,
     CommSolvingPlan,
     CommSolvingResult,
+    CommUpdatePlan,
+    CommUpdateResult,
     ComSignalGroupPlan,
     ComSignalGroupResult,
     ComSignalGroupRow,
@@ -375,22 +378,43 @@ class CommunicationWorkbenchService:
                 pass
 
     def capture_snapshots(self) -> Dict[str, Any]:
-        """Capture isolated snapshots of all loaded communication modules."""
+        """Capture isolated snapshots of all loaded communication modules and matrix baseline."""
+        from .update_workflow import (
+            BASELINE_DIRTY_SENTINEL,
+            BASELINE_SENTINEL,
+            load_comm_matrix_baseline,
+        )
+
         snaps: Dict[str, Any] = {}
         for mod in COMM_MODULES:
             cfg = self._cfg(mod)
             if cfg is not None:
                 snaps[mod] = snapshot_rte_config(cfg)
+        if self.project is not None:
+            snaps[BASELINE_SENTINEL] = copy.deepcopy(load_comm_matrix_baseline(self.project))
+            snaps[BASELINE_DIRTY_SENTINEL] = bool(getattr(self.project, "comm_matrix_baseline_dirty", False))
         return snaps
 
     def restore_snapshots(self, snapshots: Dict[str, Any]) -> None:
-        """Restore all captured communication modules and re-resolve cross-module references."""
+        """Restore all captured communication modules, matrix baseline, and references."""
+        from .update_workflow import (
+            BASELINE_DIRTY_SENTINEL,
+            BASELINE_SENTINEL,
+            set_project_comm_baseline,
+        )
+
         if not snapshots:
             return
         for mod, snap in snapshots.items():
+            if mod in (BASELINE_SENTINEL, BASELINE_DIRTY_SENTINEL):
+                continue
             cfg = self._cfg(mod)
             if cfg is not None and snap is not None:
                 restore_rte_config(cfg, snap, project=None)
+        if self.project is not None and BASELINE_SENTINEL in snapshots:
+            set_project_comm_baseline(self.project, snapshots[BASELINE_SENTINEL])
+            if BASELINE_DIRTY_SENTINEL in snapshots:
+                setattr(self.project, "comm_matrix_baseline_dirty", bool(snapshots[BASELINE_DIRTY_SENTINEL]))
         self._refresh_project_references()
 
     def _resolve_target_exists(self, ref_val: Optional[EcucReferenceValue], expected_mod: str) -> bool:
@@ -2681,6 +2705,55 @@ class CommunicationWorkbenchService:
         from .solving import apply_comm_solving
 
         return apply_comm_solving(self, plan, selected_action_ids=selected_action_ids)
+
+    def get_comm_matrix_baseline(self) -> Optional[Dict[str, Any]]:
+        from .update_workflow import load_comm_matrix_baseline
+
+        return load_comm_matrix_baseline(self.project)
+
+    def capture_comm_matrix_baseline(
+        self,
+        *,
+        source_type: str = "active",
+        source_path: str = "",
+        ecu_node: str = "",
+        channel_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        from .update_workflow import capture_active_comm_snapshot, set_project_comm_baseline
+
+        snap = capture_active_comm_snapshot(
+            self,
+            source_type=source_type,
+            source_path=source_path,
+            ecu_node=ecu_node,
+            channel_name=channel_name,
+        )
+        set_project_comm_baseline(self.project, snap)
+        return snap
+
+    def plan_comm_update(self, source_path: Any, **kwargs: Any) -> CommUpdatePlan:
+        from .update_workflow import plan_comm_update
+
+        return plan_comm_update(self.project, source_path, **kwargs)
+
+    def apply_comm_update(
+        self,
+        plan: CommUpdatePlan,
+        *,
+        resolutions: Optional[Dict[str, str]] = None,
+    ) -> CommUpdateResult:
+        from .update_workflow import apply_comm_update
+
+        return apply_comm_update(self.project, plan, resolutions=resolutions)
+
+    def format_update_audit_report(
+        self,
+        plan: CommUpdatePlan,
+        result: Optional[CommUpdateResult] = None,
+    ) -> str:
+        from .update_workflow import format_update_audit_report
+
+        return format_update_audit_report(plan, result)
 
     def list_comm_channel_options(self) -> List[Tuple[str, str]]:
         """Return ``(short_name, ref_path)`` pairs for loaded ``ComMChannel`` instances."""

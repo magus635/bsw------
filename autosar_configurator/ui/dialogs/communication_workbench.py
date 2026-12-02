@@ -44,7 +44,7 @@ _FALLBACK_COMM_GUIDE_MD = """# 通信配置工作台使用指南
 2. **Tab 2（报文与全链路）**：核对 CAN ID / 帧类型 / DLC / 周期，点击 **`一键重排 HandleId`** 消除组内句柄冲突。
 3. **Tab 3（信号矩阵与位图）**：在 8×N 网格排查信号重叠与越界。
 4. **Tab 4（路由与信号网关）**：子页签 **`PduR PDU 路由`**（IF/TP 与 1 对多组播）与子页签 **`Com 信号网关 (ComGwMapping)`**（RX→1..N TX 信号路由）。
-5. **Tab 5（同步派生）**：选 `.dbc` 或整车 `System Extract` 目录，预览差异并派生 `EcuC / CanIf / PduR / Com`（支持含 `M`/`m<N>` 复用信号一键派生 `IpduM`）。
+5. **Tab 5（同步派生与增量 Update）**：子页签 **`快速同步派生 (DBC / Extract)`** 预览差异并派生 `EcuC / CanIf / PduR / Com`（支持 `M`/`m<N>` 派生 `IpduM`）；子页签 **`增量 Update 审阅 (3-Way Diff)`** 基于 `comm_matrix_baseline.json` 执行 `Base | Active | New` 三方增量合并，自动保留本地微调并支持下游影响删改审阅与审计报告导出。
 6. **Tab 6（Com 信号组 / E2E）**：管理 `ComSignalGroup`、`ComIPduGroup` 及 E2E Profile 绑定。
 7. **Tab 7（Can 邮箱与滤波器）**：自动派生 `CanHardwareObject`、`CanHwFilter` 与轮询 `CanMainFunctionRWPeriodRef`。
 8. **Tab 8（CanNm 与 PNC 网络管理）**：子页签 **`CanNm 通道与时序`** 配置全局开关、NID/CBV 位置与毫秒级定时器；子页签 **`PNC 局部网络位图`** 编辑 `CanNmPnInfo`、`Byte × Bit` FilterMask 与 `ComMPnc` 簇。
