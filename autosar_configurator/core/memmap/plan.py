@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-from ..hardware.memory_regions import MemoryRegionDef
+from ..hardware.memory_regions import Core, MemoryRegionDef
 from .check import SectionRow
 from .config import (AFTER, CONFIG_FILE, DEFAULT_LIMIT_ALIGN, FIXED, OFFSET, RESERVED, STACK, MemoryMapConfig,
                      region_doubts)
@@ -59,6 +59,9 @@ class Window:
     base: int
     size: int
     type: str
+    core: Core = None
+    ecc_granularity: Optional[int] = None
+    block_init_core: Optional[int] = None
 
     @property
     def symbol(self) -> str:
@@ -94,6 +97,9 @@ class PlanRegion:
     offset: int = 0                 # start mode "offset": added to the window's base
     address: Optional[int] = None   # start mode "fixed": the start (start_window, after are None)
     limit_align: int = DEFAULT_LIMIT_ALIGN      # alignment of its <name>_LIMIT region
+    init_stage: Optional[str] = None            # startup init stage override (default ONE)
+    owner_core: Optional[int] = None            # startup init owning core override
+    init_alignment: Optional[int] = None        # startup init alignment override (0 or 4)
 
     @property
     def empty(self) -> bool:
@@ -256,7 +262,9 @@ def build_plan(config: MemoryMapConfig, rows: Iterable[SectionRow],
                     sections=tuple(sorted(by_target.get(region.name, ()))),
                     size=size_of(region, window), needs_limit=needs_limit(region.name),
                     uses=uses_of.get(region.name, ()), required=region.required,
-                    start_mode=mode, offset=offset, address=address, limit_align=region.limit_align))
+                    start_mode=mode, offset=offset, address=address, limit_align=region.limit_align,
+                    init_stage=region.init_stage, owner_core=region.owner_core,
+                    init_alignment=region.init_alignment))
 
     # A load region with no execution region in it is left out (armlink needs at least one);
     # the first one stays when it takes the reserved regions.
@@ -284,7 +292,10 @@ def build_plan(config: MemoryMapConfig, rows: Iterable[SectionRow],
     missing = tuple(sorted(name for name in set(uses_of) | named_limits if name not in configured))
 
     return Plan(chip=config.chip, source=source, load_regions=tuple(loads),
-                windows=tuple(Window(w.name, w.start, w.size, w.type) for w in windows),
+                windows=tuple(
+                    Window(w.name, w.start, w.size, w.type, w.core, w.ecc_granularity, w.block_init_core)
+                    for w in windows
+                ),
                 regions=tuple(plan_regions), reserved=reserved, placements=placements,
                 no_window=tuple(no_window), unknown_windows=tuple(unknown),
                 missing_needed=missing, needs_scanned=needs_scanned, reserve_missing_cores=on,

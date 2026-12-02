@@ -69,6 +69,18 @@ _ADS = re.compile(r"\b(Image|Load)\$\$(" + _NAME + r")\$\$((?:ZI\$\$)?(?:Base|Li
 # would take "R_LOAD" of __R_LOAD_ADDRESS_START and read it as the base of a region R_LOAD.
 _GHS = re.compile(r"\b__([A-Za-z_]\w*?)_(LOAD_ADDRESS_START|ADDRESS_START|ADDRESS_END)\b")
 _GHS_USES = {"ADDRESS_START": BASE, "ADDRESS_END": LIMIT, "LOAD_ADDRESS_START": LOAD}
+# Static Vector BrsHw labels: _STACK_C<n>_LIMIT, _OS_EXCVEC_CORE<n>_CODE_START
+_BRS_STACK = re.compile(r"\b_(STACK_C\d+)_LIMIT\b")
+_BRS_EXCVEC = re.compile(r"\b_(OS_EXCVEC_CORE\d+_CODE)_START\b")
+
+# Per-compiler symbol tuple conventions for vLinkGen init tables (Start, End, [Romstart, Romend]).
+# Under ADS, Copy stops at Image$$<R>$$ZI$$Base (not Limit, which includes ZI).
+INIT_COPY_SYMBOLS: Dict[str, Tuple[str, str, str, str]] = {
+    ADS: ("Image$${r}$$Base", "Image$${r}$$ZI$$Base", "Load$${r}$$Base", "Load$${r}$$Limit"),
+}
+INIT_ZERO_SYMBOLS: Dict[str, Tuple[str, str]] = {
+    ADS: ("Image$${r}$$ZI$$Base", "Image$${r}$$ZI$$Limit"),
+}
 
 
 @dataclass(frozen=True)
@@ -218,6 +230,10 @@ def scan_needs(text: str, path: str) -> List[Reference]:
                 add(region, (BASE,), m.start(), m.group(0))
     for m in _GHS.finditer(clean):
         add(m.group(1), (_GHS_USES[m.group(2)],), m.start(), m.group(0))
+    for m in _BRS_STACK.finditer(clean):
+        add(m.group(1), (STACK,), m.start(), m.group(0))
+    for m in _BRS_EXCVEC.finditer(clean):
+        add(m.group(1), (BASE,), m.start(), m.group(0))
     return found
 
 
@@ -242,3 +258,35 @@ def symbols_for(compiler: str, region: str, uses) -> List[str]:
             if symbol not in found:
                 found.append(symbol)
     return found
+
+
+def init_copy_symbols(compiler: str, region: str) -> Tuple[str, str, str, str]:
+    """``(Start, End, Romstart, Romend)`` symbols for a Copy init-table entry of ``region``."""
+    patterns = INIT_COPY_SYMBOLS[compiler]
+    return tuple(p.format(r=region) for p in patterns)  # type: ignore[return-value]
+
+
+def init_zero_symbols(compiler: str, region: str) -> Tuple[str, str]:
+    """``(Start, End)`` symbols for a ZeroInit table entry of ``region``."""
+    patterns = INIT_ZERO_SYMBOLS[compiler]
+    return tuple(p.format(r=region) for p in patterns)  # type: ignore[return-value]
+
+
+def stack_limit_symbol(compiler: str, region: str) -> str:
+    """Linker symbol representing the top (limit) of start-up stack ``region``."""
+    return SYMBOLS[compiler][STACK][0].format(r=region)
+
+
+def region_base_symbol(compiler: str, region: str) -> str:
+    """Linker symbol representing the start (base) of execution ``region``."""
+    return SYMBOLS[compiler][BASE][0].format(r=region)
+
+
+def brs_startup_stack_label(core: int) -> str:
+    """Static Vector BrsHw start-up stack top label for ``core``."""
+    return f"_STACK_C{core}_LIMIT"
+
+
+def brs_excvec_label(core: int) -> str:
+    """Static Vector BrsHw exception/interrupt vector base label for ``core``."""
+    return f"_OS_EXCVEC_CORE{core}_CODE_START"

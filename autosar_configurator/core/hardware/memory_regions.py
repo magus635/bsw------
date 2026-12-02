@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 REGION_TYPES = ("flash", "ram")
 LOCAL = "local"
+VALID_ECC_GRANULARITIES = (0, 4, 8)
 
 Core = Union[int, str, None]      # core index, LOCAL, or None (shared)
 
@@ -42,6 +43,8 @@ class MemoryRegionDef:
     memory: Optional[str] = None        # the physical memory this is a window of
     window: Optional[str] = None        # label of the window's use: local, normal, device, ...
     source: Optional[str] = None        # where the data comes from
+    ecc_granularity: Optional[int] = None   # ECC write granularity in bytes (0, 4, or 8)
+    block_init_core: Optional[int] = None   # owning core index for startup Early block zero-init
 
     @property
     def end(self) -> int:
@@ -121,10 +124,24 @@ def parse_memory_regions(data: Any) -> List[MemoryRegionDef]:
         size = _number(entry.get("size"), f"{where}.size")
         if size <= 0:
             raise ValueError(f"{where}.size must be positive")
+        ecc_raw = entry.get("ecc_granularity")
+        ecc_granularity: Optional[int] = None
+        if ecc_raw is not None:
+            ecc_granularity = _number(ecc_raw, f"{where}.ecc_granularity")
+            if ecc_granularity not in VALID_ECC_GRANULARITIES:
+                raise ValueError(
+                    f"{where}.ecc_granularity must be one of {VALID_ECC_GRANULARITIES}, not {ecc_granularity!r}"
+                )
+        block_raw = entry.get("block_init_core")
+        block_init_core: Optional[int] = None
+        if block_raw is not None:
+            block_init_core = _number(block_raw, f"{where}.block_init_core")
+            if block_init_core < 0:
+                raise ValueError(f"{where}.block_init_core must be non-negative, not {block_init_core!r}")
         regions.append(MemoryRegionDef(
             name, _number(entry.get("start"), f"{where}.start"), size, region_type, core, cacheable,
             _optional_text(entry, "memory", where), _optional_text(entry, "window", where),
-            _optional_text(entry, "source", where)))
+            _optional_text(entry, "source", where), ecc_granularity, block_init_core))
     return regions
 
 
@@ -145,6 +162,10 @@ def memory_region_dict(region: MemoryRegionDef) -> dict:
         data["window"] = region.window
     if region.source:
         data["source"] = region.source
+    if region.ecc_granularity is not None:
+        data["ecc_granularity"] = region.ecc_granularity
+    if region.block_init_core is not None:
+        data["block_init_core"] = region.block_init_core
     return data
 
 

@@ -32,4 +32,4 @@
 ## Open Questions
 
 - 已决定（2026-12-02 用户确认）：`autoload_referenced_modules` 默认 `True`，同时在导入对话框中提供勾选项（默认勾选），勾选状态传给 `import_project`。
-- 补载的 `Lin` 在 SIP 中位于 `Components/Mcal_Tha62x/BSWMD/Lin_bswmd_rec.arxml`，是否应视为包装的 MCAL 包而被排除，需要用真实 SIP 验证。
+- 已用真实 `StartApplication.dpa` 验证（Open Question 关闭）：未指定 EB MCAL 目录时，`Lin`（SIP 位于 `Components/Mcal_Tha62x/BSWMD/`）从 SIP 包补载，`CanNm`/`Nm`/`Lin` 三个模块补载后 8 条 `MODULE_NOT_LOADED` 未决引用全部消除；指定 EB MCAL 目录时按既有 MCAL 规则跳过并记入 `skipped_mcal_modules`。无需额外的包装 MCAL 排除规则。

@@ -172,6 +172,31 @@ def test_every_use_has_a_symbol_in_every_compiler():
                 assert symbols_for(compiler, "R", [use]), (compiler, use)
 
 
+def test_ads_init_table_symbols_and_brshw_label_needs():
+    from autosar_configurator.core.memmap.regions import core_of
+
+    assert symbols.init_copy_symbols(ADS, "PRIVATE_DATA_CORE0") == (
+        "Image$$PRIVATE_DATA_CORE0$$Base",
+        "Image$$PRIVATE_DATA_CORE0$$ZI$$Base",
+        "Load$$PRIVATE_DATA_CORE0$$Base",
+        "Load$$PRIVATE_DATA_CORE0$$Limit",
+    )
+    assert symbols.init_zero_symbols(ADS, "PRIVATE_DATA_CORE0") == (
+        "Image$$PRIVATE_DATA_CORE0$$ZI$$Base",
+        "Image$$PRIVATE_DATA_CORE0$$ZI$$Limit",
+    )
+    assert symbols.brs_startup_stack_label(0) == "_STACK_C0_LIMIT"
+    assert symbols.brs_excvec_label(1) == "_OS_EXCVEC_CORE1_CODE_START"
+    assert core_of("STACK_C0") == 0
+    assert core_of("STACK_C1") == 1
+
+    brs_src = "extern uint32 _STACK_C0_LIMIT[];\nextern uint32 _OS_EXCVEC_CORE1_CODE_START[];\n"
+    brs_needs = _by(merge(scan_needs(brs_src, "vBrs_Lcfg.c")))
+    assert brs_needs["STACK_C0"].uses == [STACK]
+    assert brs_needs["OS_EXCVEC_CORE1_CODE"].uses == [BASE]
+
+
+
 # --- check -----------------------------------------------------------------------
 
 def _workspace(tmp_path, startup=STARTUP_C, os_link=OS_LINK, scat=SCAT):

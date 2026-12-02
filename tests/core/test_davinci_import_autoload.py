@@ -26,6 +26,22 @@ _NM_IMPL = (
 )
 
 
+_CANNM_DEF_BODY = (
+    '<CONTAINERS><ECUC-PARAM-CONF-CONTAINER-DEF><SHORT-NAME>CanNmGeneral</SHORT-NAME>'
+    '<REFERENCES><ECUC-REFERENCE-DEF><SHORT-NAME>CanNmNmRef</SHORT-NAME>'
+    '<DESTINATION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Nm</DESTINATION-REF>'
+    '</ECUC-REFERENCE-DEF></REFERENCES></ECUC-PARAM-CONF-CONTAINER-DEF></CONTAINERS>'
+)
+
+_CANNM_IMPL = (
+    '<BSW-IMPLEMENTATION><SHORT-NAME>CanNm_Impl</SHORT-NAME>'
+    '<PRECONFIGURED-CONFIGURATION-REFS>'
+    '<PRECONFIGURED-CONFIGURATION-REF DEST="ECUC-MODULE-CONFIGURATION-VALUES">'
+    '/MICROSAR/CanNm_Pre</PRECONFIGURED-CONFIGURATION-REF>'
+    '</PRECONFIGURED-CONFIGURATION-REFS></BSW-IMPLEMENTATION>'
+)
+
+
 def _com_ecuc(target):
     return (
         _HEAD + '<AR-PACKAGES><AR-PACKAGE><SHORT-NAME>ActiveEcuC</SHORT-NAME><ELEMENTS>'
@@ -50,6 +66,21 @@ def _nm_pre(target="/ActiveEcuC/CanNm"):
         '<DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/Nm/NmGeneral</DEFINITION-REF>'
         '<REFERENCE-VALUES><ECUC-REFERENCE-VALUE>'
         '<DEFINITION-REF DEST="ECUC-REFERENCE-DEF">/MICROSAR/Nm/NmGeneral/NmCanNmRef</DEFINITION-REF>'
+        f'<VALUE-REF DEST="ECUC-CONTAINER-VALUE">{target}</VALUE-REF>'
+        '</ECUC-REFERENCE-VALUE></REFERENCE-VALUES></ECUC-CONTAINER-VALUE></CONTAINERS>'
+        '</ECUC-MODULE-CONFIGURATION-VALUES></ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>'
+    )
+
+
+def _cannm_pre(target="/ActiveEcuC/Nm"):
+    return (
+        _HEAD + '<AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>'
+        '<ECUC-MODULE-CONFIGURATION-VALUES><SHORT-NAME>CanNm_Pre</SHORT-NAME>'
+        '<DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/CanNm</DEFINITION-REF><CONTAINERS>'
+        '<ECUC-CONTAINER-VALUE><SHORT-NAME>CanNmGeneral</SHORT-NAME>'
+        '<DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/CanNm/CanNmGeneral</DEFINITION-REF>'
+        '<REFERENCE-VALUES><ECUC-REFERENCE-VALUE>'
+        '<DEFINITION-REF DEST="ECUC-REFERENCE-DEF">/MICROSAR/CanNm/CanNmGeneral/CanNmNmRef</DEFINITION-REF>'
         f'<VALUE-REF DEST="ECUC-CONTAINER-VALUE">{target}</VALUE-REF>'
         '</ECUC-REFERENCE-VALUE></REFERENCE-VALUES></ECUC-CONTAINER-VALUE></CONTAINERS>'
         '</ECUC-MODULE-CONFIGURATION-VALUES></ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>'
@@ -98,7 +129,7 @@ def _dpa(mappings=""):
 
 
 def _build_dpa(root, *, com_target="Nm", nm_pre=False, ambiguous_nm=False,
-               lin_mapping=False, mappings=""):
+               lin_mapping=False, cycle=False, mappings=""):
     """SIP with Com (active) plus inactive modules, per scenario options."""
     sip = root / "sip"
     _write(sip / "Components" / "Com" / "BSWMD" / "Com_bswmd.arxml", _bswmd("Com", _COM_BODY))
@@ -108,10 +139,15 @@ def _build_dpa(root, *, com_target="Nm", nm_pre=False, ambiguous_nm=False,
         # Two variant definitions sharing the module short name "Nm"
         _write(nm_dir / "Nm_bswmd.arxml", _bswmd("Nm"))
         _write(nm_dir / "NmV2_bswmd.arxml", _bswmd_at(("MICROSAR", "Nm_V2"), "Nm"))
-    elif nm_pre:
+    elif nm_pre or cycle:
         _write(nm_dir / "Nm_bswmd.arxml", _bswmd("Nm", _NM_DEF_BODY, _NM_IMPL))
         _write(nm_dir / "Nm_Pre.arxml", _nm_pre())
-        _write(sip / "Components" / "CanNm" / "BSWMD" / "CanNm_bswmd.arxml", _bswmd("CanNm"))
+        cannm_dir = sip / "Components" / "CanNm" / "BSWMD"
+        if cycle:
+            _write(cannm_dir / "CanNm_bswmd.arxml", _bswmd("CanNm", _CANNM_DEF_BODY, _CANNM_IMPL))
+            _write(cannm_dir / "CanNm_Pre.arxml", _cannm_pre())
+        else:
+            _write(cannm_dir / "CanNm_bswmd.arxml", _bswmd("CanNm"))
     else:
         _write(nm_dir / "Nm_bswmd.arxml", _bswmd("Nm"))
 
@@ -130,7 +166,7 @@ def _build_dpa(root, *, com_target="Nm", nm_pre=False, ambiguous_nm=False,
 def _import(tmp_path, **kwargs):
     build_kwargs = {
         key: kwargs.pop(key)
-        for key in ("com_target", "nm_pre", "ambiguous_nm", "lin_mapping", "mappings")
+        for key in ("com_target", "nm_pre", "ambiguous_nm", "lin_mapping", "cycle", "mappings")
         if key in kwargs
     }
     return WorkspaceManager().import_davinci_project(
@@ -181,6 +217,18 @@ def test_autoload_follows_transitive_references_through_pre_configuration(tmp_pa
     ]
     assert project.module_provenance["CanNm"]["origin"] == "davinci-import-autoload"
     assert not any("CanNm" in r["target"] for r in report.unresolved_references)
+
+
+def test_reference_cycle_terminates_without_reloading(tmp_path):
+    """Nm pre-references CanNm and CanNm pre-references Nm back: the loop must terminate."""
+    project, report = _import(tmp_path, cycle=True)
+
+    assert "Nm" in project.module_managers
+    assert "CanNm" in project.module_managers
+    assert report.autoloaded_modules == [
+        {"module": "Nm", "referenced_by": "Com", "reference_path": "/ActiveEcuC/Nm"},
+        {"module": "CanNm", "referenced_by": "Nm", "reference_path": "/ActiveEcuC/CanNm"},
+    ]
 
 
 def test_ambiguous_variant_packages_are_not_autoloaded(tmp_path):
