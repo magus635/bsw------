@@ -481,3 +481,17 @@ def test_section_attributes_from_names():
     assert check.is_non_cacheable("X_START_SEC_VAR_CLEARED_GLOBAL_NO_CACHEABLE_32")
     assert check.is_non_cacheable("X", ".os_bss_qm_32_uncached")
     assert not check.is_non_cacheable("X_START_SEC_VAR_CLEARED_GLOBAL_32", ".mcal_bss")
+
+
+def test_parse_header_supports_clang_section_pragmas():
+    """MemMap header parser must recognize LlvmHighTec/MICROSAR `# pragma clang section` mappings."""
+    from autosar_configurator.generator.platform_gen import render_module_memmap_h
+
+    text = render_module_memmap_h("BswM", compiler="LlvmHighTec")
+    mappings, repeated = parse_header(text, "BswM_MemMap.h")
+    assert repeated == []
+    by_name = {m.name: (m.kind, m.output) for m in mappings}
+    assert by_name["BSWM_START_SEC_CODE"] == ("TEXT", ".MSR_CODE")
+    assert by_name["BSWM_START_SEC_CONST_16"] == ("RODATA", ".MSR_CONST")
+    assert by_name["BSWM_START_SEC_VAR_NO_INIT_UNSPECIFIED"] == ("BSS", ".MSR_VAR_NOINIT")
+    assert by_name["BSWM_START_SEC_VAR_INIT_32"] == ("DATA", ".MSR_VAR_INIT")

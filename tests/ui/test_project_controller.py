@@ -692,3 +692,111 @@ def test_add_module_to_project_routes_standalone_v8_to_custom_library(tmp_path, 
     assert proj_v7.module_defs["CustomMod"] == ext_def
     assert not (tmp_path / "v7proj" / "modules" / "custom").exists()
 
+
+def test_import_davinci_project_autoload_choice_is_asked_and_forwarded(tmp_path, monkeypatch):
+    """The referenced-module autoload question defaults to yes, its answer reaches
+    import_davinci_project, and autoloaded modules are listed in the summary."""
+    from types import SimpleNamespace
+
+    from autosar_configurator.core.config_manager import ProjectType
+    from autosar_configurator.core.packages.library import LibraryRef
+    from autosar_configurator.ui.controllers import project_controller as pc
+
+    dpa_file = tmp_path / "Sample.dpa"
+    dpa_file.write_text("<ProjectAssistant/>", encoding="utf-8")
+    existing_dpa = tmp_path / "ExistingEB" / "ExistingEB.dpa"
+    existing_dpa.parent.mkdir(parents=True)
+    existing_proj = SimpleNamespace(
+        name="ExistingEB",
+        format_version=8,
+        path=existing_dpa,
+        project_type=ProjectType.EB_TRESOS,
+        module_libraries=[LibraryRef(path="modules", kind="eb-plugins")],
+    )
+
+    class _FakeBox:
+        Information = 1
+        Yes = 16384
+        No = 65536
+        autoload_answer = None
+        question_titles = []
+        texts = []
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def setIcon(self, *args):
+            pass
+
+        def setWindowTitle(self, *args):
+            pass
+
+        def setText(self, text):
+            type(self).texts.append(text)
+
+        def setDetailedText(self, *args):
+            pass
+
+        def exec(self):
+            return 0
+
+        @classmethod
+        def question(cls, parent, title, *args, **kwargs):
+            cls.question_titles.append(title)
+            if title == "Autoload Referenced Modules":
+                return cls.autoload_answer
+            return cls.No
+
+        @staticmethod
+        def critical(*args, **kwargs):
+            raise AssertionError(f"Unexpected QMessageBox.critical: {args}")
+
+    _FakeBox.autoload_answer = _FakeBox.Yes
+
+    def _make_report(autoloaded):
+        return SimpleNamespace(
+            imported_count=2,
+            skipped_mcal_modules=[],
+            skipped_existing_modules=[],
+            rejected_modules=[],
+            failed_modules=[],
+            unresolved_references=[],
+            report_files=[],
+            autoloaded_modules=autoloaded,
+            to_markdown=lambda: "# report",
+        )
+
+    _Ui(monkeypatch, [])
+    monkeypatch.setattr(pc.QFileDialog, "getOpenFileName", lambda *a, **k: (str(dpa_file), ""))
+    monkeypatch.setattr(pc, "QMessageBox", _FakeBox)
+
+    win, ctrl, patches = _controller()
+    win.current_project = existing_proj
+    win.workspace_manager.import_davinci_project = MagicMock(return_value=(existing_proj, _make_report([
+        {"module": "Nm", "referenced_by": "Com", "reference_path": "/ActiveEcuC/Nm"},
+        {"module": "CanNm", "referenced_by": "Nm", "reference_path": "/ActiveEcuC/CanNm"},
+    ])))
+
+    with patch.object(ctrl, "_load_project_at_path"):
+        _run(ctrl, patches, ctrl.import_davinci_project)
+
+    assert "Autoload Referenced Modules" in _FakeBox.question_titles
+    kwargs = win.workspace_manager.import_davinci_project.call_args.kwargs
+    assert kwargs["autoload_referenced_modules"] is True
+    assert any("Autoloaded referenced modules: 2 (Nm, CanNm)" in t for t in _FakeBox.texts)
+
+    # Answering No forwards False and leaves the summary line out
+    _FakeBox.autoload_answer = _FakeBox.No
+    _FakeBox.question_titles = []
+    _FakeBox.texts = []
+    win.workspace_manager.import_davinci_project = MagicMock(
+        return_value=(existing_proj, _make_report([]))
+    )
+    with patch.object(ctrl, "_load_project_at_path"):
+        _run(ctrl, patches, ctrl.import_davinci_project)
+
+    assert "Autoload Referenced Modules" in _FakeBox.question_titles
+    kwargs = win.workspace_manager.import_davinci_project.call_args.kwargs
+    assert kwargs["autoload_referenced_modules"] is False
+    assert not any("Autoloaded referenced modules" in t for t in _FakeBox.texts)
+

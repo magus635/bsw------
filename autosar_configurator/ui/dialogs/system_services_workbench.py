@@ -68,11 +68,13 @@ class SystemServicesWorkbench(QDialog):
         self.btn_fix_bswm = QPushButton("")
         self.btn_fix_os = QPushButton("")
         self.btn_fix_diag = QPushButton("")
+        self.btn_fix_det = QPushButton("")
         for tab_idx, btn in (
             (0, self.btn_fix_ecum),
             (1, self.btn_fix_bswm),
             (2, self.btn_fix_os),
             (3, self.btn_fix_diag),
+            (4, self.btn_fix_det),
         ):
             btn.setStyleSheet(
                 "color: #a65e00; background-color: #fff3e0; border: 1px solid #ffcc80; "
@@ -184,11 +186,13 @@ class SystemServicesWorkbench(QDialog):
         )
 
         diags = self.service.collect_diagnostics()
-        tab_counts = {0: [0, 0], 1: [0, 0], 2: [0, 0], 3: [0, 0]}
+        tab_counts = {0: [0, 0, 0], 1: [0, 0, 0], 2: [0, 0, 0], 3: [0, 0, 0], 4: [0, 0, 0]}
         for d in diags:
             if d.workbench_tab in tab_counts:
                 if d.severity == "error":
                     tab_counts[d.workbench_tab][0] += 1
+                elif d.severity == "info":
+                    tab_counts[d.workbench_tab][2] += 1
                 else:
                     tab_counts[d.workbench_tab][1] += 1
 
@@ -200,6 +204,10 @@ class SystemServicesWorkbench(QDialog):
             "color: #a65e00; background-color: #fff3e0; border: 1px solid #ffcc80; "
             "padding: 2px 8px; border-radius: 3px; font-size: 12px;"
         )
+        info_style = (
+            "color: #0b5394; background-color: #e8f4fd; border: 1px solid #90caf9; "
+            "padding: 2px 8px; border-radius: 3px; font-size: 12px;"
+        )
 
         total_issues = 0
         for tab_idx, label_prefix, btn in (
@@ -207,14 +215,20 @@ class SystemServicesWorkbench(QDialog):
             (1, "BswM", self.btn_fix_bswm),
             (2, "Os", self.btn_fix_os),
             (3, "Dcm/CanTp", self.btn_fix_diag),
+            (4, "Det/CDD", self.btn_fix_det),
         ):
-            errs, warns = tab_counts[tab_idx]
-            cnt = errs + warns
+            errs, warns, infos = tab_counts[tab_idx]
+            cnt = errs + warns + infos
             total_issues += cnt
             btn.setVisible(cnt > 0)
             if cnt > 0:
-                icon = "❌" if errs > 0 else "⚠️"
-                btn.setStyleSheet(err_style if errs > 0 else warn_style)
+                if errs > 0:
+                    icon, style = "❌", err_style
+                elif warns > 0:
+                    icon, style = "⚠️", warn_style
+                else:
+                    icon, style = "ℹ️", info_style
+                btn.setStyleSheet(style)
                 btn.setText(f"{icon} {label_prefix}: {cnt} 项 [去查看]")
 
         self.health_ok_label.setVisible(total_issues == 0)

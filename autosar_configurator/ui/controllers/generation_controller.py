@@ -263,6 +263,26 @@ class GenerationController:
             ok = generator.generate_all(Path(output_dir), variant=variant_to_use)
 
             if not ok and generator.last_status == 'skipped':
+                if win.current_project is not None and mod_name in ("EcuC", "vBRS", "MemMap"):
+                    from ...generator.platform_gen import generate_platform_artifacts
+
+                    plat_rep = generate_platform_artifacts(
+                        win.current_project,
+                        Path(output_dir),
+                        flat=False,
+                        include_memmap=(mod_name == "MemMap"),
+                        include_comstack=(mod_name == "EcuC"),
+                        include_vbrs=(mod_name == "vBRS"),
+                        force=False,
+                    )
+                    if plat_rep.generated_files or plat_rep.unchanged_files:
+                        QMessageBox.information(
+                            win,
+                            "Code Generated",
+                            f"Code generated successfully in:\n{output_dir}",
+                        )
+                        win.statusbar.showMessage("Code generation completed", 3000)
+                        return
                 searched = [str(d) for d in (generator.project_template_dir,
                                              generator.package_template_dir,
                                              generator.user_template_dir) if d]
@@ -401,7 +421,25 @@ class GenerationController:
                     if generated:
                         status, detail = "GEN", ""
                     elif generator.last_status == 'skipped':
-                        status, detail = "SKIP", "no templates found"
+                        # Fall back to model-driven platform generators only when no EB templates exist.
+                        if self.project is not None and self.name in ("EcuC", "vBRS", "MemMap"):
+                            from ...generator.platform_gen import generate_platform_artifacts
+
+                            plat_rep = generate_platform_artifacts(
+                                self.project,
+                                self.out_path,
+                                flat=self.flat,
+                                include_memmap=(self.name == "MemMap"),
+                                include_comstack=(self.name == "EcuC"),
+                                include_vbrs=(self.name == "vBRS"),
+                                force=False,
+                            )
+                            if plat_rep.generated_files or plat_rep.unchanged_files:
+                                status, detail = "GEN", ""
+                            else:
+                                status, detail = "SKIP", "; ".join(plat_rep.skipped) or "no templates found"
+                        else:
+                            status, detail = "SKIP", "no templates found"
                     else:
                         status, detail = "FAIL", "generation failed (see log)"
                     self.signals.finished.emit(self.name, status, detail)
@@ -596,3 +634,20 @@ class GenerationController:
             worker.signals.finished.connect(on_module_done, QtCore_Qt.QueuedConnection)
             self._gen_workers.append(worker)  # Keep reference
             win.thread_pool.start(worker)
+
+        # Emit batch <Mod>_MemMap.h once when MemMap is not already handled by a dedicated worker.
+        if win.current_project is not None and "MemMap" not in win.current_project.module_managers:
+            try:
+                from ...generator.platform_gen import generate_platform_artifacts
+
+                generate_platform_artifacts(
+                    win.current_project,
+                    output_path,
+                    flat=is_flat,
+                    include_memmap=True,
+                    include_comstack=False,
+                    include_vbrs=False,
+                    force=False,
+                )
+            except Exception:  # noqa: BLE001 - platform MemMap supplement must not abort module workers
+                logger.exception("Platform MemMap generation failed")

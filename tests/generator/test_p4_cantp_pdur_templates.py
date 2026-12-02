@@ -543,3 +543,72 @@ def test_startapplication1_cantp_pdur_parity():
     assert pdur.matched_ref_count == 10
     assert pdur.define_ref_total > 0 and pdur.define_match_total / pdur.define_ref_total >= 0.95
     assert pdur.sym_match_total == pdur.sym_ref_total
+
+
+def test_cantp_multi_tx_sdu_canfd_and_zero_rx_sdu(tmp_path):
+    """CanTp templates must emit real Tx CSL tables for >1 TxNSdu, CAN-FD Rx type, and no [0] arrays when 0 RxNSdus."""
+    shared = _build_shared_modules()
+    pdus = shared["pdus"]
+    cantp_def, cantp_cfg = _build_cantp(pdus)
+
+    # Case 1: CAN-FD (64B) + 2 TxNSdus with distinct NAs timers
+    ch0 = next(c for c in cantp_cfg.containers[1].sub_containers if c.short_name == "TPCH_Phys")
+    rx0 = next(c for c in ch0.sub_containers if c.short_name == "CanTpRxNSdu_Phys")
+    _p(rx0, "CanTpRxDl", 64)
+    tx0 = next(c for c in ch0.sub_containers if c.short_name == "CanTpTxNSdu_Phys")
+    _p(tx0, "CanTpTxDl", 64)
+
+    tx1 = _c(ch0, "CanTpTxNSdu_Diag2", "/MICROSAR/CanTp/CanTpConfig/CanTpChannel/CanTpTxNSdu")
+    _p(tx1, "CanTpTxNSduId", 1)
+    _p(tx1, "CanTpTxDl", 64)
+    _p(tx1, "CanTpTxTaType", "CANTP_PHYSICAL", "ECUC-ENUMERATION-PARAM-DEF")
+    _p(tx1, "CanTpTc", True, "ECUC-BOOLEAN-PARAM-DEF")
+    _p(tx1, "CanTpNas", 0.06, "ECUC-FLOAT-PARAM-DEF")
+    _p(tx1, "CanTpNbs", 0.12, "ECUC-FLOAT-PARAM-DEF")
+    _p(tx1, "CanTpNcs", 0.15, "ECUC-FLOAT-PARAM-DEF")
+    _r(tx1, "CanTpTxNSduRef", pdus["tp_tx"].get_path())
+    tx1_npdu = _c(tx1, "CanTpTxNPdu_Diag2", "/MICROSAR/CanTp/CanTpConfig/CanTpChannel/CanTpTxNSdu/CanTpTxNPdu")
+    _p(tx1_npdu, "CanTpTxNPduConfirmationPduId", 1)
+    _r(tx1_npdu, "CanTpTxNPduRef", pdus["tp_tx_npdu"].get_path())
+
+    all_cfgs = {k: v for k, v in shared.items() if k != "pdus"}
+    all_cfgs["CanTp"] = (cantp_def, cantp_cfg)
+    out1 = tmp_path / "cantp_multi_tx"
+    gen1 = CodeGenerator(cantp_def, cantp_cfg, project_template_dir=_TEMPLATE_PACK, all_configurations=all_cfgs)
+    assert gen1.generate_all(out1, force=True) is True
+
+    cfg_h = (out1 / "CanTp" / "include" / "CanTp_Cfg.h").read_text(encoding="utf-8")
+    lcfg_h = (out1 / "CanTp" / "include" / "CanTp_Lcfg.h").read_text(encoding="utf-8")
+    lcfg_c = (out1 / "CanTp" / "src" / "CanTp_Lcfg.c").read_text(encoding="utf-8")
+
+    assert "#define CANTP_SUPPORT_CANFD                                                    STD_ON" in cfg_h
+    assert "CANTP_CANFD_CANTYPEOFRXSDUCFG" in cfg_h
+    assert "CanTp_TxSduCfgNeverUsed" not in lcfg_h
+    assert "extern CONST(CanTp_TxSduCfgType, CANTP_CONST) CanTp_TxSduCfg[2];" in lcfg_h
+    assert "CONST(CanTp_TxSduCfgType, CANTP_CONST) CanTp_TxSduCfg[2] = {" in lcfg_c
+    assert "CONST(CanTp_TxPduMapType, CANTP_CONST) CanTp_TxPduMap[2] = {" in lcfg_c
+    assert "CONST(CanTp_TxSduSnv2HdlType, CANTP_CONST) CanTp_TxSduSnv2Hdl[2] = {" in lcfg_c
+    assert "CanTp_GetTxSduSnv2HdlOfPCPartitionConfig()[(Index)].TxNSduHdlIdxOfTxSduSnv2Hdl" in cfg_h
+    assert "13u" in lcfg_c  # round(0.06 / 0.005) + 1 = 13u for second TxNSdu NAs
+
+    # Case 2: 0 RxNSdus + minimal CanTpGeneral (missing optional boolean flags) -> no [0] arrays, clean render
+    cantp_def2 = EcucModuleDef("CanTp", definition_ref="/MICROSAR/CanTp")
+    cantp_cfg2 = EcucModuleConfiguration("CanTp", definition_ref="/MICROSAR/CanTp")
+    _c(cantp_cfg2, "CanTpGeneral", "/MICROSAR/CanTp/CanTpGeneral")
+    cfg2 = _c(cantp_cfg2, "CanTpConfig", "/MICROSAR/CanTp/CanTpConfig")
+    ch2 = _c(cfg2, "TPCH_TxOnly", "/MICROSAR/CanTp/CanTpConfig/CanTpChannel")
+    _p(ch2, "CanTpChannelMode", "CANTP_MODE_FULL_DUPLEX", "ECUC-ENUMERATION-PARAM-DEF")
+    tx_only = _c(ch2, "CanTpTxNSdu_Only", "/MICROSAR/CanTp/CanTpConfig/CanTpChannel/CanTpTxNSdu")
+    _p(tx_only, "CanTpTxNSduId", 0)
+    _r(tx_only, "CanTpTxNSduRef", pdus["tp_tx"].get_path())
+
+    all_cfgs2 = {k: v for k, v in shared.items() if k != "pdus"}
+    all_cfgs2["CanTp"] = (cantp_def2, cantp_cfg2)
+    out2 = tmp_path / "cantp_zero_rx"
+    gen2 = CodeGenerator(cantp_def2, cantp_cfg2, project_template_dir=_TEMPLATE_PACK, all_configurations=all_cfgs2)
+    assert gen2.generate_all(out2, force=True) is True
+
+    lcfg_h2 = (out2 / "CanTp" / "include" / "CanTp_Lcfg.h").read_text(encoding="utf-8")
+    lcfg_c2 = (out2 / "CanTp" / "src" / "CanTp_Lcfg.c").read_text(encoding="utf-8")
+    assert "[0]" not in lcfg_h2
+    assert "[0]" not in lcfg_c2

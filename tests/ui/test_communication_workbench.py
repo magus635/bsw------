@@ -1656,6 +1656,13 @@ def test_tab5_incremental_update_subtab_review_audit_and_undo_redo(qtbot, tmp_pa
 
     upd.apply_btn.click()
     assert wb.has_edits is True
+    assert upd._last_result is not None
+    assert upd._last_result.added_messages == 1
+    assert any("[ADD] 报文 Msg_Added" in line for line in upd._last_result.audit_log)
+    assert upd._last_applied_plan is not None
+    applied_report = wb.service.format_update_audit_report(upd._last_applied_plan, upd._last_result)
+    assert "## 执行结果" in applied_report
+    assert "- 报文：+1 新增" in applied_report
     assert any(m.name == "Msg_Added_Tx" for m in wb.service.list_message_rows())
     assert next(s for s in wb.service.list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "42"
 
@@ -1694,18 +1701,21 @@ def test_tab5_incremental_update_subtab_review_audit_and_undo_redo(qtbot, tmp_pa
         win._launch_communication_workbench()
 
     assert next(s for s in CommunicationWorkbenchService(project).list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "77"
-    assert "0x105" in str(CommunicationWorkbenchService(project).get_comm_matrix_baseline()) or any(
-        "Msg_Added" in k for k in CommunicationWorkbenchService(project).get_comm_matrix_baseline().get("messages", {})
+    assert any(
+        "msg_added" in k.lower() and "0x105" in k
+        for k in CommunicationWorkbenchService(project).get_comm_matrix_baseline().get("messages", {})
     )
 
     win.undo_stack.undo()
     assert next(s for s in CommunicationWorkbenchService(project).list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "42"
     assert not any(
-        "Msg_Added" in k for k in (CommunicationWorkbenchService(project).get_comm_matrix_baseline() or {}).get("messages", {})
+        "msg_added" in k.lower()
+        for k in (CommunicationWorkbenchService(project).get_comm_matrix_baseline() or {}).get("messages", {})
     )
 
     win.undo_stack.redo()
     assert next(s for s in CommunicationWorkbenchService(project).list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "77"
     assert any(
-        "Msg_Added" in k for k in CommunicationWorkbenchService(project).get_comm_matrix_baseline().get("messages", {})
+        "msg_added" in k.lower() and "0x105" in k
+        for k in CommunicationWorkbenchService(project).get_comm_matrix_baseline().get("messages", {})
     )

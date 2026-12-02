@@ -809,3 +809,400 @@ def test_real_startapplication1_dpa_phase2_phase3_readonly(tmp_path):
     assert "Com_ReceiveSignal(" in c0
     assert "TASK(OsTask_100ms_Core0)" in c0 and "RunnableUserTest();" in c0
     assert "TASK(OsTask_10ms_Core1)" in c1
+
+
+def test_swc_parser_compu_method_literals_and_exact_pdu_mapping(tmp_path):
+    sys_dir = tmp_path / "sys_compu"
+    sys_dir.mkdir(parents=True, exist_ok=True)
+    (sys_dir / "TypesAndPdus.arxml").write_text(
+        dedent("""\
+            <?xml version="1.0" encoding="UTF-8"?>
+            <AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+              <AR-PACKAGES>
+                <AR-PACKAGE><SHORT-NAME>CompuMethods</SHORT-NAME><ELEMENTS>
+                  <COMPU-METHOD><SHORT-NAME>CM_Mode</SHORT-NAME>
+                    <COMPU-INTERNAL-TO-PHYS><COMPU-SCALES>
+                      <COMPU-SCALE><SHORT-LABEL>MODE_OFF</SHORT-LABEL><SYMBOL>MODE_OFF</SYMBOL><LOWER-LIMIT>0.0</LOWER-LIMIT></COMPU-SCALE>
+                      <COMPU-SCALE><SHORT-LABEL>MODE_ON</SHORT-LABEL><SYMBOL>MODE_ON</SYMBOL><LOWER-LIMIT>1</LOWER-LIMIT></COMPU-SCALE>
+                      <COMPU-SCALE><SHORT-LABEL>MODE_BAD</SHORT-LABEL><SYMBOL>MODE_BAD</SYMBOL><LOWER-LIMIT>not_a_num</LOWER-LIMIT></COMPU-SCALE>
+                    </COMPU-SCALES></COMPU-INTERNAL-TO-PHYS>
+                  </COMPU-METHOD>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>DataTypes</SHORT-NAME><ELEMENTS>
+                  <IMPLEMENTATION-DATA-TYPE><SHORT-NAME>ModeEnum_Type</SHORT-NAME><CATEGORY>VALUE</CATEGORY>
+                    <SW-DATA-DEF-PROPS><SW-DATA-DEF-PROPS-VARIANTS><SW-DATA-DEF-PROPS-CONDITIONAL>
+                      <BASE-TYPE-REF DEST="SW-BASE-TYPE">/AUTOSAR_Platform/BaseTypes/uint8</BASE-TYPE-REF>
+                      <COMPU-METHOD-REF DEST="COMPU-METHOD">/CompuMethods/CM_Mode</COMPU-METHOD-REF>
+                    </SW-DATA-DEF-PROPS-CONDITIONAL></SW-DATA-DEF-PROPS-VARIANTS></SW-DATA-DEF-PROPS>
+                  </IMPLEMENTATION-DATA-TYPE>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>Signal</SHORT-NAME><ELEMENTS>
+                  <SYSTEM-SIGNAL><SHORT-NAME>SigOne</SHORT-NAME></SYSTEM-SIGNAL>
+                  <SYSTEM-SIGNAL><SHORT-NAME>SigTen</SHORT-NAME></SYSTEM-SIGNAL>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>ISignal</SHORT-NAME><ELEMENTS>
+                  <I-SIGNAL><SHORT-NAME>ISigOne</SHORT-NAME><SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/SigOne</SYSTEM-SIGNAL-REF></I-SIGNAL>
+                  <I-SIGNAL><SHORT-NAME>ISigTen</SHORT-NAME><SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/SigTen</SYSTEM-SIGNAL-REF></I-SIGNAL>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>PDU</SHORT-NAME><ELEMENTS>
+                  <I-SIGNAL-I-PDU><SHORT-NAME>Msg_1</SHORT-NAME><I-SIGNAL-TO-PDU-MAPPINGS>
+                    <I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>SigOne</SHORT-NAME>
+                      <I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/ISigOne</I-SIGNAL-REF>
+                    </I-SIGNAL-TO-I-PDU-MAPPING>
+                  </I-SIGNAL-TO-PDU-MAPPINGS></I-SIGNAL-I-PDU>
+                  <I-SIGNAL-I-PDU><SHORT-NAME>Msg_10</SHORT-NAME><I-SIGNAL-TO-PDU-MAPPINGS>
+                    <I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>SigTen</SHORT-NAME>
+                      <I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/ISigTen</I-SIGNAL-REF>
+                    </I-SIGNAL-TO-I-PDU-MAPPING>
+                  </I-SIGNAL-TO-PDU-MAPPINGS></I-SIGNAL-I-PDU>
+                </ELEMENTS></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>Frames</SHORT-NAME><ELEMENTS>
+                  <CAN-FRAME-TRIGGERING><SHORT-NAME>F_Msg1</SHORT-NAME>
+                    <FRAME-IDENTIFIER>0x101</FRAME-IDENTIFIER><FRAME-LENGTH>8</FRAME-LENGTH>
+                    <CAN-IPDU-REF DEST="I-SIGNAL-I-PDU">/PDU/Msg_1</CAN-IPDU-REF>
+                  </CAN-FRAME-TRIGGERING>
+                  <CAN-FRAME-TRIGGERING><SHORT-NAME>F_Msg10</SHORT-NAME>
+                    <FRAME-IDENTIFIER>0x110</FRAME-IDENTIFIER><FRAME-LENGTH>8</FRAME-LENGTH>
+                    <CAN-IPDU-REF DEST="I-SIGNAL-I-PDU">/PDU/Msg_10</CAN-IPDU-REF>
+                  </CAN-FRAME-TRIGGERING>
+                </ELEMENTS></AR-PACKAGE>
+              </AR-PACKAGES>
+            </AUTOSAR>
+        """),
+        encoding="utf-8",
+    )
+
+    idx = SwcSystemIndex.load_directory(sys_dir)
+    dt = idx.types_by_name["ModeEnum_Type"]
+    assert ("MODE_OFF", 0) in dt.compu_literals
+    assert ("MODE_ON", 1) in dt.compu_literals
+
+    frames = {f.pdu_short_name: f for f in idx.ipdu_frames()}
+    assert [s.system_signal_name for s in frames["Msg_1"].signals] == ["SigOne"]
+    assert [s.system_signal_name for s in frames["Msg_10"].signals] == ["SigTen"]
+
+
+def test_extractor_cs_multi_op_float_literals_swc_ea_and_invalid_activation(tmp_path):
+    # 1. Float literal formatting edge cases
+    assert RteModelExtractor._format_c_init_literal("1.5F", "float32") == "1.5F"
+    assert RteModelExtractor._format_c_init_literal("1.5f", "float32") == "1.5F"
+    assert RteModelExtractor._format_c_init_literal("1e-3", "float32") == "1e-3F"
+    assert RteModelExtractor._format_c_init_literal("0", "float32") == "0.0F"
+    assert RteModelExtractor._format_c_init_literal("2.5", "float64") == "2.5"
+
+    # 2. Multi-operation C/S port routing + SWC EA resource/spinlock + invalid activation float
+    project, proj_dir, _ = build_phase23_project(tmp_path)
+    sys_dir = proj_dir / "system"
+
+    # Add multi-op Dem service component and client R-Port on MotorCtrl
+    (sys_dir / "ServiceComponents/Dem_swc.arxml").write_text(
+        dedent("""\
+            <?xml version="1.0" encoding="UTF-8"?>
+            <AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+              <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>DemPkg</SHORT-NAME><ELEMENTS>
+                <CLIENT-SERVER-INTERFACE><SHORT-NAME>DiagnosticMonitor</SHORT-NAME><IS-SERVICE>true</IS-SERVICE>
+                  <OPERATIONS>
+                    <CLIENT-SERVER-OPERATION><SHORT-NAME>SetEventStatus</SHORT-NAME>
+                      <ARGUMENTS><ARGUMENT-DATA-PROTOTYPE><SHORT-NAME>EventStatus</SHORT-NAME>
+                        <TYPE-TREF DEST="IMPLEMENTATION-DATA-TYPE">/AUTOSAR_Platform/ImplementationDataTypes/uint8</TYPE-TREF>
+                        <DIRECTION>IN</DIRECTION>
+                      </ARGUMENT-DATA-PROTOTYPE></ARGUMENTS>
+                      <POSSIBLE-ERROR-REFS><POSSIBLE-ERROR-REF DEST="APPLICATION-ERROR">/Err</POSSIBLE-ERROR-REF></POSSIBLE-ERROR-REFS>
+                    </CLIENT-SERVER-OPERATION>
+                    <CLIENT-SERVER-OPERATION><SHORT-NAME>GetEventStatus</SHORT-NAME>
+                      <ARGUMENTS><ARGUMENT-DATA-PROTOTYPE><SHORT-NAME>StatusOut</SHORT-NAME>
+                        <TYPE-TREF DEST="IMPLEMENTATION-DATA-TYPE">/AUTOSAR_Platform/ImplementationDataTypes/uint8</TYPE-TREF>
+                        <DIRECTION>OUT</DIRECTION>
+                      </ARGUMENT-DATA-PROTOTYPE></ARGUMENTS>
+                      <POSSIBLE-ERROR-REFS><POSSIBLE-ERROR-REF DEST="APPLICATION-ERROR">/Err</POSSIBLE-ERROR-REF></POSSIBLE-ERROR-REFS>
+                    </CLIENT-SERVER-OPERATION>
+                  </OPERATIONS>
+                </CLIENT-SERVER-INTERFACE>
+                <SERVICE-SW-COMPONENT-TYPE><SHORT-NAME>Dem</SHORT-NAME>
+                  <PORTS><P-PORT-PROTOTYPE><SHORT-NAME>Event_0</SHORT-NAME>
+                    <PROVIDED-INTERFACE-TREF DEST="CLIENT-SERVER-INTERFACE">/DemPkg/DiagnosticMonitor</PROVIDED-INTERFACE-TREF>
+                  </P-PORT-PROTOTYPE></PORTS>
+                  <INTERNAL-BEHAVIORS><SWC-INTERNAL-BEHAVIOR><SHORT-NAME>Dem_IB</SHORT-NAME>
+                    <EVENTS>
+                      <OPERATION-INVOKED-EVENT><SHORT-NAME>OIE_Set</SHORT-NAME>
+                        <START-ON-EVENT-REF DEST="RUNNABLE-ENTITY">/DemPkg/Dem/Dem_IB/SetEventStatus</START-ON-EVENT-REF>
+                        <OPERATION-IREF>
+                          <CONTEXT-P-PORT-REF DEST="P-PORT-PROTOTYPE">/DemPkg/Dem/Event_0</CONTEXT-P-PORT-REF>
+                          <TARGET-PROVIDED-OPERATION-REF DEST="CLIENT-SERVER-OPERATION">/DemPkg/DiagnosticMonitor/SetEventStatus</TARGET-PROVIDED-OPERATION-REF>
+                        </OPERATION-IREF>
+                      </OPERATION-INVOKED-EVENT>
+                      <OPERATION-INVOKED-EVENT><SHORT-NAME>OIE_Get</SHORT-NAME>
+                        <START-ON-EVENT-REF DEST="RUNNABLE-ENTITY">/DemPkg/Dem/Dem_IB/GetEventStatus</START-ON-EVENT-REF>
+                        <OPERATION-IREF>
+                          <CONTEXT-P-PORT-REF DEST="P-PORT-PROTOTYPE">/DemPkg/Dem/Event_0</CONTEXT-P-PORT-REF>
+                          <TARGET-PROVIDED-OPERATION-REF DEST="CLIENT-SERVER-OPERATION">/DemPkg/DiagnosticMonitor/GetEventStatus</TARGET-PROVIDED-OPERATION-REF>
+                        </OPERATION-IREF>
+                      </OPERATION-INVOKED-EVENT>
+                    </EVENTS>
+                    <RUNNABLES>
+                      <RUNNABLE-ENTITY><SHORT-NAME>SetEventStatus</SHORT-NAME><SYMBOL>Dem_SetEventStatus</SYMBOL></RUNNABLE-ENTITY>
+                      <RUNNABLE-ENTITY><SHORT-NAME>GetEventStatus</SHORT-NAME><SYMBOL>Dem_GetEventStatus</SYMBOL></RUNNABLE-ENTITY>
+                    </RUNNABLES>
+                  </SWC-INTERNAL-BEHAVIOR></INTERNAL-BEHAVIORS>
+                </SERVICE-SW-COMPONENT-TYPE>
+              </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+            </AUTOSAR>
+        """),
+        encoding="utf-8",
+    )
+    # Add Dem R-Port and ExclusiveAreas to MotorCtrl
+    mc_file = sys_dir / "Developer/ComponentTypes/MotorCtrl.arxml"
+    mc_xml = mc_file.read_text(encoding="utf-8")
+    mc_xml = mc_xml.replace(
+        "</PORTS>",
+        '<R-PORT-PROTOTYPE><SHORT-NAME>Event_0</SHORT-NAME>'
+        '<REQUIRED-INTERFACE-TREF DEST="CLIENT-SERVER-INTERFACE">/DemPkg/DiagnosticMonitor</REQUIRED-INTERFACE-TREF>'
+        '</R-PORT-PROTOTYPE></PORTS>',
+    ).replace(
+        "<EVENTS>",
+        "<EXCLUSIVE-AREAS>"
+        "<EXCLUSIVE-AREA><SHORT-NAME>EA_Res</SHORT-NAME></EXCLUSIVE-AREA>"
+        "<EXCLUSIVE-AREA><SHORT-NAME>EA_Spin</SHORT-NAME></EXCLUSIVE-AREA>"
+        "</EXCLUSIVE-AREAS><EVENTS>",
+    )
+    mc_file.write_text(mc_xml, encoding="utf-8")
+
+    # Add Dem prototype + assembly connector
+    flat_file = sys_dir / "System/FlatExtract.arxml"
+    flat_xml = flat_file.read_text(encoding="utf-8")
+    flat_xml = flat_xml.replace(
+        "</COMPONENTS>",
+        '<SW-COMPONENT-PROTOTYPE><SHORT-NAME>Dem</SHORT-NAME>'
+        '<TYPE-TREF DEST="SERVICE-SW-COMPONENT-TYPE">/DemPkg/Dem</TYPE-TREF>'
+        '</SW-COMPONENT-PROTOTYPE></COMPONENTS>',
+    ).replace(
+        "</CONNECTORS>",
+        '<ASSEMBLY-SW-CONNECTOR><SHORT-NAME>MC_Dem_Event0</SHORT-NAME>'
+        '<PROVIDER-IREF><P-PORT-IN-COMPOSITION-INSTANCE-REF>'
+        '<CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/COM/COMPOSITIONTYPE/Dem</CONTEXT-COMPONENT-REF>'
+        '<TARGET-P-PORT-REF DEST="P-PORT-PROTOTYPE">/DemPkg/Dem/Event_0</TARGET-P-PORT-REF>'
+        '</P-PORT-IN-COMPOSITION-INSTANCE-REF></PROVIDER-IREF>'
+        '<REQUESTER-IREF><R-PORT-IN-COMPOSITION-INSTANCE-REF>'
+        '<CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/COM/COMPOSITIONTYPE/MotorCtrl</CONTEXT-COMPONENT-REF>'
+        '<TARGET-R-PORT-REF DEST="R-PORT-PROTOTYPE">/ComponentTypes/MotorCtrl/Event_0</TARGET-R-PORT-REF>'
+        '</R-PORT-IN-COMPOSITION-INSTANCE-REF></REQUESTER-IREF>'
+        '</ASSEMBLY-SW-CONNECTOR></CONNECTORS>',
+    )
+    flat_file.write_text(flat_xml, encoding="utf-8")
+
+    rte_cfg = project.module_managers["Rte"].configuration
+    dem_ecuc = _c(rte_cfg, "Dem_EcuSwComposition", "/MICROSAR/Rte/RteSwComponentInstance")
+    _r(dem_ecuc, "RteSoftwareComponentInstanceRef", "/COM/COMPOSITIONTYPE/Dem", dt="ECUC-FOREIGN-REFERENCE-DEF", vdest="SW-COMPONENT-PROTOTYPE")
+
+    mc_ecuc = next(c for c in rte_cfg.containers if c.short_name == "MotorCtrl_EcuSwComposition")
+    ea_res = _c(mc_ecuc, "EA_Res", "/MICROSAR/Rte/RteSwComponentInstance/RteExclusiveAreaImplementation")
+    _r(ea_res, "RteExclusiveAreaRef", "/ComponentTypes/MotorCtrl/MotorCtrl_IB/EA_Res")
+    _p(ea_res, "RteExclusiveAreaImplMechanism", "OS_RESOURCE", "ECUC-ENUMERATION-PARAM-DEF")
+    _r(ea_res, "RteExclusiveAreaOsResourceRef", "/ActiveEcuC/Os/OsResource_MC")
+
+    ea_spin = _c(mc_ecuc, "EA_Spin", "/MICROSAR/Rte/RteSwComponentInstance/RteExclusiveAreaImplementation")
+    _r(ea_spin, "RteExclusiveAreaRef", "/ComponentTypes/MotorCtrl/MotorCtrl_IB/EA_Spin")
+    _p(ea_spin, "RteExclusiveAreaImplMechanism", "OS_SPINLOCK", "ECUC-ENUMERATION-PARAM-DEF")
+    _r(ea_spin, "RteExclusiveAreaOsSpinlockRef", "/ActiveEcuC/Os/OsSpinlock_MC")
+
+    # Add invalid activation float values -> must not crash
+    os_int = next(c for c in rte_cfg.containers if c.short_name == "RteOsInteraction")
+    bad_act = _c(os_int, "Act_BadFloat", "/MICROSAR/Rte/RteOsInteraction/RteUsedOsActivation")
+    _r(bad_act, "RteActivationOsTaskRef", "/ActiveEcuC/Os/OsTask_10ms_Core0")
+    _p(bad_act, "RteExpectedTickDuration", "", "ECUC-FLOAT-PARAM-DEF")
+    _p(bad_act, "RteExpectedActivationOffset", "not_a_float", "ECUC-FLOAT-PARAM-DEF")
+
+    gen_root = proj_dir / "gen_multiop"
+    report = RteSchMGenerator(project, include_phase2_3=True).generate(gen_root, flat=False)
+    assert report.ok
+
+    core0_c = (gen_root / "Rte/src/Rte_SystemApplication_OsCore0.c").read_text(encoding="utf-8")
+    assert "return Dem_SetEventStatus(EventStatus);" in core0_c
+    assert "return Dem_GetEventStatus(StatusOut);" in core0_c
+
+    mc_h = (gen_root / "Rte/include/Components/Rte_MotorCtrl.h").read_text(encoding="utf-8")
+    assert "GetResource(OsResource_MC)" in mc_h
+    assert "GetSpinlock(OsSpinlock_MC)" in mc_h
+    assert "UNKNOWN_OS_RESOURCE" not in mc_h
+    assert "UNKNOWN_OS_SPINLOCK" not in mc_h
+
+
+def test_phase23_inter_swc_array_extended_task_alarms_and_rte_type_overwrite(tmp_path):
+    project, proj_dir, _ = build_phase23_project(tmp_path)
+    sys_dir = proj_dir / "system"
+
+    # Add array SR interface + ports + assembly connector + CompuMethod enum
+    pi_file = sys_dir / "Developer/PortInterfaces.arxml"
+    pi_xml = pi_file.read_text(encoding="utf-8").replace(
+        "</ELEMENTS>",
+        '<SENDER-RECEIVER-INTERFACE><SHORT-NAME>If_DiagBuf</SHORT-NAME><IS-SERVICE>false</IS-SERVICE>'
+        '<DATA-ELEMENTS><VARIABLE-DATA-PROTOTYPE><SHORT-NAME>Buf</SHORT-NAME>'
+        '<TYPE-TREF DEST="IMPLEMENTATION-DATA-TYPE">/DataTypes/DiagBytes8_Type</TYPE-TREF>'
+        '</VARIABLE-DATA-PROTOTYPE></DATA-ELEMENTS></SENDER-RECEIVER-INTERFACE>'
+        '<SENDER-RECEIVER-INTERFACE><SHORT-NAME>If_MotorStruct</SHORT-NAME><IS-SERVICE>false</IS-SERVICE>'
+        '<DATA-ELEMENTS><VARIABLE-DATA-PROTOTYPE><SHORT-NAME>Info</SHORT-NAME>'
+        '<TYPE-TREF DEST="IMPLEMENTATION-DATA-TYPE">/DataTypes/MotorInfo_Struct</TYPE-TREF>'
+        '</VARIABLE-DATA-PROTOTYPE></DATA-ELEMENTS></SENDER-RECEIVER-INTERFACE>'
+        '</ELEMENTS>',
+    )
+    pi_file.write_text(pi_xml, encoding="utf-8")
+
+    dt_file = sys_dir / "Developer/DataTypes.arxml"
+    dt_xml = dt_file.read_text(encoding="utf-8").replace(
+        "</ELEMENTS>",
+        '<COMPU-METHOD><SHORT-NAME>CM_Fsm</SHORT-NAME>'
+        '<COMPU-INTERNAL-TO-PHYS><COMPU-SCALES>'
+        '<COMPU-SCALE><SYMBOL>FSM_IDLE</SYMBOL><LOWER-LIMIT>0.0</LOWER-LIMIT></COMPU-SCALE>'
+        '<COMPU-SCALE><SYMBOL>FSM_RUN</SYMBOL><LOWER-LIMIT>1</LOWER-LIMIT></COMPU-SCALE>'
+        '</COMPU-SCALES></COMPU-INTERNAL-TO-PHYS></COMPU-METHOD></ELEMENTS>',
+    ).replace(
+        '<IMPLEMENTATION-DATA-TYPE-REF DEST="IMPLEMENTATION-DATA-TYPE">/AUTOSAR_Platform/ImplementationDataTypes/uint8</IMPLEMENTATION-DATA-TYPE-REF>',
+        '<IMPLEMENTATION-DATA-TYPE-REF DEST="IMPLEMENTATION-DATA-TYPE">/AUTOSAR_Platform/ImplementationDataTypes/uint8</IMPLEMENTATION-DATA-TYPE-REF>'
+        '<COMPU-METHOD-REF DEST="COMPU-METHOD">/DataTypes/CM_Fsm</COMPU-METHOD-REF>',
+        1,
+    )
+    dt_file.write_text(dt_xml, encoding="utf-8")
+
+    mc_file = sys_dir / "Developer/ComponentTypes/MotorCtrl.arxml"
+    mc_xml = mc_file.read_text(encoding="utf-8").replace(
+        "</PORTS>",
+        '<P-PORT-PROTOTYPE><SHORT-NAME>PpArr</SHORT-NAME>'
+        '<PROVIDED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/PortInterfaces/If_DiagBuf</PROVIDED-INTERFACE-TREF>'
+        '</P-PORT-PROTOTYPE>'
+        '<P-PORT-PROTOTYPE><SHORT-NAME>PpStruct</SHORT-NAME>'
+        '<PROVIDED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/PortInterfaces/If_MotorStruct</PROVIDED-INTERFACE-TREF>'
+        '</P-PORT-PROTOTYPE></PORTS>',
+    )
+    mc_file.write_text(mc_xml, encoding="utf-8")
+
+    c1_file = sys_dir / "Developer/ComponentTypes/Core1DiagSwc.arxml"
+    c1_xml = c1_file.read_text(encoding="utf-8").replace(
+        "</PORTS>",
+        '<R-PORT-PROTOTYPE><SHORT-NAME>RpArr</SHORT-NAME>'
+        '<REQUIRED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/PortInterfaces/If_DiagBuf</REQUIRED-INTERFACE-TREF>'
+        '</R-PORT-PROTOTYPE>'
+        '<R-PORT-PROTOTYPE><SHORT-NAME>RpStruct</SHORT-NAME>'
+        '<REQUIRED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/PortInterfaces/If_MotorStruct</REQUIRED-INTERFACE-TREF>'
+        '</R-PORT-PROTOTYPE></PORTS>',
+    )
+    c1_file.write_text(c1_xml, encoding="utf-8")
+
+    flat_file = sys_dir / "System/FlatExtract.arxml"
+    flat_xml = flat_file.read_text(encoding="utf-8").replace(
+        "</CONNECTORS>",
+        '<ASSEMBLY-SW-CONNECTOR><SHORT-NAME>MC_Arr_C1</SHORT-NAME>'
+        '<PROVIDER-IREF><P-PORT-IN-COMPOSITION-INSTANCE-REF>'
+        '<CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/COM/COMPOSITIONTYPE/MotorCtrl</CONTEXT-COMPONENT-REF>'
+        '<TARGET-P-PORT-REF DEST="P-PORT-PROTOTYPE">/ComponentTypes/MotorCtrl/PpArr</TARGET-P-PORT-REF>'
+        '</P-PORT-IN-COMPOSITION-INSTANCE-REF></PROVIDER-IREF>'
+        '<REQUESTER-IREF><R-PORT-IN-COMPOSITION-INSTANCE-REF>'
+        '<CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/COM/COMPOSITIONTYPE/Core1DiagSwc</CONTEXT-COMPONENT-REF>'
+        '<TARGET-R-PORT-REF DEST="R-PORT-PROTOTYPE">/ComponentTypes/Core1DiagSwc/RpArr</TARGET-R-PORT-REF>'
+        '</R-PORT-IN-COMPOSITION-INSTANCE-REF></REQUESTER-IREF></ASSEMBLY-SW-CONNECTOR>'
+        '<ASSEMBLY-SW-CONNECTOR><SHORT-NAME>MC_Struct_C1</SHORT-NAME>'
+        '<PROVIDER-IREF><P-PORT-IN-COMPOSITION-INSTANCE-REF>'
+        '<CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/COM/COMPOSITIONTYPE/MotorCtrl</CONTEXT-COMPONENT-REF>'
+        '<TARGET-P-PORT-REF DEST="P-PORT-PROTOTYPE">/ComponentTypes/MotorCtrl/PpStruct</TARGET-P-PORT-REF>'
+        '</P-PORT-IN-COMPOSITION-INSTANCE-REF></PROVIDER-IREF>'
+        '<REQUESTER-IREF><R-PORT-IN-COMPOSITION-INSTANCE-REF>'
+        '<CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/COM/COMPOSITIONTYPE/Core1DiagSwc</CONTEXT-COMPONENT-REF>'
+        '<TARGET-R-PORT-REF DEST="R-PORT-PROTOTYPE">/ComponentTypes/Core1DiagSwc/RpStruct</TARGET-R-PORT-REF>'
+        '</R-PORT-IN-COMPOSITION-INSTANCE-REF></REQUESTER-IREF></ASSEMBLY-SW-CONNECTOR>'
+        '</CONNECTORS>',
+    )
+    flat_file.write_text(flat_xml, encoding="utf-8")
+
+    # Configure EXTENDED task with 2 distinct events, sparse OsCore2, duplicate alarms, non-zero offset
+    os_cfg = project.module_managers["Os"].configuration
+    # Rename OsCore1 -> OsCore2 to test non-contiguous core IDs
+    c1_core = next(c for c in os_cfg.containers if c.short_name == "OsCore1")
+    c1_core.short_name = "OsCore2"
+    app1 = next(c for c in os_cfg.containers if c.short_name == "SystemApplication_OsCore1")
+    _r(app1, "OsApplicationCoreRef", "/ActiveEcuC/Os/OsCore2")
+
+    t_ext = _c(os_cfg, "OsTask_Ext_Core0", "/MICROSAR/Os/OsTask")
+    _p(t_ext, "OsTaskPriority", 30, "ECUC-INTEGER-PARAM-DEF")
+    _p(t_ext, "OsTaskType", "EXTENDED", "ECUC-ENUMERATION-PARAM-DEF")
+    _mr(t_ext, "OsTaskEventRef", ["/ActiveEcuC/Os/Ev_Fast", "/ActiveEcuC/Os/Ev_Slow"])
+    app0 = next(c for c in os_cfg.containers if c.short_name == "SystemApplication_OsCore0")
+    app0.add_multi_reference_value("OsAppTaskRef", "/ActiveEcuC/Os/OsTask_Ext_Core0", "/MICROSAR/Os/OsApplication/OsAppTaskRef", 2)
+
+    rte_cfg = project.module_managers["Rte"].configuration
+    mc_ecuc = next(c for c in rte_cfg.containers if c.short_name == "MotorCtrl_EcuSwComposition")
+    m_fast = _c(mc_ecuc, "Map_Fast", "/MICROSAR/Rte/RteSwComponentInstance/RteEventToTaskMapping")
+    _r(m_fast, "RteEventRef", "/ComponentTypes/MotorCtrl/MotorCtrl_IB/Tmr_MotorCtrl_10ms")
+    _r(m_fast, "RteMappedToTaskRef", "/ActiveEcuC/Os/OsTask_Ext_Core0")
+    _r(m_fast, "RteUsedOsEventRef", "/ActiveEcuC/Os/Ev_Fast")
+    m_slow = _c(mc_ecuc, "Map_Slow", "/MICROSAR/Rte/RteSwComponentInstance/RteEventToTaskMapping")
+    _r(m_slow, "RteEventRef", "/ComponentTypes/MotorCtrl/MotorCtrl_IB/Init_MotorCtrl")
+    _r(m_slow, "RteMappedToTaskRef", "/ActiveEcuC/Os/OsTask_Ext_Core0")
+    _r(m_slow, "RteUsedOsEventRef", "/ActiveEcuC/Os/Ev_Slow")
+
+    os_int = next(c for c in rte_cfg.containers if c.short_name == "RteOsInteraction")
+    act_orig = next(s for s in os_int.sub_containers if s.short_name == "Act_OsTask_10ms_Core0")
+    _p(act_orig, "RteExpectedActivationOffset", 0.005, "ECUC-FLOAT-PARAM-DEF")
+    act_dup = _c(os_int, "Act_OsTask_10ms_Core0_Dup", "/MICROSAR/Rte/RteOsInteraction/RteUsedOsActivation")
+    _r(act_dup, "RteActivationOsTaskRef", "/ActiveEcuC/Os/OsTask_10ms_Core0")
+    _r(act_dup, "RteActivationOsAlarmRef", "/ActiveEcuC/Os/OsAlarm_10ms_Core0")
+    _p(act_dup, "RteExpectedTickDuration", 0.01, "ECUC-FLOAT-PARAM-DEF")
+    _p(act_dup, "RteExpectedActivationOffset", 0.005, "ECUC-FLOAT-PARAM-DEF")
+
+    gen_root = proj_dir / "gen_p3_fixes"
+    inc = gen_root / "Rte/include"
+    src = gen_root / "Rte/src"
+    inc.mkdir(parents=True, exist_ok=True)
+    # Pre-seed stale Rte_Type.h and custom Rte_UserTypes.h
+    (inc / "Rte_Type.h").write_text("/* stale rte type */\n", encoding="utf-8")
+    (inc / "Rte_UserTypes.h").write_text("/* user custom */\n", encoding="utf-8")
+
+    # Preview must detect model-generated Rte_Type.h as updated (not preserved)
+    preview_files, prev_rep = RteSchMGenerator(project, include_phase2_3=True).preview(gen_root, flat=False)
+    assert prev_rep.ok
+    prev_by_name = {f.filename: f for f in preview_files}
+    assert prev_by_name["Rte_Type.h"].status == "updated"
+    assert prev_by_name["Rte_Type.h"].source == "model"
+    assert prev_by_name["Rte_UserTypes.h"].status == "preserved"
+
+    report = RteSchMGenerator(project, include_phase2_3=True).generate(gen_root, flat=False)
+    assert report.ok
+    assert (inc / "Rte_Type.h") in report.generated_files
+    assert (inc / "Rte_Type.h") not in report.preserved_files
+    assert (inc / "Rte_UserTypes.h") in report.preserved_files
+
+    rte_type_txt = (inc / "Rte_Type.h").read_text(encoding="utf-8")
+    assert "#  define FSM_IDLE (0U)" in rte_type_txt
+    assert "#  define FSM_RUN (1U)" in rte_type_txt
+
+    # INTER_SWC array write/read declarations & real copy implementations
+    mc_h = (inc / "Components/Rte_MotorCtrl.h").read_text(encoding="utf-8")
+    c1_h = (inc / "Components/Rte_Core1DiagSwc.h").read_text(encoding="utf-8")
+    assert "FUNC(Std_ReturnType, RTE_CODE) Rte_Write_MotorCtrl_PpArr_Buf(DiagBytes8_Type data);" in mc_h
+    assert "#  define Rte_Write_PpArr_Buf Rte_Write_MotorCtrl_PpArr_Buf" in mc_h
+    assert "FUNC(Std_ReturnType, RTE_CODE) Rte_Read_Core1DiagSwc_RpArr_Buf(DiagBytes8_Type data);" in c1_h
+    assert "((void)(data), (Std_ReturnType)RTE_E_OK)" not in c1_h
+
+    core0_c = (src / "Rte_SystemApplication_OsCore0.c").read_text(encoding="utf-8")
+    core1_c = (src / "Rte_SystemApplication_OsCore1.c").read_text(encoding="utf-8")
+    assert "VAR(DiagBytes8_Type, RTE_VAR_INIT) Rte_MotorCtrl_PpArr_Buf = {0};" in core0_c
+    assert "VAR(MotorInfo_Struct, RTE_VAR_INIT) Rte_MotorCtrl_PpStruct_Info = {0};" in core0_c
+    assert "FUNC(Std_ReturnType, RTE_CODE) Rte_Write_MotorCtrl_PpArr_Buf(DiagBytes8_Type data)" in core0_c
+    assert "sizeof(Rte_MotorCtrl_PpArr_Buf)" in core0_c
+    assert "FUNC(Std_ReturnType, RTE_CODE) Rte_Read_Core1DiagSwc_RpArr_Buf(DiagBytes8_Type data)" in core1_c
+    assert "sizeof(Rte_MotorCtrl_PpArr_Buf)" in core1_c
+
+    # EXTENDED task per-event dispatch & no unreachable TerminateTask()
+    ext_task_block = core0_c.split("TASK(OsTask_Ext_Core0)")[1].split("TASK(")[0]
+    assert "if ((ev & Ev_Fast) != 0U)" in ext_task_block
+    assert "if ((ev & Ev_Slow) != 0U)" in ext_task_block
+    assert "TerminateTask();" not in ext_task_block
+
+    # Rte.c: sparse core ID 2, alarm deduplication, non-zero offset, no scalar = 0U on array/struct
+    rte_c = (src / "Rte.c").read_text(encoding="utf-8")
+    assert "SchM_StartTimingCore2();" in rte_c
+    assert "if (id == (uint32)2U)" in rte_c
+    assert rte_c.count("SetRelAlarm(OsAlarm_10ms_Core0,") == 1
+    assert "SetRelAlarm(OsAlarm_10ms_Core0, (TickType)5U, (TickType)10U);" in rte_c
+    assert rte_c.count("CancelAlarm(OsAlarm_10ms_Core0);") == 1
+    assert "Rte_MotorCtrl_PpArr_Buf = 0U;" not in rte_c
+    assert "Rte_MotorCtrl_PpStruct_Info = 0U;" not in rte_c
+

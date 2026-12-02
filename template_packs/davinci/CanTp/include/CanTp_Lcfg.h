@@ -171,6 +171,39 @@ typedef struct sCanTp_RxSduSnv2HdlType
   CanTp_RxNSduHdlIdxOfRxSduSnv2HdlType RxNSduHdlIdxOfRxSduSnv2Hdl;
 } CanTp_RxSduSnv2HdlType;
 
+[!IF "$numTxSdus > 1"!][!//
+typedef struct sCanTp_TxPduMapType
+{
+  CanTp_CanIdOfTxPduMapType CanIdOfTxPduMap;
+  CanTp_TxPdu2RxSduEndIdxOfTxPduMapType TxPdu2RxSduEndIdxOfTxPduMap;
+  CanTp_TxPdu2RxSduStartIdxOfTxPduMapType TxPdu2RxSduStartIdxOfTxPduMap;
+  CanTp_TxPdu2TxSduEndIdxOfTxPduMapType TxPdu2TxSduEndIdxOfTxPduMap;
+  CanTp_TxPdu2TxSduStartIdxOfTxPduMapType TxPdu2TxSduStartIdxOfTxPduMap;
+} CanTp_TxPduMapType;
+
+typedef struct sCanTp_TxSduCfgType
+{
+  CanTp_LoLayerTxPduIdOfTxSduCfgType LoLayerTxPduIdOfTxSduCfg;
+  CanTp_PduRTxSduIdOfTxSduCfgType PduRTxSduIdOfTxSduCfg;
+  CanTp_RxFcPduIdOfTxSduCfgType RxFcPduIdOfTxSduCfg;
+  CanTp_TxPduConfirmationPduIdOfTxSduCfgType TxPduConfirmationPduIdOfTxSduCfg;
+  CanTp_CanTypeOfTxSduCfgType CanTypeOfTxSduCfg;
+  CanTp_NAsOfTxSduCfgType NAsOfTxSduCfg;
+  CanTp_NBsOfTxSduCfgType NBsOfTxSduCfg;
+  CanTp_NCsOfTxSduCfgType NCsOfTxSduCfg;
+  CanTp_RxPduMapIdxOfTxSduCfgType RxPduMapIdxOfTxSduCfg;
+  CanTp_RxSduCfgIdxOfTxSduCfgType RxSduCfgIdxOfTxSduCfg;
+  CanTp_TransmitCancellationOfTxSduCfgType TransmitCancellationOfTxSduCfg;
+  CanTp_TxMaxPayloadLengthOfTxSduCfgType TxMaxPayloadLengthOfTxSduCfg;
+  CanTp_TxPduMapIdxOfTxSduCfgType TxPduMapIdxOfTxSduCfg;
+  CanTp_TxTaTypeOfTxSduCfgType TxTaTypeOfTxSduCfg;
+} CanTp_TxSduCfgType;
+
+typedef struct sCanTp_TxSduSnv2HdlType
+{
+  CanTp_TxNSduHdlIdxOfTxSduSnv2HdlType TxNSduHdlIdxOfTxSduSnv2Hdl;
+} CanTp_TxSduSnv2HdlType;
+[!ELSE!][!//
 typedef struct sCanTp_TxPduMapType
 {
   uint8 CanTp_TxPduMapNeverUsed;
@@ -185,6 +218,7 @@ typedef struct sCanTp_TxSduSnv2HdlType
 {
   uint8 CanTp_TxSduSnv2HdlNeverUsed;
 } CanTp_TxSduSnv2HdlType;
+[!ENDIF!][!//
 
 typedef P2VAR(CanTp_CalcBSType, TYPEDEF, CANTP_VAR_NO_INIT) CanTp_CalcBSPtrType;
 typedef P2CONST(CanTp_PartitionIdentifiersType, TYPEDEF, CANTP_CONST) CanTp_PartitionIdentifiersPtrType;
@@ -239,6 +273,7 @@ extern CONST(CanTp_PartitionIdentifiersType, CANTP_CONST) CanTp_PartitionIdentif
 #define CANTP_STOP_SEC_CONST_UNSPECIFIED
 #include "CanTp_MemMap.h"
 
+[!IF "$numRxNPdus > 0"!][!//
 #define CANTP_START_SEC_CONST_8
 #include "CanTp_MemMap.h"
 extern CONST(CanTp_RxPdu2RxSduIndType, CANTP_CONST) CanTp_RxPdu2RxSduInd[[!"num:i($numRxNPdus)"!]];
@@ -251,6 +286,8 @@ extern CONST(CanTp_RxPduMapType, CANTP_CONST) CanTp_RxPduMap[[!"num:i($numRxNPdu
 #define CANTP_STOP_SEC_CONST_UNSPECIFIED
 #include "CanTp_MemMap.h"
 
+[!ENDIF!][!//
+[!IF "$numRxSdus > 0"!][!//
 #define CANTP_START_SEC_CONST_UNSPECIFIED
 #include "CanTp_MemMap.h"
 extern CONST(CanTp_RxSduCfgType, CANTP_CONST) CanTp_RxSduCfg[[!"num:i($numRxSdus)"!]];
@@ -275,6 +312,25 @@ extern VAR(CanTp_RxStateType, CANTP_VAR_NO_INIT) CanTp_RxState[[!"num:i($numRxSd
 #define CANTP_STOP_SEC_VAR_NO_INIT_UNSPECIFIED
 #include "CanTp_MemMap.h"
 
+[!ENDIF!][!//
+[!IF "$numTxSdus > 1"!][!//
+#define CANTP_START_SEC_CONST_8
+#include "CanTp_MemMap.h"
+extern CONST(CanTp_RxPdu2TxSduIndType, CANTP_CONST) CanTp_RxPdu2TxSduInd[[!"num:i($numTxSdus)"!]];
+extern CONST(CanTp_TxPdu2RxSduIndType, CANTP_CONST) CanTp_TxPdu2RxSduInd[[!"num:i($numTxSdus)"!]];
+extern CONST(CanTp_TxPdu2TxSduIndType, CANTP_CONST) CanTp_TxPdu2TxSduInd[[!"num:i($numTxSdus)"!]];
+#define CANTP_STOP_SEC_CONST_8
+#include "CanTp_MemMap.h"
+
+#define CANTP_START_SEC_CONST_UNSPECIFIED
+#include "CanTp_MemMap.h"
+extern CONST(CanTp_TxPduMapType, CANTP_CONST) CanTp_TxPduMap[[!"num:i($numTxSdus)"!]];
+extern CONST(CanTp_TxSduCfgType, CANTP_CONST) CanTp_TxSduCfg[[!"num:i($numTxSdus)"!]];
+extern CONST(CanTp_TxSduSnv2HdlType, CANTP_CONST) CanTp_TxSduSnv2Hdl[[!"num:i($numTxSdus)"!]];
+#define CANTP_STOP_SEC_CONST_UNSPECIFIED
+#include "CanTp_MemMap.h"
+
+[!ENDIF!][!//
 [!IF "$numTxSdus > 0"!][!//
 #define CANTP_START_SEC_VAR_NO_INIT_UNSPECIFIED
 #include "CanTp_MemMap.h"

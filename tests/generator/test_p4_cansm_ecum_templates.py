@@ -355,6 +355,15 @@ def test_ecum_csl_generation_and_clang(tmp_path):
     assert "SystemApplication_OsCore0" in cfg_c
     assert "SystemApplication_OsCore1" in cfg_c
 
+    # Parallel arrays EcuM_CoreStatus[] and EcuM_PartitionData[] MUST keep identical index ordering
+    import re as _re
+    m_cs = _re.search(r"EcuM_CoreStatus\[\d+\]\s*=\s*\{([^}]+)\}", cfg_c)
+    m_pd = _re.search(r"EcuM_PartitionData\[\d+\]\s*=\s*\{(.*?)\n\};", cfg_c, _re.S)
+    assert m_cs and m_pd
+    cs_apps = _re.findall(r"&EcuM_CoreStatus_([A-Za-z0-9_]+)", m_cs.group(1))
+    pd_apps = _re.findall(r"\{\s*([A-Za-z0-9_]+)\s*\}", m_pd.group(1))
+    assert cs_apps == pd_apps == ["SystemApplication_OsCore0", "SystemApplication_OsCore1"]
+
     _clang_check(
         [src_dir / f for f in sorted(expected_src)],
         [inc_dir, stubs],

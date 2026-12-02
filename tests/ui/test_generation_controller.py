@@ -332,3 +332,29 @@ def test_generate_project_code_rte_overlay_overrides_synthesized_schm_and_cfg(tm
     assert (gen_inc / "Rte_Cfg.h").read_text(encoding="utf-8") == "/* custom Rte_Cfg overlay */\n"
     assert not mock_msg.critical.called
 
+
+def test_generate_project_code_dispatches_platform_artifacts_for_ecuc_vbrs_and_memmap(tmp_path):
+    """Project generation must emit ComStack_Cfg.h, vBRS files, and <Mod>_MemMap.h when no EB templates exist."""
+    from tests.generator.test_p4_platform_and_audit import _build_platform_project
+
+    project, proj_dir = _build_platform_project(tmp_path)
+    win = SimpleNamespace(
+        current_project=project,
+        current_project_file=None,
+        thread_pool=SimpleNamespace(start=lambda worker: worker.run()),
+        statusbar=SimpleNamespace(showMessage=lambda *_a, **_kw: None),
+    )
+
+    with patch("PySide6.QtWidgets.QProgressDialog"), \
+         patch("autosar_configurator.ui.controllers.generation_controller.QMessageBox") as mock_msg:
+        GenerationController(win)._generate_project_code()
+
+    gen_root = proj_dir / "gen"
+    assert (gen_root / "EcuC" / "include" / "ComStack_Cfg.h").is_file()
+    assert (gen_root / "vBRS" / "include" / "vBrsCfg.h").is_file()
+    assert (gen_root / "vBRS" / "src" / "vBrs_Lcfg.c").is_file()
+    assert (gen_root / "Makefile.config.generated").is_file()
+    assert (gen_root / "MemMap" / "include" / "BswM_MemMap.h").is_file()
+    assert (gen_root / "MemMap" / "include" / "Brs_MemMap.h").is_file()
+    assert not mock_msg.critical.called
+

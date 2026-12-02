@@ -382,6 +382,8 @@ class CommunicationWorkbenchService:
         from .update_workflow import (
             BASELINE_DIRTY_SENTINEL,
             BASELINE_SENTINEL,
+            EXTRACT_SYNC_DIR_SENTINEL,
+            EXTRACT_SYNC_RAN_SENTINEL,
             load_comm_matrix_baseline,
         )
 
@@ -393,6 +395,8 @@ class CommunicationWorkbenchService:
         if self.project is not None:
             snaps[BASELINE_SENTINEL] = copy.deepcopy(load_comm_matrix_baseline(self.project))
             snaps[BASELINE_DIRTY_SENTINEL] = bool(getattr(self.project, "comm_matrix_baseline_dirty", False))
+            snaps[EXTRACT_SYNC_RAN_SENTINEL] = bool(getattr(self.project, "communication_extract_sync_ran", False))
+            snaps[EXTRACT_SYNC_DIR_SENTINEL] = getattr(self.project, "communication_extract_sync_dir", None)
         return snaps
 
     def restore_snapshots(self, snapshots: Dict[str, Any]) -> None:
@@ -400,21 +404,34 @@ class CommunicationWorkbenchService:
         from .update_workflow import (
             BASELINE_DIRTY_SENTINEL,
             BASELINE_SENTINEL,
+            EXTRACT_SYNC_DIR_SENTINEL,
+            EXTRACT_SYNC_RAN_SENTINEL,
             set_project_comm_baseline,
         )
 
         if not snapshots:
             return
+        sentinels = (
+            BASELINE_SENTINEL,
+            BASELINE_DIRTY_SENTINEL,
+            EXTRACT_SYNC_RAN_SENTINEL,
+            EXTRACT_SYNC_DIR_SENTINEL,
+        )
         for mod, snap in snapshots.items():
-            if mod in (BASELINE_SENTINEL, BASELINE_DIRTY_SENTINEL):
+            if mod in sentinels:
                 continue
             cfg = self._cfg(mod)
             if cfg is not None and snap is not None:
                 restore_rte_config(cfg, snap, project=None)
-        if self.project is not None and BASELINE_SENTINEL in snapshots:
-            set_project_comm_baseline(self.project, snapshots[BASELINE_SENTINEL])
-            if BASELINE_DIRTY_SENTINEL in snapshots:
-                setattr(self.project, "comm_matrix_baseline_dirty", bool(snapshots[BASELINE_DIRTY_SENTINEL]))
+        if self.project is not None:
+            if BASELINE_SENTINEL in snapshots:
+                set_project_comm_baseline(self.project, snapshots[BASELINE_SENTINEL])
+                if BASELINE_DIRTY_SENTINEL in snapshots:
+                    setattr(self.project, "comm_matrix_baseline_dirty", bool(snapshots[BASELINE_DIRTY_SENTINEL]))
+            if EXTRACT_SYNC_RAN_SENTINEL in snapshots:
+                setattr(self.project, "communication_extract_sync_ran", bool(snapshots[EXTRACT_SYNC_RAN_SENTINEL]))
+            if EXTRACT_SYNC_DIR_SENTINEL in snapshots:
+                setattr(self.project, "communication_extract_sync_dir", snapshots[EXTRACT_SYNC_DIR_SENTINEL])
         self._refresh_project_references()
 
     def _resolve_target_exists(self, ref_val: Optional[EcucReferenceValue], expected_mod: str) -> bool:

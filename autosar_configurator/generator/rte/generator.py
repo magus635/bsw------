@@ -168,7 +168,11 @@ class RteSchMGenerator:
         src_dir = base_out / ("src" if flat else "Rte/src")
         include_dir.mkdir(parents=True, exist_ok=True)
 
-        outputs = self._build_outputs(model, include_phase2_3=self.include_phase2_3)
+        outputs = self._build_outputs(
+            model,
+            include_phase2_3=self.include_phase2_3,
+            generate_type_stub=self.generate_type_stub,
+        )
         for rel_name, content in sorted(outputs.items()):
             dst = include_dir / rel_name
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -218,7 +222,11 @@ class RteSchMGenerator:
 
         preview_map: Dict[str, RtePreviewFile] = {}
         for rel_name, content in sorted(
-            self._build_outputs(model, include_phase2_3=self.include_phase2_3).items()
+            self._build_outputs(
+                model,
+                include_phase2_3=self.include_phase2_3,
+                generate_type_stub=self.generate_type_stub,
+            ).items()
         ):
             dst = include_dir / rel_name
             status = "new"
@@ -297,6 +305,7 @@ class RteSchMGenerator:
         model: RteProjectModel,
         *,
         include_phase2_3: bool = True,
+        generate_type_stub: bool = True,
     ) -> Dict[str, str]:
         outputs: Dict[str, str] = {
             "Rte.h": render_rte_h(model),
@@ -313,6 +322,9 @@ class RteSchMGenerator:
             outputs["Rte_Hook.h"] = render_rte_hook_h(model)
 
         if include_phase2_3 and (model.swc_components or model.rte_type_defs):
+            # Model-derived Rte_Type.h is always regenerated when the model changes.
+            if generate_type_stub:
+                outputs["Rte_Type.h"] = render_rte_type_h_full(model)
             outputs["Rte_DataHandleType.h"] = render_rte_data_handle_type_h(model)
             by_type: Dict[str, List[Any]] = {}
             for swc in model.swc_components:
@@ -332,11 +344,11 @@ class RteSchMGenerator:
         include_phase2_3: bool = True,
     ) -> Dict[str, Tuple[str, str]]:
         stubs: Dict[str, Tuple[str, str]] = {"Rte_UserTypes.h": (render_rte_user_types_h(), "stub")}
-        if self.generate_type_stub:
-            if include_phase2_3 and model is not None and (model.rte_type_defs or model.swc_components):
-                stubs["Rte_Type.h"] = (render_rte_type_h_full(model), "model")
-            else:
-                stubs["Rte_Type.h"] = (render_rte_type_h_stub(), "stub")
+        has_model_types = bool(
+            include_phase2_3 and model is not None and (model.rte_type_defs or model.swc_components)
+        )
+        if self.generate_type_stub and not has_model_types:
+            stubs["Rte_Type.h"] = (render_rte_type_h_stub(), "stub")
         return stubs
 
     @staticmethod

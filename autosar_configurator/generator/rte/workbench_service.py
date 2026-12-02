@@ -149,12 +149,15 @@ class RteGenerationSettings:
 
 @dataclass
 class RteConfigSnapshot:
-    """Deep-cloned snapshot of ``Rte`` top-level containers, dirty flag, and Phase 2/3 overlays."""
+    """Deep-cloned snapshot of ``Rte`` top-level containers, module metadata, dirty flag, and Phase 2/3 overlays."""
 
     containers: List[EcucContainerValue]
     is_modified: bool
     data_mappings: List[Dict[str, Any]] = field(default_factory=list)
     service_connectors: List[Dict[str, Any]] = field(default_factory=list)
+    project_is_modified: Optional[bool] = None
+    module_parameter_values: Dict[str, EcucParameterValue] = field(default_factory=dict)
+    variant_overrides: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 def _clone_param_value(param: EcucParameterValue) -> EcucParameterValue:
@@ -210,14 +213,27 @@ def _clone_container_tree(src: EcucContainerValue) -> EcucContainerValue:
 
 
 def snapshot_rte_config(rte_cfg: Any, *, project: Any = None) -> RteConfigSnapshot:
-    """Capture an isolated snapshot of ``rte_cfg`` containers, dirty flag, and Phase 2/3 overlays."""
+    """Capture an isolated snapshot of ``rte_cfg`` containers, module params/variants, dirty flag, and overlays."""
     mappings = [copy.deepcopy(x) for x in (getattr(project, "rte_data_mappings", []) or [])] if project is not None else []
     connectors = [copy.deepcopy(x) for x in (getattr(project, "rte_service_connectors", []) or [])] if project is not None else []
+    mod_params = {
+        k: _clone_param_value(v)
+        for k, v in (getattr(rte_cfg, "parameter_values", {}) or {}).items()
+    }
+    var_overrides = copy.deepcopy(getattr(rte_cfg, "variant_overrides", {}) or {})
+    proj_mod = (
+        bool(getattr(project, "is_modified", False))
+        if project is not None and hasattr(project, "is_modified")
+        else None
+    )
     return RteConfigSnapshot(
         containers=[_clone_container_tree(c) for c in getattr(rte_cfg, "containers", []) or []],
         is_modified=bool(getattr(rte_cfg, "is_modified", False)),
         data_mappings=mappings,
         service_connectors=connectors,
+        project_is_modified=proj_mod,
+        module_parameter_values=mod_params,
+        variant_overrides=var_overrides,
     )
 
 
@@ -227,7 +243,7 @@ def restore_rte_config(
     *,
     project: Any = None,
 ) -> None:
-    """Restore ``rte_cfg`` containers/registry and Phase 2/3 overlays to ``snapshot``."""
+    """Restore ``rte_cfg`` containers/registry, module params/variants, and Phase 2/3 overlays to ``snapshot``."""
     if project is not None and hasattr(project, "unregister_container_references"):
         for existing in list(getattr(rte_cfg, "containers", []) or []):
             project.unregister_container_references(existing)
@@ -236,8 +252,16 @@ def restore_rte_config(
         rte_cfg._instance_registry.clear()
     for snap_c in snapshot.containers:
         rte_cfg.add_container(_clone_container_tree(snap_c))
+    if hasattr(rte_cfg, "parameter_values") and isinstance(rte_cfg.parameter_values, dict):
+        rte_cfg.parameter_values.clear()
+        for k, v in (getattr(snapshot, "module_parameter_values", {}) or {}).items():
+            rte_cfg.parameter_values[k] = _clone_param_value(v)
+    if hasattr(rte_cfg, "variant_overrides"):
+        rte_cfg.variant_overrides = copy.deepcopy(getattr(snapshot, "variant_overrides", {}) or {})
     rte_cfg.is_modified = snapshot.is_modified
     if project is not None:
+        if snapshot.project_is_modified is not None and hasattr(project, "is_modified"):
+            project.is_modified = snapshot.project_is_modified
         if hasattr(project, "rte_data_mappings"):
             project.rte_data_mappings = [copy.deepcopy(x) for x in (getattr(snapshot, "data_mappings", []) or [])]
         if hasattr(project, "rte_service_connectors"):
@@ -2441,10 +2465,10 @@ class RteWorkbenchService:
                     )
                 )
 
-        # Tab 3: Task mappings & Stage-3 RteOsInteraction checks
+        # Tab 3: Task mappings & Stage-3 RteOsInteraction checks (BSW + mapped SWC events)
         tasks = self.list_os_tasks()
         task_map = {t.name: t for t in tasks}
-        mapped_by_task, unmapped = self.list_task_mappings(include_swc=False)
+        mapped_by_task, unmapped = self.list_task_mappings(include_swc=True)
         os_loaded = self.has_os_module()
 
         for ev in unmapped:
@@ -2470,25 +2494,27 @@ class RteWorkbenchService:
         os_schtbls = set(self.list_os_schedule_tables()) if os_loaded else set()
 
         for task_name, rows in mapped_by_task.items():
-            bsw_rows = [r for r in rows if not r.is_swc]
-            if not bsw_rows:
+            if not rows:
                 continue
             task_info = task_map.get(task_name)
 
             if os_loaded and task_info is not None and task_info.missing_in_os:
-                for r in bsw_rows:
+                for r in rows:
+                    kind_label = "SWC" if r.is_swc else "BSW"
+                    task_ref_param = "RteMappedToTaskRef" if r.is_swc else "RteBswMappedToTaskRef"
                     diags.append(
                         RteSchmDiagnostic(
                             severity="warning",
                             code="MISSING_OS_TASK",
-                            message=f"BSW 事件 {r.module_name}.{r.event_name} 引用的 OsTask '{task_name}' 在 Os 模块中未定义",
+                            message=f"{kind_label} 事件 {r.module_name}.{r.event_name} 引用的 OsTask '{task_name}' 在 Os 模块中未定义",
                             container_path=f"/Rte/{r.instance_name}/{r.mapping_name}",
-                            parameter_name="RteBswMappedToTaskRef",
+                            parameter_name=task_ref_param,
                             workbench_tab=2,
                             suggested_fix="在 RTE / SchM 工作台页签 3 改派至已存在的 OsTask 或在 Os 中创建该任务",
                         )
                     )
 
+            bsw_rows = [r for r in rows if not r.is_swc]
             distinct_periods = sorted({
                 round(float(r.period_sec), 9)
                 for r in bsw_rows
@@ -2509,7 +2535,9 @@ class RteWorkbenchService:
                 )
 
             is_extended = bool(task_info is not None and task_info.task_type == "EXTENDED")
-            for r in bsw_rows:
+            for r in rows:
+                kind_label = "SWC" if r.is_swc else "BSW"
+                ev_ref_param = "RteUsedOsEventRef" if r.is_swc else "RteBswUsedOsEventRef"
                 m_path = f"/Rte/{r.instance_name}/{r.mapping_name}"
                 if r.used_os_event:
                     if os_loaded and r.used_os_event not in os_events:
@@ -2517,11 +2545,11 @@ class RteWorkbenchService:
                             RteSchmDiagnostic(
                                 severity="warning",
                                 code="DANGLING_OS_EVENT",
-                                message=f"BSW 事件 {r.module_name}.{r.event_name} 引用的 OsEvent '{r.used_os_event}' 在 Os 模块中未定义",
+                                message=f"{kind_label} 事件 {r.module_name}.{r.event_name} 引用的 OsEvent '{r.used_os_event}' 在 Os 模块中未定义",
                                 container_path=m_path,
-                                parameter_name="RteBswUsedOsEventRef",
+                                parameter_name=ev_ref_param,
                                 workbench_tab=2,
-                                suggested_fix="在 Os 模块补充对应 OsEvent 或修正 RteBswUsedOsEventRef",
+                                suggested_fix=f"在 Os 模块补充对应 OsEvent 或修正 {ev_ref_param}",
                             )
                         )
                 elif is_extended:
@@ -2529,11 +2557,11 @@ class RteWorkbenchService:
                         RteSchmDiagnostic(
                             severity="warning",
                             code="EXTENDED_TASK_MISSING_EVENT",
-                            message=f"BSW 事件 {r.module_name}.{r.event_name} 映射到 EXTENDED 任务 '{task_name}'，但缺少 RteBswUsedOsEventRef",
+                            message=f"{kind_label} 事件 {r.module_name}.{r.event_name} 映射到 EXTENDED 任务 '{task_name}'，但缺少 {ev_ref_param}",
                             container_path=m_path,
-                            parameter_name="RteBswUsedOsEventRef",
+                            parameter_name=ev_ref_param,
                             workbench_tab=2,
-                            suggested_fix="为该 RteBswEventToTaskMapping 绑定 OsEvent（面向阶段 3 WaitEvent 调度生成）",
+                            suggested_fix="为该映射绑定 OsEvent（面向阶段 3 WaitEvent 调度生成）",
                         )
                     )
 

@@ -142,6 +142,7 @@ class SwcDataType:
     array_size: Optional[int] = None
     element_type_ref: str = ""
     fields: List[StructFieldDef] = field(default_factory=list)
+    compu_method_ref: str = ""
     compu_literals: List[Tuple[str, int]] = field(default_factory=list)
     source_file: str = ""
 
@@ -625,6 +626,25 @@ class SwcSystemIndex:
                 self._parse_can_frame_triggering(elem)
 
     def finalize(self) -> None:
+        # Link COMPU-METHOD literals onto data types regardless of file parse order
+        compu_by_leaf: Dict[str, List[Tuple[str, int]]] = {}
+        for cm_path, lits in self.compu_methods.items():
+            leaf = _ar_leaf(cm_path)
+            if leaf:
+                compu_by_leaf.setdefault(leaf, lits)
+
+        for dt in self.types_by_path.values():
+            if dt.compu_method_ref and not dt.compu_literals:
+                lits = self.compu_methods.get(dt.compu_method_ref) or compu_by_leaf.get(_ar_leaf(dt.compu_method_ref))
+                if lits:
+                    dt.compu_literals = list(lits)
+
+        for app_ref, imp_ref in self.app_to_impl_type.items():
+            app_dt = self.types_by_path.get(app_ref)
+            imp_dt = self.types_by_path.get(imp_ref)
+            if app_dt is not None and imp_dt is not None and app_dt.compu_literals and not imp_dt.compu_literals:
+                imp_dt.compu_literals = list(app_dt.compu_literals)
+
         # Resolve I-SIGNAL-TO-I-PDU-MAPPING -> SYSTEM-SIGNAL and backfill I-SIGNAL LENGTH
         for mpath, isig_path in self.isig_mapping_to_isig.items():
             sys_sig = self.isignal_to_sys_sig.get(isig_path)
@@ -1001,9 +1021,7 @@ class SwcSystemIndex:
         if not (frame.pdu_short_name and leaf):
             return False
         segments = mapping_path.strip("/").split("/")
-        if frame.pdu_short_name in segments:
-            return True
-        return frame.pdu_short_name in mapping_path
+        return frame.pdu_short_name in segments
 
     def resolve_impl_type(self, type_ref: Optional[str]) -> Optional[SwcDataType]:
         ref = _norm_path(type_ref)
@@ -1104,6 +1122,9 @@ class SwcSystemIndex:
                 elif fname:
                     fields.append(StructFieldDef(name=fname, type_ref=fref, array_size=asize))
 
+        sw_props_el = next((ch for ch in elem if _local(ch.tag) == "SW-DATA-DEF-PROPS"), None)
+        compu_ref = _norm_path(_descendant_text(sw_props_el, "COMPU-METHOD-REF")) if sw_props_el is not None else ""
+
         dt = SwcDataType(
             ar_path=p,
             short_name=sn,
@@ -1114,6 +1135,7 @@ class SwcSystemIndex:
             array_size=array_size,
             element_type_ref=elem_type_ref,
             fields=fields,
+            compu_method_ref=compu_ref,
             source_file=source_file,
         )
         self.types_by_path[p] = dt
@@ -1124,7 +1146,15 @@ class SwcSystemIndex:
         sn = _child_text(elem, "SHORT-NAME")
         if not p or not sn:
             return
-        dt = SwcDataType(ar_path=p, short_name=sn, category="APPLICATION", source_file=source_file)
+        sw_props_el = next((ch for ch in elem if _local(ch.tag) == "SW-DATA-DEF-PROPS"), None)
+        compu_ref = _norm_path(_descendant_text(sw_props_el, "COMPU-METHOD-REF")) if sw_props_el is not None else ""
+        dt = SwcDataType(
+            ar_path=p,
+            short_name=sn,
+            category="APPLICATION",
+            compu_method_ref=compu_ref,
+            source_file=source_file,
+        )
         self.types_by_path[p] = dt
         self.types_by_name.setdefault(sn, dt)
 
@@ -1146,10 +1176,31 @@ class SwcSystemIndex:
                 sym = _child_text(cs, "SYMBOL") or _descendant_text(cs, "SHORT-LABEL")
                 lim = _descendant_text(cs, "LOWER-LIMIT")
                 if sym and lim is not None:
+                    parsed_val: Optional[int] = None
                     try:
-                        literals.append((sym, int(lim, 0)))
+                        parsed_val = int(lim, 0)
                     except ValueError:
-                        pass
+                        try:
+                            fval = float(lim)
+                            if fval.is_integer():
+                                parsed_val = int(fval)
+                            else:
+                                logger.debug(
+                                    "Skipping non-integer COMPU-SCALE LOWER-LIMIT %r for %s in %s",
+                                    lim,
+                                    sym,
+                                    p,
+                                )
+                        except ValueError as exc:
+                            logger.debug(
+                                "Skipping unparseable COMPU-SCALE LOWER-LIMIT %r for %s in %s: %s",
+                                lim,
+                                sym,
+                                p,
+                                exc,
+                            )
+                    if parsed_val is not None:
+                        literals.append((sym, parsed_val))
         if literals:
             self.compu_methods[p] = literals
 

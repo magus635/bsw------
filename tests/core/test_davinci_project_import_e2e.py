@@ -2641,6 +2641,70 @@ def test_switch_module_variant_loads_ecu_resources_from_empty_and_flags_missing_
     assert project.ecu_resources.get("CanTrcv.MaxChannels") == 4
 
 
+def test_import_davinci_project_mcal_skip_does_not_fall_through_or_duplicate(tmp_path):
+    """Skipping DaVinci MCAL when mcal_source_dir is provided must not fall through to target_bsw or duplicate skips."""
+    dpa_file, eb_root = _create_sample_sip_and_davinci(tmp_path)
+
+    # 1) Even without a SIP Dio package, skipped_mcal_modules must record Dio only once (no contradictory second entry)
+    wm1 = WorkspaceManager()
+    _proj1, report1 = wm1.import_davinci_project(
+        dpa_path=dpa_file,
+        target_dir=tmp_path / "out_no_sip_dio",
+        project_name="NoDupSkip",
+        mcal_source_dir=eb_root,
+    )
+    dio_skips1 = [item for item in report1.skipped_mcal_modules if item["module"] == "Dio"]
+    assert len(dio_skips1) == 1
+    assert "EB MCAL" in dio_skips1[0]["reason"]
+
+    # 2) When SIP also contains a Dio BSWMD package, skipping DaVinci Dio must NOT import it as BSW or block EB MCAL Dio
+    sip_dio_dir = tmp_path / "sip" / "Components" / "Dio" / "BSWMD"
+    sip_dio_dir.mkdir(parents=True, exist_ok=True)
+    (sip_dio_dir / "Dio_bswmd.arxml").write_text(
+        """<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-DEF>
+      <SHORT-NAME>Dio</SHORT-NAME>
+      <CONTAINERS><ECUC-PARAM-CONF-CONTAINER-DEF>
+        <SHORT-NAME>DioGeneral</SHORT-NAME>
+      </ECUC-PARAM-CONF-CONTAINER-DEF></CONTAINERS>
+    </ECUC-MODULE-DEF>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""",
+        encoding="utf-8",
+    )
+    wm2 = WorkspaceManager()
+    proj2, report2 = wm2.import_davinci_project(
+        dpa_path=dpa_file,
+        target_dir=tmp_path / "out_with_sip_dio",
+        project_name="NoBlockEbMcal",
+        mcal_source_dir=eb_root,
+    )
+    dio_skips2 = [item for item in report2.skipped_mcal_modules if item["module"] == "Dio"]
+    assert len(dio_skips2) == 1
+    assert "EB MCAL" in dio_skips2[0]["reason"]
+    assert report2.module_stats["Dio"]["config_source"] == "eb_mcal"
+    dio_cfg = proj2.module_managers["Dio"].configuration
+    assert dio_cfg.containers[0].parameter_values["DioDevErrorDetect"].value is True
+
+
+def test_extract_definition_path_blocks_xxe_entities(tmp_path):
+    """SipPackageWriter._extract_definition_path must not expand XML entities (resolve_entities=False)."""
+    from autosar_configurator.core.davinci_importer import SipPackageWriter
+
+    xml_bytes = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE foo [<!ENTITY xxe "EXPANDED_ENTITY">]>\n'
+        '<AUTOSAR xmlns="http://autosar.org/schema/r4.0">'
+        '<AR-PACKAGES><AR-PACKAGE><SHORT-NAME>&xxe;</SHORT-NAME><ELEMENTS>'
+        '<ECUC-MODULE-DEF><SHORT-NAME>Os</SHORT-NAME></ECUC-MODULE-DEF>'
+        '</ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>'
+    ).encode("utf-8")
+    path = SipPackageWriter._extract_definition_path(xml_bytes, "Os")
+    assert path is None or "EXPANDED_ENTITY" not in path
+
+
 
 
 

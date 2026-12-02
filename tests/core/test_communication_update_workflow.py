@@ -318,6 +318,225 @@ def test_impact_aware_delete_escalation_safe_cascade_and_pre_locked(tmp_path, mo
     assert "ComGwMapping:Gw_Downstream" in report_md
 
 
+def test_extract_incremental_add_message(tmp_path):
+    """3-way System Extract update must add new frames without ExtractSyncPlan TypeError."""
+    project, _ = build_synthetic_comm_project(tmp_path)
+    svc = CommunicationWorkbenchService(project)
+
+    sys1 = _write_extract(tmp_path / "ext_add_v1").parent
+    apply_extract_sync(project, plan_extract_sync(project, str(sys1), ecu_short_name="ECU1"))
+
+    # Add a brand-new TX frame in Extract v2
+    sys2 = _write_extract(tmp_path / "ext_add_v2")
+    comm_xml = (sys2 / "Communication.arxml").read_text(encoding="utf-8")
+    extra_sig = '<SYSTEM-SIGNAL><SHORT-NAME>ExtraSigTx</SHORT-NAME></SYSTEM-SIGNAL>'
+    extra_isig = (
+        '<I-SIGNAL><SHORT-NAME>ExtraSigTx_oECU</SHORT-NAME>'
+        '<SYSTEM-SIGNAL-REF DEST="SYSTEM-SIGNAL">/Signal/ExtraSigTx</SYSTEM-SIGNAL-REF></I-SIGNAL>'
+    )
+    extra_pdu = (
+        '<AR-PACKAGE><SHORT-NAME>ExtraPkg</SHORT-NAME><ELEMENTS>'
+        '<I-SIGNAL-I-PDU><SHORT-NAME>ExtraFrame_Tx</SHORT-NAME><I-SIGNAL-TO-PDU-MAPPINGS>'
+        '<I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>ExtraSigTx</SHORT-NAME>'
+        '<I-SIGNAL-REF DEST="I-SIGNAL">/ISignal/ExtraSigTx_oECU</I-SIGNAL-REF>'
+        '</I-SIGNAL-TO-I-PDU-MAPPING></I-SIGNAL-TO-PDU-MAPPINGS></I-SIGNAL-I-PDU>'
+        '</ELEMENTS></AR-PACKAGE>'
+        '<AR-PACKAGE><SHORT-NAME>FramesExtra</SHORT-NAME><ELEMENTS>'
+        '<CAN-FRAME-TRIGGERING><SHORT-NAME>ExtraFrame_Tx_Frame</SHORT-NAME>'
+        '<FRAME-IDENTIFIER>0x229</FRAME-IDENTIFIER><FRAME-LENGTH>8</FRAME-LENGTH>'
+        '<CAN-IPDU-REF DEST="I-SIGNAL-I-PDU">/PDU/ExtraPkg/ExtraFrame_Tx</CAN-IPDU-REF>'
+        '</CAN-FRAME-TRIGGERING></ELEMENTS></AR-PACKAGE>'
+    )
+    comm_xml = comm_xml.replace(
+        '<SYSTEM-SIGNAL><SHORT-NAME>NewSigRx</SHORT-NAME></SYSTEM-SIGNAL>',
+        '<SYSTEM-SIGNAL><SHORT-NAME>NewSigRx</SHORT-NAME></SYSTEM-SIGNAL>' + extra_sig,
+    ).replace(
+        '<I-SIGNAL><SHORT-NAME>NewSigRx_oECU</SHORT-NAME>',
+        extra_isig + '<I-SIGNAL><SHORT-NAME>NewSigRx_oECU</SHORT-NAME>',
+    ).replace(
+        '</AR-PACKAGES></AR-PACKAGE></AR-PACKAGES></AUTOSAR>',
+        extra_pdu + '</AR-PACKAGES></AR-PACKAGE></AR-PACKAGES></AUTOSAR>',
+    )
+    (sys2 / "Communication.arxml").write_text(comm_xml, encoding="utf-8")
+
+    plan = plan_comm_update(project, sys2.parent, source_type="extract", ecu_node="ECU1")
+    added_it = next(it for it in plan.items if it.entity_kind == "message" and it.display_name == "ExtraFrame_Tx")
+    assert added_it.change_kind == "add"
+
+    res = apply_comm_update(project, plan)
+    assert res.failed == []
+    assert res.added_messages == 1
+    assert any(m.name == "ExtraFrame_Tx" and m.can_id == 0x229 for m in svc.list_message_rows())
+
+
+def test_add_signal_attaches_to_com_config_when_com_general_is_first(tmp_path):
+    """Adding a signal during 3-way update must attach to ComConfig even when ComGeneral is containers[0]."""
+    from autosar_configurator.core.model.configuration_model import EcucContainerValue
+
+    project, _ = build_synthetic_comm_project(tmp_path)
+    com_cfg = project.module_managers["Com"].configuration
+    com_general = EcucContainerValue(
+        short_name="ComGeneral",
+        definition_ref="/MICROSAR/Com/ComGeneral",
+        def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+    )
+    com_general.module_config = com_cfg
+    com_cfg.containers.insert(0, com_general)
+
+    dbc1 = tmp_path / "sig_v1.dbc"
+    dbc1.write_text(
+        'VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: MCU VCU\n\n'
+        "BO_ 400 Msg_SigAdd: 8 MCU\n"
+        ' SG_ Sig_Old : 0|8@1+ (1,0) [0|255] "" VCU\n',
+        encoding="utf-8",
+    )
+    apply_dbc_sync(project, plan_dbc_sync(project, dbc1, ecu_node="MCU"))
+
+    dbc2 = tmp_path / "sig_v2.dbc"
+    dbc2.write_text(
+        'VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: MCU VCU\n\n'
+        "BO_ 400 Msg_SigAdd: 8 MCU\n"
+        ' SG_ Sig_Old : 0|8@1+ (1,0) [0|255] "" VCU\n'
+        ' SG_ Sig_New : 8|8@1+ (1,0) [0|255] "" VCU\n',
+        encoding="utf-8",
+    )
+    plan = plan_comm_update(project, dbc2, ecu_node="MCU")
+    res = apply_comm_update(project, plan)
+    assert res.failed == []
+    assert res.added_signals == 1
+
+    com_config = next(c for c in com_cfg.containers if c.short_name == "ComConfig")
+    assert not any(c.short_name == "Sig_New" for c in com_general.sub_containers)
+    assert any(c.short_name == "Sig_New" for c in com_config.sub_containers)
+
+
+def test_delete_impact_escalates_for_com_ipdu_ref_and_comm_pnc(tmp_path):
+    """Explicit ComIPduGroup/ComIPduRef and ComMPnc-bound ComIPduGroupRef must escalate deletes."""
+    from tests.core.test_communication_pnc import _setup_pnc_project
+    from tests.core.test_communication_service import _add_container
+
+    project, svc = _setup_pnc_project(tmp_path)
+    dbc1 = tmp_path / "pnc_del_v1.dbc"
+    dbc1.write_text(
+        'VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: MCU VCU\n\n'
+        "BO_ 410 Msg_ExplicitGrp: 8 MCU\n"
+        ' SG_ Sig_Explicit : 0|8@1+ (1,0) [0|255] "" VCU\n\n'
+        "BO_ 411 Msg_PncBound: 8 MCU\n"
+        ' SG_ Sig_Pnc : 0|8@1+ (1,0) [0|255] "" VCU\n',
+        encoding="utf-8",
+    )
+    apply_dbc_sync(project, plan_dbc_sync(project, dbc1, ecu_node="MCU"))
+
+    com_cfg = project.module_managers["Com"].configuration
+    com_config = next(c for c in _iter_containers_by_def(com_cfg, "ComConfig"))
+    # 1) Explicit forward ComIPduRef (singular) on ComIPduGroup
+    explicit_grp = _add_container(com_config, "ComIPduGroup_Explicit", "/MICROSAR/Com/ComConfig/ComIPduGroup")
+    explicit_grp.add_multi_reference_value(
+        "ComIPduRef",
+        "/ActiveEcuC/Com/ComConfig/Msg_ExplicitGrp_Tx",
+        "/MICROSAR/Com/ComConfig/ComIPduGroup/ComIPduRef",
+        0,
+    )
+    # 2) Standard AUTOSAR reverse ComIPduGroupRef on ComIPdu referenced by ComMPnc
+    pnc_ipdu = next(c for c in _iter_containers_by_def(com_cfg, "ComIPdu") if c.short_name == "Msg_PncBound_Tx")
+    pnc_ipdu.add_multi_reference_value(
+        "ComIPduGroupRef",
+        "/ActiveEcuC/Com/ComConfig/ComIPduGroup_Pnc16",
+        "/MICROSAR/Com/ComConfig/ComIPdu/ComIPduGroupRef",
+        99,
+    )
+    svc.update_cannm_pnc_info(
+        pn_eira_calc_enabled=True,
+        pn_reset_time_ms=1500.0,
+        pn_eira_rx_pdu_ref="NM_Rx_Pdu",
+        pn_info_offset=2,
+        pn_info_length=6,
+        counting_mode="COMM_PNC_ID_COUNT_FROM_NM_MESSAGE",
+        comm_pnc_support=True,
+    )
+    svc.add_comm_pnc(
+        pnc_name="ComMPnc_16",
+        pnc_id=16,
+        channel_refs=["CN_CAN00"],
+        ipdu_group_refs=["ComIPduGroup_Pnc16"],
+    )
+
+    dbc2 = tmp_path / "pnc_del_v2.dbc"
+    dbc2.write_text('VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: MCU VCU\n', encoding="utf-8")
+    plan = plan_comm_update(project, dbc2, ecu_node="MCU")
+    by_disp = {(it.entity_kind, it.display_name): it for it in plan.items}
+
+    exp_it = by_disp[("message", "Msg_ExplicitGrp_Tx")]
+    assert exp_it.change_kind == "delete_conflict"
+    assert "ComIPduGroup:ComIPduGroup_Explicit" in exp_it.impact_refs
+
+    pnc_it = by_disp[("message", "Msg_PncBound_Tx")]
+    assert pnc_it.change_kind == "delete_conflict"
+    assert "ComMPnc:ComMPnc_16" in pnc_it.impact_refs
+
+    # All-skip apply must not dirty the baseline unnecessarily
+    for it in plan.items:
+        it.resolution = "skip"
+    project.comm_matrix_baseline_dirty = False
+    apply_comm_update(project, plan)
+    assert project.comm_matrix_baseline_dirty is False
+
+
+def test_undo_after_save_marks_baseline_dirty_and_restores_extract_sync_flags(tmp_path):
+    from autosar_configurator.core.communication.service import CommunicationWorkbenchService
+    from autosar_configurator.core.communication.update_workflow import (
+        load_comm_matrix_baseline,
+        save_comm_matrix_baseline,
+    )
+    from autosar_configurator.ui.commands import ReplaceMultipleModulesCommand
+
+    project, _ = build_synthetic_comm_project(tmp_path)
+    svc = CommunicationWorkbenchService(project)
+
+    dbc1 = _write_dbc_v1(tmp_path / "undo_v1.dbc")
+    apply_dbc_sync(project, plan_dbc_sync(project, dbc1, ecu_node="MCU"))
+    save_comm_matrix_baseline(project)
+    assert project.comm_matrix_baseline_dirty is False
+    v1_msgs = set(load_comm_matrix_baseline(project)["messages"].keys())
+
+    # Capture before-snapshot (clean v1, extract_sync_ran=False)
+    before_snaps = svc.capture_snapshots()
+
+    # Mutate project via v2 update + extract sync flags
+    setattr(project, "communication_extract_sync_ran", True)
+    setattr(project, "communication_extract_sync_dir", str(tmp_path / "sys_extract"))
+    dbc2 = _write_dbc_v2(tmp_path / "undo_v2.dbc")
+    plan2 = plan_comm_update(project, dbc2, ecu_node="MCU")
+    for it in plan2.items:
+        if it.resolution == "pending":
+            it.resolution = "use_new"
+    apply_comm_update(project, plan2)
+    after_snaps = svc.capture_snapshots()
+
+    cmd = ReplaceMultipleModulesCommand(project, before_snaps, after_snaps, text="Comm Update")
+
+    # Simulate user pressing Save right after OK -> disk now holds v2 and dirty resets to False
+    save_comm_matrix_baseline(project)
+    assert project.comm_matrix_baseline_dirty is False
+    v2_msgs = set(load_comm_matrix_baseline(project)["messages"].keys())
+    assert v2_msgs != v1_msgs
+
+    # Now user presses Undo -> in-memory baseline reverts to v1 AND MUST be dirty so next Save writes v1!
+    cmd.undo()
+    assert set(project.comm_matrix_baseline["messages"].keys()) == v1_msgs
+    assert project.comm_matrix_baseline_dirty is True
+    assert getattr(project, "communication_extract_sync_ran", False) is False
+    assert getattr(project, "communication_extract_sync_dir", None) is None
+
+    # Persisting after undo writes v1 back to disk (reload from disk confirms no stale v2)
+    save_comm_matrix_baseline(project)
+    project.comm_matrix_baseline = None
+    project._comm_matrix_baseline_loaded = False
+    reloaded = load_comm_matrix_baseline(project)
+    assert set(reloaded["messages"].keys()) == v1_msgs
+
+
+
 def test_real_startapplication_readonly_snapshot_and_dry_run_update(tmp_path):
     candidates = [
         Path("/Users/qlwang/Desktop/test3/StartApplication/StartApplication.dpa"),

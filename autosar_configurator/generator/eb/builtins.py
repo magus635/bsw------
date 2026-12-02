@@ -1056,6 +1056,8 @@ class BuiltinFunctions:
                 if inner_expr == '@index':
                     # Document order index
                     val = getattr(node, 'index', getattr(node, 'config_index', 0))
+                elif inner_expr == '.':
+                    val = node.get_value() if hasattr(node, 'get_value') else getattr(node, 'value', None)
                 elif has_functions and self.renderer:
                     # For complex expressions, use renderer's expression evaluator
                     val = self.renderer._evaluate_expression(inner_expr)

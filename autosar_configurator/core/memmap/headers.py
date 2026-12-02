@@ -18,6 +18,7 @@ KINDS = ("TEXT", "RODATA", "DATA", "BSS")
 _DIRECTIVE = re.compile(r"^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$")
 _START_DEFINED = re.compile(r"^defined\s*\(?\s*(\w+_START_SEC_\w+)\s*\)?\s*$")
 _MAPPING = re.compile(r'\bMEMMAP_START_(TEXT|RODATA|DATA|BSS)\s*\(\s*"([^"]+)"\s*\)')
+_CLANG_PRAGMA = re.compile(r'^\s*#\s*pragma\s+clang\s+section\s+(text|rodata|data|bss)\s*=\s*"([^"]+)"')
 
 
 @dataclass(frozen=True)
@@ -66,9 +67,14 @@ def parse_header(text: str, path: str) -> Tuple[List[SectionMapping], List[Secti
         if current is None or kind is not None:
             continue
         m = _MAPPING.search(line)
-        if not m:
-            continue
-        mapping = SectionMapping(current[0], m.group(1), m.group(2), path, current[1])
+        if m:
+            sec_kind, sec_out = m.group(1), m.group(2)
+        else:
+            m2 = _CLANG_PRAGMA.search(line)
+            if not m2:
+                continue
+            sec_kind, sec_out = m2.group(1).upper(), m2.group(2)
+        mapping = SectionMapping(current[0], sec_kind, sec_out, path, current[1])
         # The branch that selects the section (``#elif defined X_START_SEC_Y``) does not
         # count: two of those in one chain are alternatives only on paper, the second is
         # never taken.  What makes two mappings exclusive is an enclosing branch, e.g. one per chip.

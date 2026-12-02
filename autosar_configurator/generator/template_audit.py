@@ -169,7 +169,11 @@ def _run_clang_on_c_files(
     for fname, (_mod, cpath) in sorted(gen_by_name.items()):
         if cpath.suffix.lower() != ".c":
             continue
-        proc = subprocess.run(base_cmd + [str(cpath)], capture_output=True, text=True)
+        try:
+            proc = subprocess.run(base_cmd + [str(cpath)], capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            results[fname] = (False, "clang timed out after 30s")
+            continue
         if proc.returncode == 0:
             results[fname] = (True, "")
         else:
@@ -220,7 +224,6 @@ def audit_project_templates(
         mod_status: Dict[str, Tuple[str, str, str]] = {}  # mod -> (tpl_dir_name, status, err)
 
         for mod_name, mgr in sorted((proj.module_managers or {}).items()):
-            mod_out = out_root / mod_name
             tpl_dir_name = project_paths.package_dir_name(proj, mod_name) or mod_name
 
             if mod_name == "Rte":
@@ -257,12 +260,19 @@ def audit_project_templates(
                     project_root=proj_root,
                     package_dir_name=tpl_dir_name,
                 )
-                gen.generate_all(mod_out, force=True)
-                files = sorted(p for p in mod_out.rglob("*") if p.is_file()) if mod_out.exists() else []
+                # CodeGenerator.generate_all(out_root, flat=False) writes into out_root/<module_def.short_name>
+                ok = gen.generate_all(out_root, force=True)
+                out_mod_dir = out_root / getattr(mgr.module_def, "short_name", mod_name)
+                if not out_mod_dir.exists() and (out_root / mod_name).exists():
+                    out_mod_dir = out_root / mod_name
+                files = sorted(p for p in out_mod_dir.rglob("*") if p.is_file()) if out_mod_dir.exists() else []
                 mod_file_paths[mod_name] = files
                 for f in files:
                     gen_by_name[f.name] = (mod_name, f)
-                mod_status[mod_name] = (tpl_dir_name, "OK" if files else "SKIPPED", "")
+                if getattr(gen, "last_status", None) == "failed" or (not ok and getattr(gen, "last_status", None) != "skipped"):
+                    mod_status[mod_name] = (tpl_dir_name, "ERROR", "Template execution failed")
+                else:
+                    mod_status[mod_name] = (tpl_dir_name, "OK" if files else "SKIPPED", "")
             except Exception as exc:
                 mod_file_paths[mod_name] = []
                 mod_status[mod_name] = (tpl_dir_name, "ERROR", f"{type(exc).__name__}: {exc}")
@@ -277,6 +287,8 @@ def audit_project_templates(
                 if p not in mod_file_paths[owner]:
                     mod_file_paths[owner].append(p)
                 gen_by_name[p.name] = (owner, p)
+                if owner in mod_status and mod_status[owner][1] == "SKIPPED":
+                    mod_status[owner] = (mod_status[owner][0], "OK", "")
 
         clang_map: Dict[str, Tuple[bool, str]] = {}
         if run_clang:
@@ -290,47 +302,38 @@ def audit_project_templates(
             report.clang_passed_files = sum(1 for ok, _e in clang_map.values() if ok)
             report.clang_failures = [(fn, err) for fn, (ok, err) in sorted(clang_map.items()) if not ok]
 
-        # Analyze generated files per module
-        for mod_name in sorted((proj.module_managers or {}).keys()):
-            tpl_dir_name, st, err_msg = mod_status.get(mod_name, (mod_name, "SKIPPED", ""))
-            files = sorted(mod_file_paths.get(mod_name, []), key=lambda x: x.name)
-            mres = ModuleAuditResult(
-                module_name=mod_name,
-                template_dir_name=tpl_dir_name,
-                status=st,
-                generated_count=len(files),
-                error_message=err_msg,
-                generated_files=[str(f.relative_to(out_root)) for f in files],
-            )
+        def _analyze_owner_files(owner_name: str, files: List[Path], mres: Optional[ModuleAuditResult]) -> None:
             for f in files:
                 gtxt = f.read_text(encoding="utf-8", errors="ignore")
                 has_unexp = "[!" in gtxt or "!]" in gtxt
                 has_todo = "TODO" in gtxt or "placeholder" in gtxt.lower()
-                if has_unexp:
-                    mres.unexpanded_files.append(f.name)
-                if has_todo:
-                    mres.todo_files.append(f.name)
+                if mres is not None:
+                    if has_unexp:
+                        mres.unexpanded_files.append(f.name)
+                    if has_todo:
+                        mres.todo_files.append(f.name)
 
                 rp = ref_files.get(f.name)
                 d_match = d_total = s_match = s_total = ref_l = 0
                 if rp is not None:
-                    mres.matched_ref_count += 1
                     rtxt = rp.read_text(encoding="utf-8", errors="ignore")
                     ref_l = len(rtxt.splitlines())
                     gd, rd = set(_DEFINE_RE.findall(gtxt)), set(_DEFINE_RE.findall(rtxt))
                     gs, rs = set(_CSL_SYM_RE.findall(gtxt)), set(_CSL_SYM_RE.findall(rtxt))
                     d_match, d_total = len(gd & rd), len(rd)
                     s_match, s_total = len(gs & rs), len(rs)
-                    mres.define_match_total += d_match
-                    mres.define_ref_total += d_total
-                    mres.sym_match_total += s_match
-                    mres.sym_ref_total += s_total
+                    if mres is not None:
+                        mres.matched_ref_count += 1
+                        mres.define_match_total += d_match
+                        mres.define_ref_total += d_total
+                        mres.sym_match_total += s_match
+                        mres.sym_ref_total += s_total
 
                 c_ok, c_err = clang_map.get(f.name, (None, ""))
                 report.file_details.append(
                     FileParityDetail(
                         filename=f.name,
-                        module_name=mod_name,
+                        module_name=owner_name,
                         status="matched" if rp is not None else "extra",
                         gen_lines=len(gtxt.splitlines()),
                         ref_lines=ref_l,
@@ -344,7 +347,28 @@ def audit_project_templates(
                         clang_error=c_err,
                     )
                 )
+
+        # Analyze generated files per loaded ECUC module
+        loaded_mods = sorted((proj.module_managers or {}).keys())
+        loaded_mod_set = set(loaded_mods)
+        for mod_name in loaded_mods:
+            tpl_dir_name, st, err_msg = mod_status.get(mod_name, (mod_name, "SKIPPED", ""))
+            files = sorted(mod_file_paths.get(mod_name, []), key=lambda x: x.name)
+            mres = ModuleAuditResult(
+                module_name=mod_name,
+                template_dir_name=tpl_dir_name,
+                status=st,
+                generated_count=len(files),
+                error_message=err_msg,
+                generated_files=[str(f.relative_to(out_root)) for f in files],
+            )
+            _analyze_owner_files(mod_name, files, mres)
             report.module_results.append(mres)
+
+        # Also analyze companion platform artifacts (e.g. MemMap/Platform) without skewing loaded module counts
+        for owner_name in sorted(k for k in mod_file_paths if k not in loaded_mod_set):
+            files = sorted(mod_file_paths[owner_name], key=lambda x: x.name)
+            _analyze_owner_files(owner_name, files, None)
 
     report.ok_modules = sum(1 for m in report.module_results if m.status == "OK")
     report.skipped_modules = sum(1 for m in report.module_results if m.status == "SKIPPED")
@@ -357,7 +381,7 @@ def audit_project_templates(
         matched_names = [n for n in ref_files if n in gen_names]
         report.ref_matched_files = len(matched_names)
         report.ref_missing_files = sorted(n for n in ref_files if n not in gen_names)
-        report.define_match_total = sum(m.define_match_total for m in report.module_results)
-        report.define_ref_total = sum(m.define_ref_total for m in report.module_results)
+        report.define_match_total = sum(d.define_match for d in report.file_details)
+        report.define_ref_total = sum(d.define_total for d in report.file_details)
 
     return report

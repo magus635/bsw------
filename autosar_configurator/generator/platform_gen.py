@@ -1,8 +1,12 @@
 """Model-driven platform generators for ComStack_Cfg.h, <Mod>_MemMap.h, and vBRS / LlvmHighTec."""
 
 from dataclasses import dataclass, field
+import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+import re
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -93,9 +97,32 @@ def _ref_leaf(c: Any, name: str) -> str:
 def _to_mhz(freq_raw: Optional[int], default_mhz: int) -> int:
     if freq_raw is None or freq_raw <= 0:
         return default_mhz
-    if freq_raw >= 1_000_000:
-        return freq_raw // 1_000_000
+    if freq_raw >= 10_000:
+        # Values >= 10 kHz are expressed in Hz in ECUC (no target MCU runs at >= 10 GHz MHz).
+        return max(1, int(round(freq_raw / 1_000_000)))
     return freq_raw
+
+
+def _sanitize_c_ident(raw: str, default: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_]+", "_", str(raw or "").strip()).strip("_")
+    if not cleaned:
+        return default
+    if cleaned[0].isdigit():
+        return f"_{cleaned}"
+    return cleaned
+
+
+def _extract_core_id(core_c: Any, fallback_idx: int) -> int:
+    explicit = _param_int(core_c, "OsCoreId")
+    if explicit is None:
+        explicit = _param_int(core_c, "EcucCoreId")
+    if explicit is not None and explicit >= 0:
+        return explicit
+    for candidate in (getattr(core_c, "short_name", ""), _ref_leaf(core_c, "OsCoreEcucCoreRef")):
+        m = re.search(r"(\d+)$", str(candidate or "").strip())
+        if m:
+            return int(m.group(1))
+    return fallback_idx
 
 
 def _cfg_for(project: Any, module_name: str) -> Optional[Any]:
@@ -123,8 +150,20 @@ def render_comstack_cfg_h(project: Any) -> Optional[str]:
     pdu_coll = _first_by_def(ecuc_cfg, "EcucPduCollection")
     id_enum = str(_param_val(pdu_coll, "PduIdTypeEnum", "UINT8") or "UINT8").strip().upper()
     len_enum = str(_param_val(pdu_coll, "PduLengthTypeEnum", "UINT16") or "UINT16").strip().upper()
-    id_c = _INT_ENUM_MAP.get(id_enum, "uint8")
-    len_c = _INT_ENUM_MAP.get(len_enum, "uint16")
+    id_c = _INT_ENUM_MAP.get(id_enum)
+    if id_c is None:
+        logger.warning("Unsupported PduIdTypeEnum '%s'; falling back to uint8", id_enum)
+        id_c = "uint8"
+        id_comment = f"PduIdTypeEnum = {id_enum} (unsupported; fallback uint8)"
+    else:
+        id_comment = f"PduIdTypeEnum = {id_enum}"
+    len_c = _INT_ENUM_MAP.get(len_enum)
+    if len_c is None:
+        logger.warning("Unsupported PduLengthTypeEnum '%s'; falling back to uint16", len_enum)
+        len_c = "uint16"
+        len_comment = f"PduLengthTypeEnum = {len_enum} (unsupported; fallback uint16)"
+    else:
+        len_comment = f"PduLengthTypeEnum = {len_enum}"
 
     lines = [
         "/**********************************************************************************************************************",
@@ -139,8 +178,8 @@ def render_comstack_cfg_h(project: Any) -> Optional[str]:
         "",
         '#include "Std_Types.h"',
         "",
-        f"typedef {id_c} PduIdType;   /**< PduIdTypeEnum = {id_enum} */",
-        f"typedef {len_c} PduLengthType;   /**< PduLengthTypeEnum = {len_enum} */",
+        f"typedef {id_c} PduIdType;   /**< {id_comment} */",
+        f"typedef {len_c} PduLengthType;   /**< {len_comment} */",
         "",
         "#endif  /* COMSTACK_CFG_H */",
         "",
@@ -152,23 +191,54 @@ def render_comstack_cfg_h(project: Any) -> Optional[str]:
 # Batch <Mod>_MemMap.h (with LlvmHighTec #pragma clang section support)
 # ----------------------------------------------------------------------
 
+_VIRTUAL_MEMMAP_MODULES = frozenset({"MemMap", "EcuC", "vBaseEnv", "vLinkGen"})
+
 _MEMMAP_SECTIONS: Tuple[Tuple[str, str, str], ...] = (
     ("CODE", "text", ".MSR_CODE"),
     ("APPL_CODE", "text", ".MSR_CODE"),
+    ("STARTUP_CODE", "text", ".MSR_CODE"),
+    ("RAM_CODE", "text", ".MSR_CODE"),
     ("CONST_8", "rodata", ".MSR_CONST"),
     ("CONST_16", "rodata", ".MSR_CONST"),
     ("CONST_32", "rodata", ".MSR_CONST"),
+    ("CONST_64", "rodata", ".MSR_CONST"),
+    ("CONST_8BIT", "rodata", ".MSR_CONST"),
+    ("CONST_16BIT", "rodata", ".MSR_CONST"),
+    ("CONST_32BIT", "rodata", ".MSR_CONST"),
     ("CONST_BOOLEAN", "rodata", ".MSR_CONST"),
     ("CONST_UNSPECIFIED", "rodata", ".MSR_CONST"),
+    ("CONST_PBCFG", "rodata", ".MSR_PBCFG_CONST"),
     ("PBCFG", "rodata", ".MSR_PBCFG_CONST"),
+    ("PBCFG_ROOT", "rodata", ".MSR_PBCFG_CONST"),
     ("VAR_NOINIT_8", "bss", ".MSR_VAR_NOINIT"),
     ("VAR_NOINIT_16", "bss", ".MSR_VAR_NOINIT"),
     ("VAR_NOINIT_32", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NOINIT_64", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NOINIT_8BIT", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NOINIT_16BIT", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NOINIT_32BIT", "bss", ".MSR_VAR_NOINIT"),
     ("VAR_NOINIT_BOOLEAN", "bss", ".MSR_VAR_NOINIT"),
     ("VAR_NOINIT_UNSPECIFIED", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NO_INIT_8", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NO_INIT_16", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NO_INIT_32", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NO_INIT_64", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NO_INIT_BOOLEAN", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NO_INIT_UNSPECIFIED", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NOCACHE_NO_INIT_8", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NOCACHE_NO_INIT_16", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NOCACHE_NO_INIT_32", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_NOCACHE_NO_INIT_UNSPECIFIED", "bss", ".MSR_VAR_NOINIT"),
+    ("VAR_CLEARED_8", "bss", ".MSR_VAR_CLEARED"),
+    ("VAR_CLEARED_16", "bss", ".MSR_VAR_CLEARED"),
+    ("VAR_CLEARED_32", "bss", ".MSR_VAR_CLEARED"),
+    ("VAR_CLEARED_64", "bss", ".MSR_VAR_CLEARED"),
+    ("VAR_CLEARED_BOOLEAN", "bss", ".MSR_VAR_CLEARED"),
+    ("VAR_CLEARED_UNSPECIFIED", "bss", ".MSR_VAR_CLEARED"),
     ("VAR_INIT_8", "data", ".MSR_VAR_INIT"),
     ("VAR_INIT_16", "data", ".MSR_VAR_INIT"),
     ("VAR_INIT_32", "data", ".MSR_VAR_INIT"),
+    ("VAR_INIT_64", "data", ".MSR_VAR_INIT"),
     ("VAR_INIT_BOOLEAN", "data", ".MSR_VAR_INIT"),
     ("VAR_INIT_UNSPECIFIED", "data", ".MSR_VAR_INIT"),
     ("VAR_ZERO_INIT_8", "bss", ".MSR_VAR_ZERO_INIT"),
@@ -176,21 +246,34 @@ _MEMMAP_SECTIONS: Tuple[Tuple[str, str, str], ...] = (
     ("VAR_ZERO_INIT_32", "bss", ".MSR_VAR_ZERO_INIT"),
     ("VAR_ZERO_INIT_BOOLEAN", "bss", ".MSR_VAR_ZERO_INIT"),
     ("VAR_ZERO_INIT_UNSPECIFIED", "bss", ".MSR_VAR_ZERO_INIT"),
+    ("VAR_SAVED_ZONE0_UNSPECIFIED", "bss", ".MSR_VAR_SAVED_ZONE"),
     ("APPL_DATA", "data", ".MSR_VAR_INIT"),
 )
 
 
-def render_module_memmap_h(module_name: str, *, compiler: str = "LlvmHighTec") -> str:
+def render_module_memmap_h(
+    module_name: str,
+    *,
+    compiler: str = "LlvmHighTec",
+    extra_sections: Sequence[Tuple[str, str, str]] = (),
+) -> str:
     """Render ``<Mod>_MemMap.h`` compatible with MICROSAR section-open guards and LlvmHighTec."""
     mod_upper = "".join(ch if ch.isalnum() else "_" for ch in module_name).upper()
     use_clang_pragma = any(k in (compiler or "").lower() for k in ("llvm", "clang", "hightec"))
+
+    sections: List[Tuple[str, str, str]] = list(_MEMMAP_SECTIONS)
+    seen_secs = {sec for sec, _k, _e in sections}
+    for sec, kind, elf_sec in extra_sections:
+        if sec not in seen_secs:
+            seen_secs.add(sec)
+            sections.append((sec, kind, elf_sec))
 
     lines: List[str] = [
         "/* AUTOSAR BSW Configurator generated Memory Mapping header (no include guard by design) */",
         "#ifndef MICROSAR_DISABLE_MEMMAP",
         "# define MEMMAP_ERROR",
     ]
-    for idx, (sec, kind, elf_sec) in enumerate(_MEMMAP_SECTIONS):
+    for idx, (sec, kind, elf_sec) in enumerate(sections):
         branch = "#if" if idx == 0 else "#elif"
         start_sym = f"{mod_upper}_START_SEC_{sec}"
         stop_sym = f"{mod_upper}_STOP_SEC_{sec}"
@@ -267,28 +350,40 @@ def _extract_vbrs_context(project: Any) -> Optional[Dict[str, Any]]:
     os_cores = _iter_by_def(os_cfg, "OsCore")
     osos = _first_by_def(os_cfg, "OsOS")
 
-    derivative = str(_param_val(deriv_c, "vBaseEnvTestedDerivative", sel_deriv_name or "Tongxin_THA6206"))
-    cpu_core = str(_param_val(deriv_c, "vBaseEnvCpuCore", "CORTEX_R52")).strip()
+    derivative = _sanitize_c_ident(
+        str(_param_val(deriv_c, "vBaseEnvTestedDerivative", sel_deriv_name or "Tongxin_THA6206")),
+        "Tongxin_THA6206",
+    )
+    cpu_core = _sanitize_c_ident(
+        str(_param_val(deriv_c, "vBaseEnvCpuCore", "CORTEX_R52")),
+        "CORTEX_R52",
+    )
     cpu_max_mhz = _to_mhz(_param_int(deriv_c, "vBaseEnvCpuMaxFrequency"), 400)
 
-    core_amount = len(os_cores) if os_cores else (_param_int(osos, "OsNumberOfCores") or _param_int(deriv_c, "vBaseEnvCpuCoreAmount") or 1)
-    used_cores: List[int] = []
-    for idx in range(8):
-        if os_cores:
-            has_idx = any(
-                c.short_name.endswith(str(idx)) or _ref_leaf(c, "OsCoreEcucCoreRef").endswith(str(idx))
-                for c in os_cores
-            )
-            used_cores.append(1 if has_idx else 0)
-        else:
-            used_cores.append(1 if idx < core_amount else 0)
+    if os_cores:
+        seen_ids: List[int] = []
+        for idx, c in enumerate(os_cores):
+            cid = _extract_core_id(c, idx)
+            if cid not in seen_ids:
+                seen_ids.append(cid)
+        core_ids = sorted(seen_ids)
+        core_amount = len(core_ids)
+    else:
+        core_amount = max(
+            1,
+            _param_int(osos, "OsNumberOfCores") or _param_int(deriv_c, "vBaseEnvCpuCoreAmount") or 1,
+        )
+        core_ids = list(range(core_amount))
+
+    core_id_set = set(core_ids)
+    used_cores: List[int] = [1 if idx in core_id_set else 0 for idx in range(8)]
 
     osc_mhz = _to_mhz(_param_int(hw_cfg, "vBRSOscClock"), 25)
     tb_mhz = _to_mhz(_param_int(hw_cfg, "vBRSTimebaseClock"), cpu_max_mhz)
     periph_mhz = _to_mhz(_param_int(hw_cfg, "vBRSPeriphClock"), osc_mhz)
-    instr_set = str(_param_val(hw_cfg, "vBRSCompilerInstructionSet", "ARM")).strip().upper()
+    instr_set = _sanitize_c_ident(str(_param_val(hw_cfg, "vBRSCompilerInstructionSet", "ARM")).upper(), "ARM")
     fpu_used = _param_bool(hw_cfg, "vBRSCompilerEnableFPU", True)
-    if os_cfg is not None and not _param_bool(hw_cfg, "vBRSCompilerEnableFPU", True):
+    if os_cfg is not None and not fpu_used:
         # Respect explicit False unless OS task enables FPU
         if any(_param_bool(t, "OsTaskUsesFpu", False) for t in _iter_by_def(os_cfg, "OsTask")):
             fpu_used = True
@@ -308,6 +403,7 @@ def _extract_vbrs_context(project: Any) -> Optional[Dict[str, Any]]:
         "cpu_core": cpu_core,
         "cpu_max_mhz": cpu_max_mhz,
         "core_amount": max(1, core_amount),
+        "core_ids": core_ids,
         "used_cores": used_cores,
         "instr_set": instr_set,
         "fpu_used": fpu_used,
@@ -337,6 +433,7 @@ def render_vbrs_files(project: Any) -> Dict[str, str]:
         return {}
 
     n_cores = ctx["core_amount"]
+    core_ids: List[int] = ctx["core_ids"]
     # 1. vBrsCfg.h
     cfg_h: List[str] = [
         "#ifndef _VBRSCFG_H_",
@@ -356,6 +453,12 @@ def render_vbrs_files(project: Any) -> Dict[str, str]:
         cfg_h.append("#define BRS_HYPERVISOR_GUEST_EXECUTION_INSTANCE")
     if ctx["multicore"]:
         cfg_h.append("#define BRS_ENABLE_OS_MULTICORESUPPORT")
+    if ctx["fbl_support"]:
+        cfg_h.append("#define BRS_ENABLE_FBL_SUPPORT")
+    if ctx["hsm_support"]:
+        cfg_h.append("#define BRS_ENABLE_HSM_SUPPORT")
+    if ctx["fbl_exc_ram"]:
+        cfg_h.append("#define BRS_FBL_EXCEPTIONTABLE_IN_RAM")
     if ctx["support_leds"]:
         cfg_h.append("#define BRS_ENABLE_SUPPORT_LEDS")
     cfg_h.extend([
@@ -402,7 +505,7 @@ def render_vbrs_files(project: Any) -> Dict[str, str]:
         "",
     ])
 
-    # 3. vBrs_Lcfg.c
+    # 3. vBrs_Lcfg.c — strictly matches 7-field brsMain_CoreType in BrsMain_Types.h
     lcfg_c: List[str] = [
         "#define VBRS_LCFG_SOURCE",
         "",
@@ -410,27 +513,29 @@ def render_vbrs_files(project: Any) -> Dict[str, str]:
         "",
         "#if (BRSHW_SOURCECODE_TEMPLATE_VERSION >= 0x0103u)",
     ]
-    for cid in range(n_cores):
+    for cid in core_ids:
         lcfg_c.extend([
             f"extern Brs_AddressOfConstType BRSHW_DEFINE_STARTUP_STACK({cid});",
             f"extern Brs_AddressOfConstType BRSHW_DEFINE_EXCVEC({cid});",
             f"extern Brs_AddressOfConstType BRSHW_DEFINE_INTVEC({cid});",
         ])
     lcfg_c.extend([
-        f"const uint32 BrsMain_CoreConfig_Size = {n_cores};",
+        f"const uint32 BrsMain_CoreConfig_Size = {n_cores}u;",
         "",
         f"const brsMain_CoreType BrsMain_CoreConfig[{n_cores}u] =",
         "{",
     ])
-    for cid in range(n_cores):
-        comma = "," if cid + 1 < n_cores else ""
+    for logical_id, phys_id in enumerate(core_ids):
+        comma = "," if logical_id + 1 < n_cores else ""
         lcfg_c.extend([
             "  {",
-            f"    /* PhysicalCoreId */ {cid}u,",
-            f"    /* StartupStackEndLabel */ (Brs_AddressOfConstType)BRSHW_SYMBOL_STARTUP_STACK({cid}),",
-            f"    /* StartupStackSize */ 1024u,",
-            f"    /* ExcVecLabel */ (Brs_AddressOfConstType)BRSHW_SYMBOL_EXCVEC({cid}),",
-            f"    /* IntVecLabel */ (Brs_AddressOfConstType)BRSHW_SYMBOL_INTVEC({cid})",
+            f"    /* .LogicalCoreId        = */ {logical_id}u,",
+            f"    /* .PhysicalCoreId       = */ {phys_id}u,",
+            f"    /* .StartupStackEndLabel = */ (Brs_AddressOfConstType)(&BRSHW_DEFINE_STARTUP_STACK({phys_id})),",
+            "    /* .StartupStackSize     = */ 1024u,",
+            "    /* .CoreIsAsr            = */ ASR,",
+            f"    /* .ExcVecLabel          = */ (Brs_AddressOfConstType)(&BRSHW_DEFINE_EXCVEC({phys_id})),",
+            f"    /* .IntVecLabel          = */ (Brs_AddressOfConstType)(&BRSHW_DEFINE_INTVEC({phys_id}))",
             f"  }}{comma}",
         ])
     lcfg_c.extend([
@@ -479,10 +584,25 @@ def _write_if_changed(dst: Path, content: str, report: PlatformGenReport, *, for
             if dst.read_text(encoding="utf-8") == content:
                 report.unchanged_files.append(dst)
                 return
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.warning("Failed to read existing platform artifact %s; rewriting (%s)", dst, exc)
     dst.write_text(content, encoding="utf-8")
     report.generated_files.append(dst)
+
+
+def _ecum_partition_sections(project: Any) -> List[Tuple[str, str, str]]:
+    os_cfg = _cfg_for(project, "Os")
+    app_names = sorted({
+        _sanitize_c_ident(c.short_name, "")
+        for c in _iter_by_def(os_cfg, "OsApplication")
+        if getattr(c, "short_name", "")
+    })
+    if not app_names:
+        app_names = ["SystemApplication_OsCore0"]
+    return [
+        (f"VAR_PARTITION_{app.upper()}_NOCACHE_NO_INIT_32", "bss", ".MSR_VAR_NOINIT")
+        for app in app_names
+    ]
 
 
 def generate_platform_artifacts(
@@ -501,10 +621,10 @@ def generate_platform_artifacts(
     out_root = Path(output_dir)
 
     def _inc(mod_folder: str) -> Path:
-        return out_root if flat else (out_root / mod_folder / "include")
+        return (out_root / "include") if flat else (out_root / mod_folder / "include")
 
     def _src(mod_folder: str) -> Path:
-        return out_root if flat else (out_root / mod_folder / "src")
+        return (out_root / "src") if flat else (out_root / mod_folder / "src")
 
     if include_comstack:
         cs = render_comstack_cfg_h(project)
@@ -515,9 +635,14 @@ def generate_platform_artifacts(
 
     if include_memmap:
         mgrs = getattr(project, "module_managers", {}) or {}
-        memmap_mods = sorted(set(mgrs.keys()) | ({"Rte"} if mgrs else set()))
-        for mod_name in memmap_mods:
-            content = render_module_memmap_h(mod_name, compiler=compiler)
+        memmap_set = {m for m in mgrs.keys() if m not in _VIRTUAL_MEMMAP_MODULES}
+        if mgrs:
+            memmap_set.add("Rte")
+        if "vBRS" in mgrs:
+            memmap_set.add("Brs")
+        for mod_name in sorted(memmap_set):
+            extra = _ecum_partition_sections(project) if mod_name == "EcuM" else ()
+            content = render_module_memmap_h(mod_name, compiler=compiler, extra_sections=extra)
             _write_if_changed(_inc("MemMap") / f"{mod_name}_MemMap.h", content, report, force=force)
 
     if include_vbrs:

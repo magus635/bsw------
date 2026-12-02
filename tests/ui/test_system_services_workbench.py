@@ -171,3 +171,39 @@ def test_main_window_launch_cancel_undo_redo_and_problems_routing(qtbot, tmp_pat
     with patch("autosar_configurator.ui.dialogs.system_services_workbench.SystemServicesWorkbench") as mock_cls:
         win.nav_bar.buttons["system_services"].click()
     assert not mock_cls.called
+
+
+def test_det_tab_diagnostics_pill_and_revert_non_service_det(qtbot, tmp_path):
+    from autosar_configurator.core.model.configuration_model import EcucContainerValue
+    from autosar_configurator.core.model.definition_model import EcucModuleDef
+
+    project, _ = build_synthetic_services_project(tmp_path)
+    can_mgr = project.add_module(
+        EcucModuleDef("Can", definition_ref="/MICROSAR/Can"),
+        tmp_path / "Can.arxml",
+    )
+    can_gen = EcucContainerValue(short_name="CanGeneral", definition_ref="/MICROSAR/Can/CanGeneral")
+    can_gen.set_parameter_value("CanDevErrorDetect", False, "/MICROSAR/Can/CanGeneral/CanDevErrorDetect")
+    can_gen.parameter_values["CanDevErrorDetect"].dest_type = "ECUC-BOOLEAN-PARAM-DEF"
+    can_mgr.configuration.add_container(can_gen)
+
+    # Turn off global DetEnableDet while modules still have DevErrorDetect=True -> Tab 4 diagnostic
+    svc = SystemServicesWorkbenchService(project)
+    svc.update_det_general(enable_det=False)
+
+    wb = SystemServicesWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    assert wb.health_ok_label.isVisible() is False
+    assert hasattr(wb, "btn_fix_det")
+    assert wb.btn_fix_det.isVisible() is True
+    wb.btn_fix_det.click()
+    assert wb.tabs.currentIndex() == 4
+
+    # Batch turn ON all module DET flags (including Can), then Revert -> Can reverts to False
+    wb.det_cdd_tab.btn_det_all_on.click()
+    assert project.module_managers["Can"].configuration.containers[0].parameter_values["CanDevErrorDetect"].value is True
+    wb.revert_btn.click()
+    assert project.module_managers["Can"].configuration.containers[0].parameter_values["CanDevErrorDetect"].value is False
+

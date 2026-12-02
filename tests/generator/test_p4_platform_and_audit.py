@@ -141,6 +141,88 @@ def test_comstack_cfg_and_vbrs_generators(tmp_path):
     assert len(rep2.unchanged_files) == len(rep.generated_files)
 
 
+def test_vbrs_lcfg_matches_7_field_brsmain_coretype_abi_and_macros(tmp_path):
+    """vBrs_Lcfg.c must emit all 7 brsMain_CoreType fields using BRSHW_DEFINE_* macros, not invented BRSHW_SYMBOL_*."""
+    project, _ = _build_platform_project(tmp_path)
+    # Give OsCore0/OsCore1 explicit OsCoreId values and add a non-default FBL execution instance check
+    os_cfg = project.module_managers["Os"].configuration
+    _p(os_cfg.containers[0], "OsCoreId", 0)
+    _p(os_cfg.containers[1], "OsCoreId", 1)
+    vbrs_gen = project.module_managers["vBRS"].configuration.containers[0]
+    _p(vbrs_gen, "vBRSExecutionInstance", "FBL", "ECUC-ENUMERATION-PARAM-DEF")
+    hw_cfg = project.module_managers["vBRS"].configuration.containers[1]
+    _p(hw_cfg, "vBRSPeriphClock", 100_000)  # sub-1MHz Hz must not become 100000 MHz
+
+    files = render_vbrs_files(project)
+    lcfg_c = files["vBrs_Lcfg.c"]
+    cfg_h = files["vBrsCfg.h"]
+
+    assert "BRSHW_SYMBOL_" not in lcfg_c
+    assert "const uint32 BrsMain_CoreConfig_Size = 2u;" in lcfg_c
+    assert "/* .LogicalCoreId        = */ 0u," in lcfg_c
+    assert "/* .PhysicalCoreId       = */ 0u," in lcfg_c
+    assert "(Brs_AddressOfConstType)(&BRSHW_DEFINE_STARTUP_STACK(0))," in lcfg_c
+    assert "/* .CoreIsAsr            = */ ASR," in lcfg_c
+    assert "(Brs_AddressOfConstType)(&BRSHW_DEFINE_EXCVEC(0))," in lcfg_c
+    assert "(Brs_AddressOfConstType)(&BRSHW_DEFINE_INTVEC(0))" in lcfg_c
+    assert "/* .LogicalCoreId        = */ 1u," in lcfg_c
+    assert "/* .PhysicalCoreId       = */ 1u," in lcfg_c
+    assert "(Brs_AddressOfConstType)(&BRSHW_DEFINE_STARTUP_STACK(1))," in lcfg_c
+
+    assert "#define BRS_ENABLE_FBL_SUPPORT" in cfg_h
+    assert "#define BRS_PERIPH_CLOCK 100000" not in cfg_h
+
+    # Ensure core naming like "OsCore10" does not collide with core 0 via endswith("0")
+    os_cfg.containers.clear()
+    _c(os_cfg, "MasterCore", "/MICROSAR/Os/OsCore")
+    c2 = _c(os_cfg, "OsCore2", "/MICROSAR/Os/OsCore")
+    _p(c2, "OsCoreId", 2)
+    files2 = render_vbrs_files(project)
+    assert "BRS_CPU_CORE_0_USED = 1" in files2["Makefile.config.generated"]
+    assert "BRS_CPU_CORE_1_USED = 0" in files2["Makefile.config.generated"]
+    assert "BRS_CPU_CORE_2_USED = 1" in files2["Makefile.config.generated"]
+
+
+def test_render_module_memmap_h_covers_all_p4_and_brs_sections_and_skips_virtual_modules(tmp_path):
+    """Generated <Mod>_MemMap.h must cover all P4 CSL & Brs sections and skip virtual modules."""
+    project, proj_dir = _build_platform_project(tmp_path)
+    for mod in ("CanIf", "ComM", "EcuM", "MemMap"):
+        mdef = EcucModuleDef(mod, definition_ref=f"/MICROSAR/{mod}")
+        project.add_module(mdef, proj_dir / "config" / f"{mod}.arxml")
+    os_cfg = project.module_managers["Os"].configuration
+    _c(os_cfg, "SystemApplication_OsCore0", "/MICROSAR/Os/OsApplication")
+    _c(os_cfg, "SystemApplication_OsCore1", "/MICROSAR/Os/OsApplication")
+
+    out_dir = tmp_path / "plat_memmap_out"
+    generate_platform_artifacts(project, out_dir, flat=False)
+    mm_dir = out_dir / "MemMap" / "include"
+
+    # Virtual modules must NOT emit bogus *_MemMap.h
+    assert not (mm_dir / "MemMap_MemMap.h").exists()
+    assert not (mm_dir / "EcuC_MemMap.h").exists()
+    assert not (mm_dir / "vBaseEnv_MemMap.h").exists()
+
+    # Brs_MemMap.h emitted when vBRS is present
+    brs_mm = (mm_dir / "Brs_MemMap.h").read_text(encoding="utf-8")
+    assert "BRS_START_SEC_STARTUP_CODE" in brs_mm
+    assert "BRS_START_SEC_RAM_CODE" in brs_mm
+
+    canif_mm = (mm_dir / "CanIf_MemMap.h").read_text(encoding="utf-8")
+    assert "CANIF_START_SEC_CONST_8BIT" in canif_mm
+    assert "CANIF_START_SEC_VAR_NOINIT_32BIT" in canif_mm
+
+    comm_mm = (mm_dir / "ComM_MemMap.h").read_text(encoding="utf-8")
+    assert "COMM_START_SEC_VAR_NO_INIT_UNSPECIFIED" in comm_mm
+    assert "COMM_START_SEC_VAR_CLEARED_UNSPECIFIED" in comm_mm
+    assert "COMM_START_SEC_VAR_NOCACHE_NO_INIT_8" in comm_mm
+    assert "COMM_START_SEC_VAR_SAVED_ZONE0_UNSPECIFIED" in comm_mm
+
+    ecum_mm = (mm_dir / "EcuM_MemMap.h").read_text(encoding="utf-8")
+    assert "ECUM_START_SEC_VAR_NO_INIT_UNSPECIFIED" in ecum_mm
+    assert "ECUM_START_SEC_VAR_PARTITION_SYSTEMAPPLICATION_OSCORE0_NOCACHE_NO_INIT_32" in ecum_mm
+    assert "ECUM_START_SEC_VAR_PARTITION_SYSTEMAPPLICATION_OSCORE1_NOCACHE_NO_INIT_32" in ecum_mm
+
+
 def test_module_memmap_h_clang_syntax_check(tmp_path):
     clang = shutil.which("clang")
     if not clang:
@@ -283,3 +365,56 @@ def test_real_startapplication1_p4_1_audit_and_parity_readonly(tmp_path):
     rc = audit_cli_main(["--dpa", str(real_dpa), "--ref-gendata", str(ref_gendata), "--md", str(md_out), "--fail-on-error"])
     assert rc == 0
     assert md_out.is_file()
+
+
+def test_audit_reports_template_execution_error_platform_files_and_clang_gate(tmp_path, monkeypatch):
+    """template_audit must report CodeGenerator failures as ERROR, include MemMap/vBRS, and fail CLI on clang errors."""
+    project, proj_dir = _build_platform_project(tmp_path)
+
+    # Create a broken EB template for BswM that triggers [!ERROR!] inside CodeGenerator.generate_all()
+    bswm_tpl = proj_dir / "templates" / "BswM"
+    bswm_tpl.mkdir(parents=True, exist_ok=True)
+    (bswm_tpl / "BswM_Cfg.h").write_text('[!ERROR "intentional failure"!]\n', encoding="utf-8")
+
+    # Create a valid template for Os so we can verify no double-nesting (Os/include/..., NOT Os/Os/include/...)
+    os_tpl = proj_dir / "templates" / "Os"
+    os_tpl.mkdir(parents=True, exist_ok=True)
+    (os_tpl / "Os_Cfg.h").write_text("#define OS_OK 1\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        "autosar_configurator.generator.template_audit.WorkspaceManager.load_project",
+        lambda _self, _path: (project, []),
+    )
+
+    rep = audit_project_templates(project.path, include_platform_gen=True)
+    by_mod = {m.module_name: m for m in rep.module_results}
+
+    # 1) Template failure must be reported as ERROR (never SKIPPED or OK)
+    assert by_mod["BswM"].status == "ERROR"
+    assert rep.error_modules >= 1
+
+    # 2) Platform-generated modules (vBRS, EcuC) must be promoted from SKIPPED to OK
+    assert by_mod["vBRS"].status == "OK"
+    assert by_mod["EcuC"].status == "OK"
+
+    # 3) Companion MemMap headers must appear in file_details even when MemMap is not a loaded ECUC module
+    detail_names = {d.filename for d in rep.file_details}
+    assert "BswM_MemMap.h" in detail_names
+    assert "Brs_MemMap.h" in detail_names
+
+    # 4) Non-platform module files must NOT be double-nested under Os/Os/...
+    assert all(not p.replace("\\", "/").startswith("Os/Os/") for p in by_mod["Os"].generated_files)
+
+    # 5) CLI --fail-on-error must return 1 when clang_failures is non-empty (even with 0 module/tag errors)
+    from autosar_configurator.generator.template_audit import TemplateAuditReport
+
+    fake_rep = TemplateAuditReport(
+        project_name="Fake",
+        dpa_path=str(project.path),
+        ok_modules=1,
+        clang_checked_files=1,
+        clang_passed_files=0,
+        clang_failures=[("Foo.c", "error: undeclared identifier")],
+    )
+    monkeypatch.setattr("tools.audit_templates.audit_project_templates", lambda *_a, **_kw: fake_rep)
+    assert audit_cli_main(["--dpa", str(project.path), "--clang", "--fail-on-error"]) == 1

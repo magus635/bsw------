@@ -25,7 +25,11 @@ def main(argv=None) -> int:
     parser.add_argument("--include", type=Path, action="append", default=[], help="Extra -I include directory")
     parser.add_argument("--json", type=Path, default=None, help="Write full JSON report to path")
     parser.add_argument("--md", type=Path, default=None, help="Write Markdown summary report to path")
-    parser.add_argument("--fail-on-error", action="store_true", help="Exit 1 if any module errors or has unexpanded tags")
+    parser.add_argument(
+        "--fail-on-error",
+        action="store_true",
+        help="Exit 1 if any module errors, is skipped, has unexpanded tags, or fails clang checks",
+    )
     args = parser.parse_args(argv)
 
     rep = audit_project_templates(
@@ -48,7 +52,12 @@ def main(argv=None) -> int:
         args.md.parent.mkdir(parents=True, exist_ok=True)
         args.md.write_text(md_text, encoding="utf-8")
 
-    if args.fail_on_error and (rep.error_modules > 0 or rep.skipped_modules > 0 or rep.total_unexpanded_files > 0):
+    if args.fail_on_error and (
+        rep.error_modules > 0
+        or rep.skipped_modules > 0
+        or rep.total_unexpanded_files > 0
+        or bool(rep.clang_failures)
+    ):
         return 1
     return 0
 

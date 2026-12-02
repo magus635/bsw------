@@ -1430,7 +1430,8 @@ class DaVinciMainWindow(QMainWindow):
                 build_fn()
         panel = getattr(self, "config_panel", None)
         cur_inst = getattr(panel, "current_instance", None) if panel is not None else None
-        if cur_inst is not None and getattr(cur_inst, "module_name", None) in set(SYSTEM_SERVICE_MODULES) and hasattr(panel, "clear"):
+        # Tab 5 DET edits / Undo can replace containers in any loaded module.
+        if cur_inst is not None and hasattr(panel, "clear"):
             panel.clear()
         if hasattr(self, "_update_window_title"):
             self._update_window_title()

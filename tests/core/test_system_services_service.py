@@ -721,3 +721,59 @@ def test_real_startapplication1_dpa_system_services_readonly(tmp_path):
     diags = svc.collect_diagnostics()
     errors = [d for d in diags if d.severity == "error"]
     assert errors == [], f"Unexpected errors in StartApplication1.dpa: {errors}"
+
+
+def test_snapshot_covers_all_modules_dcm_routine_ref_and_multi_app_core_summary(tmp_path):
+    project, mods = build_synthetic_services_project(tmp_path)
+
+    # 1. Add a non-system-service module (Can) whose DET flag Tab 5 can mutate
+    can_mgr = project.add_module(
+        EcucModuleDef("Can", definition_ref="/MICROSAR/Can"),
+        tmp_path / "Can.arxml",
+    )
+    can_gen = _c(can_mgr.configuration, "CanGeneral", "/MICROSAR/Can/CanGeneral")
+    _p(can_gen, "CanDevErrorDetect", False, "ECUC-BOOLEAN-PARAM-DEF")
+
+    # 2. Add a DcmDspRoutine with ECUC-REFERENCE-VALUE DcmDspRoutineInfoRef
+    dcm_dsp = next(c for c in _walk_all(mods["Dcm"]) if c.short_name == "DcmDsp")
+    rt = _c(dcm_dsp, "Routine_CheckProg", "/MICROSAR/Dcm/DcmConfigSet/DcmDsp/DcmDspRoutine")
+    _p(rt, "DcmDspRoutineIdentifier", 0x0202)
+    _p(rt, "DcmDspRoutineUsed", True, "ECUC-BOOLEAN-PARAM-DEF")
+    _r(rt, "DcmDspRoutineInfoRef", "/ActiveEcuC/Dcm/DcmConfigSet/DcmDsp/DcmDspRoutineInfo_Prog")
+
+    # 3. Add a non-system OsApplication on OsCore0 with extra Task, ISR, and Alarm
+    os_cfg = mods["Os"]
+    t_safe = _c(os_cfg, "OsTask_Safety_Core0", "/MICROSAR/Os/OsTask")
+    _p(t_safe, "OsTaskStackSize", 512)
+    isr_safe = _c(os_cfg, "Isr_Safety_Core0", "/MICROSAR/Os/OsIsr")
+    _p(isr_safe, "OsIsrStackSize", 256)
+    _c(os_cfg, "Alarm_Safety_Core0", "/MICROSAR/Os/OsAlarm")
+    app_safe = _c(os_cfg, "App_Safety_Core0", "/MICROSAR/Os/OsApplication")
+    _r(app_safe, "OsApplicationCoreRef", "/ActiveEcuC/Os/OsCore0")
+    _mr(app_safe, "OsAppTaskRef", "/ActiveEcuC/Os/OsTask_Safety_Core0")
+    _mr(app_safe, "OsAppIsrRef", "/ActiveEcuC/Os/Isr_Safety_Core0")
+    _mr(app_safe, "OsAppAlarmRef", "/ActiveEcuC/Os/Alarm_Safety_Core0")
+
+    project.resolve_all_references(force=True)
+    svc = SystemServicesWorkbenchService(project)
+
+    # RoutineInfoRef must be read via reference leaf, not empty parameter string
+    routines = [r for r in svc.list_dcm_dids_and_routines() if r.kind == "Routine"]
+    assert len(routines) == 1
+    assert routines[0].detail == "DcmDspRoutineInfo_Prog"
+
+    # OsCore0 summary must aggregate both SystemApplication_OsCore0 and App_Safety_Core0
+    core0 = next(c for c in svc.list_os_core_summaries() if c.core_name == "OsCore0")
+    assert core0.task_count == 3  # Idle + 10ms + Safety
+    assert core0.isr_count == 2   # TimerIsr + Safety
+    assert core0.alarm_count == 2  # Alarm_10ms + Alarm_Safety
+    assert core0.total_stack_bytes == 4096 + 512 + 256
+
+    # Snapshot + restore must roll back DET edits on non-service modules like Can
+    snaps = svc.capture_snapshots()
+    svc.set_all_module_det_flags(True)
+    assert can_gen.parameter_values["CanDevErrorDetect"].value is True
+    svc.restore_snapshots(snaps)
+    reloaded_can_gen = project.module_managers["Can"].configuration.containers[0]
+    assert reloaded_can_gen.parameter_values["CanDevErrorDetect"].value is False
+

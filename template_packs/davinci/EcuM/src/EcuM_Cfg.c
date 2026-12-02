@@ -55,7 +55,7 @@ ECUM_LOCAL VAR(EcuM_CoreStatusType, ECUM_VAR_NO_INIT) EcuM_CoreStatus_SystemAppl
 #define ECUM_STOP_SEC_VAR_PARTITION_SYSTEMAPPLICATION_OSCORE0_NOCACHE_NO_INIT_32
 #include "EcuM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
 [!ELSE!][!//
-[!LOOP "EcuMConfiguration/EcuMFlexConfiguration/EcuMPartitionRef/*"!][!//
+[!LOOP "node:order(EcuMConfiguration/EcuMFlexConfiguration/EcuMPartitionRef/*, 'node:value(.)')"!][!//
 [!VAR "partPath" = "node:value(.)"!][!//
 [!VAR "appName" = "'SystemApplication_OsCore0'"!][!//
 [!IF "node:refvalid(.) = 'true'"!][!//
@@ -115,7 +115,7 @@ CONST(EcuM_CoreStatusArrayType, ECUM_CONST) EcuM_CoreStatus[1] = {
 };
 [!ELSE!][!//
 CONST(EcuM_CoreStatusArrayType, ECUM_CONST) EcuM_CoreStatus[[!"$partCount"!]] = {
-[!LOOP "EcuMConfiguration/EcuMFlexConfiguration/EcuMPartitionRef/*"!][!//
+[!LOOP "node:order(EcuMConfiguration/EcuMFlexConfiguration/EcuMPartitionRef/*, 'node:value(.)')"!][!//
 [!VAR "partPath" = "node:value(.)"!][!//
 [!VAR "appName" = "'SystemApplication_OsCore0'"!][!//
 [!IF "node:refvalid(.) = 'true'"!][!//
