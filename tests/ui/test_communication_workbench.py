@@ -1654,15 +1654,35 @@ def test_tab5_incremental_update_subtab_review_audit_and_undo_redo(qtbot, tmp_pa
     md_report = wb.service.format_update_audit_report(upd._current_plan)
     assert "Sig_Conflict" in md_report
 
+    from autosar_configurator.ui.dialogs.communication_update_tab import UpdateAuditReportDialog
+
     upd.apply_btn.click()
     assert wb.has_edits is True
     assert upd._last_result is not None
     assert upd._last_result.added_messages == 1
     assert any("[ADD] 报文 Msg_Added" in line for line in upd._last_result.audit_log)
     assert upd._last_applied_plan is not None
-    applied_report = wb.service.format_update_audit_report(upd._last_applied_plan, upd._last_result)
-    assert "## 执行结果" in applied_report
-    assert "- 报文：+1 新增" in applied_report
+    # Verify post-apply preview table refreshed cleanly while preserving the applied plan for reporting
+    assert upd._current_plan is not None and upd._current_plan is not upd._last_applied_plan
+    assert all(
+        it.change_kind in ("local_preserved", "unchanged", "local_only")
+        for it in upd._current_plan.items
+    )
+    assert not any(
+        "新增" in upd.item_table.item(r, 2).text() or "三方冲突" in upd.item_table.item(r, 2).text()
+        for r in range(upd.item_table.rowCount())
+    )
+    captured_reports = []
+    with monkeypatch.context() as mp_dlg:
+        mp_dlg.setattr(
+            UpdateAuditReportDialog,
+            "exec",
+            lambda self_dlg: (captured_reports.append(self_dlg.report_md), 0)[1],
+        )
+        upd.report_btn.click()
+    assert len(captured_reports) == 1
+    assert "## 执行结果" in captured_reports[0]
+    assert "- 报文：+1 新增" in captured_reports[0]
     assert any(m.name == "Msg_Added_Tx" for m in wb.service.list_message_rows())
     assert next(s for s in wb.service.list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "42"
 
@@ -1693,8 +1713,12 @@ def test_tab5_incremental_update_subtab_review_audit_and_undo_redo(qtbot, tmp_pa
                 cb.setCurrentIndex(cb.findData("accept_new"))
                 break
         u._on_apply_update()
-        assert "Sig_Conflict" in u._last_report_md
-        assert "执行结果" in u._last_report_md
+        assert u._last_applied_plan is not None
+        assert u._last_result is not None
+        assert u._current_plan is not u._last_applied_plan
+        modal_report = self_wb.service.format_update_audit_report(u._last_applied_plan, u._last_result)
+        assert "Sig_Conflict" in modal_report
+        assert "## 执行结果" in modal_report
         self_wb.has_edits = True
         return 1
 

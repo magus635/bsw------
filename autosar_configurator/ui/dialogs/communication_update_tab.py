@@ -137,7 +137,6 @@ class CommUpdateWorkflowWidget(QWidget):
         self._current_plan: Optional[CommUpdatePlan] = None
         self._last_applied_plan: Optional[CommUpdatePlan] = None
         self._last_result: Optional[CommUpdateResult] = None
-        self._last_report_md: str = ""
         self._visible_items: List[CommUpdateItem] = []
         self._setup_ui()
         self.reload()
@@ -342,7 +341,6 @@ class CommUpdateWorkflowWidget(QWidget):
         if self._current_plan is not None:
             self._current_plan = None
             self._last_result = None
-            self._last_report_md = ""
             self._last_applied_plan = None
             self.apply_btn.setEnabled(False)
             self.report_btn.setEnabled(False)
@@ -563,7 +561,6 @@ class CommUpdateWorkflowWidget(QWidget):
         res = self.service.apply_comm_update(applied_plan)
         self._last_applied_plan = applied_plan
         self._last_result = res
-        self._last_report_md = self.service.format_update_audit_report(self._current_plan, res)
         self._refresh_baseline_label()
         if res.skipped_locked or res.failed:
             lines = []
@@ -581,6 +578,7 @@ class CommUpdateWorkflowWidget(QWidget):
                 f"保留本地字段：{res.preserved_local_fields} 处 | 信号组：{res.updated_signal_groups}",
             )
         self.config_changed.emit()
+        self._on_preview_update(preserve_last_result=True)
 
     def _on_show_report(self) -> None:
         plan_for_report = (
