@@ -24,7 +24,12 @@ from typing import Iterable, List, Optional, Sequence
 from ..hardware.memory_regions import MemoryRegionDef
 from .check import SYMBOL, UNPLACED, CheckResult, Finding, _check_symbols, run_check
 from .config import INTEGRATION_DIR, LINKED_FILE_DIR, MemoryMapConfig
-from .generators import GeneratedFile, UnsupportedCompiler, compiler, generate
+from .generators import ADS, GeneratedFile, UnsupportedCompiler, compiler, generate
+from .init_tables import (
+    ADS_DATACOMPRESSOR_NOTE,
+    GENERATE_INIT_TABLES_OPTION,
+    build_init_tables,
+)
 from .plan import Plan, build_plan, check_plan
 from .scatter import parse_scatter, placements
 
@@ -46,6 +51,8 @@ class Generation:
     refusals: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     file: Optional[GeneratedFile] = None        # None when refused
+    companion_files: List[GeneratedFile] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
 
     @property
     def refused(self) -> bool:
@@ -68,9 +75,15 @@ def target_path(project_dir: Path, compiler_key: str) -> Path:
 
 
 def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_regions: Sequence[MemoryRegionDef],
-                       needs: Iterable = (), layout: Optional[List[dict]] = None, source: str = "memorymap.json"
-                       ) -> Generation:
+                       needs: Iterable = (), layout: Optional[List[dict]] = None, source: str = "memorymap.json",
+                       *, include_init_tables: bool = False, cores: Optional[Sequence[int]] = None,
+                       startup_core: int = 0) -> Generation:
     """Plan, check and generate the text.  Nothing is written.
+
+    When ``include_init_tables`` is True (or ``config.options["generate_init_tables"]`` is set),
+    also validates startup stacks, vector regions, init-table coverage/alignment, renders
+    ``vLinkGen_Cfg.h`` / ``vLinkGen_Lcfg.h`` / ``vLinkGen_Lcfg.c`` and ADS steering mappings,
+    and notes the required ``--datacompressor=off`` linker flag.
 
     Raises:
         UnsupportedCompiler: the compiler has no generator (no plan is checked, no text made)
@@ -80,10 +93,47 @@ def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_re
         raise UnsupportedCompiler(f"{entry.label} {entry.reason}")
     plan = build_plan(config, rows, chip_regions, needs, layout, source)
     refusals, warnings = check_plan(plan)
+    with_init = bool(include_init_tables or config.options.get(GENERATE_INIT_TABLES_OPTION, False))
+    init_res = None
+    if with_init:
+        init_res = build_init_tables(
+            plan, config, chip_regions, entry.key, cores=cores, startup_core=startup_core
+        )
+        refusals.extend(init_res.refusals)
+        warnings.extend(init_res.warnings)
+
     generation = Generation(entry.key, plan, refusals, warnings)
     if not refusals:
-        generation.file = generate(entry.key, plan)
+        if with_init and entry.key == ADS:
+            from .generators import ads as ads_gen
+            generation.file = GeneratedFile(
+                entry.key, entry.file_name, entry.directory,
+                ads_gen.generate(plan, include_init_tables=True),
+            )
+            generation.notes.append(ADS_DATACOMPRESSOR_NOTE)
+            generation.warnings.append(ADS_DATACOMPRESSOR_NOTE)
+        else:
+            generation.file = generate(entry.key, plan)
+        if init_res is not None:
+            generation.companion_files = list(init_res.files)
     return generation
+
+
+def write_generation_files(project_dir: Path, generation: Generation) -> List[Preview]:
+    """Atomically write the linker file and all companion init-table files of ``generation``.
+
+    Raises:
+        ValueError: generation was refused or produced no main file
+        LinkFileError: writing any file failed
+    """
+    if generation.refused or generation.file is None:
+        raise ValueError("生成已被拒绝，没有可写入的文件")
+    main_path = target_path(project_dir, generation.compiler)
+    previews = [write_linker_file(main_path, generation.file.text)]
+    for comp in generation.companion_files:
+        comp_path = main_path.parent / comp.file_name
+        previews.append(write_linker_file(comp_path, comp.text))
+    return previews
 
 
 def _bytes(text: str) -> bytes:
