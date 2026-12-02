@@ -554,9 +554,16 @@ class ArxmlParser:
 
         # Get value (prefer direct child <VALUE> so a <VARIATION-POINT>'s nested <VALUE> is not picked)
         has_variation_point = self._find_child(element, 'VARIATION-POINT') is not None
-        raw_val_text = self._get_child_text_value(element, 'VALUE')
-        if raw_val_text is None and not has_variation_point:
-            raw_val_text = self._get_text_value(element, 'VALUE')
+        value_elem = self._find_child(element, 'VALUE')
+        if value_elem is None and not has_variation_point:
+            value_elem = self._find_descendant(element, 'VALUE')
+        if value_elem is None:
+            raw_val_text = None
+        elif value_elem.text is None and dest_type in self._STRING_PARAM_DESTS:
+            # Explicit empty <VALUE/> on string params represents "", whereas absent <VALUE> is None
+            raw_val_text = ""
+        else:
+            raw_val_text = value_elem.text
         value = self.typed_value(raw_val_text, dest_type,
                                  'NUMERICAL-PARAM-VALUE' in element.tag)
 

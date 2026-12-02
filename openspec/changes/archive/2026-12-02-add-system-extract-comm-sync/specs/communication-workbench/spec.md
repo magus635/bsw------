@@ -62,3 +62,7 @@ When the System Extract declares `I-SIGNAL-GROUP` / `SYSTEM-SIGNAL-GROUP`, `plan
 #### Scenario: Opening Communication Workbench from left navigation rail and jumping tabs from health banner
 - **WHEN** a user with loaded communication modules clicks `📡 通信配置` on `LeftNavigationBar` (or right-clicks `Com` in `DaVinciTreeView`)
 - **THEN** `CommunicationWorkbench` opens showing all 7 tabs, an 8xN byte-bit layout grid for the selected IPdu, clickable health-check badges, and an interactive sync preview/apply that accepts either a DBC file or a System Extract directory
+
+#### Scenario: Activating a Can mailbox diagnostic jumps to the Can mailbox tab
+- **WHEN** `ValidationEngine` emits a `CommunicationRule` message with `code=CAN_HARDWARE_OBJECT_MISSING` (workbench_tab=6)
+- **THEN** double-clicking that problem in `ProblemsView` launches `CommunicationWorkbench` on Tab 7 (`Can 邮箱与滤波器`)

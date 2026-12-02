@@ -53,12 +53,29 @@
 ### Requirement: 8-Tab Communication Workbench UI and Main Window Integration
 `DaVinciMainWindow` SHALL expose `📡 通信配置` on `LeftNavigationBar`, a quick-launch card button on `HomeDashboardWidget`, a `Tools` menu action, and a tree context-menu action on communication modules (`Can`, `CanTrcv`, `CanIf`, `CanSM`, `CanTp`, `CanNm`, `PduR`, `Com`, `ComM`) opening the 8-tab `CommunicationWorkbench` (`1. 总线与通道`, `2. 报文与全链路`, `3. 信号矩阵与位图`, `4. 路由与信号网关`, `5. 同步派生 (DBC/Extract)`, `6. Com 信号组 / E2E`, `7. Can 邮箱与滤波器`, `8. CanNm 网络管理`), and offer guided module addition when no communication module is loaded. Tab 4 SHALL present `PduR PDU 路由` and `Com 信号网关 (ComGwMapping)` sub-tabs while preserving `PduRRoutingTab` table/editing controls, and the health banner SHALL expose a clickable `🔧 一键修复 (N)` button opening `CommSolvingDialog` whenever auto-fixable diagnostics exist.
 
+#### Scenario: Opening Communication Workbench from left navigation rail and jumping tabs from health banner
+- **WHEN** a user with loaded communication modules clicks `📡 通信配置` on `LeftNavigationBar` (or right-clicks `Com` in `DaVinciTreeView`)
+- **THEN** `CommunicationWorkbench` opens showing all 8 tabs, an 8xN byte-bit layout grid for the selected IPdu, clickable health-check badges, and an interactive sync preview/apply that accepts either a DBC file or a System Extract directory
+
+#### Scenario: Activating a Can mailbox diagnostic jumps to the Can mailbox tab
+- **WHEN** `ValidationEngine` emits a `CommunicationRule` message with `code=CAN_HARDWARE_OBJECT_MISSING` (workbench_tab=6)
+- **THEN** double-clicking that problem in `ProblemsView` launches `CommunicationWorkbench` on Tab 7 (`Can 邮箱与滤波器`)
+
 #### Scenario: Opening 8-tab Communication Workbench and jumping to CanNm or ComGw sub-tab
 - **WHEN** a user opens `CommunicationWorkbench` on a project with communication modules
 - **THEN** all 8 top-level tabs are visible including `4. 路由与信号网关` (with `PduR PDU 路由` and `Com 信号网关 (ComGwMapping)` sub-tabs) and `8. CanNm 网络管理`, and clicking `🔧 一键修复` launches `CommSolvingDialog` with checkable fix previews
 
 ### Requirement: Cross-Module Communication Validation Rule and Problems Navigation
 `CommunicationValidationRule` (`CommunicationRule`) SHALL run once per project validation pass (anchored on the first present module in `Com`, `PduR`, `CanIf`, `CanSM`, `ComM`, `Can`, `CanNm`) to detect duplicate CAN IDs, PDU length mismatches, broken `PduR` chains, orphan `ComIPdu`/`CanIf` PDUs, Motorola/Intel signal bit overlaps and out-of-bounds layouts, duplicate HandleIds, broken channel links, zero-period TX modes, broken `ComSignalGroup`/`ComIPduGroup` references, missing `Can` mailbox/filter/polling-period containers, `CanNm` configuration errors, `ComGwMapping` gateway errors, `Com` main-function period/timeout divisibility issues, and uncovered `CanHwFilter` masks, emitting `workbench_tab` and `code` metadata so double-clicking in `ProblemsView` opens `CommunicationWorkbench` on the matching tab (and selects the `ComGwMapping` sub-tab for `COM_GW_*` codes).
+
+#### Scenario: Signal bit overlap triggers CommunicationRule error and jumps to Signals tab
+- **WHEN** two `ComSignal` instances in the same `ComIPdu` occupy overlapping Motorola or Intel bits and validation runs
+- **THEN** `ValidationEngine` emits a `CommunicationRule` error containing `workbench_tab=2; code=SIGNAL_BIT_OVERLAP` exactly once across the project
+- **AND** activating that problem in `ProblemsView` launches `CommunicationWorkbench` directly on Tab 3 (Signals)
+
+#### Scenario: Missing Can hardware object for an HRH handle triggers mailbox diagnostics
+- **WHEN** a `CanIfHrhCfg`/`CanIfHthCfg` references a `Can` controller with no matching `CanHardwareObject`, and no `CanHwFilter` exists for a receive HRH, and a polling hardware object has no `CanMainFunctionRWPeriodRef`
+- **THEN** `ValidationEngine` emits exactly once per project: `CAN_HARDWARE_OBJECT_MISSING`, `CAN_FILTER_MISSING`, and `CAN_POLLING_PERIOD_MISSING` diagnostics carrying `workbench_tab=6`
 
 #### Scenario: Activating a CanNm or ComGwMapping diagnostic in ProblemsView jumps to the target view
 - **WHEN** `ValidationEngine` emits a `CommunicationRule` diagnostic with `code=CANNM_NID_CBV_CONFLICT` (`workbench_tab=7`) or `code=COM_GW_SIZE_MISMATCH` (`workbench_tab=3`)

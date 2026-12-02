@@ -78,3 +78,49 @@ def test_other_chips_are_untouched():
             continue
         assert all(r.memory is None and r.window is None and r.source is None
                    for r in db.get_chip(name).memory_regions), name
+
+
+def test_startup_metadata_fields():
+    chip = _chip()
+    assert chip.metadata["cpu_frequency"] == 400_000_000
+    assert chip.metadata["core_type"] == "CORTEX_R52"
+    assert chip.metadata["vector_derivative_id"] == "Tongxin_THA6206"
+
+
+def test_ecc_granularity_and_unconfirmed_mark():
+    chip = _chip()
+    tcm_names = {
+        "CPUXATCM", "CPUXBTCM", "CPUXCTCM",
+        "CPU0ATCM", "CPU0BTCM", "CPU0CTCM",
+        "CPU1ATCM", "CPU1BTCM", "CPU1CTCM",
+    }
+    other_ram_names = {
+        "GMU_NORMAL", "GMU_DEVICE",
+        "LMU1_NORMAL", "LMU2_NORMAL", "LMU3_NORMAL",
+        "LMU1_DEVICE", "LMU2_DEVICE", "LMU3_DEVICE",
+    }
+    for r in chip.memory_regions:
+        if r.name in tcm_names:
+            assert r.ecc_granularity == 8, r.name
+        elif r.name in other_ram_names:
+            assert r.ecc_granularity == 4, r.name
+        else:
+            assert r.type == "flash" and r.ecc_granularity is None, r.name
+    assert "memory_regions.ecc_granularity" in unconfirmed_marks(chip)
+
+
+def test_block_init_core_matches_vendor_itmu_list():
+    chip = _chip()
+    core0 = {"CPU0ATCM", "CPU0BTCM", "CPU0CTCM", "LMU1_NORMAL", "LMU2_NORMAL", "LMU3_NORMAL"}
+    core1 = {"CPU1ATCM", "CPU1BTCM", "CPU1CTCM"}
+    for r in chip.memory_regions:
+        if r.name in core0:
+            assert r.block_init_core == 0, r.name
+        elif r.name in core1:
+            assert r.block_init_core == 1, r.name
+        else:
+            assert r.block_init_core is None, r.name
+
+
+def test_no_bak_files_in_chips_dir():
+    assert list(default_chips_dir().glob("*.bak")) == []
