@@ -1628,7 +1628,8 @@ def apply_comm_update(
                             message_obj=it.source_payload,
                         )
                         sub_plan = DbcSyncPlan(
-                            dbc_path=plan.source_path,
+                            dbc_path=Path(plan.source_path),
+                            db_name=Path(plan.source_path).stem,
                             ecu_node=plan.ecu_node,
                             channel_name=plan.channel_name,
                             include_diag=plan.include_diag,
@@ -1649,13 +1650,12 @@ def apply_comm_update(
                             can_id_hex=it.can_id_hex,
                             is_extended=_is_extended((it.new_snapshot or {}).get("can_id_type", "")),
                             dlc=int((it.new_snapshot or {}).get("dlc") or 8),
+                            signal_count=len((it.new_snapshot or {}).get("signals") or {}),
                             frame_obj=it.source_payload,
                         )
                         sub_plan = ExtractSyncPlan(
                             system_dir=plan.source_path,
                             ecu_short_name=plan.ecu_node,
-                            update_existing=True,
-                            include_signal_groups=False,
                             items=[ext_item],
                         )
                         sub_res = apply_extract_sync(project, sub_plan)
@@ -1748,9 +1748,11 @@ def apply_comm_update(
                         apply_dbc_sync(
                             project,
                             DbcSyncPlan(
-                                dbc_path=plan.source_path,
+                                dbc_path=Path(plan.source_path),
+                                db_name=Path(plan.source_path).stem,
                                 ecu_node=plan.ecu_node,
                                 channel_name=plan.channel_name,
+                                include_diag=plan.include_diag,
                                 update_existing=True,
                                 derive_ipdum=plan.derive_ipdum,
                                 items=[sync_item],

@@ -1686,6 +1686,8 @@ def test_tab5_incremental_update_subtab_review_audit_and_undo_redo(qtbot, tmp_pa
                 cb.setCurrentIndex(cb.findData("accept_new"))
                 break
         u._on_apply_update()
+        assert "Sig_Conflict" in u._last_report_md
+        assert "执行结果" in u._last_report_md
         self_wb.has_edits = True
         return 1
 
@@ -1694,18 +1696,21 @@ def test_tab5_incremental_update_subtab_review_audit_and_undo_redo(qtbot, tmp_pa
         win._launch_communication_workbench()
 
     assert next(s for s in CommunicationWorkbenchService(project).list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "77"
-    assert "0x105" in str(CommunicationWorkbenchService(project).get_comm_matrix_baseline()) or any(
-        "Msg_Added" in k for k in CommunicationWorkbenchService(project).get_comm_matrix_baseline().get("messages", {})
+    assert any(
+        m.get("name") == "Msg_Added"
+        for m in (CommunicationWorkbenchService(project).get_comm_matrix_baseline() or {}).get("messages", {}).values()
     )
 
     win.undo_stack.undo()
     assert next(s for s in CommunicationWorkbenchService(project).list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "42"
     assert not any(
-        "Msg_Added" in k for k in (CommunicationWorkbenchService(project).get_comm_matrix_baseline() or {}).get("messages", {})
+        m.get("name") == "Msg_Added"
+        for m in (CommunicationWorkbenchService(project).get_comm_matrix_baseline() or {}).get("messages", {}).values()
     )
 
     win.undo_stack.redo()
     assert next(s for s in CommunicationWorkbenchService(project).list_signal_rows() if s.signal_name == "Sig_Conflict").init_value == "77"
     assert any(
-        "Msg_Added" in k for k in CommunicationWorkbenchService(project).get_comm_matrix_baseline().get("messages", {})
+        m.get("name") == "Msg_Added"
+        for m in (CommunicationWorkbenchService(project).get_comm_matrix_baseline() or {}).get("messages", {}).values()
     )
