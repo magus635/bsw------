@@ -220,3 +220,34 @@ def test_the_path_is_in_the_integration_project(tmp_path):
 def test_the_directory_names_are_defined_once():
     assert cfg.INTEGRATION_DIR == "IntegrationProject" and cfg.LINKED_FILE_DIR == "linkedFile"
     assert cfg.CONFIG_FILE == "memorymap.json"
+
+
+def test_region_init_metadata_round_trip_and_old_config_unchanged(tmp_path):
+    base_cfg = _config()
+    base_dict = cfg.config_dict(base_cfg)
+    for r in base_dict["regions"]:
+        assert not {"init_stage", "owner_core", "init_alignment"} & set(r)
+
+    base_cfg.set_init_stage("PRIVATE_BSS_CORE0", "HARD_RESET_ONLY")
+    base_cfg.set_owner_core("PRIVATE_BSS_CORE0", 1)
+    base_cfg.set_init_alignment("PRIVATE_BSS_CORE0", 4)
+    cfg.set_vector_region(base_cfg, 0, "INT_VECTOR_TABLE")
+    cfg.set_vector_region(base_cfg, 1, "INT_VECTOR_TABLE")
+
+    path = tmp_path / "memorymap.json"
+    save_config(base_cfg, path)
+    loaded = load_config(path)
+    reg = loaded.region("PRIVATE_BSS_CORE0")
+    assert reg.init_stage == "HARD_RESET_ONLY"
+    assert reg.owner_core == 1
+    assert reg.init_alignment == 4
+    assert cfg.vector_region_for(loaded, 0) == "INT_VECTOR_TABLE"
+    assert cfg.vector_region_for(loaded, 1) == "INT_VECTOR_TABLE"
+    assert cfg.vector_region_for(loaded, 2) == "OS_EXCVEC_CORE2_CODE"
+    assert cfg.startup_stack_min_size(loaded) == 6 * 0x80 + 0x100
+
+    with pytest.raises(ConfigError, match="init_alignment|对齐"):
+        loaded.set_init_alignment("PRIVATE_BSS_CORE0", 16)
+    with pytest.raises(ConfigError, match="init_stage|阶段"):
+        loaded.set_init_stage("PRIVATE_BSS_CORE0", "UNKNOWN_STAGE")
+

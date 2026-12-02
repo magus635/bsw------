@@ -135,6 +135,7 @@ class CommUpdateWorkflowWidget(QWidget):
         super().__init__(parent)
         self.service = service
         self._current_plan: Optional[CommUpdatePlan] = None
+        self._last_applied_plan: Optional[CommUpdatePlan] = None
         self._last_result: Optional[CommUpdateResult] = None
         self._last_report_md: str = ""
         self._visible_items: List[CommUpdateItem] = []
@@ -342,6 +343,7 @@ class CommUpdateWorkflowWidget(QWidget):
             self._current_plan = None
             self._last_result = None
             self._last_report_md = ""
+            self._last_applied_plan = None
             self.apply_btn.setEnabled(False)
             self.report_btn.setEnabled(False)
             self.item_table.setRowCount(0)
@@ -410,7 +412,7 @@ class CommUpdateWorkflowWidget(QWidget):
             f"已从当前 ECUC 建立通信基线（{len(snap.get('messages') or {})} 条报文）。"
         )
 
-    def _on_preview_update(self, _checked: bool = False, *, keep_last_report: bool = False) -> None:
+    def _on_preview_update(self, _checked: bool = False, *, preserve_last_result: bool = False) -> None:
         raw = self.edit_source_path.text().strip()
         if not raw:
             QMessageBox.warning(self, "三方比对预览", "请先选择新版 .dbc 文件或 System Extract 目录。")
@@ -429,9 +431,9 @@ class CommUpdateWorkflowWidget(QWidget):
             QMessageBox.warning(self, "三方比对预览", "请先选择本机 ECU 节点。")
             return
 
-        if not keep_last_report:
+        if not preserve_last_result:
             self._last_result = None
-            self._last_report_md = ""
+            self._last_applied_plan = None
         plan = self.service.plan_comm_update(
             Path(raw),
             source_type="extract" if is_ext else "dbc",
@@ -557,7 +559,9 @@ class CommUpdateWorkflowWidget(QWidget):
     def _on_apply_update(self) -> None:
         if self._current_plan is None:
             return
-        res = self.service.apply_comm_update(self._current_plan)
+        applied_plan = self._current_plan
+        res = self.service.apply_comm_update(applied_plan)
+        self._last_applied_plan = applied_plan
         self._last_result = res
         self._last_report_md = self.service.format_update_audit_report(self._current_plan, res)
         self._refresh_baseline_label()
@@ -577,14 +581,15 @@ class CommUpdateWorkflowWidget(QWidget):
                 f"保留本地字段：{res.preserved_local_fields} 处 | 信号组：{res.updated_signal_groups}",
             )
         self.config_changed.emit()
-        self._on_preview_update(keep_last_report=True)
 
     def _on_show_report(self) -> None:
-        if self._last_report_md:
-            md = self._last_report_md
-        elif self._current_plan is not None:
-            md = self.service.format_update_audit_report(self._current_plan, self._last_result)
-        else:
+        plan_for_report = (
+            self._last_applied_plan
+            if self._last_result is not None and self._last_applied_plan is not None
+            else self._current_plan
+        )
+        if plan_for_report is None:
             return
+        md = self.service.format_update_audit_report(plan_for_report, self._last_result)
         dlg = UpdateAuditReportDialog(md, self)
         dlg.exec()

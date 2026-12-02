@@ -1,8 +1,11 @@
 """Cross-model synthesizer producing :class:`RteProjectModel` for Phase 1 generation."""
 
+import logging
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+logger = logging.getLogger(__name__)
 
 from ...core import project_paths
 from ...core.model.ecuc_paths import strip_ecuc_prefixes
@@ -808,8 +811,12 @@ class RteModelExtractor:
         low = c_type.lower()
         if "boolean" in low:
             return "TRUE" if text.lower() in ("true", "1") else "FALSE"
-        if "float" in low:
-            return f"{text}F" if "." in text and not text.endswith(("f", "F")) else f"{text}.0F"
+        if "float" in low or "double" in low:
+            is_f64 = ("float64" in low) or ("double" in low)
+            body = text[:-1] if text.endswith(("f", "F")) else text
+            if "." not in body and "e" not in body.lower():
+                body = f"{body}.0"
+            return body if is_f64 else f"{body}F"
         try:
             val = int(text, 0)
             if val >= 0 and not low.startswith("sint"):
@@ -817,6 +824,33 @@ class RteModelExtractor:
             return str(val)
         except ValueError:
             return text
+
+    @staticmethod
+    def _safe_float_ms(param: Any, default_ms: float, context_name: str) -> float:
+        if param is None or param.value is None:
+            return default_ms
+        text = str(param.value).strip()
+        if not text:
+            return default_ms
+        try:
+            return float(text) * 1000.0
+        except (TypeError, ValueError) as exc:
+            logger.warning("Invalid float value %r for %s; using default %.3f ms: %s", param.value, context_name, default_ms, exc)
+            return default_ms
+
+    @staticmethod
+    def _resolve_underlying_category(swc_index: SwcSystemIndex, dt_obj: Optional[SwcDataType]) -> str:
+        cur = dt_obj
+        seen: Set[str] = set()
+        while cur is not None and cur.category == "TYPE_REFERENCE" and cur.impl_type_ref:
+            if cur.ar_path in seen:
+                break
+            seen.add(cur.ar_path)
+            nxt = swc_index.resolve_impl_type(cur.impl_type_ref)
+            if nxt is None:
+                break
+            cur = nxt
+        return cur.category if cur is not None else ""
 
     @classmethod
     def _extract_phase23_entities(
@@ -877,8 +911,17 @@ class RteModelExtractor:
                     pos = _parse_int(pos_p.value if pos_p else None, None) if pos_p and pos_p.value is not None else None
                     imm_p = sub.parameter_values.get("RteBswImmediateRestart")
                     imm = _as_bool(imm_p.value if imm_p else None, False)
+                    ev_ref_v = sub.reference_values.get("RteBswUsedOsEventRef")
+                    os_ev = _ar_leaf(ev_ref_v.value_ref) if ev_ref_v and ev_ref_v.value_ref else None
                     task_calls.setdefault(tname, []).append(
-                        TaskCallEntry(owner_name=mod_name, symbol=symbol, position=pos, is_swc=False, immediate_restart=imm)
+                        TaskCallEntry(
+                            owner_name=mod_name,
+                            symbol=symbol,
+                            position=pos,
+                            is_swc=False,
+                            immediate_restart=imm,
+                            os_event=os_ev or None,
+                        )
                     )
             elif dleaf == "RteSwComponentInstance":
                 inst_ref_v = top.reference_values.get("RteSoftwareComponentInstanceRef")
@@ -910,16 +953,38 @@ class RteModelExtractor:
                         pos = _parse_int(pos_p.value if pos_p else None, None) if pos_p and pos_p.value is not None else None
                         imm_p = sub.parameter_values.get("RteImmediateRestart")
                         imm = _as_bool(imm_p.value if imm_p else None, False)
+                        ev_ref_v = sub.reference_values.get("RteUsedOsEventRef")
+                        os_ev = _ar_leaf(ev_ref_v.value_ref) if ev_ref_v and ev_ref_v.value_ref else None
                         task_calls.setdefault(tname, []).append(
-                            TaskCallEntry(owner_name=proto_name, symbol=symbol, position=pos, is_swc=True, immediate_restart=imm)
+                            TaskCallEntry(
+                                owner_name=proto_name,
+                                symbol=symbol,
+                                position=pos,
+                                is_swc=True,
+                                immediate_restart=imm,
+                                os_event=os_ev or None,
+                            )
                         )
                     elif sleaf == "RteExclusiveAreaImplementation":
                         ea_ref_v = sub.reference_values.get("RteExclusiveAreaRef")
                         ea_name = _ar_leaf(ea_ref_v.value_ref if ea_ref_v else None) or sub.short_name
                         mech_p = sub.parameter_values.get("RteExclusiveAreaImplMechanism")
                         mech = str(mech_p.value).strip() if mech_p and mech_p.value else "ALL_INTERRUPT_BLOCKING"
+                        res_v = (
+                            sub.reference_values.get("RteExclusiveAreaOsResourceRef")
+                            or sub.reference_values.get("RteBswExclusiveAreaOsResourceRef")
+                        )
+                        spin_v = (
+                            sub.reference_values.get("RteExclusiveAreaOsSpinlockRef")
+                            or sub.reference_values.get("RteBswExclusiveAreaOsSpinlockRef")
+                        )
+                        gen_fn_p = sub.parameter_values.get("RteExclusiveAreaGenerateFunction")
                         swc_ea_impls.setdefault(proto_name, {})[ea_name] = ExclusiveAreaModel(
-                            short_name=ea_name, mechanism=mech
+                            short_name=ea_name,
+                            mechanism=mech,
+                            os_resource=_ar_leaf(res_v.value_ref) if res_v and res_v.value_ref else None,
+                            os_spinlock=_ar_leaf(spin_v.value_ref) if spin_v and spin_v.value_ref else None,
+                            generate_function=_as_bool(gen_fn_p.value if gen_fn_p else None, False),
                         )
                 swc_inst_tasks[proto_name] = mapped_tasks
 
@@ -932,6 +997,10 @@ class RteModelExtractor:
             app = task_to_app.get(tname, default_app)
             cid = app_to_core.get(app, cls._core_num(tname, 0))
             if calls or tinfo.get("is_init"):
+                merged_events = list(tinfo.get("events", []))
+                for c in calls:
+                    if c.os_event and c.os_event not in merged_events:
+                        merged_events.append(c.os_event)
                 task_schedules.append(
                     OsTaskScheduleModel(
                         task_name=tname,
@@ -940,7 +1009,7 @@ class RteModelExtractor:
                         priority=tinfo.get("priority", 0),
                         task_type=tinfo.get("task_type", "BASIC"),
                         is_init_task=bool(tinfo.get("is_init", False)),
-                        os_events=list(tinfo.get("events", [])),
+                        os_events=merged_events,
                         calls=calls,
                     )
                 )
@@ -961,8 +1030,8 @@ class RteModelExtractor:
                 sname = _ar_leaf(s_v.value_ref if s_v else None)
                 dur_p = sub.parameter_values.get("RteExpectedTickDuration")
                 off_p = sub.parameter_values.get("RteExpectedActivationOffset")
-                dur_ms = float(dur_p.value) * 1000.0 if dur_p and dur_p.value is not None else 10.0
-                off_ms = float(off_p.value) * 1000.0 if off_p and off_p.value is not None else 0.0
+                dur_ms = cls._safe_float_ms(dur_p, 10.0, f"{sub.short_name}.RteExpectedTickDuration")
+                off_ms = cls._safe_float_ms(off_p, 0.0, f"{sub.short_name}.RteExpectedActivationOffset")
                 app = (
                     (alarm_to_app.get(aname) if aname else None)
                     or (schtbl_to_app.get(sname) if sname else None)
@@ -1035,12 +1104,18 @@ class RteModelExtractor:
         def _resolve_server_runnable(prov_swc: Optional[SwcTypeData], prov_port_name: str, op_name: str) -> str:
             if prov_swc is None:
                 return op_name
-            for ev in prov_swc.events:
-                if ev.event_kind == "OPERATION-INVOKED-EVENT" and (
-                    _ar_leaf(ev.port_ref) == prov_port_name or _ar_leaf(ev.operation_ref) == op_name
-                ):
-                    if ev.runnable_symbol:
-                        return ev.runnable_symbol
+            oie_events = [ev for ev in prov_swc.events if ev.event_kind == "OPERATION-INVOKED-EVENT" and ev.runnable_symbol]
+            # Exact (port, operation) match prevents misrouting multi-operation CS ports.
+            for ev in oie_events:
+                if _ar_leaf(ev.port_ref) == prov_port_name and _ar_leaf(ev.operation_ref) == op_name:
+                    return ev.runnable_symbol
+            # Partial fallbacks only when the event omitted the complementary ref.
+            for ev in oie_events:
+                if not _ar_leaf(ev.port_ref) and _ar_leaf(ev.operation_ref) == op_name:
+                    return ev.runnable_symbol
+            for ev in oie_events:
+                if _ar_leaf(ev.port_ref) == prov_port_name and not _ar_leaf(ev.operation_ref):
+                    return ev.runnable_symbol
             # ServiceComponent fallback: check runnables matching operation name
             for r in prov_swc.runnables:
                 if r.short_name == op_name or r.symbol == op_name or r.short_name.endswith(f"_{op_name}"):
@@ -1070,8 +1145,10 @@ class RteModelExtractor:
                         dt_obj = swc_index.resolve_impl_type(de.type_ref)
                         if dt_obj is not None and dt_obj.short_name not in _STD_PRIMITIVE_TYPES:
                             referenced_type_names.add(dt_obj.short_name)
-                        is_arr = bool(dt_obj is not None and dt_obj.category == "ARRAY")
-                        init_lit = cls._format_c_init_literal(port.init_values.get(de_name), c_type)
+                        underlying_cat = cls._resolve_underlying_category(swc_index, dt_obj)
+                        is_arr = underlying_cat == "ARRAY"
+                        is_composite = underlying_cat in ("ARRAY", "STRUCTURE", "UNION")
+                        init_lit = "{0}" if is_composite else cls._format_c_init_literal(port.init_values.get(de_name), c_type)
 
                         binding_kind = "UNCONNECTED"
                         shared_var = ""
@@ -1092,6 +1169,7 @@ class RteModelExtractor:
                                     c_type=c_type,
                                     init_value=init_lit,
                                     owner_os_application=app_name,
+                                    is_composite=is_composite,
                                 ),
                             )
                         elif port.direction == "R" and (proto_name, port.short_name) in conn_by_req:
@@ -1114,6 +1192,7 @@ class RteModelExtractor:
                                     c_type=c_type,
                                     init_value=init_lit,
                                     owner_os_application=prov_app,
+                                    is_composite=is_composite,
                                 ),
                             )
 

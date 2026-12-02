@@ -224,7 +224,8 @@ class TestReferenceErrorDisplay:
         assert combo is not None
         assert "🌐" in combo.currentText()
         assert "/MICROSAR/MemMap/SwAddrMethods/VAR_CLEARED" in combo.currentText()
-        assert combo.currentData(DaVinciConfigPanel.UNRESOLVED_REF_ROLE) is True
+        assert combo.currentData() == "/MICROSAR/MemMap/SwAddrMethods/VAR_CLEARED"
+        assert combo.currentData(DaVinciConfigPanel.UNRESOLVED_REF_ROLE) is not True
 
 
 

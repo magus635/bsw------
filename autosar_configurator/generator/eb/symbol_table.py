@@ -308,5 +308,6 @@ class SymbolTable:
     def clear(self):
         """Clear all registered modules"""
         self._modules.clear()
+        self._module_aliases.clear()
         self._path_index.clear()
         self._template_modules.clear()

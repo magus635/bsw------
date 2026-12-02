@@ -187,3 +187,35 @@ def test_problems_come_back_in_a_fixed_order():
 
 def test_unrelated_symbols_are_still_exported():
     assert mr.REGION_TYPES == ("flash", "ram") and mr.LOCAL == "local"
+
+
+def test_ecc_granularity_and_block_init_core_round_trip():
+    entries = [
+        {"name": "CPU0BTCM", "start": "0x30100000", "size": "0x30000", "type": "ram",
+         "core": 0, "cacheable": False, "ecc_granularity": 8, "block_init_core": 0},
+        {"name": "LMU1_NORMAL", "start": "0x10054000", "size": "0x4000", "type": "ram",
+         "cacheable": True, "ecc_granularity": 4, "block_init_core": 0},
+    ]
+    parsed = _regions(entries)
+    assert parsed[0].ecc_granularity == 8 and parsed[0].block_init_core == 0
+    assert parsed[1].ecc_granularity == 4 and parsed[1].block_init_core == 0
+    d0 = memory_region_dict(parsed[0])
+    assert d0["ecc_granularity"] == 8 and d0["block_init_core"] == 0
+    assert parse_memory_regions([memory_region_dict(r) for r in parsed]) == parsed
+
+    # Entries without the new fields emit neither key
+    old_d = memory_region_dict(_regions(OLD)[0])
+    assert "ecc_granularity" not in old_d and "block_init_core" not in old_d
+
+
+@pytest.mark.parametrize("bad_ecc", [2, 16, -4, True, "bad"])
+def test_invalid_ecc_granularity_is_rejected(bad_ecc):
+    with pytest.raises(ValueError, match="ecc_granularity"):
+        parse_memory_regions([{**OLD[0], "ecc_granularity": bad_ecc}])
+
+
+@pytest.mark.parametrize("bad_core", [-1, True, "bad"])
+def test_invalid_block_init_core_is_rejected(bad_core):
+    with pytest.raises(ValueError, match="block_init_core"):
+        parse_memory_regions([{**OLD[0], "block_init_core": bad_core}])
+

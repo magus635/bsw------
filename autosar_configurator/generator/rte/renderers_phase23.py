@@ -19,6 +19,24 @@ def _guard_ident(name: str) -> str:
     return cleaned or "UNNAMED"
 
 
+def _core_id_from_suffix(suffix: str, fallback: int) -> int:
+    match = re.search(r"(\d+)$", suffix or "")
+    return int(match.group(1)) if match else fallback
+
+
+def _alarm_offset_ticks(offset_ms: float) -> int:
+    # AUTOSAR OS SetRelAlarm requires increment > 0 ticks.
+    if offset_ms and offset_ms > 0:
+        return max(1, int(round(offset_ms)))
+    return 1
+
+
+def _is_fn_backed_sr(ep: SwcDataEndpointModel) -> bool:
+    return ep.binding_kind == "COM" or (
+        ep.binding_kind == "INTER_SWC" and ep.is_array and bool(ep.shared_var_name)
+    )
+
+
 def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentModel:
     """Merge multiple prototype instances of the same SwcType for a unified ``Rte_<Swc>.h``."""
     first = instances[0]
@@ -255,33 +273,30 @@ def render_swc_h(swc: SwcComponentModel, shared_buffers_for_swc: Optional[Sequen
             "",
         ])
 
-    # Init value macros
+    # Init value macros (scalar types only; brace initializers are not valid macro expressions)
     lines.append("# ifndef RTE_CORE")
     for ep in list(swc.writes) + list(swc.reads):
-        if not ep.is_array:
+        if not ep.is_array and not (ep.init_value or "").startswith("{"):
             lines.append(f"#  define Rte_InitValue_{ep.port_name}_{ep.data_element_name} ({ep.init_value})")
     lines.append("# endif")
     lines.append("")
 
-    # Function prototypes for COM & C/S endpoints
-    com_eps = [ep for ep in list(swc.reads) + list(swc.writes) if ep.binding_kind == "COM"]
-    if com_eps or swc.calls:
+    # Function prototypes for COM, INTER_SWC array, and C/S endpoints
+    fn_reads = [ep for ep in swc.reads if _is_fn_backed_sr(ep)]
+    fn_writes = [ep for ep in swc.writes if _is_fn_backed_sr(ep)]
+    if fn_reads or fn_writes or swc.calls:
         lines.extend([
             "# define RTE_START_SEC_CODE",
             '# include "Rte_MemMap.h"',
             "",
         ])
-        for ep in swc.reads:
-            if ep.binding_kind != "COM":
-                continue
+        for ep in fn_reads:
             full_fn = f"Rte_Read_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
             if ep.is_array:
                 lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}({ep.c_type} data);")
             else:
                 lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data);")
-        for ep in swc.writes:
-            if ep.binding_kind != "COM":
-                continue
+        for ep in fn_writes:
             full_fn = f"Rte_Write_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
             lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}({ep.c_type} data);")
         for call in swc.calls:
@@ -303,12 +318,10 @@ def render_swc_h(swc: SwcComponentModel, shared_buffers_for_swc: Optional[Sequen
         full_m = f"Rte_Read_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
         lines.append(f"#  define {short_m} {full_m}")
         if ep.binding_kind == "INTER_SWC" and ep.shared_var_name:
-            if ep.is_array:
-                lines.append(f"#  define {full_m}(data) ((void)(data), (Std_ReturnType)RTE_E_OK)")
-            else:
+            if not ep.is_array:
                 lines.append(f"#  define {full_m}(data) (*(data) = {ep.shared_var_name}, ((Std_ReturnType)RTE_E_OK))")
         elif ep.binding_kind == "UNCONNECTED":
-            if ep.is_array:
+            if ep.is_array or (ep.init_value or "").startswith("{"):
                 lines.append(f"#  define {full_m}(data) ((void)(data), (Std_ReturnType)RTE_E_UNCONNECTED)")
             else:
                 lines.append(f"#  define {full_m}(data) (*(data) = ({ep.init_value}), ((Std_ReturnType)RTE_E_UNCONNECTED))")
@@ -416,16 +429,28 @@ def _render_task_function(task: OsTaskScheduleModel) -> List[str]:
             "    (void)ClearEvent(ev);",
         ])
         for call in task.calls:
-            lines.append(f"    {call.symbol}();")
-        lines.append("  }")
+            if call.os_event:
+                lines.extend([
+                    f"    if ((ev & {call.os_event}) != 0U)",
+                    "    {",
+                    f"      {call.symbol}();",
+                    "    }",
+                ])
+            else:
+                lines.append(f"    {call.symbol}();")
+        lines.extend([
+            "  }",
+            "}",
+            "",
+        ])
     else:
         for call in task.calls:
             lines.append(f"  {call.symbol}();")
-    lines.extend([
-        "  (void)TerminateTask();",
-        "}",
-        "",
-    ])
+        lines.extend([
+            "  (void)TerminateTask();",
+            "}",
+            "",
+        ])
     return lines
 
 
@@ -463,14 +488,18 @@ def render_rte_c(model: RteProjectModel) -> str:
         "VAR(uint8, RTE_VAR_INIT) Rte_StartTiming_InitState = RTE_STATE_UNINIT;",
     ])
 
+    core_entries: List[Tuple[int, str]] = [
+        (_core_id_from_suffix(suffix, idx), suffix)
+        for idx, suffix in enumerate(model.os_cores)
+    ]
     core_ids: List[int] = sorted(
         {c.core_id for c in model.swc_components}
         | {t.core_id for t in model.task_schedules}
         | {a.core_id for a in model.os_activations}
         | {0}
     )
-    if model.meta.enable_multi_core and len(model.os_cores) > 1:
-        core_ids = sorted(set(core_ids) | set(range(len(model.os_cores))))
+    if model.meta.enable_multi_core and len(core_entries) > 1:
+        core_ids = sorted(set(core_ids) | {cid for cid, _ in core_entries})
 
     for cid in core_ids:
         lines.append(f"VAR(uint8, RTE_VAR_INIT) Rte_InitState_Core{cid} = RTE_STATE_UNINIT;")
@@ -501,23 +530,29 @@ def render_rte_c(model: RteProjectModel) -> str:
     lines.extend(["}", ""])
 
     # Per-core SchM_StartTiming helpers
-    if model.meta.enable_multi_core and len(model.os_cores) > 1:
-        for idx, suffix in enumerate(model.os_cores):
+    if model.meta.enable_multi_core and len(core_entries) > 1:
+        for cid, suffix in core_entries:
             lines.extend([f"FUNC(void, RTE_CODE) SchM_StartTiming{suffix}(void)", "{"])
-            acts = [a for a in model.os_activations if a.core_id == idx and a.is_bsw]
+            acts = [a for a in model.os_activations if a.core_id == cid and a.is_bsw]
+            seen_alarms: Set[str] = set()
             schtbls: Set[str] = set()
             for a in acts:
-                if a.alarm_name:
-                    lines.append(f"  (void)SetRelAlarm({a.alarm_name}, (TickType)1U, (TickType){max(1, int(round(a.period_ms)))}U);")
+                if a.alarm_name and a.alarm_name not in seen_alarms:
+                    seen_alarms.add(a.alarm_name)
+                    off_ticks = _alarm_offset_ticks(a.offset_ms)
+                    lines.append(
+                        f"  (void)SetRelAlarm({a.alarm_name}, (TickType){off_ticks}U, (TickType){max(1, int(round(a.period_ms)))}U);"
+                    )
                 elif a.schedule_table_name and a.schedule_table_name not in schtbls:
                     schtbls.add(a.schedule_table_name)
-                    lines.append(f"  (void)StartScheduleTableRel({a.schedule_table_name}, (TickType)1U);")
+                    off_ticks = _alarm_offset_ticks(a.offset_ms)
+                    lines.append(f"  (void)StartScheduleTableRel({a.schedule_table_name}, (TickType){off_ticks}U);")
             lines.extend(["}", ""])
 
         lines.extend(["FUNC(void, RTE_CODE) SchM_StartTiming(void)", "{", "  uint32 id = (uint32)GetCoreID();"])
-        for idx, suffix in enumerate(model.os_cores):
+        for cid, suffix in core_entries:
             lines.extend([
-                f"  if (id == (uint32){idx}U)",
+                f"  if (id == (uint32){cid}U)",
                 "  {",
                 f"    SchM_StartTiming{suffix}();",
                 "  }",
@@ -525,15 +560,21 @@ def render_rte_c(model: RteProjectModel) -> str:
         lines.extend(["}", ""])
     else:
         lines.extend(["FUNC(void, RTE_CODE) SchM_StartTiming(void)", "{"])
-        schtbls: Set[str] = set()
+        seen_alarms = set()
+        schtbls = set()
         for a in model.os_activations:
             if not a.is_bsw:
                 continue
-            if a.alarm_name:
-                lines.append(f"  (void)SetRelAlarm({a.alarm_name}, (TickType)1U, (TickType){max(1, int(round(a.period_ms)))}U);")
+            if a.alarm_name and a.alarm_name not in seen_alarms:
+                seen_alarms.add(a.alarm_name)
+                off_ticks = _alarm_offset_ticks(a.offset_ms)
+                lines.append(
+                    f"  (void)SetRelAlarm({a.alarm_name}, (TickType){off_ticks}U, (TickType){max(1, int(round(a.period_ms)))}U);"
+                )
             elif a.schedule_table_name and a.schedule_table_name not in schtbls:
                 schtbls.add(a.schedule_table_name)
-                lines.append(f"  (void)StartScheduleTableRel({a.schedule_table_name}, (TickType)1U);")
+                off_ticks = _alarm_offset_ticks(a.offset_ms)
+                lines.append(f"  (void)StartScheduleTableRel({a.schedule_table_name}, (TickType){off_ticks}U);")
         lines.extend(["}", ""])
 
     # Rte_Start
@@ -545,9 +586,14 @@ def render_rte_c(model: RteProjectModel) -> str:
         for t in model.task_schedules:
             if t.core_id == cid and t.is_init_task:
                 body.append(f"  (void)ActivateTask({t.task_name});")
+        started_alarms: Set[str] = set()
         for a in model.os_activations:
-            if a.core_id == cid and not a.is_bsw and a.alarm_name:
-                body.append(f"  (void)SetRelAlarm({a.alarm_name}, (TickType)1U, (TickType){max(1, int(round(a.period_ms)))}U);")
+            if a.core_id == cid and not a.is_bsw and a.alarm_name and a.alarm_name not in started_alarms:
+                started_alarms.add(a.alarm_name)
+                off_ticks = _alarm_offset_ticks(a.offset_ms)
+                body.append(
+                    f"  (void)SetRelAlarm({a.alarm_name}, (TickType){off_ticks}U, (TickType){max(1, int(round(a.period_ms)))}U);"
+                )
         if cid == 0:
             body.append("  Rte_StartTiming_InitState = RTE_STATE_INIT;")
         body.append(f"  Rte_InitState_Core{cid} = RTE_STATE_INIT;")
@@ -562,8 +608,10 @@ def render_rte_c(model: RteProjectModel) -> str:
         body = []
         if cid == 0:
             body.append("  Rte_StartTiming_InitState = RTE_STATE_UNINIT;")
+        canceled_alarms: Set[str] = set()
         for a in model.os_activations:
-            if a.core_id == cid and not a.is_bsw and a.alarm_name:
+            if a.core_id == cid and not a.is_bsw and a.alarm_name and a.alarm_name not in canceled_alarms:
+                canceled_alarms.add(a.alarm_name)
                 body.append(f"  (void)CancelAlarm({a.alarm_name});")
         body.append(f"  Rte_InitState_Core{cid} = RTE_STATE_SCHM_INIT;")
         _emit_core_guard(cid, body)
@@ -582,7 +630,10 @@ def render_rte_c(model: RteProjectModel) -> str:
         for app_name in model.os_applications:
             lines.extend([f"FUNC(void, RTE_CODE) Rte_InitMemory_{app_name}(void)", "{"])
             for buf in model.shared_buffers:
-                if buf.owner_os_application == app_name and "[" not in buf.c_type:
+                if buf.owner_os_application != app_name:
+                    continue
+                is_comp = buf.is_composite or ("[" in buf.c_type) or (buf.init_value or "").startswith("{")
+                if not is_comp:
                     lines.append(f"  {buf.var_name} = {buf.init_value};")
             lines.extend(["}", ""])
         lines.extend(["FUNC(void, RTE_CODE) Rte_InitMemory(void)", "{"])
@@ -657,7 +708,8 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
             "",
         ])
         for buf in app_bufs:
-            lines.append(f"VAR({buf.c_type}, RTE_VAR_INIT) {buf.var_name} = {buf.init_value};")
+            init_expr = "{0}" if (buf.is_composite or "[" in buf.c_type) else buf.init_value
+            lines.append(f"VAR({buf.c_type}, RTE_VAR_INIT) {buf.var_name} = {init_expr};")
         lines.extend([
             "",
             "#define RTE_STOP_SEC_VAR_INIT_UNSPECIFIED",
@@ -672,45 +724,77 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
         appl_var = f"RTE_{swc_upper}_APPL_VAR"
 
         for ep in swc.writes:
-            if ep.binding_kind != "COM":
+            if not _is_fn_backed_sr(ep):
                 continue
             fname = f"Rte_Write_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
             if fname in emitted_fns:
                 continue
             emitted_fns.add(fname)
-            arg_ref = "(const void *)(data)" if ep.is_array else "(const void *)(&data)"
-            lines.extend([
-                f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
-                "{",
-                f"  Std_ReturnType ret = Com_SendSignal({ep.com_signal_macro}, {arg_ref});",
-                "  return ret;",
-                "}",
-                "",
-            ])
-
-        for ep in swc.reads:
-            if ep.binding_kind != "COM":
-                continue
-            fname = f"Rte_Read_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
-            if fname in emitted_fns:
-                continue
-            emitted_fns.add(fname)
-            if ep.is_array:
+            if ep.binding_kind == "COM":
+                arg_ref = "(const void *)(data)" if ep.is_array else "(const void *)(&data)"
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
                     "{",
-                    f"  return Com_ReceiveSignal({ep.com_signal_macro}, (void *)(data));",
+                    f"  Std_ReturnType ret = Com_SendSignal({ep.com_signal_macro}, {arg_ref});",
+                    "  return ret;",
                     "}",
                     "",
                 ])
             else:
                 lines.extend([
-                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
                     "{",
-                    f"  {ep.c_type} local_val = {ep.init_value};",
-                    f"  Std_ReturnType ret = Com_ReceiveSignal({ep.com_signal_macro}, (void *)(&local_val));",
-                    "  *(data) = local_val;",
-                    "  return ret;",
+                    "  uint32 idx;",
+                    "  P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
+                    f"  P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT) dst = (P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT))({ep.shared_var_name});",
+                    f"  for (idx = 0U; idx < (uint32)sizeof({ep.shared_var_name}); idx++)",
+                    "  {",
+                    "    dst[idx] = src[idx];",
+                    "  }",
+                    "  return RTE_E_OK;",
+                    "}",
+                    "",
+                ])
+
+        for ep in swc.reads:
+            if not _is_fn_backed_sr(ep):
+                continue
+            fname = f"Rte_Read_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
+            if fname in emitted_fns:
+                continue
+            emitted_fns.add(fname)
+            if ep.binding_kind == "COM":
+                if ep.is_array:
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
+                        "{",
+                        f"  return Com_ReceiveSignal({ep.com_signal_macro}, (void *)(data));",
+                        "}",
+                        "",
+                    ])
+                else:
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                        "{",
+                        f"  {ep.c_type} local_val = {ep.init_value};",
+                        f"  Std_ReturnType ret = Com_ReceiveSignal({ep.com_signal_macro}, (void *)(&local_val));",
+                        "  *(data) = local_val;",
+                        "  return ret;",
+                        "}",
+                        "",
+                    ])
+            else:
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
+                    "{",
+                    "  uint32 idx;",
+                    f"  P2CONST(uint8, AUTOMATIC, RTE_VAR_INIT) src = (P2CONST(uint8, AUTOMATIC, RTE_VAR_INIT))({ep.shared_var_name});",
+                    "  P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA) dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
+                    f"  for (idx = 0U; idx < (uint32)sizeof({ep.shared_var_name}); idx++)",
+                    "  {",
+                    "    dst[idx] = src[idx];",
+                    "  }",
+                    "  return RTE_E_OK;",
                     "}",
                     "",
                 ])

@@ -382,3 +382,30 @@ class TestUIActiveEcuCBypassFixes:
             ref_val=ipdu0.reference_values["ComTaskRef"],
         )
         assert task_combo.currentData() == "/Os/OsTask_0"
+
+
+class TestEcucRefMatchesContainerResolvedTarget:
+    def test_resolved_ref_to_different_container_does_not_fall_through_to_suffix_match(self):
+        mcu_cfg = EcucModuleConfiguration("Mcu", "/Test/Mcu")
+        mcu_general = EcucContainerValue("General", "/Test/Mcu/General", module_name="Mcu", module_config=mcu_cfg)
+        can_cfg = EcucModuleConfiguration("Can", "/Test/Can")
+        can_general = EcucContainerValue("General", "/Test/Can/General", module_name="Can", module_config=can_cfg)
+
+        ref = EcucReferenceValue(definition_ref="/Test/Ref", value_ref="/Config/General")
+        ref.target = mcu_general
+        assert ref.is_resolved is True
+
+        assert ecuc_ref_matches_container(ref, mcu_general) is True
+        assert ecuc_ref_matches_container(ref, can_general) is False
+
+    def test_resolved_module_root_proxy_does_not_match_real_container_with_same_path(self):
+        os_cfg = EcucModuleConfiguration("Os", "/Test/Os")
+        real_container = EcucContainerValue("Os", "/Test/Os/Os", module_config=os_cfg)
+        proxy = EcucContainerValue("Os", "/Test/Os", module_config=os_cfg)
+        proxy._is_module_root_proxy = True
+
+        ref = EcucReferenceValue(definition_ref="/Test/ModRef", value_ref=real_container.get_path())
+        ref.target = proxy
+        assert ref.is_resolved is True
+
+        assert ecuc_ref_matches_container(ref, real_container) is False

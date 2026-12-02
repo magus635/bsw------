@@ -683,22 +683,39 @@ class ReplaceMultipleModulesCommand(QUndoCommand):
         from ..core.communication.update_workflow import (
             BASELINE_DIRTY_SENTINEL,
             BASELINE_SENTINEL,
+            EXTRACT_SYNC_DIR_SENTINEL,
+            EXTRACT_SYNC_RAN_SENTINEL,
             set_project_comm_baseline,
         )
 
+        sentinels = (
+            BASELINE_SENTINEL,
+            BASELINE_DIRTY_SENTINEL,
+            EXTRACT_SYNC_RAN_SENTINEL,
+            EXTRACT_SYNC_DIR_SENTINEL,
+        )
         managers = getattr(self.project, "module_managers", {}) or {}
         for mod_name, snap in (snapshots or {}).items():
-            if mod_name in (BASELINE_SENTINEL, BASELINE_DIRTY_SENTINEL):
+            if mod_name in sentinels:
                 continue
             mgr = managers.get(mod_name)
             cfg = getattr(mgr, "configuration", None) if mgr is not None else None
             if cfg is not None and snap is not None:
                 restore_rte_config(cfg, snap, project=None)
 
-        if self.project is not None and isinstance(snapshots, dict) and BASELINE_SENTINEL in snapshots:
-            set_project_comm_baseline(self.project, snapshots[BASELINE_SENTINEL])
-            if BASELINE_DIRTY_SENTINEL in snapshots:
-                setattr(self.project, "comm_matrix_baseline_dirty", bool(snapshots[BASELINE_DIRTY_SENTINEL]))
+        if self.project is not None and isinstance(snapshots, dict):
+            if BASELINE_SENTINEL in snapshots:
+                current_baseline = getattr(self.project, "comm_matrix_baseline", None)
+                target_baseline = snapshots[BASELINE_SENTINEL]
+                baseline_changed = current_baseline != target_baseline
+                set_project_comm_baseline(self.project, target_baseline)
+                # Keep dirty=True when undo/redo alters the baseline (e.g., undo after save).
+                if BASELINE_DIRTY_SENTINEL in snapshots and not baseline_changed:
+                    setattr(self.project, "comm_matrix_baseline_dirty", bool(snapshots[BASELINE_DIRTY_SENTINEL]))
+            if EXTRACT_SYNC_RAN_SENTINEL in snapshots:
+                setattr(self.project, "communication_extract_sync_ran", bool(snapshots[EXTRACT_SYNC_RAN_SENTINEL]))
+            if EXTRACT_SYNC_DIR_SENTINEL in snapshots:
+                setattr(self.project, "communication_extract_sync_dir", snapshots[EXTRACT_SYNC_DIR_SENTINEL])
 
         if self.project is not None:
             resolve_fn = getattr(self.project, "resolve_all_references", None)

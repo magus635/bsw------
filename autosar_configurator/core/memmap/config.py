@@ -48,8 +48,86 @@ START_LABELS = {AFTER: "接在上一个区域之后", OFFSET: "窗口起点加�
 DEFAULT_LIMIT_ALIGN = 64
 KIND_UNCONFIRMED_KEY = "kind_unconfirmed"    # options: regions whose kind is a guess (an import's)
 
+INIT_STAGE_EARLY = "EARLY"
+INIT_STAGE_ZERO = "ZERO"
+INIT_STAGE_ONE = "ONE"
+INIT_STAGE_TWO = "TWO"
+INIT_STAGE_THREE = "THREE"
+INIT_STAGE_HARD_RESET = "HARD_RESET"
+INIT_STAGE_HARD_RESET_ONLY = "HARD_RESET_ONLY"
+INIT_STAGE_POWER_ON = "POWER_ON"
+INIT_STAGE_NONE = "NONE"
+INIT_STAGES = (
+    INIT_STAGE_EARLY,
+    INIT_STAGE_ZERO,
+    INIT_STAGE_ONE,
+    INIT_STAGE_TWO,
+    INIT_STAGE_THREE,
+    INIT_STAGE_HARD_RESET,
+    INIT_STAGE_HARD_RESET_ONLY,
+    INIT_STAGE_POWER_ON,
+    INIT_STAGE_NONE,
+)
+GROUP_INIT_ALIGNMENTS = (0, 4)
+
+VECTOR_REGIONS_KEY = "vector_regions"              # options: {str(core): region_name}
+MODE_STACK_SIZE_KEY = "mode_stack_size"            # options: size of one ARM mode stack
+STARTUP_STACK_MARGIN_KEY = "startup_stack_margin"  # options: extra margin beyond 6 mode stacks
+DEFAULT_MODE_STACK_SIZE = 0x80
+DEFAULT_STARTUP_STACK_MARGIN = 0x100
+MODE_STACK_COUNT = 6
+
 LIMIT_SUFFIX = "_LIMIT"
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def canonical_init_stage(stage: Optional[str]) -> str:
+    """Normalize an init stage override to its vLinkGen stage key (default ONE)."""
+    if not stage:
+        return INIT_STAGE_ONE
+    norm = str(stage).strip().upper()
+    if norm == INIT_STAGE_HARD_RESET_ONLY:
+        return INIT_STAGE_HARD_RESET
+    return norm
+
+
+def default_vector_region(core: int) -> str:
+    return f"OS_EXCVEC_CORE{core}_CODE"
+
+
+def vector_region_for(config: "MemoryMapConfig", core: int) -> str:
+    """Exception vector region name for ``core`` (default ``OS_EXCVEC_CORE<n>_CODE``)."""
+    mapping = config.options.get(VECTOR_REGIONS_KEY)
+    if isinstance(mapping, dict):
+        name = mapping.get(str(core)) or mapping.get(core)
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return default_vector_region(core)
+
+
+def set_vector_region(config: "MemoryMapConfig", core: int, region_name: Optional[str]) -> None:
+    if isinstance(core, bool) or not isinstance(core, int) or core < 0:
+        raise ConfigError(f"核号必须是非负整数：{core!r}")
+    mapping = dict(config.options.get(VECTOR_REGIONS_KEY) or {})
+    if region_name is None or not str(region_name).strip():
+        mapping.pop(str(core), None)
+    else:
+        name = str(region_name).strip()
+        check_region_name(name)
+        mapping[str(core)] = name
+    if mapping:
+        config.options[VECTOR_REGIONS_KEY] = dict(sorted(mapping.items()))
+    else:
+        config.options.pop(VECTOR_REGIONS_KEY, None)
+
+
+def startup_stack_min_size(config: "MemoryMapConfig") -> int:
+    """Minimum required ``STACK_C<n>`` size: six mode stacks plus configured margin."""
+    mode_sz = _number(config.options.get(MODE_STACK_SIZE_KEY, DEFAULT_MODE_STACK_SIZE),
+                      "options", MODE_STACK_SIZE_KEY)
+    margin = _number(config.options.get(STARTUP_STACK_MARGIN_KEY, DEFAULT_STARTUP_STACK_MARGIN),
+                     "options", STARTUP_STACK_MARGIN_KEY)
+    return MODE_STACK_COUNT * mode_sz + margin
 
 
 class ConfigError(ValueError):
@@ -74,6 +152,9 @@ class ExecRegion:
     size: Optional[int] = None      # upper bound, or the length of a stack/reserved region
     load_region: str = ""           # the load region it belongs to; '' is the first one
     limit_align: int = 64           # alignment of its <name>_LIMIT region
+    init_stage: Optional[str] = None        # startup init stage override (default ONE)
+    owner_core: Optional[int] = None        # startup init owner core override
+    init_alignment: Optional[int] = None    # startup init entry alignment override (0 or 4)
 
 
 @dataclass
@@ -157,6 +238,39 @@ class MemoryMapConfig:
             raise ConfigError(f"区域 {name} 是必需区域，种类由代码的用法决定，不能改")
         region.kind = kind
         self.confirm_kind(name)
+
+    def set_init_stage(self, name: str, stage: Optional[str]) -> None:
+        """Override the startup init stage of ``name`` (None restores default ONE)."""
+        region = self._existing(name)
+        if stage is None or not str(stage).strip():
+            region.init_stage = None
+            return
+        norm = str(stage).strip().upper()
+        if norm not in INIT_STAGES:
+            raise ConfigError(f"区域 {name} 的初始化阶段不对：{stage!r}（应为 {', '.join(INIT_STAGES)}）")
+        region.init_stage = norm
+
+    def set_owner_core(self, name: str, core: Optional[int]) -> None:
+        """Override the owning core for startup init of ``name`` (None derives from window)."""
+        region = self._existing(name)
+        if core is None:
+            region.owner_core = None
+            return
+        if isinstance(core, bool) or not isinstance(core, int) or core < 0:
+            raise ConfigError(f"区域 {name} 的所属核必须是非负整数：{core!r}")
+        region.owner_core = core
+
+    def set_init_alignment(self, name: str, alignment: Optional[int]) -> None:
+        """Override the startup init alignment of ``name`` (0 or 4; None derives from window ECC)."""
+        region = self._existing(name)
+        if alignment is None:
+            region.init_alignment = None
+            return
+        if isinstance(alignment, bool) or not isinstance(alignment, int) or alignment not in GROUP_INIT_ALIGNMENTS:
+            raise ConfigError(
+                f"区域 {name} 的初始化对齐 init_alignment 只允许 0 或 4：{alignment!r}"
+            )
+        region.init_alignment = alignment
 
     # --- regions whose kind is a guess -----------------------------------------------
 
@@ -352,6 +466,12 @@ def _region_dict(r: ExecRegion) -> dict:
         data["load_region"] = r.load_region
     if r.limit_align != DEFAULT_LIMIT_ALIGN:
         data["limit_align"] = r.limit_align
+    if r.init_stage is not None:
+        data["init_stage"] = r.init_stage
+    if r.owner_core is not None:
+        data["owner_core"] = r.owner_core
+    if r.init_alignment is not None:
+        data["init_alignment"] = r.init_alignment
     return data
 
 
@@ -476,11 +596,25 @@ def _parse(data: Any) -> MemoryMapConfig:
         limit_align = int(entry.get("limit_align", DEFAULT_LIMIT_ALIGN))
         if limit_align <= 0:
             raise ConfigError(f"{where}的 limit_align 必须为正数")
+        init_stage_raw = entry.get("init_stage")
+        init_stage: Optional[str] = None
+        if init_stage_raw is not None:
+            if not isinstance(init_stage_raw, str):
+                raise ConfigError(f"{where}的 init_stage 类型不对")
+            norm_stage = init_stage_raw.strip().upper()
+            if norm_stage:
+                if norm_stage not in INIT_STAGES:
+                    raise ConfigError(f"{where}的 init_stage 不对：{init_stage_raw!r}")
+                init_stage = norm_stage
+        owner_core = _number(entry["owner_core"], where, "owner_core") if "owner_core" in entry and entry["owner_core"] is not None else None
+        if owner_core is not None and owner_core < 0:
+            raise ConfigError(f"{where}的 owner_core 不能为负")
+        init_alignment = _number(entry["init_alignment"], where, "init_alignment") if "init_alignment" in entry and entry["init_alignment"] is not None else None
         regions.append(ExecRegion(
             name, str(entry.get("memory", "")), str(entry.get("window", "")), kind,
             int(entry.get("order", 0)), int(entry.get("align", 64)), bool(entry.get("required", False)),
             str(entry.get("origin", USER)), entry.get("size_actual"), start_mode, offset, address, size,
-            str(entry.get("load_region", "")), limit_align))
+            str(entry.get("load_region", "")), limit_align, init_stage, owner_core, init_alignment))
     load_regions = []
     for index, entry in enumerate(data.get("load_regions", [])):
         where = f"load_regions[{index}]"

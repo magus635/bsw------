@@ -3996,6 +3996,7 @@ class WorkspaceManager:
         confirm=None,
         into_project: Optional[WorkspaceProject] = None,
         on_conflict: str = "auto",
+        autoload_referenced_modules: bool = True,
     ):
         """Import a DaVinci XML .dpa project into a new or existing Format 8 project."""
         from .davinci_importer import DaVinciProjectImporter
@@ -4011,6 +4012,7 @@ class WorkspaceManager:
             confirm=confirm,
             into_project=into_project,
             on_conflict=on_conflict,
+            autoload_referenced_modules=autoload_referenced_modules,
         )
 
     def upgrade_project_to_v8(

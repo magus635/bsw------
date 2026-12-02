@@ -206,3 +206,23 @@ def test_spec_scenario_bss_core0_after_previous_in_cpu0btcm():
     region = _plan().region("PRIVATE_BSS_CORE0")
     assert region.window == "CPU0BTCM" and region.after == "PRIVATE_DATA_CORE0"
     assert ".mcal_bss_asil_d_unspecified_core0" in region.sections
+
+
+def test_plan_propagates_window_ecc_block_init_and_region_init_metadata():
+    chip = [
+        MemoryRegionDef("CPUXPFLASH0", 0x08000000, 0x300000, "flash", None, True),
+        MemoryRegionDef("CPU0BTCM", 0x30100000, 0x30000, "ram", 0, False,
+                        ecc_granularity=8, block_init_core=0),
+    ]
+    config = MemoryMapConfig(chip="THA6206_LFBGA292")
+    config.regions = [
+        ExecRegion("EX_CODE", "PFLASH0", "CPUXPFLASH0", "code", 1, required=True),
+        ExecRegion("PRIVATE_BSS_CORE0", "CPU0BTCM", "CPU0BTCM", "bss", 1, required=True,
+                   init_stage="HARD_RESET_ONLY", owner_core=0, init_alignment=4),
+    ]
+    plan = pl.build_plan(config, [], chip, [])
+    btcm = plan.window("CPU0BTCM")
+    assert btcm.core == 0 and btcm.ecc_granularity == 8 and btcm.block_init_core == 0
+    reg = plan.region("PRIVATE_BSS_CORE0")
+    assert (reg.init_stage, reg.owner_core, reg.init_alignment) == ("HARD_RESET_ONLY", 0, 4)
+

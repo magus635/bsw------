@@ -27,6 +27,11 @@ from .ecu_resource_data import flatten_ecu_resources
 INCOMPLETE_SUFFIX = "（资料不完整）"
 OS_RESOURCE_MODULES = ("Os", "OsResource")
 CORE_COUNT_KEYS = ("OsResource.NumOfCores", "Resource.NumOfCores")
+STARTUP_METADATA_FIELDS = (
+    ("vector_derivative_id", "Vector 衍生芯片标识（vector_derivative_id）"),
+    ("core_type", "核类型（core_type）"),
+    ("cpu_frequency", "最高 CPU 频率（cpu_frequency）"),
+)
 
 
 @dataclass(frozen=True)
@@ -105,7 +110,26 @@ def _core_count_items(chip) -> List[CompletenessItem]:
                              f"metadata.cores.count = {cores['count']}，与 {given} 都不一致")]
 
 
-def check_chip(chip, project=None, entries: Optional[List[Any]] = None) -> List[CompletenessItem]:
+def check_startup_metadata(chip) -> List[CompletenessItem]:
+    """Startup-code metadata required by vBRS / vLinkGen generation; missing values
+    are reported rather than invented."""
+    if chip is None:
+        return []
+    metadata = getattr(chip, "metadata", None) or {}
+    items: List[CompletenessItem] = []
+    for key, label in STARTUP_METADATA_FIELDS:
+        val = metadata.get(key)
+        if key == "cpu_frequency":
+            valid = isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0
+        else:
+            valid = isinstance(val, str) and bool(val.strip())
+        if not valid:
+            items.append(CompletenessItem(f"metadata.{key}", f"metadata.{key} 缺失：{label}未填写"))
+    return items
+
+
+def check_chip(chip, project=None, entries: Optional[List[Any]] = None,
+               *, require_startup_metadata: bool = False) -> List[CompletenessItem]:
     """Everything incomplete or unconfirmed about ``chip``; empty when complete.
 
     Args:
@@ -113,6 +137,8 @@ def check_chip(chip, project=None, entries: Optional[List[Any]] = None) -> List[
             files; without it only the chip's own data is checked
         entries: ``ecuresource`` entries to use instead of reading the project's
             plugin.xml files (to read them once for many chips)
+        require_startup_metadata: when True, also report missing start-up code
+            metadata (vector_derivative_id, core_type, cpu_frequency)
     """
     if chip is None:
         return []
@@ -123,6 +149,8 @@ def check_chip(chip, project=None, entries: Optional[List[Any]] = None) -> List[
         items += _selector_items(chip, project)
     items += _os_resource_items(chip, entries)
     items += _core_count_items(chip)
+    if require_startup_metadata:
+        items += check_startup_metadata(chip)
     return items
 
 

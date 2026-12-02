@@ -37,7 +37,7 @@ FROM_CODE = "code"
 FROM_DEFAULT = "default"
 NO_LONGER_NEEDED = "no-longer-needed"
 
-_CORE = re.compile(r"(?:^|_)CORE(\d+)(?:_|$)", re.I)
+_CORE = re.compile(r"(?:^|_)(?:CORE|C)(\d+)(?:_|$)", re.I)
 _STACK_NAME = re.compile(r"(?:^|_)STACK(?:_|$)", re.I)
 _CODE_NAME = re.compile(r"(?:^|_)CODE(?:_|$)|VECTOR", re.I)
 

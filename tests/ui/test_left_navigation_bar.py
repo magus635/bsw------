@@ -2,6 +2,7 @@
 
 from unittest.mock import patch
 
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QMessageBox
 
 from autosar_configurator.ui.controllers.project_controller import ProjectController
@@ -14,6 +15,11 @@ def test_startup_defaults_to_home_and_recent_files_render(qtbot, tmp_path, monke
     monkeypatch.setattr(ProjectController, "_auto_load_last_project", lambda self: None)
     monkeypatch.setattr(ProjectController, "_load_last_session", lambda self: None)
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_kw: QMessageBox.Discard)
+    isolated_ini = str(tmp_path / "test_settings.ini")
+    monkeypatch.setattr(
+        "autosar_configurator.ui.davinci_main_window.QSettings",
+        lambda *_a, **_kw: QSettings(isolated_ini, QSettings.IniFormat),
+    )
 
     sample_dpa = tmp_path / "RecentDemo.dpa"
     sample_dpa.write_text('{"format_version": 8}', encoding="utf-8")
@@ -23,46 +29,42 @@ def test_startup_defaults_to_home_and_recent_files_render(qtbot, tmp_path, monke
 
     win = DaVinciMainWindow()
     qtbot.addWidget(win)
-    prev_recent = win.settings.value("recent_files", [])
-    try:
-        win.settings.setValue("recent_files", [str(sample_dpa)])
-        win.project_controller._update_recent_files_menu()
+    win.settings.setValue("recent_files", [str(sample_dpa)])
+    win.project_controller._update_recent_files_menu()
 
-        # Initial page is Home empty state
-        assert win.nav_bar.active_page() == "home"
-        assert win.workspace_stack.currentWidget() is win.home_dashboard
-        assert win.home_dashboard.stack.currentWidget() is win.home_dashboard.empty_page
+    # Initial page is Home empty state
+    assert win.nav_bar.active_page() == "home"
+    assert win.workspace_stack.currentWidget() is win.home_dashboard
+    assert win.home_dashboard.stack.currentWidget() is win.home_dashboard.empty_page
 
-        # Project-scoped rail buttons disabled initially; Home / Basic Editor / Help enabled
-        for pid in ("home", "basic_editor", "help"):
-            assert win.nav_bar.buttons[pid].isEnabled() is True
-        for aid in (
-            "communication",
-            "rte_workbench",
-            "system_services",
-            "memmap",
-            "hw_mapping",
-            "settings",
-            "validate",
-            "dep_graph",
-            "generate",
-        ):
-            assert win.nav_bar.buttons[aid].isEnabled() is False
+    # Project-scoped rail buttons disabled initially; Home / Basic Editor / Help enabled
+    for pid in ("home", "basic_editor", "help"):
+        assert win.nav_bar.buttons[pid].isEnabled() is True
+    for aid in (
+        "communication",
+        "rte_workbench",
+        "system_services",
+        "memmap",
+        "hw_mapping",
+        "settings",
+        "validate",
+        "dep_graph",
+        "generate",
+    ):
+        assert win.nav_bar.buttons[aid].isEnabled() is False
 
-        # View -> Navigation Bar toggles rail visibility cleanly
-        assert not win.nav_bar.isHidden()
-        win.toggle_nav_bar_action.trigger()
-        assert win.nav_bar.isHidden()
-        win.toggle_nav_bar_action.trigger()
-        assert not win.nav_bar.isHidden()
+    # View -> Navigation Bar toggles rail visibility cleanly
+    assert not win.nav_bar.isHidden()
+    win.toggle_nav_bar_action.trigger()
+    assert win.nav_bar.isHidden()
+    win.toggle_nav_bar_action.trigger()
+    assert not win.nav_bar.isHidden()
 
-        # Recent project renders in Home list and clicking dispatches to _open_recent_file
-        assert win.home_dashboard.recent_list.count() == 1
-        assert "RecentDemo.dpa" in win.home_dashboard.recent_list.item(0).text()
-        win.home_dashboard.recent_list.itemClicked.emit(win.home_dashboard.recent_list.item(0))
-        assert opened == [str(sample_dpa)]
-    finally:
-        win.settings.setValue("recent_files", prev_recent)
+    # Recent project renders in Home list and clicking dispatches to _open_recent_file
+    assert win.home_dashboard.recent_list.count() == 1
+    assert "RecentDemo.dpa" in win.home_dashboard.recent_list.item(0).text()
+    win.home_dashboard.recent_list.itemClicked.emit(win.home_dashboard.recent_list.item(0))
+    assert opened == [str(sample_dpa)]
 
 
 def _build_tree_ready_project(tmp_path):

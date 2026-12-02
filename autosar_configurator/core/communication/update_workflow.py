@@ -2,10 +2,13 @@
 
 import copy
 import json
+import logging
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+logger = logging.getLogger(__name__)
 
 from .. import project_paths
 from ..config_manager import PreLockedError
@@ -34,6 +37,8 @@ from .service import (
 
 BASELINE_SENTINEL = "__comm_matrix_baseline__"
 BASELINE_DIRTY_SENTINEL = "__comm_matrix_baseline_dirty__"
+EXTRACT_SYNC_RAN_SENTINEL = "__comm_extract_sync_ran__"
+EXTRACT_SYNC_DIR_SENTINEL = "__comm_extract_sync_dir__"
 BASELINE_FILENAME = "comm_matrix_baseline.json"
 _UNSET = object()
 
@@ -724,14 +729,30 @@ def _collect_downstream_impacts(
             matched_grps.add(grp.group_name)
             impacts.append(f"ComSignalGroup:{grp.group_name}")
 
-    # 3. ComIPduGroup (only explicit ComIPduRefs, not ComIPdu's own ComIPduGroupRef)
+    # 3. ComIPduGroup (only explicit forward ComIPduRef/ComIPduRefs escalates ComIPduGroup itself;
+    # ComIPdu's reverse ComIPduGroupRef is still collected below for ComMPnc impact checks)
     matched_ipdu_grps: Set[str] = set()
-    if com_ipdu_name:
-        for cgrp in _iter_containers_by_def(svc._cfg("Com"), "ComIPduGroup"):
-            refs = {_ar_leaf(r.value_ref) for r in _get_all_refs(cgrp, "ComIPduRefs") if r.value_ref}
+    pnc_ipdu_grps: Set[str] = set()
+    com_cfg = svc._cfg("Com")
+    if com_ipdu_name and com_cfg is not None:
+        for cgrp in _iter_containers_by_def(com_cfg, "ComIPduGroup"):
+            refs = {
+                _ar_leaf(r.value_ref)
+                for ref_name in ("ComIPduRef", "ComIPduRefs")
+                for r in _get_all_refs(cgrp, ref_name)
+                if r.value_ref
+            }
             if com_ipdu_name in refs:
                 matched_ipdu_grps.add(cgrp.short_name)
+                pnc_ipdu_grps.add(cgrp.short_name)
                 impacts.append(f"ComIPduGroup:{cgrp.short_name}")
+        for ipdu_c in _iter_containers_by_def(com_cfg, "ComIPdu"):
+            if ipdu_c.short_name == com_ipdu_name:
+                for r in _get_all_refs(ipdu_c, "ComIPduGroupRef"):
+                    gname = _ar_leaf(r.value_ref)
+                    if gname:
+                        pnc_ipdu_grps.add(gname)
+                break
 
     # 4. SecOC
     for sec in svc.list_secoc_pdu_rows():
@@ -762,7 +783,7 @@ def _collect_downstream_impacts(
 
     # 7. ComMPnc
     for pnc in svc.list_comm_pnc_rows():
-        if (sig_set & set(pnc.com_signal_names)) or (matched_ipdu_grps & set(pnc.ipdu_group_names)):
+        if (sig_set & set(pnc.com_signal_names)) or (pnc_ipdu_grps & set(pnc.ipdu_group_names)):
             impacts.append(f"ComMPnc:{pnc.pnc_name}")
 
     # 8. SWC / RTE data mappings
@@ -1588,6 +1609,7 @@ def apply_comm_update(
     base["updated_at"] = datetime.now().isoformat(timespec="seconds")
 
     did_mutate = False
+    baseline_changed = False
     new_baseline_msgs = (plan.parsed_new_baseline or {}).get("messages") or {}
     new_baseline_grps = (plan.parsed_new_baseline or {}).get("signal_groups") or {}
 
@@ -1667,6 +1689,7 @@ def apply_comm_update(
                     res.audit_log.append(f"[ADD] 报文 {it.display_name} ({it.direction} {it.can_id_hex})")
                     if it.entity_key in new_baseline_msgs:
                         base["messages"][it.entity_key] = copy.deepcopy(new_baseline_msgs[it.entity_key])
+                        baseline_changed = True
                 except PreLockedError as exc:
                     res.skipped_locked.append(f"报文 {it.display_name}: {exc}")
                 except Exception as exc:
@@ -1685,6 +1708,7 @@ def apply_comm_update(
                         bm = base["messages"][k]
                         if bm.get("direction") == it.direction and bm.get("canonical_name") == _canonical_base_name(it.display_name):
                             del base["messages"][k]
+                    baseline_changed = True
                 except PreLockedError as exc:
                     res.skipped_locked.append(f"删除报文 {it.display_name}: {exc}")
                 except Exception as exc:
@@ -1692,7 +1716,13 @@ def apply_comm_update(
             elif choice == "keep_local":
                 res.preserved_local_fields += 1
                 res.audit_log.append(f"[KEEP] 保留被移除报文 {it.display_name}")
-                base["messages"].pop(it.entity_key, None)
+                if base["messages"].pop(it.entity_key, None) is not None:
+                    baseline_changed = True
+                for k in list(base["messages"]):
+                    bm = base["messages"][k]
+                    if bm.get("direction") == it.direction and bm.get("canonical_name") == _canonical_base_name(it.display_name):
+                        del base["messages"][k]
+                        baseline_changed = True
             continue
 
         if it.change_kind == "local_only":
@@ -1784,14 +1814,25 @@ def apply_comm_update(
 
             if si.change_kind == "add":
                 if s_choice == "accept_new" and com_c is not None and si.new_snapshot is not None:
+                    sig_c = None
+                    com_root = None
                     try:
                         base_com = svc._module_base_def("Com")
-                        com_root = com_cfg.containers[0]
-                        sig_name = si.display_name
+                        com_configs = _iter_containers_by_def(com_cfg, "ComConfig")
+                        if not com_configs:
+                            raise ValueError("Com 模块缺少 ComConfig 容器")
+                        com_root = com_configs[0]
                         existing_names = {c.short_name for c in _iter_containers_by_def(com_cfg, "ComSignal")}
+                        sig_name = si.display_name
                         if sig_name in existing_names:
-                            sig_name = f"{sig_name}_{com_name}"
+                            candidate_base = f"{sig_name}_{com_name}"
+                            sig_name = candidate_base
+                            suffix_idx = 2
+                            while sig_name in existing_names:
+                                sig_name = f"{candidate_base}_{suffix_idx}"
+                                suffix_idx += 1
                         svc._check_editable("Com", com_root, None)
+                        svc._check_editable("Com", com_c, "ComIPduSignalRef")
                         sig_c = EcucContainerValue(
                             short_name=sig_name,
                             definition_ref=f"{base_com}/ComConfig/ComSignal",
@@ -1825,8 +1866,12 @@ def apply_comm_update(
                         did_mutate = True
                         res.audit_log.append(f"[ADD] 信号 {si.parent_name}.{sig_name}")
                     except PreLockedError as exc:
+                        if com_root is not None and sig_c is not None and sig_c in com_root.sub_containers:
+                            com_root.sub_containers.remove(sig_c)
                         res.skipped_locked.append(f"新增信号 {si.parent_name}.{si.display_name}: {exc}")
                     except Exception as exc:
+                        if com_root is not None and sig_c is not None and sig_c in com_root.sub_containers:
+                            com_root.sub_containers.remove(sig_c)
                         res.failed.append(f"新增信号 {si.display_name} 失败: {exc}")
                 continue
 
@@ -1891,6 +1936,7 @@ def apply_comm_update(
                 if old_k != it.entity_key and om.get("direction") == it.direction and om.get("canonical_name") == canon:
                     del base["messages"][old_k]
             base["messages"][it.entity_key] = copy.deepcopy(new_baseline_msgs[it.entity_key])
+            baseline_changed = True
 
     # 2. Extract signal groups
     for gi in grp_items:
@@ -1905,8 +1951,8 @@ def apply_comm_update(
                     if mname not in existing_members:
                         try:
                             svc.assign_signal_to_group(gi.display_name, mname)
-                        except ValueError:
-                            pass
+                        except ValueError as exc:
+                            logger.debug("Skipping signal group member '%s' for '%s': %s", mname, gi.display_name, exc)
                 res.updated_signal_groups += 1
                 did_mutate = True
                 res.audit_log.append(f"[SIG_GRP] 同步信号组 {gi.display_name}")
@@ -1916,12 +1962,14 @@ def apply_comm_update(
                 res.failed.append(f"信号组 {gi.display_name} 失败: {exc}")
         if g_choice != "skip" and gi.entity_key in new_baseline_grps:
             base["signal_groups"][gi.entity_key] = copy.deepcopy(new_baseline_grps[gi.entity_key])
+            baseline_changed = True
 
     if did_mutate:
         svc.recompute_handle_ids()
         svc._refresh_project_references()
 
-    set_project_comm_baseline(project, base)
+    if did_mutate or baseline_changed:
+        set_project_comm_baseline(project, base)
     return res
 
 

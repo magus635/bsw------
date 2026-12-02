@@ -12,27 +12,27 @@
 [!VAR "taskCycleMs" = "num:i(round($mainPeriod * 1000))"!][!//
 [!IF "$taskCycleMs <= 0"!][!VAR "taskCycleMs" = "5"!][!ENDIF!][!//
 [!/* Compute General Flags */!][!//
-[!VAR "versionInfoApi" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpVersionInfoApi"!][!//
-[!VAR "devErrorDetect" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpDevErrorDetect"!][!//
-[!VAR "tcEnabled" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpTc"!][!//
-[!VAR "rcEnabled" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpRc"!][!//
-[!VAR "paddingActive" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpPaddingActive"!][!//
-[!VAR "havePaddingByte" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpHavePaddingByte"!][!//
+[!VAR "versionInfoApi" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpVersionInfoApi)"!][!VAR "versionInfoApi" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpVersionInfoApi"!][!ENDIF!][!//
+[!VAR "devErrorDetect" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpDevErrorDetect)"!][!VAR "devErrorDetect" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpDevErrorDetect"!][!ENDIF!][!//
+[!VAR "tcEnabled" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpTc)"!][!VAR "tcEnabled" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpTc"!][!ENDIF!][!//
+[!VAR "rcEnabled" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpRc)"!][!VAR "rcEnabled" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpRc"!][!ENDIF!][!//
+[!VAR "paddingActive" = "'true'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpPaddingActive)"!][!VAR "paddingActive" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpPaddingActive"!][!ENDIF!][!//
+[!VAR "havePaddingByte" = "'true'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpHavePaddingByte)"!][!VAR "havePaddingByte" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpHavePaddingByte"!][!ENDIF!][!//
 [!VAR "paddingByteHex" = "'0xCCu'"!][!//
 [!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpPaddingByte)"!][!//
 [!VAR "paddingByteHex" = "concat('0x', text:toupper(substring(num:inttohex(num:i(as:modconf('CanTp')[1]/CanTpGeneral/CanTpPaddingByte), 2), 3)), 'u')"!][!//
 [!ENDIF!][!//
-[!VAR "splitMain" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpEnableSplitMainFunction"!][!//
-[!VAR "stdAddr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportStandardAddressing"!][!//
-[!VAR "extAddr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportExtendedAddressing"!][!//
-[!VAR "mix11Addr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportMixed11Addressing"!][!//
-[!VAR "mix29Addr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportMixed29Addressing"!][!//
-[!VAR "normFixedAddr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportNormalFixedAddressing"!][!//
-[!VAR "custAddr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportCustomAddressing"!][!//
-[!VAR "onlyFirstFc" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpUseOnlyFirstFc"!][!//
-[!VAR "chgParamApi" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpChangeParameterApi"!][!//
-[!VAR "readParamApi" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpReadParameterApi"!][!//
-[!VAR "onlyNotifyInformed" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpOnlyNotifyInformedAppl"!][!//
+[!VAR "splitMain" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpEnableSplitMainFunction)"!][!VAR "splitMain" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpEnableSplitMainFunction"!][!ENDIF!][!//
+[!VAR "stdAddr" = "'true'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportStandardAddressing)"!][!VAR "stdAddr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportStandardAddressing"!][!ENDIF!][!//
+[!VAR "extAddr" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportExtendedAddressing)"!][!VAR "extAddr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportExtendedAddressing"!][!ENDIF!][!//
+[!VAR "mix11Addr" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportMixed11Addressing)"!][!VAR "mix11Addr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportMixed11Addressing"!][!ENDIF!][!//
+[!VAR "mix29Addr" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportMixed29Addressing)"!][!VAR "mix29Addr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportMixed29Addressing"!][!ENDIF!][!//
+[!VAR "normFixedAddr" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportNormalFixedAddressing)"!][!VAR "normFixedAddr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportNormalFixedAddressing"!][!ENDIF!][!//
+[!VAR "custAddr" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportCustomAddressing)"!][!VAR "custAddr" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpSupportCustomAddressing"!][!ENDIF!][!//
+[!VAR "onlyFirstFc" = "'true'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpUseOnlyFirstFc)"!][!VAR "onlyFirstFc" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpUseOnlyFirstFc"!][!ENDIF!][!//
+[!VAR "chgParamApi" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpChangeParameterApi)"!][!VAR "chgParamApi" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpChangeParameterApi"!][!ENDIF!][!//
+[!VAR "readParamApi" = "'false'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpReadParameterApi)"!][!VAR "readParamApi" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpReadParameterApi"!][!ENDIF!][!//
+[!VAR "onlyNotifyInformed" = "'true'"!][!IF "node:exists(as:modconf('CanTp')[1]/CanTpGeneral/CanTpOnlyNotifyInformedAppl)"!][!VAR "onlyNotifyInformed" = "as:modconf('CanTp')[1]/CanTpGeneral/CanTpOnlyNotifyInformedAppl"!][!ENDIF!][!//
 [!/* Compute Rx/Tx aggregate properties */!][!//
 [!VAR "maxFrameLen" = "8"!][!//
 [!VAR "hasPhysRx" = "'false'"!][!//
@@ -46,8 +46,8 @@
 [!VAR "rxIdxTmp" = "0"!][!//
 [!LOOP "node:order(as:modconf('CanTp')[1]/CanTpConfig/*[node:exists(CanTpChannelMode)]/*[node:exists(CanTpRxNSduId)], 'num:i(CanTpRxNSduId)')"!][!//
   [!IF "node:exists(CanTpRxDl) and num:i(CanTpRxDl) > $maxFrameLen"!][!VAR "maxFrameLen" = "num:i(CanTpRxDl)"!][!ENDIF!][!//
-  [!IF "CanTpRxTaType = 'CANTP_PHYSICAL'"!][!VAR "hasPhysRx" = "'true'"!][!ENDIF!][!//
-  [!IF "CanTpRxTaType = 'CANTP_FUNCTIONAL'"!][!VAR "hasFuncRx" = "'true'"!][!ENDIF!][!//
+  [!IF "node:exists(CanTpRxTaType) and CanTpRxTaType = 'CANTP_PHYSICAL'"!][!VAR "hasPhysRx" = "'true'"!][!ENDIF!][!//
+  [!IF "node:exists(CanTpRxTaType) and CanTpRxTaType = 'CANTP_FUNCTIONAL'"!][!VAR "hasFuncRx" = "'true'"!][!ENDIF!][!//
   [!IF "$rxIdxTmp = 0"!][!//
     [!IF "node:exists(CanTpNar)"!][!VAR "firstNarTick" = "num:i(round(CanTpNar div $mainPeriod) + 1)"!][!ENDIF!][!//
     [!IF "node:exists(CanTpNbr)"!][!VAR "firstNbrTick" = "num:i(round(CanTpNbr div $mainPeriod) + 1)"!][!ENDIF!][!//
@@ -71,21 +71,21 @@
 [!VAR "txIdxTmp" = "0"!][!//
 [!LOOP "node:order(as:modconf('CanTp')[1]/CanTpConfig/*[node:exists(CanTpChannelMode)]/*[node:exists(CanTpTxNSduId)], 'num:i(CanTpTxNSduId)')"!][!//
   [!IF "node:exists(CanTpTxDl) and num:i(CanTpTxDl) > $maxFrameLen"!][!VAR "maxFrameLen" = "num:i(CanTpTxDl)"!][!ENDIF!][!//
-  [!IF "CanTpTxTaType = 'CANTP_PHYSICAL'"!][!VAR "hasPhysTx" = "'true'"!][!ENDIF!][!//
-  [!IF "CanTpTxTaType = 'CANTP_FUNCTIONAL'"!][!VAR "hasFuncTx" = "'true'"!][!ENDIF!][!//
+  [!IF "node:exists(CanTpTxTaType) and CanTpTxTaType = 'CANTP_PHYSICAL'"!][!VAR "hasPhysTx" = "'true'"!][!ENDIF!][!//
+  [!IF "node:exists(CanTpTxTaType) and CanTpTxTaType = 'CANTP_FUNCTIONAL'"!][!VAR "hasFuncTx" = "'true'"!][!ENDIF!][!//
   [!IF "$txIdxTmp = 0"!][!//
     [!IF "node:exists(CanTpNas)"!][!VAR "firstNasTick" = "num:i(round(CanTpNas div $mainPeriod) + 1)"!][!ENDIF!][!//
     [!IF "node:exists(CanTpNbs)"!][!VAR "firstNbsTick" = "num:i(round(CanTpNbs div $mainPeriod) + 1)"!][!ENDIF!][!//
     [!IF "node:exists(CanTpNcs)"!][!VAR "firstNcsTick" = "num:i(round(CanTpNcs div $mainPeriod) + 1)"!][!ENDIF!][!//
     [!IF "node:exists(CanTpTc) and CanTpTc = 'true'"!][!VAR "firstTxCancel" = "'TRUE'"!][!ENDIF!][!//
-    [!VAR "txSduRef" = "CanTpTxNSduRef"!][!//
+    [!VAR "txSduRef" = "''"!][!IF "node:exists(CanTpTxNSduRef)"!][!VAR "txSduRef" = "CanTpTxNSduRef"!][!ENDIF!][!//
     [!VAR "txNpduRef" = "''"!][!//
     [!IF "node:exists(*[node:exists(CanTpTxNPduConfirmationPduId)])"!][!//
-      [!VAR "txNpduRef" = "*[node:exists(CanTpTxNPduConfirmationPduId)]/CanTpTxNPduRef"!][!//
-      [!VAR "firstTxPduCfmSym" = "concat('CanTpConf_CanTpTxNPdu_', node:name(*[node:exists(CanTpTxNPduConfirmationPduId)]))"!]
+      [!IF "node:exists(*[node:exists(CanTpTxNPduConfirmationPduId)]/CanTpTxNPduRef)"!][!VAR "txNpduRef" = "*[node:exists(CanTpTxNPduConfirmationPduId)]/CanTpTxNPduRef"!][!ENDIF!][!//
+      [!VAR "firstTxPduCfmSym" = "concat('CanTpConf_CanTpTxNPdu_', node:name(*[node:exists(CanTpTxNPduConfirmationPduId)]))"!] [!//
     [!ENDIF!][!//
     [!IF "node:exists(*[node:exists(CanTpRxFcNPduId)])"!][!//
-      [!VAR "firstRxFcPduSym" = "concat('CanTpConf_CanTpRxFcNPdu_', node:name(*[node:exists(CanTpRxFcNPduId)]))"!]
+      [!VAR "firstRxFcPduSym" = "concat('CanTpConf_CanTpRxFcNPdu_', node:name(*[node:exists(CanTpRxFcNPduId)]))"!] [!//
     [!ENDIF!][!//
     [!IF "node:exists(as:modconf('CanIf'))"!][!//
       [!LOOP "as:modconf('CanIf')[1]/CanIfInitCfg/*[CanIfTxPduRef = $txNpduRef]"!][!//
@@ -547,6 +547,7 @@
 
 #define CANTP_NORMAL_ADDRESSING_ADDRESSINGFORMATOFRXPDUMAP                                          0x00u
 #define CANTP_CAN20_CANTYPEOFRXSDUCFG                                                               0x00u
+#define CANTP_CANFD_CANTYPEOFRXSDUCFG                                                               0x01u
 #define CANTP_FULL_DUPLEX_CHANNELMODEOFRXSDUCFG                                                     0x01u
 #define CANTP_NORMAL_ADDRESSING_RXADDRESSINGFORMATOFRXSDUCFG                                        0x00u
 #define CANTP_PHYSICAL_RXTATYPEOFRXSDUCFG                                                           0x00u
@@ -554,6 +555,7 @@
 #define CANTP_CANFD_PHYSICAL_RXTATYPEOFRXSDUCFG                                                     0x00u
 #define CANTP_CANFD_FUNCTIONAL_RXTATYPEOFRXSDUCFG                                                   0x01u
 #define CANTP_CAN20_CANTYPEOFTXSDUCFG                                                               0x00u
+#define CANTP_CANFD_CANTYPEOFTXSDUCFG                                                               0x01u
 #define CANTP_FULL_DUPLEX_CHANNELMODEOFTXSDUCFG                                                     0x01u
 #define CANTP_NORMAL_ADDRESSING_TXADDRESSINGFORMATOFTXSDUCFG                                        0x00u
 #define CANTP_PHYSICAL_TXTATYPEOFTXSDUCFG                                                           0x00u
@@ -676,7 +678,7 @@
 #define CANTP_EQ2_RXPDU2TXSDUSTARTIDXOFRXPDUMAP
 #define CANTP_EQ2_RXPDU2TXSDUUSEDOFRXPDUMAP
 #define CANTP_EQ2_BLOCKSIZEOFRXSDUCFG
-#define CANTP_EQ2_CANTYPEOFRXSDUCFG                                                                 CANTP_CAN20_CANTYPEOFRXSDUCFG
+#define CANTP_EQ2_CANTYPEOFRXSDUCFG                                                                 [!IF "$supportCanFd = 'true'"!]CANTP_CANFD_CANTYPEOFRXSDUCFG[!ELSE!]CANTP_CAN20_CANTYPEOFRXSDUCFG[!ENDIF!]
 #define CANTP_EQ2_CHANNELMODEOFRXSDUCFG                                                             CANTP_FULL_DUPLEX_CHANNELMODEOFRXSDUCFG
 #define CANTP_EQ2_GENERICCONNECTIONOFRXSDUCFG                                                       FALSE
 #define CANTP_EQ2_LOLAYERTXFCPDUIDOFRXSDUCFG
@@ -716,7 +718,7 @@
 #define CANTP_EQ2_TXPDU2TXSDUPARTITIONIDXOFTXPDUMAP                                                 0u
 #define CANTP_EQ2_TXPDU2TXSDUSTARTIDXOFTXPDUMAP                                                     0u
 #define CANTP_EQ2_TXPDU2TXSDUUSEDOFTXPDUMAP                                                         TRUE
-#define CANTP_EQ2_CANTYPEOFTXSDUCFG                                                                 CANTP_CAN20_CANTYPEOFTXSDUCFG
+#define CANTP_EQ2_CANTYPEOFTXSDUCFG                                                                 [!IF "$supportCanFd = 'true'"!]CANTP_CANFD_CANTYPEOFTXSDUCFG[!ELSE!]CANTP_CAN20_CANTYPEOFTXSDUCFG[!ENDIF!]
 #define CANTP_EQ2_CHANNELMODEOFTXSDUCFG                                                             CANTP_FULL_DUPLEX_CHANNELMODEOFTXSDUCFG
 #define CANTP_EQ2_LOLAYERTXPDUIDOFTXSDUCFG                                                          [!"$firstLoLayerTxPduSym"!]
 #define CANTP_EQ2_NASOFTXSDUCFG                                                                     [!"num:i($firstNasTick)"!]u
@@ -828,14 +830,14 @@
 #define CanTp_GetTxSemaphores(Index, partitionIndex)                                                (CanTp_GetTxSemaphoresOfPCPartitionConfig(partitionIndex)[(Index)])
 #define CanTp_GetTxState(Index, partitionIndex)                                                     (CanTp_GetTxStateOfPCPartitionConfig(partitionIndex)[(Index)])
 #define CanTp_GetCompatibilityVersion(partitionIndex)                                               CanTp_GetCompatibilityVersionOfPCPartitionConfig(partitionIndex)
-#define CanTp_GetRxPdu2TxSduInd(Index, partitionIndex)                                              0u
+#define CanTp_GetRxPdu2TxSduInd(Index, partitionIndex)                                              [!IF "$numTxSdus > 1"!](CanTp_GetRxPdu2TxSduIndOfPCPartitionConfig(partitionIndex)[(Index)])[!ELSE!]0u[!ENDIF!]
 #define CanTp_GetAddressingFormatOfRxPduMap(Index)                                                  CANTP_NORMAL_ADDRESSING_ADDRESSINGFORMATOFRXPDUMAP
 #define CanTp_IsGenericConnectionOfRxPduMap(Index)                                                  (((FALSE)) != FALSE)
 #define CanTp_IsPduMetadataOfRxPduMap(Index)                                                        (((FALSE)) != FALSE)
 #define CanTp_GetRxPdu2RxSduPartitionIdxOfRxPduMap(Index)                                           0u
 #define CanTp_IsRxPdu2RxSduUsedOfRxPduMap(Index)                                                    (((TRUE)) != FALSE)
 #define CanTp_IsRxPdu2TxSduUsedOfRxPduMap(Index)                                                    (((boolean)(CanTp_GetRxPdu2TxSduStartIdxOfRxPduMap(Index) != CANTP_NO_RXPDU2TXSDUSTARTIDXOFRXPDUMAP)) != FALSE)
-#define CanTp_GetCanTypeOfRxSduCfg(Index, partitionIndex)                                           CANTP_CAN20_CANTYPEOFRXSDUCFG
+#define CanTp_GetCanTypeOfRxSduCfg(Index, partitionIndex)                                           [!IF "$supportCanFd = 'true'"!]CANTP_CANFD_CANTYPEOFRXSDUCFG[!ELSE!]CANTP_CAN20_CANTYPEOFRXSDUCFG[!ENDIF!]
 #define CanTp_GetChannelModeOfRxSduCfg(Index, partitionIndex)                                       CANTP_FULL_DUPLEX_CHANNELMODEOFRXSDUCFG
 #define CanTp_IsGenericConnectionOfRxSduCfg(Index, partitionIndex)                                  (((FALSE)) != FALSE)
 #define CanTp_GetNArOfRxSduCfg(Index, partitionIndex)                                               CANTP_EQ2_NAROFRXSDUCFG
@@ -868,6 +870,46 @@
 #define CanTp_GetSizeOfTxSduSnv2Hdl()                                                               CanTp_GetSizeOfTxSduSnv2HdlOfPCPartitionConfig()
 #define CanTp_GetSizeOfTxSemaphores(partitionIndex)                                                 CanTp_GetSizeOfTxSemaphoresOfPCPartitionConfig(partitionIndex)
 #define CanTp_GetSizeOfTxState(partitionIndex)                                                      CanTp_GetSizeOfTxStateOfPCPartitionConfig(partitionIndex)
+[!IF "$numTxSdus > 1"!][!//
+#define CanTp_GetTxPdu2RxSduInd(Index, partitionIndex)                                              (CanTp_GetTxPdu2RxSduIndOfPCPartitionConfig(partitionIndex)[(Index)])
+#define CanTp_GetTxPdu2TxSduInd(Index, partitionIndex)                                              (CanTp_GetTxPdu2TxSduIndOfPCPartitionConfig(partitionIndex)[(Index)])
+#define CanTp_GetCanIdOfTxPduMap(Index)                                                             (CanTp_GetTxPduMapOfPCPartitionConfig()[(Index)].CanIdOfTxPduMap)
+#define CanTp_GetMaskOfTxPduMap(Index)                                                              CANTP_EQ2_MASKOFTXPDUMAP
+#define CanTp_GetTxPdu2RxSduEndIdxOfTxPduMap(Index)                                                 (CanTp_GetTxPduMapOfPCPartitionConfig()[(Index)].TxPdu2RxSduEndIdxOfTxPduMap)
+#define CanTp_GetTxPdu2RxSduPartitionIdxOfTxPduMap(Index)                                           0u
+#define CanTp_GetTxPdu2RxSduStartIdxOfTxPduMap(Index)                                               (CanTp_GetTxPduMapOfPCPartitionConfig()[(Index)].TxPdu2RxSduStartIdxOfTxPduMap)
+#define CanTp_IsTxPdu2RxSduUsedOfTxPduMap(Index)                                                    (((TRUE)) != FALSE)
+#define CanTp_GetTxPdu2TxSduEndIdxOfTxPduMap(Index)                                                 (CanTp_GetTxPduMapOfPCPartitionConfig()[(Index)].TxPdu2TxSduEndIdxOfTxPduMap)
+#define CanTp_GetTxPdu2TxSduPartitionIdxOfTxPduMap(Index)                                           0u
+#define CanTp_GetTxPdu2TxSduStartIdxOfTxPduMap(Index)                                               (CanTp_GetTxPduMapOfPCPartitionConfig()[(Index)].TxPdu2TxSduStartIdxOfTxPduMap)
+#define CanTp_IsTxPdu2TxSduUsedOfTxPduMap(Index)                                                    (((TRUE)) != FALSE)
+#define CanTp_GetCanTypeOfTxSduCfg(Index, partitionIndex)                                           (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].CanTypeOfTxSduCfg)
+#define CanTp_GetChannelModeOfTxSduCfg(Index, partitionIndex)                                       CANTP_EQ2_CHANNELMODEOFTXSDUCFG
+#define CanTp_GetLoLayerTxPduIdOfTxSduCfg(Index, partitionIndex)                                    (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].LoLayerTxPduIdOfTxSduCfg)
+#define CanTp_GetNAsOfTxSduCfg(Index, partitionIndex)                                               (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].NAsOfTxSduCfg)
+#define CanTp_GetNBsOfTxSduCfg(Index, partitionIndex)                                               (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].NBsOfTxSduCfg)
+#define CanTp_GetNCsOfTxSduCfg(Index, partitionIndex)                                               (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].NCsOfTxSduCfg)
+#define CanTp_GetPduRTxSduIdOfTxSduCfg(Index, partitionIndex)                                       (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].PduRTxSduIdOfTxSduCfg)
+#define CanTp_GetRxFcAddressOfTxSduCfg(Index, partitionIndex)                                       CANTP_EQ2_RXFCADDRESSOFTXSDUCFG
+#define CanTp_GetRxFcPduIdOfTxSduCfg(Index, partitionIndex)                                         (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].RxFcPduIdOfTxSduCfg)
+#define CanTp_GetRxPduMapIdxOfTxSduCfg(Index, partitionIndex)                                       (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].RxPduMapIdxOfTxSduCfg)
+#define CanTp_IsRxPduMapUsedOfTxSduCfg(Index, partitionIndex)                                       (((TRUE)) != FALSE)
+#define CanTp_GetRxSduCfgIdxOfTxSduCfg(Index, partitionIndex)                                       (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].RxSduCfgIdxOfTxSduCfg)
+#define CanTp_IsRxSduCfgUsedOfTxSduCfg(Index, partitionIndex)                                       (((TRUE)) != FALSE)
+#define CanTp_GetSduMetadataLengthOfTxSduCfg(Index, partitionIndex)                                 0u
+#define CanTp_IsTransmitCancellationOfTxSduCfg(Index, partitionIndex)                               ((CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].TransmitCancellationOfTxSduCfg) != FALSE)
+#define CanTp_GetTxAddressOfTxSduCfg(Index, partitionIndex)                                         255u
+#define CanTp_GetTxAddressingFormatOfTxSduCfg(Index, partitionIndex)                                CANTP_EQ2_TXADDRESSINGFORMATOFTXSDUCFG
+#define CanTp_GetTxMaxPayloadLengthOfTxSduCfg(Index, partitionIndex)                                (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].TxMaxPayloadLengthOfTxSduCfg)
+#define CanTp_IsTxPaddingActivationOfTxSduCfg(Index, partitionIndex)                                (((TRUE)) != FALSE)
+#define CanTp_GetTxPduConfirmationPduIdOfTxSduCfg(Index, partitionIndex)                            (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].TxPduConfirmationPduIdOfTxSduCfg)
+#define CanTp_GetTxPduMapIdxOfTxSduCfg(Index, partitionIndex)                                       (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].TxPduMapIdxOfTxSduCfg)
+#define CanTp_IsTxPduMapUsedOfTxSduCfg(Index, partitionIndex)                                       (((TRUE)) != FALSE)
+#define CanTp_GetTxTaTypeOfTxSduCfg(Index, partitionIndex)                                          (CanTp_GetTxSduCfgOfPCPartitionConfig(partitionIndex)[(Index)].TxTaTypeOfTxSduCfg)
+#define CanTp_GetTxNSduHdlIdxOfTxSduSnv2Hdl(Index)                                                  (CanTp_GetTxSduSnv2HdlOfPCPartitionConfig()[(Index)].TxNSduHdlIdxOfTxSduSnv2Hdl)
+#define CanTp_GetTxNSduHdlPartitionIdxOfTxSduSnv2Hdl(Index)                                         0u
+#define CanTp_IsTxNSduHdlUsedOfTxSduSnv2Hdl(Index)                                                  (((TRUE)) != FALSE)
+[!ELSE!][!//
 #define CanTp_GetTxPdu2RxSduInd(Index, partitionIndex)                                              0u
 #define CanTp_GetTxPdu2TxSduInd(Index, partitionIndex)                                              0u
 #define CanTp_GetCanIdOfTxPduMap(Index)                                                             CANTP_EQ2_CANIDOFTXPDUMAP
@@ -906,6 +948,7 @@
 #define CanTp_GetTxNSduHdlIdxOfTxSduSnv2Hdl(Index)                                                  0u
 #define CanTp_GetTxNSduHdlPartitionIdxOfTxSduSnv2Hdl(Index)                                         0u
 #define CanTp_IsTxNSduHdlUsedOfTxSduSnv2Hdl(Index)                                                  (((TRUE)) != FALSE)
+[!ENDIF!][!//
 
 /* CSL Setters, Address Getters, Has, Inc, Dec, Add, Sub Macros */
 #define CanTp_SetCalcBS(Index, Value, partitionIndex)                                               CanTp_GetCalcBSOfPCPartitionConfig(partitionIndex)[(Index)] = (Value)

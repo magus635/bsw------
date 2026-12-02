@@ -145,6 +145,17 @@ class TestSymbolTable(unittest.TestCase):
         
         self.assertEqual(st.get_by_path("/Mcu/Config"), child)
 
+    def test_clear_removes_module_aliases(self):
+        st = SymbolTable()
+        root = ConfigurationNode(short_name="Mcu", node_type="module", path="/Mcu")
+        st.register_module("Mcu", root)
+        st.register_module_alias("McuAlias", root)
+        self.assertEqual(st.get_module("McuAlias"), root)
+
+        st.clear()
+        self.assertIsNone(st.get_module("Mcu"))
+        self.assertIsNone(st.get_module("McuAlias"))
+
 
 class TestBuiltins(unittest.TestCase):
     """Tests for built-in functions"""

@@ -75,11 +75,13 @@ def ecuc_ref_matches_container(ref_value, target_container) -> bool:
     if getattr(ref_value, "is_resolved", False) and getattr(ref_value, "target", None) is not None:
         if ref_value.target is target_container:
             return True
-        if (
-            not getattr(ref_value.target, "_is_module_root_proxy", False)
-            and ref_value.target.get_path() == target_container.get_path()
-        ):
-            return True
+        if getattr(ref_value.target, "_is_module_root_proxy", False):
+            return False
+        t_cfg = getattr(ref_value.target, "module_config", None)
+        c_cfg = getattr(target_container, "module_config", None)
+        if t_cfg is not None and c_cfg is not None and t_cfg.short_name != c_cfg.short_name:
+            return False
+        return ref_value.target.get_path() == target_container.get_path()
 
     raw = getattr(ref_value, "value_ref", "") or ""
     if not raw:

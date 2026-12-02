@@ -9,7 +9,8 @@ from types import SimpleNamespace
 import pytest
 
 from autosar_configurator.core.hardware import chip_dependency_scan as scan
-from autosar_configurator.core.hardware.chip_completeness import check_chip, check_chips
+from autosar_configurator.core.hardware.chip_completeness import (
+    check_chip, check_chips, check_startup_metadata)
 from autosar_configurator.core.hardware.chip_database import ChipDatabase, ChipDefinition
 from autosar_configurator.core.model.definition_model import (
     EcucModuleDef, EcucParameterDef, EcucParameterType)
@@ -131,15 +132,45 @@ def test_library_chips_are_all_confirmed():
 
     db = ChipDatabase(default_chips_dir())
     assert check_chip(db.get_chip("THA610X_LFBGA180")) == []
-    # memory_regions (add-memory-map-check) are taken from the linker comment table, still to confirm
+    # memory_regions (add-memory-map-check) are taken from the linker comment table, still to confirm;
+    # non-TCM RAM ECC granularity (add-vbrs-eb-templates) is also marked unconfirmed
     assert [i.text.split(" ", 1)[0] for i in check_chip(db.get_chip("THA6206_LFBGA292"))] == [
-        "memory_regions"]
+        "memory_regions", "memory_regions.ecc_granularity"]
+    assert check_startup_metadata(db.get_chip("THA6206_LFBGA292")) == []
     assert check_chip(db.get_chip("THA6412_BGA516")) == []
     # Os only: no pins or peripherals is not missing data; the 73 external interrupts are confirmed
     sc300 = db.get_chip("SC300")
     assert sc300.selectors == {"Os.OsResourceSubderivative": "Os_SC300"}
     assert check_chip(sc300) == []
     assert len(sc300.ecu_resources["Os"]["IsrTriggerMethodList"]) == 16 + 73
+
+
+def test_startup_metadata_reports_missing_fields_without_inventing(tmp_path):
+    chips_dir = tmp_path / "chips"
+    chips_dir.mkdir()
+    (chips_dir / "MINIMAL.yaml").write_text(
+        "name: MINIMAL\nmetadata:\n  cores: {count: 1}\n",
+        encoding="utf-8",
+    )
+    chip = ChipDatabase(chips_dir).get_chip("MINIMAL")
+    assert chip is not None
+    assert "core_type" not in chip.metadata
+    assert "cpu_frequency" not in chip.metadata
+    assert "vector_derivative_id" not in chip.metadata
+
+    missing = check_startup_metadata(chip)
+    assert _fields(missing) == [
+        "metadata.vector_derivative_id",
+        "metadata.core_type",
+        "metadata.cpu_frequency",
+    ]
+    assert _fields(check_chip(chip, require_startup_metadata=True)) == [
+        "metadata.vector_derivative_id",
+        "metadata.core_type",
+        "metadata.cpu_frequency",
+    ]
+    # Default check_chip stays unaffected for chips without startup metadata
+    assert check_chip(chip) == []
 
 
 def test_scan_lists_completeness_under_coverage(tmp_path):

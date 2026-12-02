@@ -1732,6 +1732,17 @@ class ProjectController:
             QMessageBox.No
         ) == QMessageBox.Yes
 
+        # 6. Autoload inactive SIP modules referenced by imported modules (default: yes)
+        autoload_referenced = QMessageBox.question(
+            self.win,
+            "Autoload Referenced Modules",
+            "是否自动补载被已导入模块引用、但 .dpa 中未启用的 SIP 模块？\n"
+            "（例如 vSet 引用的 CanNm / Nm；补载模块使用 SIP 包的 Pre/Rec 默认配置，"
+            "并会在导入报告中列出）",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        ) == QMessageBox.Yes
+
         QApplication.setOverrideCursor(Qt.WaitCursor)
         self.win.statusbar.showMessage(
             "Merging DaVinci configuration into current project..."
@@ -1748,6 +1759,7 @@ class ProjectController:
                 mcal_source_dir=mcal_dir,
                 include_resources=import_resources,
                 confirm=self._confirm_merge_preview,
+                autoload_referenced_modules=autoload_referenced,
             )
             if merge_into_current:
                 davinci_kwargs["into_project"] = self.win.current_project
@@ -1772,6 +1784,13 @@ class ProjectController:
                 f"Failed: {len(report.failed_modules)}\n"
                 f"Unresolved references: {len(report.unresolved_references)}"
             )
+            autoloaded = getattr(report, "autoloaded_modules", None)
+            if autoloaded:
+                summary += (
+                    f"\nAutoloaded referenced modules: {len(autoloaded)} ("
+                    + ", ".join(item["module"] for item in autoloaded)
+                    + ")"
+                )
             if getattr(report, "skipped_existing_modules", None):
                 summary += f"\nSkipped existing modules: {len(report.skipped_existing_modules)}"
             if report.report_files:

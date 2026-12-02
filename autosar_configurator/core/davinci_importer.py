@@ -2238,7 +2238,8 @@ class SipPackageWriter:
             AR path like "/MICROSAR/Os", or None if not found
         """
         try:
-            root = etree.fromstring(content)
+            parser = etree.XMLParser(resolve_entities=False, no_network=True)
+            root = etree.fromstring(content, parser=parser)
         except etree.XMLSyntaxError:
             return None
 
@@ -2480,6 +2481,7 @@ class DaVinciImportReport:
     external_model_elements: int = 0
     resolved_foreign_references: int = 0
     unresolved_foreign_references: List[Dict[str, str]] = field(default_factory=list)
+    autoloaded_modules: List[Dict[str, str]] = field(default_factory=list)
 
     @property
     def imported_count(self) -> int:
@@ -2514,7 +2516,12 @@ class DaVinciImportReport:
             f"Active/Pre 不一致 {len(self.pre_inconsistencies)} 处，"
             f"版本不一致 {len(self.version_mismatches)} 个，"
             f"逐参数核对差异 {len(self.value_diffs)} 处，"
-            f"未决引用 {len(self.unresolved_references)} 条",
+            + (
+                f"因引用补载 {len(self.autoloaded_modules)} 个，"
+                if self.autoloaded_modules
+                else ""
+            )
+            + f"未决引用 {len(self.unresolved_references)} 条",
             "",
         ])
 
@@ -2531,6 +2538,21 @@ class DaVinciImportReport:
                     f"| {mod} | {st.get('config_source', '')} | "
                     f"`{st.get('definition', '')}` | {st.get('containers', 0)} | "
                     f"{st.get('parameters', 0)} | {st.get('references', 0)} |"
+                )
+            lines.append("")
+
+        if self.autoloaded_modules:
+            lines.extend([
+                "## 因引用而补载的模块",
+                "",
+                "以下模块未在 .dpa 中启用，但被已导入模块引用，已使用 SIP 包的 Pre/Rec 基线补载：",
+                "",
+                "| 模块 | 引用方 | 引用路径 |",
+                "|---|---|---|",
+            ])
+            for item in self.autoloaded_modules:
+                lines.append(
+                    f"| {item['module']} | {item['referenced_by']} | `{item['reference_path']}` |"
                 )
             lines.append("")
 
@@ -2762,6 +2784,7 @@ class DaVinciProjectImporter:
         confirm=None,
         into_project: Optional[Any] = None,
         on_conflict: str = "auto",
+        autoload_referenced_modules: bool = True,
     ) -> Tuple[Any, DaVinciImportReport]:
         """Import a DaVinci .dpa project into a new or existing Format 8 WorkspaceProject."""
         from datetime import datetime
@@ -2822,6 +2845,7 @@ class DaVinciProjectImporter:
                 confirm=confirm,
                 into_project=into_project,
                 on_conflict=on_conflict,
+                autoload_referenced_modules=autoload_referenced_modules,
             )
         except BaseException:
             workspace_manager.current_project = previous_wm_project
@@ -2837,6 +2861,141 @@ class DaVinciProjectImporter:
                     if candidate.is_dir():
                         return candidate.resolve().as_posix()
         return None
+
+    @staticmethod
+    def _referenced_module_refs(configuration) -> List[Tuple[str, str]]:
+        """Return (module name, normalized path) for each ``/ActiveEcuC/<Module>`` reference."""
+        from .model.ecuc_paths import (
+            is_active_ecuc_path,
+            normalize_ecuc_path,
+            strip_active_ecuc_prefix,
+        )
+
+        found: List[Tuple[str, str]] = []
+
+        def visit_ref(ref) -> None:
+            raw = getattr(ref, "value_ref", "") or ""
+            if not raw or not is_active_ecuc_path(raw):
+                return
+            parts = strip_active_ecuc_prefix(raw).split("/")
+            if len(parts) == 2 and parts[1]:
+                found.append((parts[1], normalize_ecuc_path(raw)))
+
+        def visit(container) -> None:
+            for ref in container.reference_values.values():
+                visit_ref(ref)
+            for refs in container.multi_reference_values.values():
+                for ref in refs:
+                    visit_ref(ref)
+            for sub in container.sub_containers:
+                visit(sub)
+
+        for root_container in configuration.containers:
+            visit(root_container)
+        return found
+
+    @classmethod
+    def _autoload_referenced_modules(
+        cls,
+        *,
+        new_project,
+        report,
+        dv,
+        bsw_candidates_by_name,
+        bsw_by_def,
+        bsw_lib_index,
+        mcal_names,
+        mcal_source_dir,
+        confirm,
+        imported_at,
+    ) -> None:
+        """Load inactive SIP modules that loaded modules reference via ``/ActiveEcuC/<Module>``.
+
+        Repeats until no new referenced module appears. A module is loaded only when exactly
+        one SIP package can be chosen; anything else is reported and left unloaded.
+        """
+        decided: Set[str] = set()
+        failed_names = {name for name, _err in report.failed_modules}
+        while True:
+            pending: Dict[str, Tuple[str, str]] = {}
+            for holder, mgr in sorted(new_project.module_managers.items()):
+                for target, ref_path in cls._referenced_module_refs(mgr.configuration):
+                    if (
+                        target in decided
+                        or target in failed_names
+                        or target in new_project.module_managers
+                        or target in new_project.module_entries
+                    ):
+                        continue
+                    pending.setdefault(target, (holder, ref_path))
+            if not pending:
+                return
+
+            for target, (holder, ref_path) in sorted(pending.items()):
+                decided.add(target)
+                where = f"{holder} 引用 {ref_path}"
+
+                if target in mcal_names and mcal_source_dir is not None:
+                    report.skipped_mcal_modules.append({
+                        "module": target,
+                        "reason": f"被引用的 MCAL 模块以 EB MCAL 来源为准，未从 SIP 补载（{where}）",
+                    })
+                    continue
+
+                mapped_def = (dv.module_definitions.get(target) or "").rstrip("/")
+                canonical = mapped_def.rsplit("/", 1)[-1] if mapped_def else target
+                has_specific_def = bool(mapped_def and mapped_def != f"/AUTOSAR/EcucDefs/{canonical}")
+                candidates = bsw_candidates_by_name.get(target) or bsw_candidates_by_name.get(canonical, [])
+
+                pkg = None
+                if has_specific_def:
+                    pkg = bsw_by_def.get(mapped_def)
+                    if pkg is None:
+                        report.warnings.append(
+                            f"未补载被引用模块 '{target}'（{where}）：SIP 中没有定义 {mapped_def}"
+                        )
+                        continue
+                elif len(candidates) == 1:
+                    pkg = candidates[0]
+                elif len(candidates) > 1:
+                    cand_defs = ", ".join(p.manifest.definition for p in candidates)
+                    report.warnings.append(
+                        f"未补载被引用模块 '{target}'（{where}）：存在多个变体包且无法判定（{cand_defs}）"
+                    )
+                    continue
+                else:
+                    report.warnings.append(
+                        f"未补载被引用模块 '{target}'（{where}）：SIP 中没有该模块的包"
+                    )
+                    continue
+
+                try:
+                    mgr = new_project.add_module_from_package(
+                        pkg=pkg,
+                        lib_index=bsw_lib_index,
+                        persist=True,
+                        confirm=confirm,
+                        reconcile=True,
+                    )
+                except Exception as exc:
+                    report.failed_modules.append((target, f"补载失败（{where}）：{exc}"))
+                    continue
+
+                actual_name = mgr.module_def.short_name
+                new_project.module_provenance[actual_name] = {
+                    "origin": "davinci-import-autoload",
+                    "source_epc": None,
+                    "imported_at": imported_at,
+                }
+                stats = cls._count_module_items(mgr.configuration)
+                stats["config_source"] = "sip_baseline"
+                stats["definition"] = pkg.manifest.definition
+                report.module_stats[actual_name] = stats
+                report.autoloaded_modules.append({
+                    "module": actual_name,
+                    "referenced_by": holder,
+                    "reference_path": ref_path,
+                })
 
     @classmethod
     def _populate_davinci_project(
@@ -2854,6 +3013,7 @@ class DaVinciProjectImporter:
         confirm,
         into_project: Optional[Any],
         on_conflict: str,
+        autoload_referenced_modules: bool = True,
     ) -> Tuple[Any, DaVinciImportReport]:
         """Populate ``new_project`` with DaVinci SIP BSW modules, values, and optional EB MCAL."""
         from datetime import datetime
@@ -3103,19 +3263,20 @@ class DaVinciProjectImporter:
                             "module": mod_name,
                             "reason": "保留当前工程中已有的 MCAL 模块，跳过 DaVinci 同名 MCAL 模块",
                         })
-                    mapped_def = dv.module_definitions.get(mod_name, "").rstrip("/")
-                    mapped_canon = mapped_def.rsplit("/", 1)[-1] if mapped_def else ""
-                    if (
-                        mod_name in bsw_candidates_by_name
-                        or mapped_canon in bsw_candidates_by_name
-                        or mapped_def in bsw_by_def
-                    ):
-                        target_bsw.append(mod_name)
                     else:
-                        report.skipped_mcal_modules.append({
-                            "module": mod_name,
-                            "reason": "未指定 EB MCAL 来源目录，且 SIP 中无对应模块定义",
-                        })
+                        mapped_def = dv.module_definitions.get(mod_name, "").rstrip("/")
+                        mapped_canon = mapped_def.rsplit("/", 1)[-1] if mapped_def else ""
+                        if (
+                            mod_name in bsw_candidates_by_name
+                            or mapped_canon in bsw_candidates_by_name
+                            or mapped_def in bsw_by_def
+                        ):
+                            target_bsw.append(mod_name)
+                        else:
+                            report.skipped_mcal_modules.append({
+                                "module": mod_name,
+                                "reason": "未指定 EB MCAL 来源目录，且 SIP 中无对应模块定义",
+                            })
                 else:
                     target_bsw.append(mod_name)
         else:
@@ -3594,6 +3755,21 @@ class DaVinciProjectImporter:
                         written_mcal_cfg.unlink(missing_ok=True)
                     new_project._restore_module_replace_backup(mcal_backup)
                     report.failed_modules.append((m_name, str(exc)))
+
+        # 5b. Autoload inactive SIP modules that loaded modules reference (e.g. vSet -> CanNm)
+        if autoload_referenced_modules:
+            cls._autoload_referenced_modules(
+                new_project=new_project,
+                report=report,
+                dv=dv,
+                bsw_candidates_by_name=bsw_candidates_by_name,
+                bsw_by_def=bsw_by_def,
+                bsw_lib_index=bsw_lib_index,
+                mcal_names=mcal_names,
+                mcal_source_dir=mcal_source_dir,
+                confirm=confirm,
+                imported_at=imported_at,
+            )
 
         new_project.deduplicate_library_definitions()
 

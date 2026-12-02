@@ -123,6 +123,7 @@ class SwcSharedBufferModel:
     c_type: str
     init_value: str
     owner_os_application: str
+    is_composite: bool = False
 
 
 @dataclass
@@ -152,6 +153,7 @@ class TaskCallEntry:
     position: Optional[int] = None
     is_swc: bool = False
     immediate_restart: bool = False
+    os_event: Optional[str] = None
 
 
 @dataclass

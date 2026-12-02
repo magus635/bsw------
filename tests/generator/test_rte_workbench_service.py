@@ -819,3 +819,57 @@ def test_p2_real_startapplication_validation_rule():
         d.code == "TASK_MISSING_ACTIVATION" and "OsTask_10ms_Core0" in d.message
         for d in diags
     )
+
+
+def test_rte_snapshot_preserves_module_params_variants_project_dirty_and_swc_task_diags(tmp_path):
+    project, _, rte_cfg = _build_synthetic_project(tmp_path)
+    svc = RteWorkbenchService(project)
+
+    # 1. Module-level parameter_values, variant_overrides, and project.is_modified round-trip
+    project.is_modified = False
+    rte_cfg.set_parameter_value("RteCustomModuleParam", "v1", "/MICROSAR/Rte/RteCustomModuleParam")
+    rte_cfg.set_value_for_variant("RteGeneration.RteEnableMultiCore", True, "VarA")
+    rte_cfg.is_modified = False
+
+    snap = svc.capture_snapshot()
+    assert snap is not None
+
+    project.is_modified = True
+    rte_cfg.set_parameter_value("RteCustomModuleParam", "v2", "/MICROSAR/Rte/RteCustomModuleParam")
+    rte_cfg.set_value_for_variant("RteGeneration.RteEnableMultiCore", False, "VarA")
+    rte_cfg.is_modified = True
+
+    svc.restore_snapshot(snap)
+    assert project.is_modified is False
+    assert rte_cfg.get_module_parameter("RteCustomModuleParam") == "v1"
+    assert rte_cfg.get_value_for_variant("RteGeneration.RteEnableMultiCore", "VarA") == (True, True)
+
+    # 2. SWC event-to-task mappings must be validated for MISSING_OS_TASK and EXTENDED_TASK_MISSING_EVENT
+    os_cfg = project.module_managers["Os"].configuration
+    ext_task = EcucContainerValue(short_name="OsTask_SwcExt", definition_ref="/MICROSAR/Os/OsTask")
+    ext_task.set_parameter_value("OsTaskType", "EXTENDED", "/MICROSAR/Os/OsTask/OsTaskType")
+    os_cfg.add_container(ext_task)
+
+    swc_inst = EcucContainerValue(short_name="DemoSwc_Inst", definition_ref="/MICROSAR/Rte/RteSwComponentInstance")
+    m_missing = EcucContainerValue(
+        short_name="Map_SwcMissingTask",
+        definition_ref="/MICROSAR/Rte/RteSwComponentInstance/RteEventToTaskMapping",
+    )
+    m_missing.set_reference_value("RteEventRef", "/Swc/DemoSwc/IB/Ev_Missing", "/MICROSAR/Rte/RteSwComponentInstance/RteEventToTaskMapping/RteEventRef")
+    m_missing.set_reference_value("RteMappedToTaskRef", "/ActiveEcuC/Os/OsTask_DoesNotExist", "/MICROSAR/Rte/RteSwComponentInstance/RteEventToTaskMapping/RteMappedToTaskRef")
+    swc_inst.add_sub_container(m_missing)
+
+    m_ext = EcucContainerValue(
+        short_name="Map_SwcExtNoEv",
+        definition_ref="/MICROSAR/Rte/RteSwComponentInstance/RteEventToTaskMapping",
+    )
+    m_ext.set_reference_value("RteEventRef", "/Swc/DemoSwc/IB/Ev_Ext", "/MICROSAR/Rte/RteSwComponentInstance/RteEventToTaskMapping/RteEventRef")
+    m_ext.set_reference_value("RteMappedToTaskRef", "/ActiveEcuC/Os/OsTask_SwcExt", "/MICROSAR/Rte/RteSwComponentInstance/RteEventToTaskMapping/RteMappedToTaskRef")
+    swc_inst.add_sub_container(m_ext)
+
+    rte_cfg.add_container(swc_inst)
+
+    diags = svc.collect_diagnostics()
+    assert any(d.code == "MISSING_OS_TASK" and "OsTask_DoesNotExist" in d.message for d in diags)
+    assert any(d.code == "EXTENDED_TASK_MISSING_EVENT" and "OsTask_SwcExt" in d.message for d in diags)
+

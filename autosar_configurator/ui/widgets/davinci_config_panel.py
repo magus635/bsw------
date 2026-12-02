@@ -4,7 +4,7 @@ Shows editable parameters for selected container instance
 """
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
-    QComboBox, QSpinBox, QDoubleSpinBox, QCheckBox, QTextEdit,
+    QComboBox, QSpinBox, QDoubleSpinBox, QCheckBox, QTextEdit, QPlainTextEdit,
     QGroupBox, QTableWidget, QTableWidgetItem, QScrollArea,
     QHeaderView, QPushButton, QListWidget, QListWidgetItem,
     QToolButton, QMessageBox
@@ -788,6 +788,8 @@ class DaVinciConfigPanel(QWidget):
             try:
                 editor = self._create_parameter_editor(param_name, param_def, current_value, instance)
                 self.params_table.setCellWidget(row, 1, editor)
+                if isinstance(editor, QPlainTextEdit):
+                    self.params_table.setRowHeight(row, 84)
                 # Chip selector parameters follow the project's chip
                 if param_name in selector_params:
                     editor.setEnabled(False)
@@ -1160,6 +1162,14 @@ class DaVinciConfigPanel(QWidget):
 
             return spinbox, float_value, spinbox.valueChanged
             
+        elif param_def.param_type == EcucParameterType.MULTILINE_STRING:
+            # PlainTextEdit preserves line breaks without rich-text formatting
+            textedit = QPlainTextEdit()
+            textedit.setPlainText(str(current_value) if current_value is not None else "")
+            textedit.setTabChangesFocus(False)
+            textedit.setMinimumHeight(72)
+            return textedit, textedit.toPlainText, textedit.textChanged
+
         else:
             # Default: LineEdit for strings, functions, etc.
             lineedit = QLineEdit()
@@ -1238,18 +1248,18 @@ class DaVinciConfigPanel(QWidget):
 
         # Map friendly names to internal Enum names
         type_map = {
-            "Integer": "INTEGER",
-            "Float": "FLOAT",
-            "Boolean": "BOOLEAN",
-            "Enum": "ENUMERATION",
-            "String": "STRING"
+            "Integer": {"INTEGER"},
+            "Float": {"FLOAT"},
+            "Boolean": {"BOOLEAN"},
+            "Enum": {"ENUMERATION"},
+            "String": {"STRING", "MULTILINE_STRING"},
         }
 
         for row in range(self.params_table.rowCount()):
-            # Get parameter name and type
+            # Get parameter name and type (columns: Name, Value, Chip, Constraint, Type, Required)
             name_item = self.params_table.item(row, 0)
-            type_item = self.params_table.item(row, 2)
-            required_item = self.params_table.item(row, 4)
+            type_item = self.params_table.item(row, 4)
+            required_item = self.params_table.item(row, 5)
 
             if not name_item:
                 continue
@@ -1268,8 +1278,8 @@ class DaVinciConfigPanel(QWidget):
             elif type_filter == "⚡ Overridden Only":
                 type_match = hasattr(self, '_override_rows') and row in self._override_rows
             elif type_filter != "All Types":
-                target_type = type_map.get(type_filter, type_filter.upper())
-                type_match = param_type == target_type
+                target_types = type_map.get(type_filter, {type_filter.upper()})
+                type_match = param_type in target_types
 
             # Show/hide row based on both filters
             self.params_table.setRowHidden(row, not (text_match and type_match))
@@ -1286,7 +1296,7 @@ class DaVinciConfigPanel(QWidget):
         elif sort_mode == "Name ↓":
             self.params_table.sortItems(0, Qt.DescendingOrder)
         elif sort_mode == "Type":
-            self.params_table.sortItems(2, Qt.AscendingOrder)
+            self.params_table.sortItems(4, Qt.AscendingOrder)
     
     def _get_constraint_text(self, param_def: EcucParameterDef) -> str:
         """Get constraint description for parameter"""

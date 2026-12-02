@@ -357,8 +357,8 @@ class SystemServicesWorkbenchService:
         return None
 
     def _snapshot_module_names(self) -> List[str]:
-        names = [m for m in self._managers().keys() if m in SYSTEM_SERVICE_MODULES or _is_cdd_module(m, self._mgr(m))]
-        return sorted(set(names))
+        # Snapshot every loaded module because Tab 5 (Det/CDD) can toggle DET flags project-wide.
+        return sorted(self._managers().keys())
 
     def capture_snapshots(self) -> Dict[str, Any]:
         """Capture snapshots across all loaded System Services, Diagnostics, and CDD modules."""
@@ -1415,7 +1415,7 @@ class SystemServicesWorkbenchService:
         ecuc_core_ids = {
             c.short_name: _param_int(c, "EcucCoreId") for c in _iter_containers_by_def(ecuc_cfg, "EcucCoreDefinition")
         }
-        task_owners, isr_owners, _app_to_core, _alarm_owners = self._os_ownership_maps()
+        task_owners, isr_owners, app_to_core, _alarm_owners = self._os_ownership_maps()
 
         # Stack totals per OsCore from OsStackSummary/OsStack when present
         stack_summary_by_core: Dict[str, int] = {}
@@ -1441,13 +1441,44 @@ class SystemServicesWorkbenchService:
                 digits = "".join(ch for ch in core.short_name if ch.isdigit())
                 core_id = int(digits) if digits else None
 
-            t_cnt = len(_get_all_refs(app_c, "OsAppTaskRef")) if app_c is not None else sum(
-                1 for _, (_a, cn) in task_owners.items() if cn == core.short_name
-            )
-            i_cnt = len(_get_all_refs(app_c, "OsAppIsrRef")) if app_c is not None else sum(
-                1 for _, (_a, cn) in isr_owners.items() if cn == core.short_name
-            )
-            a_cnt = len(_get_all_refs(app_c, "OsAppAlarmRef")) if app_c is not None else 0
+            # Aggregate every OsApplication assigned to this core, not only OsCoreSystemApplication.
+            core_apps = [
+                app for app in apps_by_name.values()
+                if app_to_core.get(app.short_name) == core.short_name
+            ]
+            if app_c is not None and app_c not in core_apps:
+                core_apps.insert(0, app_c)
+
+            core_task_refs = [tref for app in core_apps for tref in _get_all_refs(app, "OsAppTaskRef")]
+            core_isr_refs = [iref for app in core_apps for iref in _get_all_refs(app, "OsAppIsrRef")]
+            core_alarm_refs = [aref for app in core_apps for aref in _get_all_refs(app, "OsAppAlarmRef")]
+
+            seen_tasks: Set[str] = set()
+            seen_isrs: Set[str] = set()
+            seen_alarms: Set[str] = set()
+            if core_apps:
+                for tref in core_task_refs:
+                    tc = self._resolve_ref(tref, cidx)
+                    tname = tc.short_name if tc is not None else _ar_leaf(tref.value_ref)
+                    if tname:
+                        seen_tasks.add(tname)
+                for iref in core_isr_refs:
+                    ic = self._resolve_ref(iref, cidx)
+                    iname = ic.short_name if ic is not None else _ar_leaf(iref.value_ref)
+                    if iname:
+                        seen_isrs.add(iname)
+                for aref in core_alarm_refs:
+                    ac = self._resolve_ref(aref, cidx)
+                    aname = ac.short_name if ac is not None else _ar_leaf(aref.value_ref)
+                    if aname:
+                        seen_alarms.add(aname)
+                t_cnt = len(seen_tasks)
+                i_cnt = len(seen_isrs)
+                a_cnt = len(seen_alarms)
+            else:
+                t_cnt = sum(1 for _, (_a, cn) in task_owners.items() if cn == core.short_name)
+                i_cnt = sum(1 for _, (_a, cn) in isr_owners.items() if cn == core.short_name)
+                a_cnt = 0
 
             if core.short_name in stack_summary_by_core:
                 total_stack = stack_summary_by_core[core.short_name]
@@ -1462,17 +1493,25 @@ class SystemServicesWorkbenchService:
                             v = _parse_int(pv.value)
                             if v and v > 0:
                                 total_stack += v
-                if app_c is not None:
-                    for tref in _get_all_refs(app_c, "OsAppTaskRef"):
+                if core_apps:
+                    counted_tasks: Set[str] = set()
+                    for tref in core_task_refs:
                         tc = self._resolve_ref(tref, cidx) or tasks_by_name.get(_ar_leaf(tref.value_ref))
-                        sz = _param_int(tc, "OsTaskStackSize")
-                        if sz and sz > 0:
-                            total_stack += sz
-                    for iref in _get_all_refs(app_c, "OsAppIsrRef"):
+                        tkey = tc.short_name if tc is not None else _ar_leaf(tref.value_ref)
+                        if tkey and tkey not in counted_tasks:
+                            counted_tasks.add(tkey)
+                            sz = _param_int(tc, "OsTaskStackSize")
+                            if sz and sz > 0:
+                                total_stack += sz
+                    counted_isrs: Set[str] = set()
+                    for iref in core_isr_refs:
                         ic = self._resolve_ref(iref, cidx) or isrs_by_name.get(_ar_leaf(iref.value_ref))
-                        sz = _param_int(ic, "OsIsrStackSize")
-                        if sz and sz > 0:
-                            total_stack += sz
+                        ikey = ic.short_name if ic is not None else _ar_leaf(iref.value_ref)
+                        if ikey and ikey not in counted_isrs:
+                            counted_isrs.add(ikey)
+                            sz = _param_int(ic, "OsIsrStackSize")
+                            if sz and sz > 0:
+                                total_stack += sz
 
             rows.append(
                 OsCoreSummaryRow(
@@ -2368,7 +2407,7 @@ class SystemServicesWorkbenchService:
                     identifier=ident,
                     identifier_hex=f"0x{ident:04X}" if ident is not None else "-",
                     used=_param_bool(rt, "DcmDspRoutineUsed", True),
-                    detail=_param_str(rt, "DcmDspRoutineInfoRef", ""),
+                    detail=_ref_leaf(rt, "DcmDspRoutineInfoRef") or _param_str(rt, "DcmDspRoutineInfoRef", ""),
                     container_path=_container_path("Dcm", rt, known),
                 )
             )
