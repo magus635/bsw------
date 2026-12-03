@@ -6,6 +6,10 @@ in the whole main window module.
 """
 from PySide6.QtCore import QObject, Signal, QRunnable, Slot
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 class AIWorkerSignals(QObject):
     """Signals for a background worker thread."""
@@ -22,6 +26,7 @@ class AIWorker(QRunnable):
         self.processor = processor
         self.text = text
         self.context_instance = context_instance
+        self.done = False
 
     @Slot()
     def run(self):
@@ -30,4 +35,7 @@ class AIWorker(QRunnable):
             response = self.processor.process_message(self.text, self.context_instance)
             self.signals.result.emit(response)
         except Exception as e:
+            logger.exception("AI background worker failed")
             self.signals.error.emit(str(e))
+        finally:
+            self.done = True

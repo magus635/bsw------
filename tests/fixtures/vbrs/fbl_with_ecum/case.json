@@ -1,0 +1,21 @@
+{
+  "name": "fbl_with_ecum",
+  "description": "ExecutionInstance=BM_FBL, FblSupportEcuMInit=true, FblSupportExceptionTableInRam=false",
+  "params": {
+    "vBRSGeneral/vBRSExecutionInstance": "BM_FBL",
+    "vBRSGeneral/vBRSFblSupportEcuMInit": true,
+    "vBRSGeneral/vBRSFblSupportExceptionTableInRam": false
+  },
+  "refs": {},
+  "os_cores": [
+    0,
+    1
+  ],
+  "os_use_case": "STANDARD",
+  "files": [
+    "vBrsCfg.h",
+    "vBrs_Lcfg.h",
+    "vBrs_Lcfg.c",
+    "Makefile.config.generated"
+  ]
+}

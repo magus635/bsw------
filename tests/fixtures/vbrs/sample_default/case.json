@@ -1,0 +1,17 @@
+{
+  "name": "sample_default",
+  "description": "StartApplication THA6206 baseline sample",
+  "params": {},
+  "refs": {},
+  "os_cores": [
+    0,
+    1
+  ],
+  "os_use_case": "STANDARD",
+  "files": [
+    "vBrsCfg.h",
+    "vBrs_Lcfg.h",
+    "vBrs_Lcfg.c",
+    "Makefile.config.generated"
+  ]
+}

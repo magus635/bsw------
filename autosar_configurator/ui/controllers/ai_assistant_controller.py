@@ -7,7 +7,7 @@ undo_stack, tree_view, config_panel, thread_pool) and Qt parenting.
 """
 import logging
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, Qt
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, QTimer
 from PySide6.QtWidgets import QDockWidget
 
 from ...core.ai.nlp_processor import NaturalLanguageProcessor
@@ -18,13 +18,16 @@ from ..widgets.ai_assistant import AIAssistantWidget
 logger = logging.getLogger(__name__)
 
 
-class AiAssistantController:
+class AiAssistantController(QObject):
     """Groups all AI-assistant behaviour previously living on the main window."""
 
     def __init__(self, win):
+        super().__init__(win)
         self.win = win
         self.ai_processor = None
         self._ai_help_process = None
+        self._chat_workers = []
+        self._chat_request_id = 0
 
     # ----- setup -------------------------------------------------------------
     def setup_dock(self):
@@ -75,6 +78,22 @@ class AiAssistantController:
 
     # ----- chat --------------------------------------------------------------
     def handle_message(self, text: str):
+        """Handle a message from the AI Assistant widget.
+
+        Runs via the Qt event loop (this controller is a QObject), so any
+        failure is surfaced in the chat instead of leaving the panel stuck
+        on "Thinking...".
+        """
+        try:
+            self._handle_message(text)
+        except Exception as e:  # noqa: BLE001 - surface every failure in the chat
+            logger.exception("AI message handling failed")
+            self.win.ai_assistant_widget.append_message(
+                "System", f"❌ AI 助手处理失败: {e}"
+            )
+            self.win.ai_assistant_widget.set_status("Error")
+
+    def _handle_message(self, text: str):
         """Handle a message from the AI Assistant widget."""
         win = self.win
         api_key = get_api_key(win.settings)
@@ -103,19 +122,42 @@ class AiAssistantController:
         except Exception as e:  # noqa: BLE001 - context is best-effort
             logger.debug(f"Context error: {e}")
 
+        self._chat_request_id += 1
+        request_id = self._chat_request_id
+
         worker = AIWorker(self.ai_processor, text, context_instance)
+        worker.setAutoDelete(False)  # Keep the Python wrapper alive while it runs
         worker.signals.result.connect(self.on_response)
         worker.signals.error.connect(self.on_error)
+        self._chat_workers.append(worker)
         win.thread_pool.start(worker)
+
+        # Watchdog: never leave the panel stuck on "Thinking..." forever.
+        QTimer.singleShot(120000, lambda: self._on_chat_timeout(request_id))
+
+    def _prune_chat_workers(self):
+        """Drop finished workers now that their signals have been delivered."""
+        self._chat_workers = [
+            w for w in self._chat_workers if not getattr(w, "done", False)
+        ]
+
+    def _on_chat_timeout(self, request_id: int):
+        if request_id != self._chat_request_id:
+            return  # a newer request superseded this one
+        widget = self.win.ai_assistant_widget
+        if widget.status_label.text().startswith("⏳"):
+            widget.set_status("⚠️ 响应超时，请重试")
 
     def on_response(self, response: str):
         """Handle an AI response from the worker thread."""
+        self._prune_chat_workers()
         logger.debug(f"AI Response received: '{response[:50]}...'")
         self.win.ai_assistant_widget.append_message("AI", response)
         self.win.ai_assistant_widget.set_status("Ready")
 
     def on_error(self, error_msg: str):
         """Handle an AI error from the worker thread."""
+        self._prune_chat_workers()
         logger.debug(f"AI Error: {error_msg}")
         self.win.ai_assistant_widget.append_message("System", f"❌ Error: {error_msg}")
         self.win.ai_assistant_widget.set_status("Error")
@@ -182,20 +224,32 @@ class AiAssistantController:
         script = '''
 import os
 import sys
-import google.generativeai as genai
+
+from google import genai
+from google.genai import types
 
 # Read the API key from the environment instead of argv so it is not
 # visible to other users via `ps`/`/proc/<pid>/cmdline` for the
 # subprocess lifetime.
 api_key = os.environ.get("GEMINI_API_KEY", "")
 prompt = sys.argv[1]
-model_name = sys.argv[2] if len(sys.argv) > 2 else "gemini-2.0-flash"
+model_name = sys.argv[2] if len(sys.argv) > 2 else "gemini-2.5-flash"
 
 try:
-    genai.configure(api_key=api_key)
-    model = genai.GenerativeModel(model_name)
-    response = model.generate_content(prompt, request_options={"timeout": 15})
-    print(response.text)
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(timeout=15000),
+    )
+    response = client.models.generate_content(
+        model=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(temperature=0.0),
+    )
+    text = getattr(response, "text", None)
+    if text:
+        print(text)
+    else:
+        print("ERROR: empty response", file=sys.stderr)
 except Exception as e:
     print(f"ERROR: {str(e)}", file=sys.stderr)
 '''
@@ -229,7 +283,7 @@ except Exception as e:
         self._ai_help_process = process
 
         # Get current model name.
-        model_name = "gemini-2.0-flash"
+        model_name = "gemini-2.5-flash"
         if self.ai_processor and self.ai_processor.gemini_client:
             model_name = self.ai_processor.gemini_client.get_current_model()
 

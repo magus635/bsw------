@@ -1,0 +1,28 @@
+{
+  "name": "hypervisor_hz_usercode",
+  "description": "ExecutionInstance=Hypervisor, non-MHz clocks (Hz), UserConfigFile, CompilerPath, ProjectName, multiline MakefileUserCode",
+  "params": {
+    "vBRSGeneral/vBRSExecutionInstance": "Hypervisor",
+    "vBRSGeneral/vBRSUserConfigFile": "UserBrsCfg.h",
+    "vBRSHwConfig/vBRSOscClock": 12500000,
+    "vBRSHwConfig/vBRSTimebaseClock": 399500000,
+    "vBRSHwConfig/vBRSPeriphClock": 12500000,
+    "vBRSHwConfig/vBRSCompilerPath": "C:\\ArmCompiler",
+    "vBRSHwConfig/vBRSProjectName": "Tha6206Demo",
+    "vBRSHwConfig/vBRSMakefileUserCode": [
+      "USER_CFLAGS += -DFOO\nUSER_LDFLAGS += --datacompressor=off"
+    ]
+  },
+  "refs": {},
+  "os_cores": [
+    0,
+    1
+  ],
+  "os_use_case": "STANDARD",
+  "files": [
+    "vBrsCfg.h",
+    "vBrs_Lcfg.h",
+    "vBrs_Lcfg.c",
+    "Makefile.config.generated"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "fbl_updater_evalboard",
+  "description": "ExecutionInstance=FBL_Updater with vBRSEvaluationBoard ref to THA6206",
+  "params": {
+    "vBRSGeneral/vBRSExecutionInstance": "FBL_Updater"
+  },
+  "refs": {
+    "vBRSHwConfig/vBRSEvaluationBoard": "/ActiveEcuC/vBRS/vBRSHwConfig/THA6206"
+  },
+  "os_cores": [
+    0,
+    1
+  ],
+  "os_use_case": "STANDARD",
+  "files": [
+    "vBrsCfg.h",
+    "vBrs_Lcfg.h",
+    "vBrs_Lcfg.c",
+    "Makefile.config.generated"
+  ]
+}

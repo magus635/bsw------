@@ -1,0 +1,21 @@
+{
+  "name": "bm_interrupt_only",
+  "description": "ExecutionInstance=BM with OsUseCase=INTERRUPT_ONLY",
+  "params": {
+    "vBRSGeneral/vBRSExecutionInstance": "BM",
+    "vBRSGeneral/vBRSFblSupportEcuMInit": false,
+    "vBRSGeneral/vBRSFblSupportExceptionTableInRam": false
+  },
+  "refs": {},
+  "os_cores": [
+    0,
+    1
+  ],
+  "os_use_case": "INTERRUPT_ONLY",
+  "files": [
+    "vBrsCfg.h",
+    "vBrs_Lcfg.h",
+    "vBrs_Lcfg.c",
+    "Makefile.config.generated"
+  ]
+}
