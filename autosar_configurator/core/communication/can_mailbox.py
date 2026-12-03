@@ -176,6 +176,53 @@ def _next_can_object_id(can_cfg: Any) -> int:
     return (max(used) + 1) if used else 0
 
 
+# Required CanHardwareObject params (LOWER-MULTIPLICITY=1 in the pinned EB
+# Can_THA6_AS440 def) that earlier *_Hoh derivations left unset.  Mirrors the list
+# written by _create_hardware_object; used to repair old projects that carry HOHs
+# from before CanHwFIFOThreshold was written.  Only params with a safe fixed value
+# live here — CanIdType / CanObjectId are derived per-handle (extended flag / next id)
+# and handled separately in _backfill_hoh_required.
+_HOH_REQUIRED_FIXED_DEFAULTS = {"CanHwFIFOThreshold": 1, "CanHwObjectCount": 1}
+
+
+def _missing_hoh_required(hoh: Optional[EcucContainerValue]) -> List[str]:
+    """Return the required CanHardwareObject params absent from ``hoh`` (repair set)."""
+    if hoh is None:
+        return []
+    values = getattr(hoh, "parameter_values", {}) or {}
+    missing = [name for name in _HOH_REQUIRED_FIXED_DEFAULTS if name not in values]
+    if "CanIdType" not in values:
+        missing.append("CanIdType")
+    if "CanObjectId" not in values:
+        missing.append("CanObjectId")
+    return missing
+
+
+def _backfill_hoh_required(
+    svc: CommunicationWorkbenchService,
+    can_cfg: Any,
+    hoh: EcucContainerValue,
+    item: CanMailboxSyncItem,
+) -> None:
+    """Write the required CanHardwareObject params missing from ``hoh``.
+
+    Only absent params are written, so a user's choices and already-valid HOHs are
+    preserved.  ``CanObjectId`` is allocated with ``_next_can_object_id`` rather than
+    the definition default 0 so a batch of old HOHs gets unique ids; ``CanIdType``
+    follows the handle's extended flag (same derivation as ``_create_hardware_object``).
+    """
+    for name, default in _HOH_REQUIRED_FIXED_DEFAULTS.items():
+        if name not in hoh.parameter_values:
+            svc._set_param("Can", hoh, name, default, "ECUC-INTEGER-PARAM-DEF")
+    if "CanIdType" not in hoh.parameter_values:
+        svc._set_param(
+            "Can", hoh, "CanIdType",
+            "EXTENDED" if item.is_extended else "STANDARD", "ECUC-ENUMERATION-PARAM-DEF",
+        )
+    if "CanObjectId" not in hoh.parameter_values:
+        svc._set_param("Can", hoh, "CanObjectId", _next_can_object_id(can_cfg), "ECUC-INTEGER-PARAM-DEF")
+
+
 def _main_function_periods(can_cfg: Any) -> List[EcucContainerValue]:
     return list(_iter_containers_by_def(can_cfg, "CanMainFunctionRWPeriods"))
 
@@ -341,9 +388,18 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
                 )
             )
         else:
+            # Existing HOH: it may lack required params written by an older derivation
+            # (e.g. CanHwFIFOThreshold).  Plan an "update" so apply repairs them.
+            missing = _missing_hoh_required(existing_hoh)
+            if missing:
+                action = "update"
+                summary = f"补全缺失参数 {', '.join(missing)}（{existing_hoh.short_name}）"
+            else:
+                action = "unchanged"
+                summary = f"已存在 CanHardwareObject {existing_hoh.short_name}"
             plan.items.append(
                 CanMailboxSyncItem(
-                    action="unchanged",
+                    action=action,
                     kind="CAN_HARDWARE_OBJECT_RX" if direction == "receive" else "CAN_HARDWARE_OBJECT_TX",
                     controller_name=ctrl_name,
                     handle_name=handle_name,
@@ -351,7 +407,7 @@ def plan_can_mailbox_sync(project: Any) -> CanMailboxSyncPlan:
                     object_type=_param_str(existing_hoh, "CanObjectType", object_type),
                     uses_polling=uses_polling,
                     is_extended=is_ext,
-                    target_summary=f"已存在 CanHardwareObject {existing_hoh.short_name}",
+                    target_summary=summary,
                     container_path=_container_path("Can", existing_hoh),
                 )
             )
@@ -465,12 +521,22 @@ def apply_can_mailbox_sync(project: Any, plan: CanMailboxSyncPlan) -> CanMailbox
         return result
 
     for item in plan.items:
-        if item.action != "create":
+        if item.action not in ("create", "update"):
             continue
         try:
             if item.kind in ("CAN_HARDWARE_OBJECT_RX", "CAN_HARDWARE_OBJECT_TX"):
-                _create_hardware_object(svc, can_cfg, config_set, item, result)
-                result.created_hardware_objects += 1
+                if item.action == "create":
+                    _create_hardware_object(svc, can_cfg, config_set, item, result)
+                    result.created_hardware_objects += 1
+                else:
+                    hoh = _find_hoh(can_cfg, item.hoh_name)
+                    if hoh is not None:
+                        _backfill_hoh_required(svc, can_cfg, hoh, item)
+                        result.backfilled_hardware_objects += 1
+                    else:
+                        result.warnings.append(
+                            f"未找到宿主 CanHardwareObject '{item.hoh_name}'，跳过补全缺失参数"
+                        )
             elif item.kind == "CAN_HW_FILTER":
                 created_flt = _create_hw_filter(svc, can_cfg, config_set, item)
                 if created_flt is not None:
@@ -494,6 +560,7 @@ def apply_can_mailbox_sync(project: Any, plan: CanMailboxSyncPlan) -> CanMailbox
         or result.created_hw_filters
         or result.created_main_function_periods
         or result.set_polling_period_refs
+        or result.backfilled_hardware_objects
     ):
         svc._refresh_project_references()
     return result
@@ -519,6 +586,7 @@ def _create_hardware_object(
     svc._set_param("Can", hoh, "CanHandleType", "FULL", "ECUC-ENUMERATION-PARAM-DEF")
     svc._set_param("Can", hoh, "CanIdType", "EXTENDED" if item.is_extended else "STANDARD", "ECUC-ENUMERATION-PARAM-DEF")
     svc._set_param("Can", hoh, "CanHwObjectCount", 1, "ECUC-INTEGER-PARAM-DEF")
+    svc._set_param("Can", hoh, "CanHwFIFOThreshold", 1, "ECUC-INTEGER-PARAM-DEF")
     svc._set_param("Can", hoh, "CanObjectId", next_obj_id, "ECUC-INTEGER-PARAM-DEF")
     svc._set_param("Can", hoh, "CanHardwareObjectUsesPolling", bool(item.uses_polling), "ECUC-BOOLEAN-PARAM-DEF")
     if item.controller_name:

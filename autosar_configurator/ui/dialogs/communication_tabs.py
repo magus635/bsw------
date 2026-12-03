@@ -2392,7 +2392,10 @@ class CanMailboxTab(QWidget):
             if action == "create":
                 status_lbl, status_col, is_bold = "需新建", _ERROR_COLOR, True
             elif action == "update":
-                status_lbl, status_col, is_bold = "需更新 (滤波未覆盖)", _WARN_COLOR, True
+                if entry["kind"] == "CAN_HW_FILTER":
+                    status_lbl, status_col, is_bold = "需更新 (滤波未覆盖)", _WARN_COLOR, True
+                else:
+                    status_lbl, status_col, is_bold = "需更新 (补全缺失参数)", _WARN_COLOR, True
             else:
                 status_lbl, status_col, is_bold = "已存在 (正常)", _MUTED_COLOR, False
 
@@ -2448,15 +2451,19 @@ class CanMailboxTab(QWidget):
         created_periods = 0
         set_refs = 0
         updated_flt = 0
+        backfilled = 0
         skipped_locked: List[str] = []
         failed: List[str] = []
 
-        if self._current_plan is not None and any(i.action == "create" for i in self._current_plan.items):
+        if self._current_plan is not None and any(
+            i.action in ("create", "update") for i in self._current_plan.items
+        ):
             res = apply_can_mailbox_sync(self.service.project, self._current_plan)
             created_hoh = res.created_hardware_objects
             created_flt = res.created_hw_filters
             created_periods = res.created_main_function_periods
             set_refs = res.set_polling_period_refs
+            backfilled = getattr(res, "backfilled_hardware_objects", 0)
             skipped_locked.extend(res.skipped_locked)
 
         if self._filter_update_count > 0:
@@ -2473,7 +2480,7 @@ class CanMailboxTab(QWidget):
         if failed:
             QMessageBox.warning(self, "部分滤波器修复失败", "\n".join(failed[:5]))
 
-        total = created_hoh + created_flt + created_periods + set_refs + updated_flt
+        total = created_hoh + created_flt + created_periods + set_refs + updated_flt + backfilled
         if total > 0:
             self.config_changed.emit()
         self._on_preview()
@@ -2483,7 +2490,8 @@ class CanMailboxTab(QWidget):
             f"新建 CanHardwareObject: {created_hoh}\n"
             f"新建 CanHwFilter: {created_flt}\n"
             f"新建 Poll 周期/引用: {created_periods} / {set_refs}\n"
-            f"更新扩展 CanHwFilter 覆盖范围: {updated_flt}",
+            f"更新扩展 CanHwFilter 覆盖范围: {updated_flt}\n"
+            f"补全缺失参数: {backfilled}",
         )
 
     def _on_locate(self) -> None:

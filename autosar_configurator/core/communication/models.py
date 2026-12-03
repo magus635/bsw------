@@ -279,6 +279,7 @@ class CanMailboxSyncResult:
     """Mutation summary returned by :func:`apply_can_mailbox_sync`."""
 
     created_hardware_objects: int = 0
+    backfilled_hardware_objects: int = 0
     created_hw_filters: int = 0
     created_main_function_periods: int = 0
     set_polling_period_refs: int = 0
