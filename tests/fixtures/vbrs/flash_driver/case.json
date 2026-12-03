@@ -1,0 +1,20 @@
+{
+  "name": "flash_driver",
+  "description": "ExecutionInstance=FlashDriver (FirstInstance=false; omits vBrs_Lcfg.c from Makefile.config.generated)",
+  "params": {
+    "vBRSGeneral/vBRSExecutionInstance": "FlashDriver",
+    "vBRSGeneral/vBRSFirstInstance": false
+  },
+  "refs": {},
+  "os_cores": [
+    0,
+    1
+  ],
+  "os_use_case": "STANDARD",
+  "files": [
+    "vBrsCfg.h",
+    "vBrs_Lcfg.h",
+    "vBrs_Lcfg.c",
+    "Makefile.config.generated"
+  ]
+}

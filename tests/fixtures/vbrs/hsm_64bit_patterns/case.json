@@ -1,0 +1,25 @@
+{
+  "name": "hsm_64bit_patterns",
+  "description": "ExecutionInstance=HSM, 64-bit init patterns (ULL), DisableMemoryInitGlobally=true, non-zero hex patterns",
+  "params": {
+    "vBRSGeneral/vBRSExecutionInstance": "HSM",
+    "vBRSMemoryInit/vBRSInitEnable64BitInitPattern": true,
+    "vBRSMemoryInit/vBRSDisableMemoryInitGlobally": true,
+    "vBRSMemoryInit/vBRSInitPatternBlocks": 3735928559,
+    "vBRSMemoryInit/vBRSInitPatternHardResetBlocks": 305419896,
+    "vBRSMemoryInit/vBRSInitPatternAreas": 2779096485,
+    "vBRSMemoryInit/vBRSInitPatternHardResetAreas": 1515870810
+  },
+  "refs": {},
+  "os_cores": [
+    0,
+    1
+  ],
+  "os_use_case": "STANDARD",
+  "files": [
+    "vBrsCfg.h",
+    "vBrs_Lcfg.h",
+    "vBrs_Lcfg.c",
+    "Makefile.config.generated"
+  ]
+}

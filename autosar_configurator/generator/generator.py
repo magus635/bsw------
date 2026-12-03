@@ -68,7 +68,9 @@ class CodeGenerator:
                  ecu_resources: Optional[Dict[str, Any]] = None,
                  project_root: Optional[Path] = None,
                  package_dir_name: Optional[str] = None,
-                 project_variants: Optional[List[str]] = None):
+                 project_variants: Optional[List[str]] = None,
+                 chip_definition: Optional[Any] = None,
+                 memory_map_config: Optional[Any] = None):
         """Initialize generator
 
         Args:
@@ -105,13 +107,16 @@ class CodeGenerator:
         self.selected_chip = selected_chip
         self.package_dir_name = package_dir_name
         self.project_variants: List[str] = [v for v in (project_variants or []) if v]
+        self.chip_definition = chip_definition
+        self.memory_map_config = memory_map_config
 
         # Outcome of the last generate_all() call:
         # 'generated' | 'skipped' (no templates) | 'failed' | None (not run yet)
         self.last_status: Optional[str] = None
-        # Warnings of the last generate_all() call (e.g. ENABLE conditions that could
-        # not be evaluated), each once
+        # Warnings and errors of the last generate_all() call
         self.warnings: List[str] = []
+        self.last_errors: List[str] = []
+        self.last_error: Optional[str] = None
 
         # Load ECU resources from .properties files in the project (if not provided)
         if ecu_resources is not None:
@@ -340,6 +345,8 @@ class CodeGenerator:
         output_dir = Path(output_dir)
         module_name = self.configuration.short_name
         self.warnings = []
+        self.last_errors = []
+        self.last_error = None
 
         # Update variant_name if provided - this ensures _prepare_context() gets the correct value
         if variant:
@@ -357,10 +364,6 @@ class CodeGenerator:
                 out_module_dir = out_module_dir / variant
                 logger.info(f"Generating for variant: {variant}")
 
-        # Discover and generate files
-        generated_files = []
-        failed_files = []
-
         logger.info(f"Generating code for {module_name}...")
 
         # Get all templates to process
@@ -375,15 +378,17 @@ class CodeGenerator:
             self.last_status = 'skipped'
             return False
 
-        out_module_dir.mkdir(parents=True, exist_ok=True)
+        # Render all templates in memory first so a refusal/error leaves zero partial files on disk.
+        pending_writes: List[Tuple[Path, str, str]] = []
+        failed_files: List[str] = []
 
         for t_info in template_types:
             t_type = t_info['type']
             rel_dir = t_info['rel_dir']
 
             # Root-level templates are promoted into include/ and src/;
-            # nested templates preserve their directory structure.
-            if rel_dir == '.':
+            # nested templates or explicit manifest rel_dir preserve their directory structure.
+            if rel_dir == '.' and not t_info.get('explicit_rel_dir'):
                 if t_type.endswith('.h'):
                     rel_dir = 'include'
                 elif t_type.endswith('.c'):
@@ -395,22 +400,41 @@ class CodeGenerator:
                 rel_path = out_name
             else:
                 target_parent = out_module_dir / rel_dir
-                target_parent.mkdir(parents=True, exist_ok=True)
                 rel_path = f"{rel_dir}/{out_name}"
 
-            # Generate the file
-            if self._generate_single_file(t_info, target_parent):
-                generated_files.append(rel_path)
-            else:
+            rendered, err_msg = self._render_single_file(t_info)
+            if rendered is None:
                 failed_files.append(rel_path)
+                if err_msg:
+                    self.last_errors.append(err_msg)
+            else:
+                pending_writes.append((target_parent / out_name, rendered, rel_path))
 
         if failed_files:
+            self.last_error = "; ".join(self.last_errors) if self.last_errors else f"Failed: {failed_files}"
             logger.error(
-                f"Generation PARTIAL for {module_name}: "
-                f"{len(generated_files)} ok, {len(failed_files)} failed: {failed_files}"
+                f"Generation REFUSED/FAILED for {module_name} (0 files written): "
+                f"{len(failed_files)} failed: {failed_files}"
             )
             self.last_status = 'failed'
             return False
+
+        out_module_dir.mkdir(parents=True, exist_ok=True)
+        generated_files: List[str] = []
+        for output_file, rendered, rel_path in pending_writes:
+            try:
+                output_file.parent.mkdir(parents=True, exist_ok=True)
+                with open(output_file, 'w', encoding='utf-8') as f:
+                    f.write(rendered)
+                logger.debug(f"Generated: {output_file}")
+                generated_files.append(rel_path)
+            except Exception as e:
+                err_msg = f"Failed to write generated file '{output_file}': {e}"
+                logger.error(err_msg, exc_info=True)
+                self.last_errors.append(err_msg)
+                self.last_error = "; ".join(self.last_errors)
+                self.last_status = 'failed'
+                return False
 
         logger.info(f"Generated {len(generated_files)} files to {out_module_dir}")
         self.last_status = 'generated'
@@ -482,8 +506,85 @@ class CodeGenerator:
                 pass
             return None
 
+        def _scan_manifest(md: Path, found: Dict[str, Dict[str, Any]]) -> set:
+            """Load optional ``outputs.json`` explicit-output manifest from ``md``.
+
+            Returns the set of resolved template paths claimed by the manifest so
+            the recursive filename scan does not duplicate them.
+            """
+            claimed: set = set()
+            manifest_file = md / "outputs.json"
+            if not manifest_file.is_file():
+                return claimed
+            claimed.add(manifest_file.resolve())
+            try:
+                raw = json.loads(manifest_file.read_text(encoding="utf-8"))
+            except Exception as e:
+                logger.error(f"Failed to parse template manifest '{manifest_file}': {e}")
+                return claimed
+            entries = raw.get("outputs") if isinstance(raw, dict) else None
+            if not isinstance(entries, list):
+                logger.error(f"Invalid template manifest '{manifest_file}': expected 'outputs' list")
+                return claimed
+
+            md_resolved = md.resolve()
+            for item in entries:
+                if not isinstance(item, dict):
+                    continue
+                tpl_rel = item.get("template")
+                out_name = item.get("output")
+                if not isinstance(tpl_rel, str) or not tpl_rel.strip():
+                    continue
+                if not isinstance(out_name, str) or not out_name.strip():
+                    continue
+                out_name = out_name.strip()
+                # Reject path separators or traversal in output filename
+                if "/" in out_name or "\\" in out_name or out_name in (".", ".."):
+                    logger.warning(f"Ignoring unsafe manifest output name '{out_name}' in '{manifest_file}'")
+                    continue
+                try:
+                    tpl_path = (md_resolved / tpl_rel).resolve()
+                except OSError:
+                    continue
+                try:
+                    tpl_path.relative_to(md_resolved)
+                except ValueError:
+                    logger.warning(f"Ignoring manifest template outside pack dir: '{tpl_rel}' in '{manifest_file}'")
+                    continue
+                if not tpl_path.is_file():
+                    logger.warning(f"Manifest template file not found: '{tpl_path}'")
+                    continue
+
+                if "rel_dir" in item and item["rel_dir"] is not None:
+                    raw_rel = str(item["rel_dir"]).replace("\\", "/").strip()
+                    raw_rel = raw_rel.rstrip("/") if raw_rel != "." else "."
+                    if not raw_rel:
+                        raw_rel = "."
+                    parts = [p for p in raw_rel.split("/") if p]
+                    if raw_rel.startswith("/") or ":" in raw_rel or ".." in parts:
+                        logger.warning(f"Ignoring unsafe manifest rel_dir '{raw_rel}' in '{manifest_file}'")
+                        continue
+                    rel_dir = raw_rel
+                else:
+                    rel_dir = str(tpl_path.parent.relative_to(md_resolved)).replace("\\", "/")
+
+                claimed.add(tpl_path)
+                dedup_key = f"{rel_dir}/{out_name}"
+                if dedup_key not in found:
+                    found[dedup_key] = {
+                        'type': out_name,
+                        'rel_dir': rel_dir,
+                        'explicit_rel_dir': True,
+                        'template_name': tpl_path.name,
+                        'output_name': out_name,
+                        'original_path': str(tpl_path),
+                        'source_dir': str(md_resolved),
+                    }
+            return claimed
+
         def scan_module_dir(md: Path, found: Dict[str, Dict[str, Any]]):
             """Scan one module template dir into ``found`` (key ``rel_dir/type``)."""
+            claimed_paths = _scan_manifest(md, found)
             try:
                 for f in md.rglob("*"):
                     try:
@@ -494,6 +595,13 @@ class CodeGenerator:
 
                     if f.name == '.DS_Store' or f.name.startswith('._'):
                         continue
+
+                    if claimed_paths:
+                        try:
+                            if f.resolve() in claimed_paths:
+                                continue
+                        except OSError as exc:
+                            logger.debug("Skipping path resolve check for '%s': %s", f, exc)
 
                     if f.suffix.lower() == '.m':
                         continue
@@ -674,6 +782,45 @@ class CodeGenerator:
             merged.update(self.variant_overrides)
         return merged
 
+    def _resolve_chip_definition(self) -> Optional[Any]:
+        """Return explicit chip_definition or lazily look up selected_chip (never inventing values)."""
+        if self.chip_definition is not None:
+            return self.chip_definition
+        if not self.selected_chip:
+            return None
+        try:
+            if self.project_root is not None:
+                from ..core.hardware.project_chip_store import project_chip_path
+                from ..core.hardware.chip_database import ChipDatabase
+                p_path = project_chip_path(self.project_root, self.selected_chip)
+                if p_path.is_file():
+                    db = ChipDatabase()
+                    chip = db._load_chip_from_yaml(p_path)
+                    if chip is not None:
+                        return chip
+            from ..core.hardware.chip_database import ChipDatabase
+            builtin_dir = Path(__file__).resolve().parent.parent / "data" / "chips"
+            db = ChipDatabase(builtin_dir)
+            return db.get_chip(self.selected_chip)
+        except Exception as e:
+            logger.warning(f"Failed to resolve chip definition '{self.selected_chip}': {e}")
+            return None
+
+    def _resolve_memory_map_config(self) -> Optional[Any]:
+        """Return explicit memory_map_config or lazily load project memorymap.json."""
+        if self.memory_map_config is not None:
+            return self.memory_map_config
+        if self.project_root is None:
+            return None
+        try:
+            from ..core.memmap.config import CONFIG_FILE, INTEGRATION_DIR, LINKED_FILE_DIR, load as load_memmap
+            cfg_path = self.project_root / INTEGRATION_DIR / LINKED_FILE_DIR / CONFIG_FILE
+            if cfg_path.is_file():
+                return load_memmap(cfg_path)
+        except Exception as e:
+            logger.warning(f"Failed to load memory map config from '{self.project_root}': {e}")
+        return None
+
     def _prepare_context(self, variant: Optional[str] = None) -> Dict[str, Any]:
         """Prepare the complete generation context for template engines"""
         module_name = self.configuration.short_name if self.configuration else "Unknown"
@@ -697,6 +844,8 @@ class CodeGenerator:
             'header_guard': f"{module_name.upper()}_CFG_H",
             'all_modules': self.all_configurations,  # Corrected: Include for cross-module access
             'template_module_names': self._get_template_module_names(),  # Modules with templates (MODULE-DEF)
+            'chip_definition': self._resolve_chip_definition(),
+            'memory_map_config': self._resolve_memory_map_config(),
         }
         
         import datetime
@@ -878,29 +1027,33 @@ class CodeGenerator:
         )
         return priority_paths + fallback_paths
 
-    def _generate_single_file(self, t_info: Dict[str, Any], output_parent: Path) -> bool:
-        """Generate a single file from a template type"""
+    def _render_single_file(self, t_info: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+        """Render one template into text without writing to disk.
+
+        Returns ``(rendered_text, None)`` on success, or ``(None, error_message)`` on failure.
+        """
         module_name = self.configuration.short_name
         template_type = t_info['type']
-        
+
         # Prepare context
         context = self._prepare_context()
         context['header_guard'] = f"{module_name.upper()}_{template_type.replace('.', '_').upper()}"
-        
+
         template_name = t_info['template_name']
         original_path = t_info.get('original_path')
         template_content = None
         template_source_dir = None
-        
+
         if original_path:
             try:
                 with open(original_path, 'r', encoding='utf-8') as f:
                     template_content = f.read()
                 template_source_dir = Path(t_info.get('source_dir'))
             except Exception as e:
-                logger.error(f"Failed to read template '{original_path}': {e}")
-                return False
-        
+                err_msg = f"Failed to read template '{original_path}': {e}"
+                logger.error(err_msg)
+                return None, err_msg
+
         if template_content:
             # Automatic engine selection: EB syntax [! ... !] vs Standard
             if "[!" in template_content:
@@ -934,26 +1087,40 @@ class CodeGenerator:
                                 "Fallbacks were used; please verify generated code."
                             )
                 except TemplateExecutionError as e:
-                    logger.error(
-                        f"Template Error in {e.template_file or template_name}:{e.line}:{e.column}: {e.message}\n"
-                        f"  Directive: {e.source_snippet}"
-                    )
-                    return False
+                    err_msg = f"Template Error in {e.template_file or template_name}:{e.line}:{e.column}: {e.message}"
+                    logger.error(f"{err_msg}\n  Directive: {e.source_snippet}")
+                    return None, err_msg
                 except Exception as e:
-                    logger.error(f"CRITICAL ERROR rendering {template_name}: {e}", exc_info=True)
-                    return False
+                    err_msg = f"CRITICAL ERROR rendering {template_name}: {e}"
+                    logger.error(err_msg, exc_info=True)
+                    return None, err_msg
             else:
                 from .template_engine import TemplateEngine
                 engine = TemplateEngine()
                 try:
                     rendered = engine.render(template_content, context)
                 except Exception as e:
-                    logger.error(f"CRITICAL ERROR rendering {template_name}: {e}", exc_info=True)
-                    return False
+                    err_msg = f"CRITICAL ERROR rendering {template_name}: {e}"
+                    logger.error(err_msg, exc_info=True)
+                    return None, err_msg
         else:
             # No built-in fallbacks: every discovered template entry must have
             # a real file behind it.
-            logger.error(f"No template content available for {template_type} (module {module_name})")
+            err_msg = f"No template content available for {template_type} (module {module_name})"
+            logger.error(err_msg)
+            return None, err_msg
+
+        return rendered, None
+
+    def _generate_single_file(self, t_info: Dict[str, Any], output_parent: Path) -> bool:
+        """Generate a single file from a template type"""
+        module_name = self.configuration.short_name
+        template_type = t_info['type']
+        rendered, err_msg = self._render_single_file(t_info)
+        if rendered is None:
+            if err_msg:
+                self.last_errors.append(err_msg)
+                self.last_error = "; ".join(self.last_errors)
             return False
 
         output_file = output_parent / (t_info.get('output_name') or f"{module_name}_{template_type}")
@@ -961,7 +1128,10 @@ class CodeGenerator:
             with open(output_file, 'w', encoding='utf-8') as f:
                 f.write(rendered)
         except Exception as e:
-            logger.error(f"Failed to write generated file '{output_file}': {e}", exc_info=True)
+            err_msg = f"Failed to write generated file '{output_file}': {e}"
+            logger.error(err_msg, exc_info=True)
+            self.last_errors.append(err_msg)
+            self.last_error = "; ".join(self.last_errors)
             return False
         logger.debug(f"Generated: {output_file}")
         return True

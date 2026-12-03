@@ -216,7 +216,9 @@ class Renderer:
         context_path: Optional[str] = None,
         initial_variables: Optional[Dict[str, Any]] = None,
         ecu_resources: Optional[Dict[str, Any]] = None,
-        template_file: Optional[str] = None
+        template_file: Optional[str] = None,
+        chip_definition: Optional[Any] = None,
+        memory_map_config: Optional[Any] = None,
     ) -> str:
         """Render a template string.
 
@@ -278,13 +280,21 @@ class Renderer:
         
         # Initialize engines - preserve existing ecu_resources if set
         if self._builtins is None:
-            self._builtins = BuiltinFunctions(self.symbol_table, self._context_stack, ecu_resources=ecu_resources)
+            self._builtins = BuiltinFunctions(
+                self.symbol_table,
+                self._context_stack,
+                ecu_resources=ecu_resources,
+                chip_definition=chip_definition,
+                memory_map_config=memory_map_config,
+            )
             self._builtins.renderer = self
         else:
             # Update references for existing builtins
             self._builtins.symbol_table = self.symbol_table
             self._builtins.context_stack = self._context_stack
             self._builtins.renderer = self
+            self._builtins.chip_definition = chip_definition
+            self._builtins.memory_map_config = memory_map_config
             if ecu_resources:
                 self._builtins.ecu_resources = ecu_resources
 

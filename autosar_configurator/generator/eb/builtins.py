@@ -28,12 +28,22 @@ if TYPE_CHECKING:
 class BuiltinFunctions:
     """Registry and implementation of all built-in functions"""
 
-    def __init__(self, symbol_table: 'SymbolTable', context_stack: 'ContextStack', ecu_resources: Optional[dict] = None):
+    def __init__(
+        self,
+        symbol_table: 'SymbolTable',
+        context_stack: 'ContextStack',
+        ecu_resources: Optional[dict] = None,
+        chip_definition: Optional[Any] = None,
+        memory_map_config: Optional[Any] = None,
+    ):
         self.symbol_table = symbol_table
         self.context_stack = context_stack
 
         # ECU resource dictionary for ecu:get function
         self.ecu_resources = ecu_resources or {}
+        # Optional loaded ChipDefinition and MemoryMapConfig for chip:* / memmap:* builtins
+        self.chip_definition = chip_definition
+        self.memory_map_config = memory_map_config
         # Lazily-built case-insensitive index over flat ecu_resources keys.
         # EB Tresos resolves ecu:get keys case-insensitively (e.g. a template
         # that builds 'Port.OutputModesA' via num:inttohex matches the resource
@@ -190,6 +200,14 @@ class BuiltinFunctions:
             'ecu:get': self.ecu_get,
             'ecu:has': self.ecu_has,
             'ecu:list': self.ecu_list,
+
+            # Chip metadata functions
+            'chip:get': self.chip_get,
+            'chip:has': self.chip_has,
+
+            # Memory layout functions
+            'memmap:has-region': self.memmap_has_region,
+            'memmap:region-size': self.memmap_region_size,
 
             # Bit manipulation functions
             'bit:shl': self.bit_shl,
@@ -2762,6 +2780,75 @@ class BuiltinFunctions:
         # 5. Not found
         _debug_log(f"WARNING: ecu:list('{path}') not found in any module, returning empty list")
         return []
+
+    # ========== Chip Metadata & Memory Layout Functions ==========
+
+    def chip_get(self, key: Any) -> Any:
+        """Read a chip metadata field from the active ChipDefinition without inventing defaults."""
+        chip = self.chip_definition
+        if chip is None or key is None:
+            return ""
+        k = str(key).strip()
+        if not k:
+            return ""
+        if k == "name":
+            return chip.name or ""
+        if k == "family":
+            return chip.family or ""
+        if k == "package":
+            return chip.package or ""
+        if k == "description":
+            return chip.description or ""
+        meta = getattr(chip, "metadata", None) or {}
+        if k == "core_count":
+            cores = meta.get("cores")
+            if isinstance(cores, dict):
+                val = cores.get("count")
+                return val if val is not None else ""
+            return ""
+        if k == "master_core":
+            cores = meta.get("cores")
+            if isinstance(cores, dict):
+                val = cores.get("master")
+                return val if val is not None else ""
+            return ""
+        val = meta.get(k)
+        return val if val is not None else ""
+
+    def chip_has(self, key: Any) -> bool:
+        """Return True iff the requested chip metadata field is present and non-empty."""
+        val = self.chip_get(key)
+        return val is not None and val != ""
+
+    def _find_memmap_region(self, region_name: Any) -> Optional[Any]:
+        mm = self.memory_map_config
+        if mm is None or region_name is None:
+            return None
+        target = str(region_name).strip()
+        if not target:
+            return None
+        for region in getattr(mm, "regions", None) or ():
+            if getattr(region, "name", None) == target:
+                return region
+        return None
+
+    def memmap_has_region(self, region_name: Any) -> bool:
+        """Return True iff the memory layout defines an ExecRegion with a positive explicit size."""
+        region = self._find_memmap_region(region_name)
+        if region is None:
+            return False
+        size = getattr(region, "size", None)
+        return isinstance(size, int) and not isinstance(size, bool) and size > 0
+
+    def memmap_region_size(self, region_name: Any) -> Optional[int]:
+        """Return the configured size (in bytes) of an ExecRegion, or None when absent."""
+        region = self._find_memmap_region(region_name)
+        if region is None:
+            return None
+        size = getattr(region, "size", None)
+        if isinstance(size, int) and not isinstance(size, bool) and size > 0:
+            return size
+        return None
 
     # ========== Bit Manipulation Functions ==========
 

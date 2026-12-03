@@ -167,7 +167,7 @@ class NaturalLanguageProcessor:
         # Default response
         return (
             "⚠️ 我不太明白您的指令。\n"
-            "这可能是因为 Gemini API 未配置或 `google-generativeai` 包未安装。\n\n"
+            "这可能是因为 Gemini API 未配置或 `google-genai` 包未安装。\n\n"
             "您可以尝试使用本地指令，例如：\n"
             "• Create AdcHwUnit\n"
             "• Explain AdcHwUnit\n"

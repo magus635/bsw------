@@ -1,0 +1,30 @@
+{
+  "name": "hsm_updater_hw_pins",
+  "description": "ExecutionInstance=HSM_Updater, LED/Custom/WD pins with Dio refs + Port/Watchdog/PLL/PreferPLLWatchdogInit",
+  "params": {
+    "vBRSGeneral/vBRSExecutionInstance": "HSM_Updater",
+    "vBRSGeneral/vBRSEnableSupportLEDs": true,
+    "vBRSGeneral/vBRSEnableSupportToggleCustomPin": true,
+    "vBRSGeneral/vBRSEnableSupportToggleWdPin": true,
+    "vBRSHwConfig/vBRSEnablePortHandling": true,
+    "vBRSHwConfig/vBRSEnableWatchdogHandling": true,
+    "vBRSHwConfig/vBRSEnablePLLClocksHandling": true,
+    "vBRSHwConfig/vBRSPreferPLLWatchdogInit": true
+  },
+  "refs": {
+    "vBRSGeneral/vBRSToggleLEDDioChannel": "/Dio/Dio/DioConfig/DioPort_0/GPT_TEST",
+    "vBRSGeneral/vBRSToggleCustomPinDioChannel": "/Dio/Dio/DioConfig/DioPort_0/GPT_TEST",
+    "vBRSGeneral/vBRSToggleWdPinDioChannel": "/Dio/Dio/DioConfig/DioPort_0/GPT_TEST"
+  },
+  "os_cores": [
+    0,
+    1
+  ],
+  "os_use_case": "STANDARD",
+  "files": [
+    "vBrsCfg.h",
+    "vBrs_Lcfg.h",
+    "vBrs_Lcfg.c",
+    "Makefile.config.generated"
+  ]
+}

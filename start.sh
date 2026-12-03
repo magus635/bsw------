@@ -59,7 +59,7 @@ required = {
 }
 optional = {
     "markdown": "markdown",
-    "google.generativeai": "google-generativeai",
+    "google.genai": "google-genai",
     "keyring": "keyring",
     "pypdf": "pypdf",
     "PIL": "Pillow",

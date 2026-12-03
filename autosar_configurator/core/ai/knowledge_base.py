@@ -7,7 +7,8 @@ import math
 from typing import List, Tuple, Optional
 
 try:
-    import google.generativeai as genai
+    from google import genai
+    from google.genai import types
     HAS_GEMINI = True
 except ImportError:
     HAS_GEMINI = False
@@ -39,16 +40,28 @@ class KnowledgeBase:
     """
     
     EMBEDDING_MODEL = "models/embedding-001"
-    
+    # Fallback chain: keep the original model first so embeddings cached in
+    # ~/.gemini/kb_cache.json stay comparable.
+    EMBEDDING_MODELS = ["models/embedding-001", "models/text-embedding-004",
+                        "gemini-embedding-001"]
+
     def __init__(self, api_key: Optional[str] = None):
         self.documents: List[str] = []
         self.embeddings: List[List[float]] = []
         self.loaded_files: List[str] = []  # Track source file paths
         self.is_ready = False
-        
+        self._client = None
+        self._embedding_model = self.EMBEDDING_MODEL
+
         if api_key and HAS_GEMINI:
             try:
-                genai.configure(api_key=api_key)
+                try:
+                    self._client = genai.Client(
+                        api_key=api_key,
+                        http_options=types.HttpOptions(timeout=60000),
+                    )
+                except Exception:
+                    self._client = genai.Client(api_key=api_key)
                 self.is_ready = True
             except Exception as e:
                 print(f"Error configuring KnowledgeBase: {e}")
@@ -119,16 +132,18 @@ class KnowledgeBase:
         print(f"Transcribing image: {image_path}...")
         try:
             img = Image.open(image_path)
-            model = genai.GenerativeModel('gemini-2.5-flash')
-            
+
             prompt = (
                 "Transcribe the text in this image verbatim. "
                 "If there are tables, verify they are formatted as Markdown tables. "
                 "Do not summarize, just extract text present in the image."
             )
-            
-            response = model.generate_content([prompt, img])
-            text = response.text
+
+            response = self._client.models.generate_content(
+                model='gemini-2.5-flash',
+                contents=[prompt, img],
+            )
+            text = getattr(response, "text", None)
             
             if text:
                 filename = os.path.basename(image_path)
@@ -176,15 +191,38 @@ class KnowledgeBase:
             chunks.append("\n".join(current_chunk))
         return chunks
 
+    def _embed(self, text: str, task_type: str) -> List[float]:
+        """
+        Embed text with the google-genai SDK.
+
+        Tries the cached embedding model first, then the fallback chain.
+        Returns the embedding vector as a list of floats.
+        """
+        if not self._client:
+            raise RuntimeError("KnowledgeBase client not configured")
+
+        models = [self._embedding_model] + [
+            m for m in self.EMBEDDING_MODELS if m != self._embedding_model
+        ]
+        last_error: Optional[Exception] = None
+        for model in models:
+            try:
+                result = self._client.models.embed_content(
+                    model=model,
+                    contents=text,
+                    config=types.EmbedContentConfig(task_type=task_type),
+                )
+                embedding = result.embeddings[0].values
+                self._embedding_model = model
+                return list(embedding)
+            except Exception as e:
+                last_error = e
+        raise RuntimeError(f"embedding failed: {last_error}")
+
     def _add_document(self, text: str):
         """Add text, calculate embedding, store."""
         try:
-            result = genai.embed_content(
-                model=self.EMBEDDING_MODEL,
-                content=text,
-                task_type="retrieval_document"
-            )
-            embedding = result['embedding']
+            embedding = self._embed(text, "RETRIEVAL_DOCUMENT")
             self.documents.append(text)
             self.embeddings.append(embedding)
         except Exception as e:
@@ -199,12 +237,7 @@ class KnowledgeBase:
             return []
             
         try:
-            result = genai.embed_content(
-                model=self.EMBEDDING_MODEL,
-                content=query,
-                task_type="retrieval_query"
-            )
-            query_embedding = result['embedding']
+            query_embedding = self._embed(query, "RETRIEVAL_QUERY")
             
             scores = []
             

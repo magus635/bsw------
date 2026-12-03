@@ -1,0 +1,22 @@
+{
+  "name": "fbl_ram_excvec",
+  "description": "ExecutionInstance=FBL, FblSupportEcuMInit=false, FblSupportExceptionTableInRam=true, SafeContext=true",
+  "params": {
+    "vBRSGeneral/vBRSExecutionInstance": "FBL",
+    "vBRSGeneral/vBRSFblSupportEcuMInit": false,
+    "vBRSGeneral/vBRSFblSupportExceptionTableInRam": true,
+    "vBRSGeneral/vBRSEnableSafeContextSupport": true
+  },
+  "refs": {},
+  "os_cores": [
+    0,
+    1
+  ],
+  "os_use_case": "STANDARD",
+  "files": [
+    "vBrsCfg.h",
+    "vBrs_Lcfg.h",
+    "vBrs_Lcfg.c",
+    "Makefile.config.generated"
+  ]
+}

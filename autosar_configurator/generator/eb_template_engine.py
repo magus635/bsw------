@@ -152,10 +152,14 @@ class EBTemplateEngine:
                 self.renderer, [d for d in defs if d is not None], ecu_resources)
             self._enable_result_key = enable_key
 
+        chip_definition = context.get('chip_definition')
+        memory_map_config = context.get('memory_map_config')
+
         # Extract extra variables from context (excluding model objects)
         # Keep 'configuration' if 'module_def' is not present (e.g. mock context in unit tests)
         extra_vars = {k: v for k, v in context.items()
-                     if k not in ('module_def', 'module_name') and (k != 'configuration' or not context.get('module_def'))}
+                     if k not in ('module_def', 'module_name', 'chip_definition', 'memory_map_config')
+                     and (k != 'configuration' or not context.get('module_def'))}
         
         # Inject standard Tresos variables if not provided
         if 'moduleReleaseVer' not in extra_vars:
@@ -165,7 +169,15 @@ class EBTemplateEngine:
         if 'moduleSoftwareVer' not in extra_vars:
             extra_vars['moduleSoftwareVer'] = "1.2.0"
 
-        return self.renderer.render(template, module_name=module_name, initial_variables=extra_vars, ecu_resources=ecu_resources, template_file=template_file)
+        return self.renderer.render(
+            template,
+            module_name=module_name,
+            initial_variables=extra_vars,
+            ecu_resources=ecu_resources,
+            template_file=template_file,
+            chip_definition=chip_definition,
+            memory_map_config=memory_map_config,
+        )
 
     def render_file(self, template_path: str, context: Dict[str, Any], ecu_resources: Optional[Dict[str, Any]] = None) -> str:
         """Render template from file"""
