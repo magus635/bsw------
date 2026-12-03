@@ -543,6 +543,9 @@ class CommunicationWorkbench(QDialog):
                 self.pdur_tab.com_gw_widget.search_edit.clear()
             else:
                 self.pdur_tab.search_edit.clear()
+        elif first.workbench_tab == 6:
+            self.can_mailbox_tab.only_issues_check.setChecked(True)
+            self.can_mailbox_tab._on_preview()
         elif first.workbench_tab == 7:
             if (first.code or "").upper().startswith("CANNM_PNC_"):
                 self.cannm_tab.pnc_widget.search_edit.clear()
@@ -579,6 +582,9 @@ class CommunicationWorkbench(QDialog):
                 self.pdur_tab.com_gw_widget.search_edit.clear()
             else:
                 self.pdur_tab.search_edit.clear()
+        elif tab == 6:
+            self.can_mailbox_tab.only_issues_check.setChecked(True)
+            self.can_mailbox_tab._on_preview()
         elif tab == 7:
             if (first.code or "").upper().startswith("CANNM_PNC_"):
                 self.cannm_tab.pnc_widget.search_edit.clear()

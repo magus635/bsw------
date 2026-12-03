@@ -1853,3 +1853,55 @@ def test_communication_guide_dialog_adapts_to_active_tab_and_subtabs(qtbot, tmp_
     assert dlg.current_guide_key == "tab6"
     assert "CanHwFilter" in dlg.browser.toPlainText()
 
+
+def test_tab7_filter_not_covered_and_only_issues_filter(qtbot, tmp_path, monkeypatch):
+    from autosar_configurator.core.communication import apply_can_mailbox_sync, plan_can_mailbox_sync
+    from autosar_configurator.core.communication.service import _iter_containers_by_def
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a, **_kw: QMessageBox.Ok)
+
+    project, mods = build_synthetic_comm_project(tmp_path)
+    apply_can_mailbox_sync(project, plan_can_mailbox_sync(project))
+
+    svc = CommunicationWorkbenchService(project)
+    flt = _iter_containers_by_def(mods["Can"], "CanHwFilter")[0]
+    svc._set_param("Can", flt, "CanHwFilterCode", 0x100, "ECUC-INTEGER-PARAM-DEF")
+    svc._set_param("Can", flt, "CanHwFilterMask", 0x7FF, "ECUC-INTEGER-PARAM-DEF")
+
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    assert wb.btn_fix_warnings.isVisible() is True
+    assert "1 个链路/配置告警" in wb.btn_fix_warnings.text()
+
+    # Clicking top warning jump selects Tab 7 and focuses only the failing filter item
+    wb.btn_fix_warnings.click()
+    assert wb.tabs.currentIndex() == 6
+
+    tab7 = wb.can_mailbox_tab
+    assert tab7.only_issues_check.isChecked() is True
+    assert tab7.preview_table.rowCount() == 1
+    assert "需更新" in tab7.preview_table.item(0, 0).text()
+    assert tab7.apply_btn.isEnabled() is True
+    assert wb.has_edits is False
+
+    # Unchecking the filter reveals all unchanged existing items as well
+    tab7.only_issues_check.setChecked(False)
+    assert tab7.preview_table.rowCount() > 1
+    statuses = [tab7.preview_table.item(r, 0).text() for r in range(tab7.preview_table.rowCount())]
+    assert any("已存在 (正常)" in s for s in statuses)
+    assert any("需更新" in s for s in statuses)
+
+    # Re-enable issue-only filter and apply the fix directly from Tab 7
+    tab7.only_issues_check.setChecked(True)
+    assert tab7.preview_table.rowCount() == 1
+    tab7.apply_btn.click()
+
+    assert tab7.preview_table.rowCount() == 0
+    assert tab7.apply_btn.isEnabled() is False
+    assert wb.btn_fix_warnings.isVisible() is False
+    assert wb.health_ok_label.isVisible() is True
+    assert wb.has_edits is True
+
