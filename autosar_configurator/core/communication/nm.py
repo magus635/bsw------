@@ -10,30 +10,48 @@ Nm 模块本身配置只读（从 EcuC 读取 NmGlobalConfig 和 NmChannelList�
 - 被动模式下的时序参数一致性
 """
 
-from typing import List, Optional
+from typing import TYPE_CHECKING, List
 
-from autosar_configurator.core.communication.models import CommDiagnostic, NmChannelRow
+from .models import CommDiagnostic, NmChannelRow
+
+if TYPE_CHECKING:
+    from .service import CommunicationWorkbenchService
 
 
-def list_nm_channel_rows(nm_cfg) -> List[NmChannelRow]:
+def list_nm_channel_rows(svc: "CommunicationWorkbenchService") -> List[NmChannelRow]:
     """读取 Nm/NmGlobalConfig/NmChannelList，返回聚合的通用 NM 通道列表。
 
     Args:
-        nm_cfg: 来自 WorkspaceProject 的 EcucModuleConfiguration for Nm 或 None
+        svc: CommunicationWorkbenchService 实例
 
     Returns:
         NmChannelRow 列表，每个代表一个 Nm 管理的网络通道
     """
+    from .service import _container_path, _iter_containers_by_def
+
+    nm_cfg = svc._cfg("Nm")
     if not nm_cfg:
         return []
 
     rows = []
-    nm_channels = nm_cfg.containers.get("NmChannelList", []) if nm_cfg.containers else []
+    nm_channels = [c for c in _iter_containers_by_def(nm_cfg, "NmChannelConfig")]
 
     for channel in nm_channels:
-        channel_name = getattr(channel, "name", "")
-        channel_id = getattr(channel, "id", None)
-        ref_bus_nm = getattr(channel, "ref_bus_nm", None)
+        channel_name = getattr(channel, "short_name", "")
+        # Try to get channel_id from parameter values
+        channel_id = None
+        pv = channel.parameter_values.get("NmChannelId") if hasattr(channel, "parameter_values") else None
+        if pv is not None:
+            try:
+                channel_id = int(pv.value)
+            except (ValueError, TypeError, AttributeError):
+                channel_id = None
+
+        # Try to get bus NM reference
+        ref_bus_nm = None
+        rv = channel.reference_values.get("NmChannelBusNmRef") if hasattr(channel, "reference_values") else None
+        if rv is not None and hasattr(rv, "value_ref"):
+            ref_bus_nm = rv.value_ref
 
         # 推断总线类型（从 BusNm 引用）
         bus_type = ""
@@ -47,36 +65,45 @@ def list_nm_channel_rows(nm_cfg) -> List[NmChannelRow]:
             elif "FrSM" in str(ref_bus_nm):
                 bus_type = "FR"
 
-        passive_mode = getattr(channel, "passive_mode_enabled", False)
+        # Try to get passive mode
+        passive_mode = False
+        pv_pm = channel.parameter_values.get("NmPassiveModeEnabled") if hasattr(channel, "parameter_values") else None
+        if pv_pm is not None:
+            val = pv_pm.value
+            if isinstance(val, bool):
+                passive_mode = val
+            elif str(val).lower() in ("true", "1", "yes"):
+                passive_mode = True
 
         row = NmChannelRow(
             channel_name=channel_name,
             channel_id=channel_id,
             bus_type=bus_type,
             passive_mode_enabled=passive_mode,
-            has_broken_ref=ref_bus_nm is None,
-            container_path=f"/Nm/NmGlobalConfig/NmChannelList/{channel_name}",
+            has_broken_ref=ref_bus_nm is None or not (ref_bus_nm or "").strip(),
+            container_path=_container_path("Nm", channel) if channel_name else "",
         )
         rows.append(row)
 
     return rows
 
 
-def collect_nm_diagnostics(nm_cfg) -> List[CommDiagnostic]:
+def collect_nm_diagnostics(svc: "CommunicationWorkbenchService") -> List[CommDiagnostic]:
     """收集 Nm 配置诊断：引用完整性、ID 唯一性、时序一致性。
 
     Args:
-        nm_cfg: 来自 WorkspaceProject 的 EcucModuleConfiguration for Nm 或 None
+        svc: CommunicationWorkbenchService 实例
 
     Returns:
         CommDiagnostic 列表
     """
-    diags = []
-
+    nm_cfg = svc._cfg("Nm")
     if not nm_cfg:
-        return diags
+        return []
 
-    rows = list_nm_channel_rows(nm_cfg)
+    diags: List[CommDiagnostic] = []
+
+    rows = list_nm_channel_rows(svc)
 
     # 诊断 1：破损引用检测
     for row in rows:

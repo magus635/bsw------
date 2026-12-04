@@ -29,6 +29,8 @@ def _ar_leaf(path: Optional[str]) -> str:
 def _param_raw(container: Optional[EcucContainerValue], name: str):
     if container is None:
         return None
+    if not hasattr(container, "parameter_values"):
+        return None
     pv = container.parameter_values.get(name)
     return pv.value if pv is not None else None
 
