@@ -639,3 +639,70 @@ class CommUpdateResult:
     skipped_locked: List[str] = field(default_factory=list)
     failed: List[str] = field(default_factory=list)
     audit_log: List[str] = field(default_factory=list)
+
+
+@dataclass
+class NmChannelRow:
+    """Aggregated ``Nm/NmChannelConfig`` generic NM coordination channel (read-only join across bus NM instances)."""
+
+    channel_name: str
+    channel_id: Optional[int] = None
+    bus_type: str = ""  # "CAN" | "LIN" | "FR" | "ETH"
+    passive_mode_enabled: bool = False
+    has_broken_ref: bool = False
+    has_issue: bool = False
+    container_path: str = ""
+
+
+@dataclass
+class UdpNmGlobalConfigInfo:
+    """Aggregated ``UdpNm/UdpNmGlobalConfig`` with optional Partial Networking state."""
+
+    passive_mode_enabled: bool = False
+    pn_reset_time_ms: Optional[int] = None
+    pn_eira_rx_pdu_name: str = ""
+    timeout_time_ms: Optional[int] = None
+    msg_cycle_time_ms: Optional[int] = None
+    remote_sleep_indication_enabled: bool = False
+    has_issue: bool = False
+    container_path: str = ""
+
+
+@dataclass
+class UdpNmChannelRow:
+    """Aggregated ``UdpNm/UdpNmChannelConfig`` with PDU and Partial Networking references."""
+
+    channel_name: str
+    channel_id: Optional[int] = None
+    rx_pdu_names: List[str] = field(default_factory=list)
+    tx_pdu_name: str = ""
+    pn_enabled: bool = False
+    nid_position: str = "UDPNM_PDU_OFF"  # position in TX message where NID byte goes
+    has_issue: bool = False
+    container_path: str = ""
+
+
+@dataclass
+class EthSMGeneralInfo:
+    """Aggregated ``EthSM/EthSMGeneral`` global configuration."""
+
+    main_function_period_ms: Optional[int] = None
+    dev_error_detect: bool = True
+    loaded: bool = False
+    has_issue: bool = False
+    container_path: str = ""
+
+
+@dataclass
+class EthSMNetworkRow:
+    """Aggregated ``EthSM/EthSMNetwork`` state machine per Ethernet stack instance."""
+
+    network_name: str
+    network_id: Optional[int] = None
+    stack_type: str = "TcpIp"  # "TcpIp" | "DoIP" | "Dds"
+    has_broken_link: bool = False
+    confirmation_timeout_ms: Optional[int] = None
+    max_num_retry: Optional[int] = None
+    dev_error_detect: bool = True
+    has_issue: bool = False
+    container_path: str = ""

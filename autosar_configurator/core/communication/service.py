@@ -46,6 +46,10 @@ COMM_MODULES: Tuple[str, ...] = (
     "Com",
     "ComM",
     "EcuC",
+    "Nm",
+    "UdpNm",
+    "EthIf",
+    "EthSM",
 )
 
 ANCHOR_PRIORITY: Tuple[str, ...] = ("Com", "PduR", "CanIf", "CanSM", "ComM", "Can", "CanNm", "IpduM", "SecOC")
@@ -662,6 +666,47 @@ class CommunicationWorkbenchService:
                     rx_processing=_param_str(can_ctrl, "CanRxProcessing", ""),
                     tx_processing=_param_str(can_ctrl, "CanTxProcessing", ""),
                     primary_container_path=_container_path("Can", can_ctrl),
+                )
+            )
+
+        # Ethernet channels: driven by EthSMNetwork containers
+        from .ethsm import list_ethsm_network_rows as _list_ethsm  # lazy import avoids circular
+        ethsm_rows = _list_ethsm(self) if self._cfg("EthSM") is not None else []
+        used_eth_comm: Set[str] = {r.network_name for r in ethsm_rows if r.network_name}
+
+        for eth_row in ethsm_rows:
+            comm_name = eth_row.network_name
+            comm_ch_obj = comm_channels.get(comm_name)
+            comm_id = _param_int(comm_ch_obj, "ComMChannelId") if comm_ch_obj is not None else None
+            rows.append(
+                CommChannelRow(
+                    channel_name=comm_name,
+                    bus_type="COMM_BUS_TYPE_ETH",
+                    comm_channel_id=comm_id,
+                    nm_variant="-",
+                    cansm_network_name=eth_row.network_name,
+                    canif_ctrl_name="",
+                    can_controller_name="",
+                    hardware_channel="",
+                    has_broken_link=eth_row.has_broken_link,
+                    primary_container_path=eth_row.container_path,
+                )
+            )
+
+        # Orphan ETH ComM channels: ComMBusType=COMM_BUS_TYPE_ETH but no EthSMNetwork
+        for comm_name, comm_ch in sorted(comm_channels.items()):
+            if comm_name in used_comm or comm_name in used_eth_comm:
+                continue
+            bus_type_raw = _param_str(comm_ch, "ComMBusType", "")
+            if "ETH" not in bus_type_raw.upper():
+                continue
+            rows.append(
+                CommChannelRow(
+                    channel_name=comm_name,
+                    bus_type=bus_type_raw or "COMM_BUS_TYPE_ETH",
+                    comm_channel_id=_param_int(comm_ch, "ComMChannelId"),
+                    has_broken_link=bool(self._cfg("EthSM") is not None),
+                    primary_container_path=_container_path("ComM", comm_ch),
                 )
             )
 
@@ -3266,8 +3311,11 @@ class CommunicationWorkbenchService:
 
         # 18..42 CanNm/PNC, ComGwMapping, IpduM, SecOC & Deep Period / CanHwFilter checks
         from .cannm_gw import collect_cannm_diagnostics, collect_cannm_pnc_diagnostics, collect_com_gw_diagnostics
+        from .ethsm import collect_ethsm_diagnostics
         from .ipdum_secoc import collect_ipdum_diagnostics, collect_secoc_diagnostics
+        from .nm import collect_nm_diagnostics
         from .solving import collect_can_filter_coverage_diagnostics, collect_period_divisibility_diagnostics
+        from .udpnm import collect_udpnm_diagnostics
 
         diags.extend(collect_cannm_diagnostics(self))
         diags.extend(collect_cannm_pnc_diagnostics(self))
@@ -3276,5 +3324,8 @@ class CommunicationWorkbenchService:
         diags.extend(collect_secoc_diagnostics(self))
         diags.extend(collect_period_divisibility_diagnostics(self))
         diags.extend(collect_can_filter_coverage_diagnostics(self))
+        diags.extend(collect_udpnm_diagnostics(self))
+        diags.extend(collect_ethsm_diagnostics(self))
+        diags.extend(collect_nm_diagnostics(self))
 
         return diags
