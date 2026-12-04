@@ -491,23 +491,23 @@ RX ComIPdu (接收帧) 中的源 ComSignal ──► ComGwMapping 信号路由 �
 
 ## 二、界面预览条目与参数分别代表什么、影响什么功能
 
-点击 **`预览缺失配置`** 后，表格会顺着 **`CanIfHrhCfg / CanIfHthCfg → CanIfCtrlCanCtrlRef → CanController`** 自动巡检并列出 3 类衍生项：
+切入本页或点击 **`检查邮箱与滤波器`** 后，工具会顺着 **`CanIfHrhCfg / CanIfHthCfg → CanIfCtrlCanCtrlRef → CanController`** 自动巡检以下 3 类硬件对象，同时核对已有滤波器是否覆盖全部绑定 RX 报文：
 
-| 派生类型 / 表格列 | 代表什么 | 影响什么功能（配错/缺失会怎样） | 生成后的行为 |
+| 派生类型 / 表格列 | 代表什么 | 影响什么功能（配错/缺失会怎样） | 生成/修复后的行为 |
 |---|---|---|---|
-| **`CAN_HARDWARE_OBJECT_RX / TX`** | 缺少的接收/发送 `CanHardwareObject`（对应 `CanIf` 的 HRH / HTH 句柄） | **缺失时代码生成会失败，或上层调用 Can_Write / 收包找不到物理邮箱** | 自动绑定 `CanControllerRef` 与 `CanObjectType` |
-| **`CAN_HW_FILTER`** | 挂在 RX 邮箱下的 `CanHwFilter`（含 **`CanHwFilterCode`** 与 **`CanHwFilterMask`** + 帧型过滤） | 决定哪些总线 `CAN ID` 能通过硬件进 RX 邮箱。**配错或掩码不够宽会静默漏收新增报文！** | 从关联的全部 `CanIfRxPduCfg` 自动算出能精准包住全部接收 ID 的 `(Code, Mask)` |
-| **`CAN_MAINFUNCTION_PERIOD_REF`** | `POLLING` / `MIXED` 模式下邮箱使用的周期引用 `CanMainFunctionRWPeriodRef` | **轮询模式下缺失此引用，邮箱永远不会被定时任务读取/触发发送确认！** | 自动开启 `CanHardwareObjectUsesPolling` 并挂载 `CanGeneral/CanMainFunctionRWPeriods` |
+| **RX / TX 邮箱 (`CanHardwareObject`)** | 缺少的接收/发送 `CanHardwareObject`（对应 `CanIf` 的 HRH / HTH 句柄） | **缺失时代码生成会失败，或上层调用 Can_Write / 收包找不到物理邮箱** | 自动绑定 `CanControllerRef` 与 `CanObjectType` |
+| **硬件滤波器 (`CanHwFilter`)** | 挂在 RX 邮箱下的 `CanHwFilter`（含 **`CanHwFilterCode`** 与 **`CanHwFilterMask`** + 帧型过滤） | 决定哪些总线 `CAN ID` 能通过硬件进 RX 邮箱。**配错或掩码不够宽会静默漏收新增报文！** | 缺失时按关联的全部 `CanIfRxPduCfg` 自动新建；若已有但覆盖不全，状态列标为 **`需更新 (滤波未覆盖)`**，一键重算最小覆盖 `(Code, Mask)` |
+| **轮询周期引用 (`CanMainFunctionRWPeriodRef`)** | `POLLING` / `MIXED` 模式下邮箱使用的周期引用 | **轮询模式下缺失此引用，邮箱永远不会被定时任务读取/触发发送确认！** | 自动开启 `CanHardwareObjectUsesPolling` 并挂载 `CanGeneral/CanMainFunctionRWPeriods` |
 
-> **幂等与锁保护**：已配置完整的内容会标“已存在/无需生成”，重复运行不会重复建冗余对象；若 `Can` 模块带 `Pre` 锁，受锁项会被安全跳过并提示。
+> **聚焦显示与幂等保护**：默认勾选 **`仅显示缺失/异常`**，表格只保留 **`需新建`** 和 **`需更新 (滤波未覆盖)`** 条目（若本页全正常且无异常则列表为空并给出绿色确认提示）；取消勾选即可展开查看全部 **`已存在 (正常)`** 项。若 `Can` 模块带 `Pre` 锁，受锁项会被安全跳过并提示。
 
 ---
 
 ## 三、新手操作步骤（一看就会）
 
-1. **每次增删报文或刚做完 Tab 5 同步后**，切到当前页签点击 **`预览缺失配置`**。
-2. 查看表格里待新增（非“已存在”）的邮箱、滤波器或轮询周期引用列表。
-3. 确认无误点击 **`生成缺失的 Can 邮箱/滤波器/Polling 周期`**，再用顶部健康检查确认无 `CAN_*` 类告警；最后如需微调邮箱数量/FIFO深度，点右上角 **`在基础编辑器中定位`** 到 `Can` 树里查看。
+1. **每次增删报文或刚做完 Tab 5 同步后**，切到当前页签（默认自动检查，也可手动点击 **`检查邮箱与滤波器`**）。
+2. 查看默认过滤后的待处理条目（若需要查看所有已配置好的正常邮箱与滤波器，取消勾选 **`仅显示缺失/异常`**）。
+3. 若出现 **`需新建`** 或 **`需更新 (滤波未覆盖)`**，直接点击 **`生成缺失配置 / 修复滤波器`** 一次补齐/重算，再用顶部健康检查确认无 `CAN_*` 类告警；如需微调邮箱数量或 FIFO 深度，点上方 **`在基础编辑器中定位`** 到 `Can` 树里查看。
 
 ---
 
@@ -515,10 +515,10 @@ RX ComIPdu (接收帧) 中的源 ComSignal ──► ComGwMapping 信号路由 �
 
 | 告警代码 | 通俗原因 | 解决方式 |
 |---|---|---|
-| **`CAN_HARDWARE_OBJECT_MISSING`** | `CanIf` 配了收发句柄 `CanIfHrhCfg/HthCfg`，但底层 `Can` 没有对应的 `CanHardwareObject` | 点击本页 **`生成...`** 或顶部 **`🔧 一键修复`** 自动补建 |
-| **`CAN_FILTER_MISSING`** | RX 接收邮箱下没有配 `CanHwFilter` | 点击本页 **`生成...`** 或顶部 **`🔧 一键修复`** |
-| **`CAN_FILTER_NOT_COVERED`** | 新增了一帧 RX 报文（例如 ID `0x321`），但既有硬件滤波器的 `(Code, Mask)` 算出来把它挡在门外了（或者混用了标准帧+扩展帧却没选 `MIXED`） | **最常见新手坑！** 直接点顶部 **`🔧 一键修复`**，工具会自动重算能同时覆盖原有 ID 和新 ID 的最小硬件掩码与帧型 |
-| **`CAN_POLLING_PERIOD_MISSING`** | **Tab 1** 中某控制器收/发模式为 `POLLING`/`MIXED`，但邮箱没关联轮询周期 | 点击本页 **`生成...`** 或顶部 **`🔧 一键修复`** 自动挂载 |
+| **`CAN_HARDWARE_OBJECT_MISSING`** | `CanIf` 配了收发句柄 `CanIfHrhCfg/HthCfg`，但底层 `Can` 没有对应的 `CanHardwareObject` | 点击本页 **`生成缺失配置 / 修复滤波器`** 或顶部 **`🔧 一键修复`** 自动补建 |
+| **`CAN_FILTER_MISSING`** | RX 接收邮箱下没有配 `CanHwFilter` | 点击本页 **`生成缺失配置 / 修复滤波器`** 或顶部 **`🔧 一键修复`** |
+| **`CAN_FILTER_NOT_COVERED`** | 新增了一帧 RX 报文（例如 ID `0x321`），或原有滤波器的 `(Code, Mask)` 范围过窄/帧型不对，导致新报文被硬件拒之门外 | 表格会直接标黄显示 **`需更新 (滤波未覆盖)`**！点击本页 **`生成缺失配置 / 修复滤波器`** 或顶部 **`🔧 一键修复`** 自动重算最小覆盖掩码与帧型 |
+| **`CAN_POLLING_PERIOD_MISSING`** | **Tab 1** 中某控制器收/发模式为 `POLLING`/`MIXED`，但邮箱没关联轮询周期 | 点击本页 **`生成缺失配置 / 修复滤波器`** 或顶部 **`🔧 一键修复`** 自动挂载 |
 """,
     ),
     (

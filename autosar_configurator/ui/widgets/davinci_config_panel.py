@@ -490,7 +490,9 @@ class DaVinciConfigPanel(QWidget):
             return
 
         for param_name, param_def in self.current_def.parameters.items():
-            # 1. Get base value (from ARXML or default)
+            # 1. Get base value (from ARXML or default).  The definition default is the
+            #    comparison baseline here — it is the value the generator applies to an
+            #    unset parameter — and this is display/compare only, nothing is written.
             base_value = None
             if param_name in instance.parameter_values:
                 base_value = instance.parameter_values[param_name].value
@@ -771,15 +773,16 @@ class DaVinciConfigPanel(QWidget):
             if current_value is None:
                 if param_name in instance.parameter_values:
                     current_value = instance.parameter_values[param_name].value
-                elif param_def.is_required and param_def.default_value is not None:
-                    # Only use default for required parameters
-                    current_value = param_def.default_value
                 elif param_def.param_type == EcucParameterType.BOOLEAN and param_def.default_value is not None:
                     # A check box has no "(未配置)" state: show the definition default, the
                     # value the generator uses for an unset parameter (display only, nothing
                     # is written until the user toggles it)
                     current_value = param_def.default_value
-                # For other optional parameters without configured value, leave as None
+                # For other parameters without a configured value, leave as None so the
+                # editor shows "(未配置)".  This includes REQUIRED parameters: showing a
+                # missing required parameter's default (e.g. CanObjectId=0) masquerades an
+                # unwritten value as a configured one, and a control already parked on that
+                # default never emits a change signal, so the value never gets written.
                 # The editor will show "(未配置)" option
 
             # Clear any existing item in the value cell to prevent "shadow" text

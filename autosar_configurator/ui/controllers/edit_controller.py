@@ -40,6 +40,30 @@ class EditController:
     def __init__(self, win):
         self.win = win
 
+    # Revalidation is debounced and gated on the Problems dock being visible, so the
+    # user only pays for full validation when they are actually looking at it, and burst
+    # typing coalesces into a single run.  Kept as a class attribute for testability.
+    _revalidate_interval_ms = 600
+
+    def _maybe_revalidate_after_edit(self) -> None:
+        """Re-run validation shortly after an edit, when the Problems dock is visible."""
+        win = self.win
+        # Unit-test windows (stubs/MagicMock) without a validation controller are no-ops.
+        if not callable(getattr(win, "validation_controller", None)):
+            return
+        dock = getattr(win, "problems_dock", None)
+        if dock is None or not dock.isVisible():
+            return
+        timer = getattr(self, "_revalidate_timer", None)
+        if timer is None:
+            from PySide6.QtCore import QTimer
+            timer = QTimer(win)
+            timer.setSingleShot(True)
+            timer.setInterval(self._revalidate_interval_ms)
+            timer.timeout.connect(win.validation_controller.validate_configuration)
+            self._revalidate_timer = timer
+        timer.start()
+
     def _on_undo_clean_changed(self, clean):
         """Handle undo stack clean state change"""
         # If stack is clean, it means we are back to saved state (if we set clean on save)
@@ -208,6 +232,7 @@ class EditController:
         # Refresh UI if needed (e.g. if reference changed, might need to update other views)
         # For now, config panel updates itself, but tree view might need refresh if name changed (not supported yet)
         self.win.dep_graph_controller._update_dependency_graph_if_open()
+        self._maybe_revalidate_after_edit()
         
     def handle_create_container(self, container_def: EcucContainerDef, parent_instance: Optional[EcucContainerValue], name: str):
         """Handle container creation request via command"""
@@ -233,9 +258,10 @@ class EditController:
         # Select the new instance
         if command.created_instance:
             self.win.tree_view._select_instance(command.created_instance)
-        
+
         self.win.dep_graph_controller._update_dependency_graph_if_open()
-            
+        self._maybe_revalidate_after_edit()
+
     def handle_delete_container(self, instance: EcucContainerValue, parent_instance: Optional[EcucContainerValue]):
         """Handle container deletion request via command"""
         # Find the appropriate config_manager
@@ -290,7 +316,8 @@ class EditController:
             self.win.config_panel.clear()
 
         self.win.dep_graph_controller._update_dependency_graph_if_open()
-    
+        self._maybe_revalidate_after_edit()
+
     def handle_delete_containers_batch(self, instances_list: list):
         """Handle batch deletion of multiple container instances
         
@@ -366,12 +393,13 @@ class EditController:
         
         # Refresh tree view
         self.win.tree_view.refresh()
-        
+
         # Clear config panel
         self.win.config_panel.clear()
-        
+
         self.win.dep_graph_controller._update_dependency_graph_if_open()
-    
+        self._maybe_revalidate_after_edit()
+
     def _get_all_instances(self, config) -> list:
         """Get all instances recursively from a configuration"""
         instances = []
@@ -444,7 +472,8 @@ class EditController:
         
         # Update dependency graph if open
         self.win.dep_graph_controller._update_dependency_graph_if_open()
-        
+        self._maybe_revalidate_after_edit()
+
         # Update search widget index
         if self.win.search_widget:
             self.win.search_widget.build_project_index(self.win.current_project)
@@ -478,7 +507,8 @@ class EditController:
         self.win.tree_view._select_instance(instance)
         
         self.win.dep_graph_controller._update_dependency_graph_if_open()
-    
+        self._maybe_revalidate_after_edit()
+
     def handle_rename_container(self, instance: EcucContainerValue, new_name: str):
         """Handle container rename request — routed through undo stack."""
         if not instance or not new_name or new_name == instance.short_name:
@@ -504,9 +534,12 @@ class EditController:
 
         self.win.statusbar.showMessage(f"已重命名: {instance.short_name}", 2000)
 
-        # Refresh tree view
+                # Refresh tree view
         self.win.tree_view.refresh()
         self.win.tree_view._select_instance(instance)
+
+        self.win.dep_graph_controller._update_dependency_graph_if_open()
+        self._maybe_revalidate_after_edit()
 
         if self.win.config_panel.current_instance == instance:
             self.win.config_panel.refresh()

@@ -55,6 +55,7 @@ from ...core.communication import (
     plan_extract_sync,
 )
 from ...core.communication.service import _iter_containers_by_def
+from ...core.communication.solving import collect_can_filter_coverage_diagnostics
 from ...core.config_manager import PreLockedError
 from ...core.importers.dbc_importer import DbcParser
 
@@ -2209,8 +2210,16 @@ class ComSignalGroupTab(QWidget):
 # Tab 7: Can Mailbox & Filter
 # ----------------------------------------------------------------------
 
+_MAILBOX_KIND_LABELS: Dict[str, str] = {
+    "CAN_HARDWARE_OBJECT_RX": "RX 邮箱 (HardwareObject)",
+    "CAN_HARDWARE_OBJECT_TX": "TX 邮箱 (HardwareObject)",
+    "CAN_HW_FILTER": "硬件滤波器 (CanHwFilter)",
+    "CAN_MAINFUNCTION_PERIOD_REF": "轮询周期引用 (RWPeriodRef)",
+}
+
+
 class CanMailboxTab(QWidget):
-    """Preview and generate missing Can mailbox / filter / polling configuration."""
+    """Preview and generate/repair Can mailbox, filter, and polling configuration."""
 
     config_changed = Signal()
     navigate_requested = Signal(str)
@@ -2219,24 +2228,28 @@ class CanMailboxTab(QWidget):
         super().__init__(parent)
         self.service = service
         self._current_plan: Optional[CanMailboxSyncPlan] = None
+        self._all_entries: List[Dict[str, Any]] = []
+        self._row_entries: List[Dict[str, Any]] = []
+        self._filter_update_count: int = 0
+        self._last_plan_warnings: List[str] = []
 
         layout = QVBoxLayout(self)
 
         hint = QLabel(
             "从 CanIfHrhCfg / CanIfHthCfg 沿 CanIfCtrlCanCtrlRef 解析到 Can 控制器，"
-            "自动派生缺失的 CanHardwareObject（RX/TX 邮箱）、CanHwFilter（滤波器 code/mask）"
-            "以及轮询模式所需的 CanMainFunctionRWPeriodRef → CanMainFunctionRWPeriods。"
+            "自动派生缺失的 CanHardwareObject（RX/TX 邮箱）、CanHwFilter（滤波器 code/mask）、"
+            "轮询模式所需的 CanMainFunctionRWPeriodRef，并检测已有滤波器是否覆盖全部绑定的 RX CAN ID。"
         )
         hint.setStyleSheet("color: #57606a;")
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
         btn_row = QHBoxLayout()
-        self.preview_btn = QPushButton("预览缺失配置")
+        self.preview_btn = QPushButton("检查邮箱与滤波器")
         self.preview_btn.clicked.connect(self._on_preview)
         btn_row.addWidget(self.preview_btn)
 
-        self.apply_btn = QPushButton("生成缺失的 Can 邮箱/滤波器/Polling 周期")
+        self.apply_btn = QPushButton("生成缺失配置 / 修复滤波器")
         self.apply_btn.setEnabled(False)
         self.apply_btn.clicked.connect(self._on_apply)
         btn_row.addWidget(self.apply_btn)
@@ -2245,92 +2258,246 @@ class CanMailboxTab(QWidget):
         self.locate_btn.setEnabled(False)
         self.locate_btn.clicked.connect(self._on_locate)
         btn_row.addWidget(self.locate_btn)
+
+        self.only_issues_check = QCheckBox("仅显示缺失/异常")
+        self.only_issues_check.setChecked(True)
+        self.only_issues_check.setToolTip("默认只显示需新建或滤波器覆盖不全的条目；取消勾选可展开查看已存在且正常的条目")
+        self.only_issues_check.toggled.connect(self._render_preview_table)
+        btn_row.addWidget(self.only_issues_check)
+
         btn_row.addStretch()
         layout.addLayout(btn_row)
 
         self.summary_label = QLabel("")
         self.summary_label.setStyleSheet("color: #57606a;")
+        self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
 
         self.preview_table = QTableWidget(0, 6)
         self.preview_table.setHorizontalHeaderLabels([
-            "操作",
+            "状态",
             "对象",
             "控制器",
             "关联 CanIf 句柄",
             "CAN ID",
-            "派生摘要",
+            "检查说明 / 派生摘要",
         ])
         _configure_table(self.preview_table)
         self.preview_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
         self.preview_table.itemSelectionChanged.connect(self._on_row_selected)
         layout.addWidget(self.preview_table, 1)
 
-        self._row_objects: List[CanMailboxSyncItem] = []
         self.reload()
 
     def reload(self) -> None:
         if self.service._cfg("Can") is None or self.service._cfg("CanIf") is None:
             self.preview_btn.setEnabled(False)
+            self.apply_btn.setEnabled(False)
+            self.locate_btn.setEnabled(False)
+            self._current_plan = None
+            self._all_entries = []
+            self._row_entries = []
+            self._filter_update_count = 0
+            self._last_plan_warnings = []
+            self.preview_table.setRowCount(0)
+            self.summary_label.setStyleSheet("color: #57606a;")
             self.summary_label.setText("未加载 Can / CanIf 模块，无法派生邮箱与滤波器。")
             return
         self.preview_btn.setEnabled(True)
+        self._on_preview()
 
     def _on_preview(self) -> None:
         plan = plan_can_mailbox_sync(self.service.project)
+        flt_diags = collect_can_filter_coverage_diagnostics(self.service)
         self._current_plan = plan
-        self._row_objects = []
-        create_cnt = sum(1 for i in plan.items if i.action == "create")
-        self.preview_table.setRowCount(len(plan.items))
-        for idx, item in enumerate(plan.items):
-            self._row_objects.append(item)
-            lbl, col = item.action, (_ERROR_COLOR if item.action == "create" else _MUTED_COLOR)
-            self.preview_table.setItem(idx, 0, _ro_item(lbl, color=col, bold=True))
-            self.preview_table.setItem(idx, 1, _ro_item(item.kind.replace("CAN_", "").replace("_", " ")))
-            self.preview_table.setItem(idx, 2, _ro_item(item.controller_name))
-            self.preview_table.setItem(idx, 3, _ro_item(item.handle_name))
-            self.preview_table.setItem(idx, 4, _ro_item(item.can_id_hex or "-"))
-            self.preview_table.setItem(idx, 5, _ro_item(item.target_summary))
-        warn_txt = ("；".join(plan.warnings)) if plan.warnings else ""
-        self.summary_label.setText(
-            f"预览完成：待生成 {create_cnt} 项，已存在 {len(plan.items) - create_cnt} 项。{warn_txt}"
+        self._last_plan_warnings = list(plan.warnings)
+
+        entries: List[Dict[str, Any]] = []
+        matched_diag_paths = set()
+
+        for item in plan.items:
+            action = item.action
+            summary = item.target_summary
+            if item.kind == "CAN_HW_FILTER" and action == "unchanged":
+                item_path = (item.container_path or "").rstrip("/")
+                matched_diag = None
+                for d in flt_diags:
+                    diag_path = d.container_path.rstrip("/")
+                    if (
+                        item_path == diag_path
+                        or item_path.startswith(diag_path + "/")
+                        or (item.hoh_name and diag_path.rsplit("/", 1)[-1] == item.hoh_name)
+                    ):
+                        matched_diag = d
+                        break
+                if matched_diag is not None:
+                    matched_diag_paths.add(matched_diag.container_path.rstrip("/"))
+                    action = "update"
+                    summary = (
+                        f"{matched_diag.message}（{matched_diag.suggested_fix}）"
+                        if matched_diag.suggested_fix
+                        else matched_diag.message
+                    )
+
+            entries.append(
+                {
+                    "action": action,
+                    "kind": item.kind,
+                    "controller_name": item.controller_name,
+                    "handle_name": item.handle_name,
+                    "can_id_hex": item.can_id_hex or "-",
+                    "summary": summary,
+                    "container_path": item.container_path,
+                }
+            )
+
+        for d in flt_diags:
+            diag_path = d.container_path.rstrip("/")
+            if diag_path in matched_diag_paths:
+                continue
+            entries.append(
+                {
+                    "action": "update",
+                    "kind": "CAN_HW_FILTER",
+                    "controller_name": "-",
+                    "handle_name": diag_path.rsplit("/", 1)[-1] or "-",
+                    "can_id_hex": "-",
+                    "summary": f"{d.message}（{d.suggested_fix}）" if d.suggested_fix else d.message,
+                    "container_path": d.container_path,
+                }
+            )
+
+        self._all_entries = entries
+        self._filter_update_count = sum(1 for e in entries if e["action"] == "update")
+        self._render_preview_table()
+
+    def _render_preview_table(self) -> None:
+        create_cnt = sum(1 for e in self._all_entries if e["action"] == "create")
+        update_cnt = sum(1 for e in self._all_entries if e["action"] == "update")
+        ok_cnt = len(self._all_entries) - create_cnt - update_cnt
+
+        only_issues = self.only_issues_check.isChecked()
+        visible = (
+            [e for e in self._all_entries if e["action"] != "unchanged"]
+            if only_issues
+            else list(self._all_entries)
         )
-        self.apply_btn.setEnabled(create_cnt > 0)
+
+        self._row_entries = visible
+        self.preview_table.setRowCount(len(visible))
+        self.locate_btn.setEnabled(False)
+
+        for idx, entry in enumerate(visible):
+            action = entry["action"]
+            if action == "create":
+                status_lbl, status_col, is_bold = "需新建", _ERROR_COLOR, True
+            elif action == "update":
+                if entry["kind"] == "CAN_HW_FILTER":
+                    status_lbl, status_col, is_bold = "需更新 (滤波未覆盖)", _WARN_COLOR, True
+                else:
+                    status_lbl, status_col, is_bold = "需更新 (补全缺失参数)", _WARN_COLOR, True
+            else:
+                status_lbl, status_col, is_bold = "已存在 (正常)", _MUTED_COLOR, False
+
+            kind_lbl = _MAILBOX_KIND_LABELS.get(
+                entry["kind"],
+                str(entry["kind"]).replace("CAN_", "").replace("_", " "),
+            )
+            self.preview_table.setItem(idx, 0, _ro_item(status_lbl, color=status_col, bold=is_bold))
+            self.preview_table.setItem(idx, 1, _ro_item(kind_lbl))
+            self.preview_table.setItem(idx, 2, _ro_item(entry["controller_name"]))
+            self.preview_table.setItem(idx, 3, _ro_item(entry["handle_name"]))
+            self.preview_table.setItem(idx, 4, _ro_item(entry["can_id_hex"]))
+            self.preview_table.setItem(idx, 5, _ro_item(entry["summary"]))
+
+        warn_txt = ("；".join(self._last_plan_warnings)) if self._last_plan_warnings else ""
+        if (create_cnt + update_cnt) > 0:
+            msg = (
+                f"检查完成：待新建 {create_cnt} 项，待更新滤波器 {update_cnt} 项，"
+                f"已存在正常项 {ok_cnt} 项。"
+            )
+            if only_issues and ok_cnt > 0:
+                msg += "（当前仅显示待处理项，取消勾选「仅显示缺失/异常」可查看全部）"
+            if warn_txt:
+                msg += f" {warn_txt}"
+            self.summary_label.setStyleSheet("color: #57606a;")
+            self.summary_label.setText(msg)
+        else:
+            msg = (
+                f"检查完成：本页签无缺失或异常（待新建 0 项，待更新 0 项，已存在正常项 {ok_cnt} 项）。"
+            )
+            if only_issues and ok_cnt > 0:
+                msg += "取消勾选「仅显示缺失/异常」可展开查看已存在明细；若顶部仍有告警说明位于其他页签，请点顶部「去查看」或「一键修复」。"
+            if warn_txt:
+                msg += f" {warn_txt}"
+            self.summary_label.setStyleSheet("color: #1b7f37;")
+            self.summary_label.setText(msg)
+
+        self.apply_btn.setEnabled((create_cnt + update_cnt) > 0)
 
     def _on_row_selected(self) -> None:
         row = self.preview_table.currentRow()
-        if row >= 0 and row < len(self._row_objects):
+        if 0 <= row < len(self._row_entries):
             self.locate_btn.setEnabled(True)
         else:
             self.locate_btn.setEnabled(False)
 
     def _on_apply(self) -> None:
-        if self._current_plan is None:
+        if self._current_plan is None and self._filter_update_count == 0:
             return
-        res = apply_can_mailbox_sync(self.service.project, self._current_plan)
-        if res.skipped_locked:
-            QMessageBox.warning(self, "部分项受 Pre 锁跳过", "\n".join(res.skipped_locked[:5]))
-        total = (
-            res.created_hardware_objects
-            + res.created_hw_filters
-            + res.created_main_function_periods
-            + res.set_polling_period_refs
-        )
+
+        created_hoh = 0
+        created_flt = 0
+        created_periods = 0
+        set_refs = 0
+        updated_flt = 0
+        backfilled = 0
+        skipped_locked: List[str] = []
+        failed: List[str] = []
+
+        if self._current_plan is not None and any(
+            i.action in ("create", "update") for i in self._current_plan.items
+        ):
+            res = apply_can_mailbox_sync(self.service.project, self._current_plan)
+            created_hoh = res.created_hardware_objects
+            created_flt = res.created_hw_filters
+            created_periods = res.created_main_function_periods
+            set_refs = res.set_polling_period_refs
+            backfilled = getattr(res, "backfilled_hardware_objects", 0)
+            skipped_locked.extend(res.skipped_locked)
+
+        if self._filter_update_count > 0:
+            solve_plan = self.service.plan_comm_solving()
+            flt_ids = [a.action_id for a in solve_plan.actions if a.code == "CAN_FILTER_NOT_COVERED"]
+            if flt_ids:
+                solve_res = self.service.apply_comm_solving(solve_plan, selected_action_ids=flt_ids)
+                updated_flt = solve_res.applied_count
+                skipped_locked.extend(solve_res.skipped_locked)
+                failed.extend(solve_res.failed)
+
+        if skipped_locked:
+            QMessageBox.warning(self, "部分项受 Pre 锁跳过", "\n".join(skipped_locked[:5]))
+        if failed:
+            QMessageBox.warning(self, "部分滤波器修复失败", "\n".join(failed[:5]))
+
+        total = created_hoh + created_flt + created_periods + set_refs + updated_flt + backfilled
         if total > 0:
             self.config_changed.emit()
         self._on_preview()
         QMessageBox.information(
             self,
-            "Can 邮箱派生完成",
-            f"新建 CanHardwareObject: {res.created_hardware_objects}\n"
-            f"新建 CanHwFilter: {res.created_hw_filters}\n"
-            f"新建 Poll 周期/引用: {res.created_main_function_periods} / {res.set_polling_period_refs}",
+            "Can 邮箱与滤波器处理完成",
+            f"新建 CanHardwareObject: {created_hoh}\n"
+            f"新建 CanHwFilter: {created_flt}\n"
+            f"新建 Poll 周期/引用: {created_periods} / {set_refs}\n"
+            f"更新扩展 CanHwFilter 覆盖范围: {updated_flt}\n"
+            f"补全缺失参数: {backfilled}",
         )
 
     def _on_locate(self) -> None:
         row = self.preview_table.currentRow()
-        if row < 0 or row >= len(self._row_objects):
+        if row < 0 or row >= len(self._row_entries):
             return
-        item = self._row_objects[row]
-        path = item.container_path or "/Can"
+        entry = self._row_entries[row]
+        path = entry.get("container_path") or "/Can"
         self.navigate_requested.emit(path)
