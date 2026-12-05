@@ -1,0 +1,3022 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DaVinci Configurator Classic 5.30.35 真实界面结构示意图</title>
+  <!-- 加载 Tailwind CSS 与 Inter 字体 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* ==========================================================================
+       严格还原 DaVinci Configurator Classic 5.30.35 的两套官方 CSS 主题色值
+       ========================================================================== */
+    :root {
+      --dv-chrome-bg: #f0f2f5;
+      --dv-menubar-bg: #f8fafc;
+      --dv-toolbar-bg: #f1f3f6;
+      --dv-surface: #ffffff;          /* 官方浅色：纯白 #FFFFFF */
+      --dv-cell-bg: #ffffff;
+      --dv-header-bg: #eef1f6;
+      --dv-text: #262626;             /* 官方浅色：深炭灰 #262626 */
+      --dv-text-muted: #59606b;
+      --dv-border: #c9d0dc;
+      --dv-divider: #262626;          /* 官方分割线基准 */
+      --dv-tab-shadow: #ced5e5;       /* 官方浅色标签阴影 #CED5E5 */
+      --dv-tab-inactive: #e4e8f0;
+      --dv-selection: #d8e6f8;
+      --dv-accent: #1d4ed8;
+      --dv-accent-soft: #eff6ff;
+      --dv-status-bg: #e6eaf0;
+      --dv-badge-bg: #e2e8f0;
+      --dv-hover: #f1f5f9;
+    }
+
+    [data-theme="dark"] {
+      --dv-chrome-bg: #1e1e1e;
+      --dv-menubar-bg: #252526;
+      --dv-toolbar-bg: #2b2b2b;
+      --dv-surface: #262626;          /* 官方深色：表单详情背景 #262626 */
+      --dv-cell-bg: #2f2f2f;          /* 官方深色：属性与表格单元格 #2F2F2F */
+      --dv-header-bg: #383d3f;        /* 官方深色：表头 #383D3F */
+      --dv-text: #cccccc;             /* 官方深色：主文字 #CCCCCC */
+      --dv-text-muted: #aaaaaa;       /* 官方深色：辅助文字 #AAAAAA */
+      --dv-border: #44474a;
+      --dv-divider: #191919;
+      --dv-tab-shadow: #1b1d1f;
+      --dv-tab-inactive: #313335;
+      --dv-selection: #494949;        /* 官方深色：选中高亮 #494949 */
+      --dv-accent: #60a5fa;
+      --dv-accent-soft: rgba(96, 165, 250, 0.14);
+      --dv-status-bg: #1f2224;
+      --dv-badge-bg: #3c4043;
+      --dv-hover: #3a3d40;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: var(--dv-chrome-bg);
+      color: var(--dv-text);
+      margin: 0;
+      padding: 0;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+
+    .font-mono-code {
+      font-family: "JetBrains Mono", Consolas, Monaco, monospace;
+    }
+
+    /* 桌面窗口整体框架 */
+    .ide-shell {
+      background-color: var(--dv-chrome-bg);
+      border: 1px solid var(--dv-border);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.14);
+    }
+
+    .dv-panel {
+      background-color: var(--dv-surface);
+      border: 1px solid var(--dv-border);
+    }
+
+    .dv-tab-bar {
+      background-color: var(--dv-tab-inactive);
+      border-bottom: 1px solid var(--dv-border);
+      box-shadow: inset 0 -1px 0 var(--dv-tab-shadow);
+    }
+
+    .dv-tab {
+      background-color: transparent;
+      color: var(--dv-text-muted);
+      border-right: 1px solid var(--dv-border);
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    .dv-tab:hover {
+      background-color: var(--dv-hover);
+      color: var(--dv-text);
+    }
+
+    .dv-tab.active {
+      background-color: var(--dv-surface);
+      color: var(--dv-text);
+      font-weight: 600;
+      box-shadow: inset 0 2px 0 var(--dv-accent);
+    }
+
+    /* NatTable 风格表格 */
+    .nattable {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .nattable th {
+      background-color: var(--dv-header-bg);
+      color: var(--dv-text);
+      font-weight: 600;
+      text-align: left;
+      padding: 6px 10px;
+      border: 1px solid var(--dv-border);
+      white-space: nowrap;
+    }
+
+    .nattable td {
+      background-color: var(--dv-cell-bg);
+      color: var(--dv-text);
+      padding: 5px 10px;
+      border: 1px solid var(--dv-border);
+      vertical-align: middle;
+    }
+
+    .nattable tbody tr:hover td {
+      background-color: var(--dv-hover);
+    }
+
+    .nattable tbody tr.selected td {
+      background-color: var(--dv-selection);
+    }
+
+    /* 树形导航项 */
+    .tree-row {
+      transition: background-color 0.1s ease;
+    }
+
+    .tree-row:hover {
+      background-color: var(--dv-hover);
+    }
+
+    .tree-row.selected {
+      background-color: var(--dv-selection);
+      font-weight: 600;
+    }
+
+    /* 布局比例标注浮层 */
+    .zone-badge {
+      display: none;
+      position: absolute;
+      top: 6px;
+      right: 8px;
+      z-index: 30;
+      pointer-events: none;
+      background: rgba(29, 78, 216, 0.92);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    }
+
+    body.show-annotations .zone-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    body.show-annotations .annotated-zone {
+      outline: 2px dashed var(--dv-accent);
+      outline-offset: -2px;
+    }
+
+    /* 自定义细滚动条 */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--dv-border);
+      border-radius: 4px;
+    }
+
+    /* 桌面端严格按解析出的比例布局：左22% / 右78%，上77% / 下23%，左下45% / 右下55% */
+    @media (min-width: 1024px) {
+      .workbench-grid {
+        display: flex;
+        height: 670px;
+      }
+      .left-nav-col {
+        width: 22%;
+        min-width: 235px;
+        flex-shrink: 0;
+      }
+      .right-main-col {
+        width: 78%;
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .center-editor-row {
+        height: 73%;
+        min-height: 0;
+      }
+      .bottom-aux-row {
+        height: 27%;
+        min-height: 175px;
+        display: flex;
+      }
+      .bottom-left-col {
+        width: 45%;
+        min-width: 0;
+      }
+      .bottom-right-col {
+        width: 55%;
+        min-width: 0;
+      }
+    }
+  </style>
+</head>
+<body class="show-annotations p-2 sm:p-4">
+  <!-- 顶部说明与控制条 -->
+  <div class="max-w-[1440px] mx-auto mb-3 flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 rounded-xl border"
+       style="background-color: var(--dv-surface); border-color: var(--dv-border);">
+    <div class="flex items-center gap-2.5">
+      <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg font-bold text-white text-xs"
+            style="background: linear-gradient(135deg, #b91c1c, #1d4ed8);">DV</span>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold leading-tight">
+          DaVinci Configurator Classic 5.30.35 — 真实界面结构交互示意图
+        </h1>
+        <p class="text-xs" style="color: var(--dv-text-muted);">
+          基于 Eclipse RCP/e4 + SWT + NatTable 插件清单还原 · 已按真实 CFG5 形态重构 Basic Editor、Project Settings、Input Files、Scripting Viewer、Task Mapping、SWC 与 PDUs 全部 7 个核心编辑器
+        </p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="toggleAnnotateBtn"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition"
+              style="background-color: var(--dv-accent); color: #ffffff; border-color: var(--dv-accent);">
+        隐藏布局比例标注
+      </button>
+      <button id="toggleThemeBtn"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition"
+              style="background-color: var(--dv-chrome-bg); color: var(--dv-text); border-color: var(--dv-border);">
+        切换深色主题 (#262626)
+      </button>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       DaVinci Configurator Classic 主窗口模拟外壳
+       ======================================================================== -->
+  <div class="ide-shell max-w-[1440px] mx-auto rounded-xl overflow-hidden flex flex-col">
+
+    <!-- 窗口标题栏 -->
+    <div class="px-3 py-1.5 flex items-center justify-between border-b text-xs font-medium select-none"
+         style="background-color: var(--dv-menubar-bg); border-color: var(--dv-border);">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-red-500 inline-block"></span>
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+        <span class="ml-1 font-semibold">DaVinci Configurator Classic 5.30.35 — ECU_Demo.dpa [DaVinci Configurator Perspective]</span>
+      </div>
+      <span class="hidden sm:inline font-mono-code text-[11px]" style="color: var(--dv-text-muted);">
+        Eclipse RCP / e4 · NatTable
+      </span>
+    </div>
+
+    <!-- ======================================================================
+         区域 1：顶部主菜单栏（7 项）与主工具栏
+         ====================================================================== -->
+    <div class="annotated-zone relative border-b" style="border-color: var(--dv-border);">
+      <span class="zone-badge">① 顶部菜单栏 (7项) &amp; 主工具栏</span>
+
+      <!-- 主菜单栏 -->
+      <div id="menuBar" class="px-2 py-1 flex flex-wrap items-center gap-0.5 border-b text-xs relative"
+           style="background-color: var(--dv-menubar-bg); border-color: var(--dv-border);">
+      </div>
+
+      <!-- 主工具栏 -->
+      <div class="px-2 py-1.5 flex flex-wrap items-center gap-1.5 text-[11px]"
+           style="background-color: var(--dv-toolbar-bg);">
+        <div class="flex items-center gap-1 pr-2 border-r" style="border-color: var(--dv-border);">
+          <button class="tb-btn px-2 py-1 rounded hover:opacity-80 cursor-pointer" data-action="New ECU Project" title="New">📄 New</button>
+          <button class="tb-btn px-2 py-1 rounded hover:opacity-80 cursor-pointer" data-action="Open ECU Project" title="Open">📂 Open</button>
+          <button class="tb-btn px-2 py-1 rounded hover:opacity-80 cursor-pointer" data-action="Save All ECUC" title="Save">💾 Save</button>
+        </div>
+
+        <div class="flex items-center gap-1 pr-2 border-r" style="border-color: var(--dv-border);">
+          <button class="tb-btn px-1.5 py-1 rounded hover:opacity-80 cursor-pointer" data-action="Undo" title="Undo">↩</button>
+          <button class="tb-btn px-1.5 py-1 rounded hover:opacity-80 cursor-pointer" data-action="Redo" title="Redo">↪</button>
+        </div>
+
+        <div class="flex items-center gap-1 pr-2 border-r" style="border-color: var(--dv-border);">
+          <button class="tb-btn px-2 py-1 rounded font-medium cursor-pointer" data-action="On-Demand Generator Validation"
+                  style="background-color: var(--dv-accent-soft); color: var(--dv-accent);">✔ Validate</button>
+          <button class="tb-btn px-2 py-1 rounded font-semibold cursor-pointer" data-action="Generate Code (BSW + RTE)"
+                  style="background-color: #059669; color: #ffffff;">⚙ Generate</button>
+          <button class="tb-btn px-2 py-1 rounded hover:opacity-80 cursor-pointer" data-action="Generate SWC Templates &amp; Contract Phase">🧩 SWC Tpl</button>
+          <button class="tb-btn px-2 py-1 rounded hover:opacity-80 cursor-pointer" data-action="Build VTT (vVIRTUALtarget)">🖥 Build VTT</button>
+        </div>
+
+        <div class="flex items-center gap-1 pr-2 border-r" style="border-color: var(--dv-border);">
+          <button class="core-open-btn px-2 py-1 rounded border cursor-pointer" data-editor="core_settings"
+                  style="background-color: var(--dv-surface); border-color: var(--dv-border);">⚙ Project Settings</button>
+          <button class="core-open-btn px-2 py-1 rounded border cursor-pointer" data-editor="core_inputs"
+                  style="background-color: var(--dv-surface); border-color: var(--dv-border);">📥 Input Files</button>
+          <button class="core-open-btn px-2 py-1 rounded border font-semibold cursor-pointer" data-editor="core_basic"
+                  style="background-color: var(--dv-surface); border-color: var(--dv-accent); color: var(--dv-accent);">🌳 Basic Editor</button>
+          <button class="core-open-btn px-2 py-1 rounded border cursor-pointer" data-editor="dom_baseservices_mcu"
+                  style="background-color: var(--dv-surface); border-color: var(--dv-border);">⏱ MCU Freq</button>
+        </div>
+
+        <div class="flex items-center gap-1 pr-2 border-r" style="border-color: var(--dv-border);">
+          <button class="tb-btn px-2 py-1 rounded hover:opacity-80 cursor-pointer" data-action="Open Find View">🔍 Find</button>
+          <button class="tb-btn px-1.5 py-1 rounded hover:opacity-80 cursor-pointer" data-action="Last Edit Position" title="Last Edit Position">↶</button>
+          <button class="tb-btn px-1.5 py-1 rounded hover:opacity-80 cursor-pointer" data-action="Last Editor" title="Last Editor">◀</button>
+          <button class="tb-btn px-1.5 py-1 rounded hover:opacity-80 cursor-pointer" data-action="Next Editor" title="Next Editor">▶</button>
+        </div>
+
+        <div class="flex items-center gap-1">
+          <button id="radixToggleBtn" class="px-2 py-1 rounded border font-mono-code cursor-pointer"
+                  style="background-color: var(--dv-surface); border-color: var(--dv-border);">0x HEX</button>
+          <button id="shortNameToggleBtn" class="px-2 py-1 rounded border cursor-pointer"
+                  style="background-color: var(--dv-surface); border-color: var(--dv-border);">ShortName: ON</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         主工作区：左侧 22% 导航区 + 右侧 78%（中央 77% + 底部 23%）
+         ====================================================================== -->
+    <div class="workbench-grid gap-1.5 p-1.5">
+
+      <!-- 区域 2：左侧导航区（默认宽度 22%，不可关闭） -->
+      <aside class="left-nav-col dv-panel annotated-zone relative rounded-lg flex flex-col overflow-hidden mb-2 lg:mb-0">
+        <span class="zone-badge">② 左侧导航 22% (不可关闭)</span>
+
+        <div class="dv-tab-bar flex items-center text-xs select-none">
+          <button class="left-tab dv-tab active px-3 py-2 cursor-pointer flex items-center gap-1.5" data-left="cfgEditors">
+            <span>Configuration Editors</span>
+          </button>
+          <button class="left-tab dv-tab px-3 py-2 cursor-pointer flex items-center gap-1.5" data-left="genResult">
+            <span>Generation Result</span>
+          </button>
+        </div>
+
+        <!-- 面板 A：11 个配置领域树 -->
+        <div id="leftPanelCfgEditors" class="flex-1 flex flex-col min-h-0">
+          <div class="p-2 border-b flex items-center gap-1.5" style="border-color: var(--dv-border);">
+            <input id="domainFilterInput" type="text" placeholder="过滤 11 个领域 / 编辑器 / 模块..."
+                   class="w-full px-2.5 py-1 rounded border text-xs outline-none"
+                   style="background-color: var(--dv-cell-bg); border-color: var(--dv-border); color: var(--dv-text);" />
+          </div>
+          <div id="domainTreeContainer" class="flex-1 overflow-y-auto p-1.5 space-y-1">
+          </div>
+        </div>
+
+        <!-- 面板 B：Generation Result -->
+        <div id="leftPanelGenResult" class="hidden flex-1 overflow-y-auto p-2.5 space-y-2 text-xs">
+          <div class="p-2 rounded-lg border" style="background-color: var(--dv-cell-bg); border-color: var(--dv-border);">
+            <div class="font-semibold text-emerald-600">✔ Last Generation Succeeded</div>
+            <div class="mt-1 font-mono-code text-[11px]" style="color: var(--dv-text-muted);">
+              Duration: 4.82s · 42 Modules · 0 Errors
+            </div>
+          </div>
+          <div class="font-semibold mt-2">Generated Artifacts (Appl/GenData):</div>
+          <ul class="space-y-1 font-mono-code text-[11px]" style="color: var(--dv-text-muted);">
+            <li>📄 Rte.c / Rte_Type.h / Rte_Main.h</li>
+            <li>📄 Rte_MotorCtrl.h / Rte_SpeedSensor.h</li>
+            <li>📄 ComXf.c / E2EXf_LCfg.c</li>
+            <li>📄 Com_PBcfg.c / PduR_PBcfg.c</li>
+            <li>📄 Os_Task_Lcfg.c / SchM_Com.h</li>
+          </ul>
+        </div>
+      </aside>
+
+      <!-- 右侧 78% 主容器 -->
+      <div class="right-main-col gap-1.5">
+
+        <!-- 区域 3：中央主编辑区（默认宽 78%，高 77%） -->
+        <section class="center-editor-row dv-panel annotated-zone relative rounded-lg flex flex-col overflow-hidden mb-2 lg:mb-0">
+          <span class="zone-badge">③ 中央主编辑区 78% × 77%</span>
+
+          <div id="centerTabBar" class="dv-tab-bar flex items-center overflow-x-auto text-xs select-none">
+          </div>
+
+          <div id="editorMetaStrip" class="px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs"
+               style="background-color: var(--dv-header-bg); border-color: var(--dv-border);">
+          </div>
+
+          <div id="centerEditorBody" class="flex-1 overflow-auto min-h-0 flex flex-col">
+          </div>
+        </section>
+
+        <!-- 区域 4：底部辅助区（默认高 23%，左 45% / 右 55%） -->
+        <div class="bottom-aux-row gap-1.5">
+
+          <!-- 左下（占底部宽 45%） -->
+          <section class="bottom-left-col dv-panel annotated-zone relative rounded-lg flex flex-col overflow-hidden mb-2 lg:mb-0">
+            <span class="zone-badge">④-A 左下 45% × 23%</span>
+
+            <div class="dv-tab-bar flex items-center text-xs select-none overflow-x-auto">
+              <button class="bl-tab dv-tab active px-2.5 py-1.5 cursor-pointer" data-bl="properties">Properties</button>
+              <button class="bl-tab dv-tab px-2.5 py-1.5 cursor-pointer" data-bl="diffDetails">Difference Details</button>
+              <button class="bl-tab dv-tab px-2.5 py-1.5 cursor-pointer" data-bl="varDetails">Variance Details</button>
+            </div>
+
+            <div id="bottomLeftBody" class="flex-1 overflow-auto p-2 text-xs">
+            </div>
+          </section>
+
+          <!-- 右下（占底部宽 55%） -->
+          <section class="bottom-right-col dv-panel annotated-zone relative rounded-lg flex flex-col overflow-hidden">
+            <span class="zone-badge">④-B 右下 55% × 23%</span>
+
+            <div class="dv-tab-bar flex items-center text-xs select-none overflow-x-auto">
+              <button class="br-tab dv-tab active px-2.5 py-1.5 cursor-pointer" data-br="validation">Validation (3)</button>
+              <button class="br-tab dv-tab px-2.5 py-1.5 cursor-pointer" data-br="unresolved">Unresolved References (1)</button>
+              <button class="br-tab dv-tab px-2.5 py-1.5 cursor-pointer" data-br="workflow">Workflow Log</button>
+              <button class="br-tab dv-tab px-2.5 py-1.5 cursor-pointer" data-br="find">Find / Usage</button>
+              <button class="br-tab dv-tab px-2.5 py-1.5 cursor-pointer" data-br="scripting">Script Tasks</button>
+              <button class="br-tab dv-tab px-2.5 py-1.5 cursor-pointer" data-br="console">Console</button>
+            </div>
+
+            <div id="bottomRightBody" class="flex-1 overflow-auto p-2 text-xs">
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         区域 5：最底部状态栏（3 段式 TrimBar）
+         ====================================================================== -->
+    <footer class="annotated-zone relative px-3 py-1.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11.5px]"
+            style="background-color: var(--dv-status-bg); border-color: var(--dv-border);">
+      <span class="zone-badge" style="top: -22px;">⑤ 底部 3 段式状态栏 (TrimBar)</span>
+
+      <div id="statusProjectInfo" class="flex-1 min-w-[220px] truncate font-medium">
+        工程配置: ECU_Demo.dpa (AUTOSAR R22-11) · 42 BSW Modules · Last Action: Ready
+      </div>
+
+      <div class="px-2.5 py-0.5 rounded border font-mono-code text-[11px]"
+           style="background-color: var(--dv-surface); border-color: var(--dv-border); color: var(--dv-text-muted);">
+        License: MICROSAR Classic Pro · v5.30.35
+      </div>
+
+      <button id="phaseCycleBtn"
+              class="px-2.5 py-0.5 rounded border font-semibold cursor-pointer transition"
+              style="background-color: var(--dv-accent-soft); border-color: var(--dv-accent); color: var(--dv-accent);"
+              title="点击演示 Switch Configuration Phase">
+        Phase: ECU Configuration
+      </button>
+    </footer>
+  </div>
+
+  <!-- 底部结构速查图例卡片 -->
+  <div class="max-w-[1440px] mx-auto mt-3 grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+    <div class="p-3 rounded-xl border" style="background-color: var(--dv-surface); border-color: var(--dv-border);">
+      <div class="font-bold mb-1">4 个工程级核心编辑器（中央标签区）</div>
+      <div class="flex flex-wrap gap-1.5 mt-1.5">
+        <button class="core-open-btn px-2 py-1 rounded border cursor-pointer" data-editor="core_basic" style="border-color: var(--dv-accent); color: var(--dv-accent); background-color: var(--dv-cell-bg);">Basic Editor (ECUC 树+详情)</button>
+        <button class="core-open-btn px-2 py-1 rounded border cursor-pointer" data-editor="core_settings" style="border-color: var(--dv-border); background-color: var(--dv-cell-bg);">Project Settings</button>
+        <button class="core-open-btn px-2 py-1 rounded border cursor-pointer" data-editor="core_inputs" style="border-color: var(--dv-border); background-color: var(--dv-cell-bg);">Input Files</button>
+        <button class="core-open-btn px-2 py-1 rounded border cursor-pointer" data-editor="core_script" style="border-color: var(--dv-border); background-color: var(--dv-cell-bg);">Scripting AUTOSAR Viewer</button>
+      </div>
+    </div>
+    <div class="p-3 rounded-xl border" style="background-color: var(--dv-surface); border-color: var(--dv-border);">
+      <div class="font-bold mb-1">Basic Editor 真实结构说明</div>
+      <p style="color: var(--dv-text-muted);">
+        Basic Editor 为<strong>左右分栏（Master-Detail）</strong>：左栏按 BSWMD 元模型 1:1 展开 <code>Module → Container → Sub-container</code> 树；右栏实时展示选中容器的 <strong>Parameters</strong>、<strong>References</strong> 与 <strong>Incoming References</strong>。
+      </p>
+    </div>
+    <div class="p-3 rounded-xl border" style="background-color: var(--dv-surface); border-color: var(--dv-border);">
+      <div class="font-bold mb-1">真实视觉主题色值校验</div>
+      <p class="font-mono-code text-[11px]" style="color: var(--dv-text-muted);">
+        Light: Bg #FFFFFF · Text #262626 · TabShadow #CED5E5<br />
+        Dark : Form #262626 · Cell #2F2F2F · Head #383D3F · Sel #494949
+      </p>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * DaVinci Configurator Classic 5.30.35 交互式界面示意图脚本
+     * 完整映射 7 项主菜单、11 个配置领域、Basic Editor (ECUC Tree + Details)
+     * =========================================================================
+     */
+    (function () {
+      'use strict';
+
+      /* 1. 顶部 7 项真实主菜单数据 */
+      const MENU_ITEMS = [
+        {
+          label: 'File',
+          items: [
+            'New ECU Project...',
+            'Open ECU Project (.dpa)...',
+            'Save / Save All',
+            'Close Project',
+            '---',
+            'Import / Export (ARXML, DBC, LDF)...',
+            'Start / Exit Comparison Mode',
+            'Add / Remove ECUC File Reference'
+          ]
+        },
+        {
+          label: 'Edit',
+          items: ['Undo', 'Redo', 'Cut / Copy / Paste', 'Delete Container', 'Find / Replace']
+        },
+        {
+          label: 'Navigate',
+          items: ['Last Edit Position', 'Last Editor', 'Next Editor', 'Go to Referenced Element', 'Show Element Usage']
+        },
+        {
+          label: 'View',
+          items: [
+            'Configuration Editors',
+            'Generation Result',
+            'Properties / Difference Details / Variance Details',
+            'Validation / Unresolved References',
+            'Script Locations / Script Tasks',
+            'Errors / Console / Workflow Log'
+          ]
+        },
+        {
+          label: 'Scripting',
+          items: [
+            'Open Scripting AUTOSAR Viewer',
+            'Run Script Task...',
+            'New Script Project (Groovy / Java)',
+            'Open AutomationInterface Documentation'
+          ]
+        },
+        {
+          label: 'Project',
+          items: [
+            'On-Demand Generator Validation',
+            'Generate (BSW + RTE)',
+            'Build VTT Project',
+            'Generate SWC Templates & Contract Phase Headers',
+            'Report (HTML / XML)',
+            '---',
+            'Project Settings',
+            'Input Files',
+            'Basic Editor',
+            'MCU Frequency Calculation',
+            'Switch Configuration Phase'
+          ]
+        },
+        {
+          label: 'Help',
+          items: [
+            'User Manual (DaVinci Configurator Classic)',
+            'AutomationInterface Scripting Reference',
+            'About DaVinci Configurator Classic 5.30.35'
+          ]
+        }
+      ];
+
+      /* 2. 左侧 11 个真实配置领域与触发依赖模块清单 */
+      const DOMAINS = [
+        {
+          id: 'BaseServices',
+          name: 'BaseServices',
+          deps: 'Gpt, Det, Mcu, RamTst',
+          editors: [
+            { id: 'dom_baseservices_gpt', name: 'General Purpose Timer' },
+            { id: 'dom_baseservices_det', name: 'Default Error Tracer' },
+            { id: 'dom_baseservices_mcu', name: 'MCU Frequency Calculation' },
+            { id: 'dom_baseservices_ram', name: 'RAM Test' }
+          ],
+          assistants: []
+        },
+        {
+          id: 'Communication',
+          name: 'Communication',
+          deps: 'Com, PduR, Can/CanIf/CanTp, Eth/EthIf, SoAd, EcuC',
+          editors: [
+            { id: 'dom_comm_gen', name: 'Communication General' },
+            { id: 'dom_comm_bus', name: 'Bus Controller' },
+            { id: 'dom_comm_pdus', name: 'PDUs' },
+            { id: 'dom_comm_sigs', name: 'Signals' },
+            { id: 'dom_comm_tp', name: 'Transport Protocol' },
+            { id: 'dom_comm_soad', name: 'Socket Adaptor Users' },
+            { id: 'dom_comm_j1939', name: 'J1939 Request Manager' }
+          ],
+          assistants: ['J1939 Request / Channel Assistant']
+        },
+        {
+          id: 'NetworkManagement',
+          name: 'NetworkManagement',
+          deps: 'ComM, Nm, CanNm, CanSM, EthSM, LinSM',
+          editors: [
+            { id: 'dom_nm_gen', name: 'Network Management General' },
+            { id: 'dom_nm_users', name: 'Communication Users' },
+            { id: 'dom_nm_pn', name: 'Partial Networking' }
+          ],
+          assistants: []
+        },
+        {
+          id: 'Diagnostics',
+          name: 'Diagnostics',
+          deps: 'Dem, Dcm, J1939Dcm, NvM',
+          editors: [
+            { id: 'dom_diag_events', name: 'Diagnostic Events' },
+            { id: 'dom_diag_prod', name: 'Production Error Handling' },
+            { id: 'dom_diag_data', name: 'Diagnostic Event Data' },
+            { id: 'dom_diag_did', name: 'Diagnostic Data Identifiers' },
+            { id: 'dom_diag_j1939', name: 'J1939 Diagnostic Communication' }
+          ],
+          assistants: ['Enable/Disable Production Errors', 'Create Dem/NvM Blocks', 'Add DID & Auto-Map NvM']
+        },
+        {
+          id: 'IO',
+          name: 'IO',
+          deps: 'IoHwAb / IoHwAbstraction',
+          editors: [{ id: 'dom_io_hwab', name: 'IO Hardware Abstraction' }],
+          assistants: []
+        },
+        {
+          id: 'Memory',
+          name: 'Memory',
+          deps: 'NvM, Fee, Ea, Fls, Eep',
+          editors: [
+            { id: 'dom_mem_gen', name: 'Memory General' },
+            { id: 'dom_mem_blocks', name: 'Memory Blocks' }
+          ],
+          assistants: ['Fee Optimization Assistant']
+        },
+        {
+          id: 'ModeManagement',
+          name: 'ModeManagement',
+          deps: 'EcuM, BswM, WdgIf, WdgM, Issm',
+          editors: [
+            { id: 'dom_mode_init', name: 'Initialization' },
+            { id: 'dom_mode_ecum', name: 'ECU Management' },
+            { id: 'dom_mode_bswm', name: 'BSW Management' },
+            { id: 'dom_mode_wdg', name: 'Watchdogs' },
+            { id: 'dom_mode_issm', name: 'Infrastructure Subset Manager' }
+          ],
+          assistants: []
+        },
+        {
+          id: 'RuntimeSystem',
+          name: 'RuntimeSystem',
+          deps: 'Os, Rte, SchM, NvM, vBaseEnv, vLinkGen',
+          editors: [
+            { id: 'dom_rts_gen', name: 'Runtime System General' },
+            { id: 'dom_rts_os', name: 'OS Configuration (Gen7 OS)' },
+            { id: 'dom_rts_swc', name: 'ECU Software Components' },
+            { id: 'dom_rts_mib', name: 'Module Internal Behavior' },
+            { id: 'dom_rts_task', name: 'Task Mapping' },
+            { id: 'dom_rts_memmap', name: 'Memory Mapping' }
+          ],
+          assistants: ['Memory Mapping Assistant', 'Data Mapping Assistant', 'Task Mapping Assistant', 'SWC Connection Assistant', 'Import VFB Trace Functions']
+        },
+        {
+          id: 'Security',
+          name: 'Security',
+          deps: 'Csm, CryIf, Crypto',
+          editors: [{ id: 'dom_sec_crypto', name: 'Crypto Services' }],
+          assistants: ['Crypto Job Assistant']
+        },
+        {
+          id: 'Timing',
+          name: 'Timing',
+          deps: 'Os, Rte, SchM',
+          editors: [
+            { id: 'dom_tim_let', name: 'Logical Execution Time' },
+            { id: 'dom_tim_eoc', name: 'Execution Order Constraints' }
+          ],
+          assistants: []
+        },
+        {
+          id: 'MeasurementCalibration',
+          name: 'MeasurementCalibration',
+          deps: 'Rte, Rtm',
+          editors: [{ id: 'dom_mc_rtm', name: 'Runtime Measurement' }],
+          assistants: []
+        }
+      ];
+
+      /* 3. Basic Editor 真实 ECUC 容器树数据（1:1 BSWMD 结构） */
+      const ECUC_TREE = [
+        {
+          id: 'ecuc_com',
+          label: 'Com',
+          kind: 'Module',
+          multiplicity: '1',
+          defRef: '/MICROSAR/Com',
+          desc: 'AUTOSAR COM 通信模块根配置容器（基于 BSWMD 1:1 映射）。',
+          params: [
+            { name: 'ComConfigurationUseDet', value: 'true', type: 'Boolean', mult: '1', origin: 'AUTOSAR_ECUC' },
+            { name: 'ComEnableMDTForCyclicTransmission', value: 'true', type: 'Boolean', mult: '1', origin: 'AUTOSAR_ECUC' }
+          ],
+          refs: [],
+          incoming: [],
+          children: [
+            {
+              id: 'ecuc_com_cfg',
+              label: 'ComConfig',
+              kind: 'Container',
+              multiplicity: '1',
+              defRef: '/MICROSAR/Com/ComConfig',
+              desc: '包含全部 ComIPdu、ComSignal 与 ComSignalGroup 定义。',
+              params: [
+                { name: 'ComConfigurationId', value: '0', type: 'Integer', mult: '1', origin: 'AUTOSAR_ECUC' }
+              ],
+              refs: [],
+              incoming: [],
+              children: [
+                {
+                  id: 'ecuc_com_siggrp_torque',
+                  label: 'ComSignalGroup_Torque',
+                  kind: 'Container',
+                  multiplicity: '0..*',
+                  defRef: '/MICROSAR/Com/ComConfig/ComSignalGroup',
+                  desc: '跨 ECU 扭矩指令信号组（5 字节）；开启 ArrayAccess 后由 RTE 经 ComXf/E2EXf 整组原子写入。',
+                  params: [
+                    { name: 'ComHandleId', value: '101', type: 'Integer', mult: '1', origin: 'AUTOSAR_ECUC' },
+                    { name: 'ComSignalGroupArrayAccess', value: 'true', type: 'Boolean', mult: '1', origin: 'AUTOSAR_ECUC' },
+                    { name: 'ComTransferProperty', value: 'TRIGGERED', type: 'Enumeration', mult: '1', origin: 'AUTOSAR_ECUC' },
+                    { name: 'ComInitialValueOnly', value: 'false', type: 'Boolean', mult: '1', origin: 'AUTOSAR_ECUC' }
+                  ],
+                  refs: [
+                    { name: 'ComSystemTemplateSignalGroupRef', target: '/System/ISignalGroups/ISigGrp_TorqueCmd', type: 'Foreign Reference' },
+                    { name: 'ComIPduRef', target: '/ActiveEcuC/Com/ComConfig/ComIPdu_TorqueCmd_Tx', type: 'Symbolic Reference' }
+                  ],
+                  incoming: [
+                    '/ActiveEcuC/Rte/RteSwComponentInstance/MotorCtrl/RteDataMapping_TorqueCmd',
+                    '/ActiveEcuC/ComXf/ComXfTxTransformations/ComXf_Tx_TorqueCmd'
+                  ],
+                  children: []
+                },
+                {
+                  id: 'ecuc_com_ipdu_torque',
+                  label: 'ComIPdu_TorqueCmd_Tx',
+                  kind: 'Container',
+                  multiplicity: '0..*',
+                  defRef: '/MICROSAR/Com/ComConfig/ComIPdu',
+                  desc: '5 字节发送 I-PDU，映射到 PduR 并路由至 CanIf。',
+                  params: [
+                    { name: 'ComIPduDirection', value: 'SEND', type: 'Enumeration', mult: '1', origin: 'AUTOSAR_ECUC' },
+                    { name: 'ComIPduSignalProcessing', value: 'IMMEDIATE', type: 'Enumeration', mult: '1', origin: 'AUTOSAR_ECUC' },
+                    { name: 'ComIPduType', value: 'NORMAL', type: 'Enumeration', mult: '1', origin: 'AUTOSAR_ECUC' }
+                  ],
+                  refs: [
+                    { name: 'ComPduIdRef', target: '/ActiveEcuC/EcuC/EcucPduCollection/PDU_TorqueCmd_Tx', type: 'Reference' }
+                  ],
+                  incoming: [
+                    '/ActiveEcuC/Com/ComConfig/ComSignalGroup_Torque'
+                  ],
+                  children: []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'ecuc_e2exf',
+          label: 'E2EXf',
+          kind: 'Module',
+          multiplicity: '1',
+          defRef: '/MICROSAR/E2EXf',
+          desc: 'AUTOSAR E2E 安全转换器模块配置，决定原地保护（inPlace）与前导头位移参数。',
+          params: [
+            { name: 'E2EXfDevErrorDetect', value: 'true', type: 'Boolean', mult: '1', origin: 'AUTOSAR_ECUC' }
+          ],
+          refs: [],
+          incoming: [],
+          children: [
+            {
+              id: 'ecuc_e2exf_torque',
+              label: 'E2EXf_Tx_TorqueCmd',
+              kind: 'Container',
+              multiplicity: '0..*',
+              defRef: '/MICROSAR/E2EXf/E2EXfConfig/E2EXfTransformation',
+              desc: '固定矩阵扭矩信号组的 E2E 原地保护配置（headerLength=0, upperHeaderBitsToShift=0）。',
+              params: [
+                { name: 'E2EProfile', value: 'PROFILE_01', type: 'Enumeration', mult: '1', origin: 'AUTOSAR_ECUC' },
+                { name: 'DataId', value: '0x005A', type: 'Integer', mult: '1', origin: 'AUTOSAR_ECUC' },
+                { name: 'InPlace', value: 'true', type: 'Boolean', mult: '1', origin: 'AUTOSAR_ECUC' },
+                { name: 'HeaderLength', value: '0', type: 'Integer', mult: '1', origin: 'AUTOSAR_ECUC' },
+                { name: 'UpperHeaderBitsToShift', value: '0', type: 'Integer', mult: '1', origin: 'AUTOSAR_ECUC' }
+              ],
+              refs: [
+                { name: 'ComSignalGroupRef', target: '/ActiveEcuC/Com/ComConfig/ComSignalGroup_Torque', type: 'Reference' }
+              ],
+              incoming: ['/System/Transformations/XfrmChain_TorqueCmd'],
+              children: []
+            }
+          ]
+        },
+        {
+          id: 'ecuc_os',
+          label: 'Os',
+          kind: 'Module',
+          multiplicity: '1',
+          defRef: '/MICROSAR/Os',
+          desc: 'MICROSAR Gen7 OS 配置容器：任务、优先级、核分配与 OS-Application。',
+          params: [
+            { name: 'OsScalabilityClass', value: 'SC3 (Memory Protection)', type: 'Enumeration', mult: '1', origin: 'AUTOSAR_ECUC' },
+            { name: 'OsNumberOfCores', value: '3', type: 'Integer', mult: '1', origin: 'AUTOSAR_ECUC' }
+          ],
+          refs: [],
+          incoming: [],
+          children: [
+            {
+              id: 'ecuc_os_task_10ms',
+              label: 'OsTask_10ms',
+              kind: 'Container',
+              multiplicity: '0..*',
+              defRef: '/MICROSAR/Os/OsTask',
+              desc: '10ms 周期应用任务，承载 SpeedSensor、MotorCtrl、Window_FL/FR 与 Com_MainFunctionTx。',
+              params: [
+                { name: 'OsTaskPriority', value: '10', type: 'Integer', mult: '1', origin: 'AUTOSAR_ECUC' },
+                { name: 'OsTaskSchedule', value: 'FULL', type: 'Enumeration', mult: '1', origin: 'AUTOSAR_ECUC' },
+                { name: 'OsTaskStackSize', value: '2048', type: 'Integer', mult: '1', origin: 'Vector_MICROSAR' }
+              ],
+              refs: [
+                { name: 'OsTaskAccessingApplication', target: '/ActiveEcuC/Os/OsApp_ASIL_B', type: 'Reference' }
+              ],
+              incoming: [
+                '/ActiveEcuC/Rte/RteSwComponentInstance/SpeedSensor',
+                '/ActiveEcuC/Rte/RteSwComponentInstance/MotorCtrl'
+              ],
+              children: []
+            }
+          ]
+        },
+        {
+          id: 'ecuc_rte',
+          label: 'Rte',
+          kind: 'Module',
+          multiplicity: '1',
+          defRef: '/MICROSAR/Rte',
+          desc: 'MICROSAR RTE 全局生成参数与 SWC 实例映射树。',
+          params: [
+            { name: 'RteGenerationMode', value: 'GENERATION_MODE_PRODUCTION', type: 'Enumeration', mult: '1', origin: 'AUTOSAR_ECUC' },
+            { name: 'RteOptimizationMode', value: 'MEMORY_AND_RUNTIME', type: 'Enumeration', mult: '1', origin: 'AUTOSAR_ECUC' },
+            { name: 'RteVfbTraceEnabled', value: 'false', type: 'Boolean', mult: '1', origin: 'AUTOSAR_ECUC' }
+          ],
+          refs: [],
+          incoming: [],
+          children: [
+            {
+              id: 'ecuc_rte_motor',
+              label: 'RteSwComponentInstance_MotorCtrl',
+              kind: 'Container',
+              multiplicity: '0..*',
+              defRef: '/MICROSAR/Rte/RteSwComponentInstance',
+              desc: 'MotorCtrl 实例的 Event-to-Task 映射与服务映射配置。',
+              params: [
+                { name: 'RtePositionInTask', value: '1', type: 'Integer', mult: '1', origin: 'AUTOSAR_ECUC' }
+              ],
+              refs: [
+                { name: 'RteMappedToTaskRef', target: '/ActiveEcuC/Os/OsTask_10ms', type: 'Reference' },
+                { name: 'RteServiceDemEventRef', target: '/ActiveEcuC/Dem/DemConfigSet/Event_OverSpeed', type: 'Reference' }
+              ],
+              incoming: [],
+              children: []
+            }
+          ]
+        }
+      ];
+
+      /* 4. 其他核心与高频 Comfort 编辑器注册表 */
+      const EDITOR_CATALOG = {
+        dom_rts_task: {
+          title: 'Task Mapping',
+          domain: 'RuntimeSystem',
+          deps: 'Os, Rte, SchM',
+          assistants: ['Task Mapping Assistant', 'Data Mapping Assistant', 'SWC Connection Assistant'],
+          renderer: 'taskMapping'
+        },
+        dom_rts_swc: {
+          title: 'ECU Software Components',
+          domain: 'RuntimeSystem',
+          deps: 'Rte, Os, SchM',
+          assistants: ['Data Mapping Assistant', 'SWC Connection Assistant', 'Import VFB Trace Functions'],
+          renderer: 'swc'
+        },
+        dom_comm_pdus: {
+          title: 'PDUs',
+          domain: 'Communication',
+          deps: 'Com, PduR, CanIf, EthIf, SoAd, EcuC',
+          assistants: ['J1939 Request / Channel Assistant'],
+          renderer: 'pdus'
+        },
+        core_basic: {
+          title: 'Basic Editor',
+          domain: '工程级核心编辑器 (1:1 BSWMD ECUC Tree)',
+          deps: '全部已加载 BSW / MCAL / CDD 模块',
+          assistants: ['左侧 ECUC 容器树 + 右侧 Parameters / References / Incoming References'],
+          renderer: 'basic'
+        },
+        core_inputs: {
+          title: 'Input Files',
+          domain: '工程级核心编辑器 (系统描述输入管理)',
+          deps: 'SWCD / ECU Extract / DBC / LDF / FIBEX / CDD',
+          assistants: ['Update Workflow (差异比对与自动派生)', 'Sync with DaVinci Developer'],
+          renderer: 'inputs'
+        },
+        core_settings: {
+          title: 'Project Settings',
+          domain: '工程级核心编辑器 (Master-Detail Form)',
+          deps: 'SIP 路径、输出目录、模块激活状态、Generators、VTT',
+          assistants: ['Modules Activation / Generator Settings'],
+          renderer: 'settings'
+        },
+        core_script: {
+          title: 'Scripting AUTOSAR Viewer',
+          domain: '工程级核心编辑器 (Model Tree + AutomationInterface Inspector)',
+          deps: 'Groovy / Java Scripting API',
+          assistants: ['Script Tasks / Script Locations'],
+          renderer: 'script'
+        }
+      };
+
+      /* 4.1 Project Settings 分类树与表单数据 */
+      const PROJECT_SETTINGS_DATA = {
+        General: {
+          desc: '工程基础元数据、AUTOSAR 规范版本与编码格式设置。',
+          fields: [
+            { label: 'Project Name', value: 'ECU_Demo.dpa', type: 'text' },
+            { label: 'AUTOSAR Release', value: 'R22-11 (ASR 4.8.0)', type: 'readonly' },
+            { label: 'MICROSAR SIP Package', value: 'CBD2400123_D00 (Target: TC39x)', type: 'readonly' },
+            { label: 'Derivative / Compiler', value: 'TC397XA / Tasking VX-Toolset', type: 'text' }
+          ]
+        },
+        Folders: {
+          desc: '配置生成代码目录（GenData）、Contract 头文件目录与外部工具路径。',
+          paths: [
+            { label: 'GenData Output Folder', value: '$(DpaProjectFolder)/Appl/GenData' },
+            { label: 'Contract Phase Header Dir', value: '$(DpaProjectFolder)/Appl/Include/Rte' },
+            { label: 'SIP Root Folder', value: 'C:/Vector/CBD2400123_D00/BSW' },
+            { label: 'DaVinci Developer Workspace', value: '$(DpaProjectFolder)/Config/Developer/ECU_Demo.dcf' }
+          ]
+        },
+        Modules: {
+          desc: '管理当前 ECU 工程已激活的 BSW / MCAL / CDD 模块及其 SIP 版本。',
+          modules: [
+            { name: 'Rte', version: '4.35.00', layer: 'RTE', active: true },
+            { name: 'Os (Gen7)', version: '2.78.00', layer: 'Services', active: true },
+            { name: 'Com', version: '24.02.00', layer: 'Services', active: true },
+            { name: 'PduR', version: '18.01.00', layer: 'Services', active: true },
+            { name: 'E2EXf', version: '4.03.00', layer: 'Services (Transformer)', active: true },
+            { name: 'ComXf', version: '4.03.00', layer: 'Services (Transformer)', active: true },
+            { name: 'SomeIpXf', version: '4.03.00', layer: 'Services (Transformer)', active: false },
+            { name: 'Dem', version: '23.05.00', layer: 'Services', active: true }
+          ]
+        },
+        Generators: {
+          desc: '控制代码生成器执行顺序、按需校验（On-Demand Validation）及命令行选项。',
+          generators: [
+            { name: 'MICROSAR RTE Generator', enabled: true, mode: 'Internal (Production + SafeRTE)' },
+            { name: 'Os Gen7 Generator', enabled: true, mode: 'Internal' },
+            { name: 'Com / PduR / CanIf Generators', enabled: true, mode: 'Internal' },
+            { name: 'MCAL External Generator (EB tresos CLI)', enabled: false, mode: 'External Hook' }
+          ]
+        },
+        Validation: {
+          desc: '配置实时校验、严重级别过滤与自动 Solving Actions 策略。',
+          fields: [
+            { label: 'Background Validation', value: 'Enabled (On Model Change)', type: 'readonly' },
+            { label: 'Treat Warnings as Errors', value: 'false', type: 'text' },
+            { label: 'Auto-Solve Safe Actions', value: 'Prompt Before Applying', type: 'readonly' }
+          ]
+        },
+        VTT: {
+          desc: 'Vector vVIRTUALtarget 虚拟 ECU 仿真工程生成配置。',
+          fields: [
+            { label: 'VTT Support', value: 'Enabled', type: 'readonly' },
+            { label: 'Visual Studio Toolchain', value: 'VS 2022 (x64)', type: 'text' },
+            { label: 'VTT Project Output', value: '$(DpaProjectFolder)/VTT/ECU_Demo.vttproj', type: 'text' }
+          ]
+        }
+      };
+
+      /* 4.2 Input Files 按类型分组数据 */
+      const INPUT_FILES_GROUPS = [
+        {
+          id: 'comm',
+          title: 'Communication / System Description（通信矩阵与系统提取）',
+          formats: '.dbc / .ldf / .fibex / .arxml',
+          files: [
+            { path: 'Config/System/Powertrain_Matrix.dbc', type: 'CANdb++ (.dbc)', bus: 'CANFD_Powertrain', status: 'Imported' },
+            { path: 'Config/System/Eth_SomeIp_Extract.arxml', type: 'ECU Extract (ARXML)', bus: 'ETH_Backbone', status: 'Imported' }
+          ]
+        },
+        {
+          id: 'diag',
+          title: 'Diagnostics（诊断数据库）',
+          formats: '.cdd / .odx / .pdx',
+          files: [
+            { path: 'Config/Diag/Powertrain_UDS.cdd', type: 'CANdelaStudio (.cdd)', bus: 'CANFD_Diag', status: 'Imported' }
+          ]
+        },
+        {
+          id: 'swc',
+          title: 'Application / SWC Descriptions（应用层组件与数据类型）',
+          formats: '.dcf / .arxml (SWCD)',
+          files: [
+            { path: 'Config/Developer/DataTypes.arxml', type: 'ARXML (Types)', bus: 'Global', status: 'Up to date' },
+            { path: 'Config/Developer/ComponentTypes/SpeedSensor.arxml', type: 'ARXML (SWCD)', bus: 'App SWC', status: 'Up to date' },
+            { path: 'Config/Developer/ComponentTypes/MotorCtrl.arxml', type: 'ARXML (SWCD)', bus: 'App SWC', status: 'Modified (Sync Pending)' },
+            { path: 'Config/Developer/ComponentTypes/WindowCtrl.arxml', type: 'ARXML (SWCD)', bus: 'App SWC (Multi-Inst)', status: 'Up to date' }
+          ]
+        }
+      ];
+
+      /* 4.3 Scripting AUTOSAR Viewer 模型树数据 */
+      const SCRIPT_MODEL_TREE = [
+        {
+          id: 'scr_active_ecuc',
+          label: '/ActiveEcuC',
+          javaClass: 'MIModelRoot',
+          xmlTag: 'AR-PACKAGE',
+          attrs: [
+            { name: 'shortName', value: 'ActiveEcuC' },
+            { name: 'modelRole', value: 'ECUC Configuration Values' }
+          ],
+          refs: [],
+          snippet: 'def activeEcuc = bswmdModel.getActiveEcuC()\nprintln activeEcuc.shortName',
+          children: [
+            {
+              id: 'scr_com_mod',
+              label: 'Com (EcucModuleConfigurationValues)',
+              javaClass: 'MIModuleConfiguration',
+              xmlTag: 'ECUC-MODULE-CONFIGURATION-VALUES',
+              attrs: [
+                { name: 'shortName', value: 'Com' },
+                { name: 'definitionRef', value: '/MICROSAR/Com' },
+                { name: 'implementationConfigVariant', value: 'VARIANT-POST-BUILD-LOADABLE' }
+              ],
+              refs: [{ name: 'moduleDescriptionRef', target: '/MICROSAR/Com_Impl' }],
+              snippet: 'def comMod = bswmdModel.getModule("Com")\nprintln comMod.definitionRef',
+              children: [
+                {
+                  id: 'scr_com_siggrp',
+                  label: 'ComSignalGroup_Torque',
+                  javaClass: 'MIContainer',
+                  xmlTag: 'ECUC-CONTAINER-VALUE',
+                  attrs: [
+                    { name: 'shortName', value: 'ComSignalGroup_Torque' },
+                    { name: 'ComHandleId', value: '101' },
+                    { name: 'ComSignalGroupArrayAccess', value: 'true' }
+                  ],
+                  refs: [
+                    { name: 'ComSystemTemplateSignalGroupRef', target: '/System/ISignalGroups/ISigGrp_TorqueCmd' }
+                  ],
+                  snippet: 'def sg = bswmdModel.single("/ActiveEcuC/Com/ComConfig/ComSignalGroup_Torque")\ndef arrayAccess = sg.parameter("ComSignalGroupArrayAccess").value\nprintln "HandleId=${sg.parameter(\'ComHandleId\').value}, ArrayAccess=${arrayAccess}"',
+                  children: []
+                }
+              ]
+            },
+            {
+              id: 'scr_rte_mod',
+              label: 'Rte (EcucModuleConfigurationValues)',
+              javaClass: 'MIModuleConfiguration',
+              xmlTag: 'ECUC-MODULE-CONFIGURATION-VALUES',
+              attrs: [
+                { name: 'shortName', value: 'Rte' },
+                { name: 'RteOptimizationMode', value: 'MEMORY_AND_RUNTIME' }
+              ],
+              refs: [],
+              snippet: 'def rteMod = bswmdModel.getModule("Rte")\nrteMod.containers("RteSwComponentInstance").each { println it.shortName }',
+              children: []
+            }
+          ]
+        },
+        {
+          id: 'scr_comp_types',
+          label: '/ComponentTypes',
+          javaClass: 'MIARPackage',
+          xmlTag: 'AR-PACKAGE',
+          attrs: [{ name: 'shortName', value: 'ComponentTypes' }],
+          refs: [],
+          snippet: 'def pkg = mdfModel.getARPackage("/ComponentTypes")',
+          children: [
+            {
+              id: 'scr_swc_motor',
+              label: 'MotorCtrl (ApplicationSwComponentType)',
+              javaClass: 'MApplicationSwComponentType',
+              xmlTag: 'APPLICATION-SW-COMPONENT-TYPE',
+              attrs: [
+                { name: 'shortName', value: 'MotorCtrl' },
+                { name: 'supportsMultipleInstantiation', value: 'false' }
+              ],
+              refs: [
+                { name: 'PPort_TorqueCmd', target: '/PortInterfaces/If_TorqueCmd' },
+                { name: 'RPort_Diag', target: '/PortInterfaces/DiagnosticMonitor' }
+              ],
+              snippet: 'def swc = mdfModel.getElement("/ComponentTypes/MotorCtrl")\nswc.ports.each { port -> println "${port.shortName} -> ${port.interface.shortName}" }',
+              children: []
+            }
+          ]
+        },
+        {
+          id: 'scr_system',
+          label: '/System/Transformations',
+          javaClass: 'MIARPackage',
+          xmlTag: 'AR-PACKAGE',
+          attrs: [{ name: 'shortName', value: 'Transformations' }],
+          refs: [],
+          snippet: 'def xfrm = mdfModel.getElement("/System/Transformations/XfrmChain_TorqueCmd")',
+          children: []
+        }
+      ];
+
+      /* 4.4 ECU Software Components 分层数据 */
+      const SWC_CATALOG = [
+        {
+          id: 'SpeedSensor',
+          type: 'ApplicationSwComponentType',
+          multiInst: false,
+          osApp: 'OsApp_ASIL_B (Core0)',
+          ports: [
+            { name: 'PPort_VehSpd', dir: 'Provided', iface: 'If_VehSpd (S/R)', mapping: 'Intra-ECU → MotorCtrl.RPort_VehSpd', xfrm: 'None (共享内存)' }
+          ],
+          services: [],
+          runnables: [
+            { symbol: 'SpeedSensor_Run_10ms', event: 'TimingEvent (10ms)', task: 'OsTask_10ms (Pos 0)', concurrent: 'false' }
+          ],
+          pims: []
+        },
+        {
+          id: 'MotorCtrl',
+          type: 'ApplicationSwComponentType',
+          multiInst: false,
+          osApp: 'OsApp_ASIL_B (Core0)',
+          ports: [
+            { name: 'RPort_VehSpd', dir: 'Required', iface: 'If_VehSpd (S/R)', mapping: 'Intra-ECU ← SpeedSensor.PPort_VehSpd', xfrm: 'None (共享内存)' },
+            { name: 'PPort_TorqueCmd', dir: 'Provided', iface: 'If_TorqueCmd (S/R)', mapping: 'COM ComSignalGroup_Torque (ID=101)', xfrm: 'ComXf → E2EXf (In-Place)' }
+          ],
+          services: [
+            { port: 'RPort_Diag', iface: 'DiagnosticMonitor (C/S)', target: 'Dem / Event_OverSpeed', param: 'DemEventId = 0x0102U' }
+          ],
+          runnables: [
+            { symbol: 'MotorCtrl_Run_10ms', event: 'TimingEvent (10ms)', task: 'OsTask_10ms (Pos 1)', concurrent: 'false' }
+          ],
+          pims: []
+        },
+        {
+          id: 'Window_FL',
+          type: 'WindowCtrl (Multi-Inst)',
+          multiInst: true,
+          osApp: 'OsApp_QM (Core0)',
+          ports: [
+            { name: 'PPort_WinState', dir: 'Provided', iface: 'If_WinPos (S/R)', mapping: 'Unmapped (Internal)', xfrm: 'None' }
+          ],
+          services: [],
+          runnables: [
+            { symbol: 'WindowCtrl_Run_10ms(&Rte_Inst_Window_FL)', event: 'TimingEvent (10ms)', task: 'OsTask_10ms (Pos 2)', concurrent: 'true (Multi-Inst)' }
+          ],
+          pims: [
+            { name: 'Pim_Position', type: 'uint8', init: '10U', cdsField: 'Rte_Inst_Window_FL.pimPosition (stepSize=15U)' }
+          ]
+        },
+        {
+          id: 'Window_FR',
+          type: 'WindowCtrl (Multi-Inst)',
+          multiInst: true,
+          osApp: 'OsApp_QM (Core0)',
+          ports: [
+            { name: 'PPort_WinState', dir: 'Provided', iface: 'If_WinPos (S/R)', mapping: 'Unmapped (Internal)', xfrm: 'None' }
+          ],
+          services: [],
+          runnables: [
+            { symbol: 'WindowCtrl_Run_10ms(&Rte_Inst_Window_FR)', event: 'TimingEvent (10ms)', task: 'OsTask_10ms (Pos 3)', concurrent: 'true (Multi-Inst)' }
+          ],
+          pims: [
+            { name: 'Pim_Position', type: 'uint8', init: '25U', cdsField: 'Rte_Inst_Window_FR.pimPosition (stepSize=20U)' }
+          ]
+        }
+      ];
+
+      /* 4.5 PDUs Comfort Editor 数据（含信号布局与 PduR 路由详情） */
+      const PDUS_DATA = [
+        {
+          id: 'PDU_TorqueCmd_Tx',
+          bus: 'CANFD_Powertrain',
+          busType: 'CANFD',
+          dir: 'Tx',
+          length: '5 (SigGrp Array)',
+          path: 'COM → PduR → CanIf → Can',
+          signals: [
+            { name: 'E2E_Counter', bytePos: 'Byte[0] (4 bit)', endian: 'Intel', owner: 'E2EXf (In-Place)' },
+            { name: 'E2E_CRC8', bytePos: 'Byte[1] (8 bit)', endian: 'Intel', owner: 'E2EXf (In-Place)' },
+            { name: 'targetTorqueNm', bytePos: 'Byte[2..3] (16 bit)', endian: 'Motorola (Big-Endian)', owner: 'ComXf' },
+            { name: 'gearMode', bytePos: 'Byte[4] (8 bit)', endian: 'Intel', owner: 'ComXf' }
+          ],
+          routing: { src: 'Com (ComIPdu_TorqueCmd_Tx)', dst: 'CanIf (CanIfTxPdu_0x201)', type: 'Direct IF (Single Frame)' }
+        },
+        {
+          id: 'PDU_VehStatus_Rx',
+          bus: 'CANFD_Powertrain',
+          busType: 'CANFD',
+          dir: 'Rx',
+          length: '16',
+          path: 'Can → CanIf → PduR → COM',
+          signals: [
+            { name: 'VehSpd_Raw', bytePos: 'Byte[0..1] (16 bit)', endian: 'Motorola', owner: 'COM' },
+            { name: 'BrakePedalPressed', bytePos: 'Byte[2].0 (1 bit)', endian: 'Intel', owner: 'COM' }
+          ],
+          routing: { src: 'CanIf (CanIfRxPdu_0x108)', dst: 'Com (ComIPdu_VehStatus_Rx)', type: 'Direct IF (RxIndication)' }
+        },
+        {
+          id: 'PDU_SomeIp_Event',
+          bus: 'ETH_Backbone',
+          busType: 'ETH',
+          dir: 'Tx',
+          length: '84 (TP)',
+          path: 'LdCom → PduR → SomeIpTp → SoAd → TcpIp',
+          signals: [
+            { name: 'SOME/IP Header', bytePos: 'Byte[0..7] (8B)', endian: 'Big-Endian', owner: 'SomeIpXf (Shifted 64b)' },
+            { name: 'E2E Profile 04 Header', bytePos: 'Byte[8..19] (12B)', endian: 'Big-Endian', owner: 'E2EXf (In-Place)' },
+            { name: 'EventPayload', bytePos: 'Byte[20..83] (64B)', endian: 'Big-Endian', owner: 'SomeIpXf (Zero-Move)' }
+          ],
+          routing: { src: 'LdCom (LdComIPdu_SomeIpTx)', dst: 'SomeIpTp → SoAd (Socket_UDP_30501)', type: 'TP (CopyTxData Async)' }
+        },
+        {
+          id: 'PDU_Uds_DiagReq',
+          bus: 'CANFD_Diag',
+          busType: 'CANFD',
+          dir: 'Rx',
+          length: '4095 (TP)',
+          path: 'CanIf → CanTp → PduR → Dcm',
+          signals: [
+            { name: 'UDS_Raw_Payload', bytePos: 'Byte[0..4094]', endian: 'Byte Stream', owner: 'Dcm (不经过 LdCom)' }
+          ],
+          routing: { src: 'CanTp (CanTpRxNSdu_Phys)', dst: 'Dcm (DcmDslProtocolRx)', type: 'TP (ISO 15765-2)' }
+        }
+      ];
+
+      /* 应用状态（默认激活 Basic Editor 以便立即查看，所有 7 个编辑器均支持完整交互） */
+      const state = {
+        openTabs: ['core_basic', 'dom_rts_task', 'dom_rts_swc', 'dom_comm_pdus', 'core_settings', 'core_inputs', 'core_script'],
+        activeTab: 'core_basic',
+        expandedDomains: new Set(['RuntimeSystem', 'Communication', 'Diagnostics']),
+        expandedEcuc: new Set(['ecuc_com', 'ecuc_com_cfg', 'ecuc_e2exf', 'ecuc_os', 'ecuc_rte']),
+        selectedEcucId: 'ecuc_com_siggrp_torque',
+        ecucFilter: '',
+        /* Project Settings 状态 */
+        selectedSettingsCat: 'Modules',
+        /* Input Files 状态 */
+        collapsedInputGroups: new Set(),
+        selectedInputFile: 'Config/Developer/ComponentTypes/MotorCtrl.arxml',
+        /* Scripting Viewer 状态 */
+        expandedScriptNodes: new Set(['scr_active_ecuc', 'scr_com_mod', 'scr_comp_types']),
+        selectedScriptNodeId: 'scr_com_siggrp',
+        scriptFilter: '',
+        /* Task Mapping 状态（支持真实调序、映射与解绑） */
+        taskMapTasks: [
+          {
+            id: 'OsTask_10ms',
+            meta: 'Core0 · OsApp_ASIL_B · Priority=10 · 10ms Alarm',
+            items: [
+              { id: 'tm_1', name: 'SpeedSensor_Run_10ms', kind: 'SWC', event: 'TimingEvent (10ms)' },
+              { id: 'tm_2', name: 'MotorCtrl_Run_10ms', kind: 'SWC', event: 'TimingEvent (10ms)' },
+              { id: 'tm_3', name: 'WindowCtrl_Run_10ms (Window_FL)', kind: 'SWC', event: 'TimingEvent (10ms)' },
+              { id: 'tm_4', name: 'WindowCtrl_Run_10ms (Window_FR)', kind: 'SWC', event: 'TimingEvent (10ms)' },
+              { id: 'tm_5', name: 'Com_MainFunctionTx', kind: 'BSW', event: 'BswTimingEvent (10ms)' }
+            ]
+          },
+          {
+            id: 'OsTask_100ms',
+            meta: 'Core0 · SystemApp · Priority=5 · 100ms Alarm',
+            items: [
+              { id: 'tm_6', name: 'CanSM_MainFunction', kind: 'BSW', event: 'BswTimingEvent (100ms)' }
+            ]
+          }
+        ],
+        unmappedRunnables: [
+          { id: 'um_1', name: 'Com_MainFunctionRx', kind: 'BSW', event: 'BswTimingEvent (10ms)' },
+          { id: 'um_2', name: 'Dem_MainFunction', kind: 'BSW', event: 'BswTimingEvent (20ms)' },
+          { id: 'um_3', name: 'MotorCtrl_OnVehSpdRx', kind: 'SWC', event: 'DataReceivedEvent' }
+        ],
+        selectedTaskId: 'OsTask_10ms',
+        selectedMappedIdx: 1,
+        selectedUnmappedIdx: 0,
+        taskFilter: '',
+        /* ECU SWC 状态 */
+        selectedSwcId: 'MotorCtrl',
+        activeSwcSubTab: 'ports',
+        /* PDUs 状态 */
+        pduDirFilter: 'ALL',
+        pduBusFilter: 'ALL',
+        pduSearch: '',
+        selectedPduId: 'PDU_TorqueCmd_Tx',
+        /* 通用与底部面板状态 */
+        selectedRowIdx: 0,
+        activeBottomLeft: 'properties',
+        activeBottomRight: 'validation',
+        activePropSubTab: 'Data Element Prototypes',
+        hexMode: true,
+        shortNameMode: true,
+        phaseIdx: 1,
+        openMenu: null
+      };
+
+      const PHASES = [
+        'Phase: System Extract Import',
+        'Phase: ECU Configuration',
+        'Phase: Contract Phase',
+        'Phase: Production Generation'
+      ];
+
+      /* 递归查找 ECUC 树节点 */
+      function findEcucNode(nodes, targetId) {
+        for (let i = 0; i < nodes.length; i++) {
+          if (nodes[i].id === targetId) return nodes[i];
+          if (nodes[i].children && nodes[i].children.length) {
+            const found = findEcucNode(nodes[i].children, targetId);
+            if (found) return found;
+          }
+        }
+        return null;
+      }
+
+      /* 递归判断节点或其子树是否匹配过滤关键词 */
+      function ecucNodeMatches(node, kw) {
+        if (!kw) return true;
+        if (node.label.toLowerCase().includes(kw) || node.defRef.toLowerCase().includes(kw)) return true;
+        if (node.params && node.params.some(function (p) { return p.name.toLowerCase().includes(kw); })) return true;
+        return node.children && node.children.some(function (c) { return ecucNodeMatches(c, kw); });
+      }
+
+      /* 递归查找 Scripting 模型树节点 */
+      function findScriptNode(nodes, targetId) {
+        for (let i = 0; i < nodes.length; i++) {
+          if (nodes[i].id === targetId) return nodes[i];
+          if (nodes[i].children && nodes[i].children.length) {
+            const found = findScriptNode(nodes[i].children, targetId);
+            if (found) return found;
+          }
+        }
+        return null;
+      }
+
+      function scriptNodeMatches(node, kw) {
+        if (!kw) return true;
+        if (node.label.toLowerCase().includes(kw) || node.javaClass.toLowerCase().includes(kw)) return true;
+        return node.children && node.children.some(function (c) { return scriptNodeMatches(c, kw); });
+      }
+
+      /* 兼容 iframe 的安全剪贴板复制函数 */
+      function copyTextSafe(text, btnEl) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          if (btnEl) {
+            const prev = btnEl.textContent;
+            btnEl.textContent = '✔ 已复制';
+            setTimeout(function () { btnEl.textContent = prev; }, 1400);
+          }
+        } catch (err) {
+          console.error('Copy failed:', err);
+        }
+        document.body.removeChild(ta);
+      }
+
+      function getEditorSpec(editorId) {
+        if (EDITOR_CATALOG[editorId]) return EDITOR_CATALOG[editorId];
+
+        for (let i = 0; i < DOMAINS.length; i++) {
+          const dom = DOMAINS[i];
+          const found = dom.editors.find(function (e) { return e.id === editorId; });
+          if (found) {
+            return {
+              title: found.name,
+              domain: dom.name,
+              deps: dom.deps,
+              assistants: dom.assistants.length ? dom.assistants : ['无额外内置向导'],
+              headers: ['Element ShortName', 'Domain', 'Triggered BSW Modules', 'Configuration Status'],
+              rows: [
+                [found.name.replace(/\s+/g, '_') + '_Cfg_0', dom.name, dom.deps, 'Configured (Valid)'],
+                [found.name.replace(/\s+/g, '_') + '_Cfg_1', dom.name, dom.deps, 'Default Value']
+              ]
+            };
+          }
+        }
+        return EDITOR_CATALOG.core_basic;
+      }
+
+      function setStatus(msg) {
+        const el = document.getElementById('statusProjectInfo');
+        if (el) {
+          el.textContent = '工程配置: ECU_Demo.dpa (AUTOSAR R22-11) · 42 BSW Modules · ' + msg;
+        }
+      }
+
+      /* 渲染顶部 7 项菜单栏 */
+      function renderMenuBar() {
+        const bar = document.getElementById('menuBar');
+        if (!bar) return;
+        bar.innerHTML = '';
+
+        MENU_ITEMS.forEach(function (menu) {
+          const wrapper = document.createElement('div');
+          wrapper.className = 'relative';
+
+          const btn = document.createElement('button');
+          btn.className = 'px-2.5 py-1 rounded text-xs cursor-pointer transition';
+          btn.textContent = menu.label;
+          btn.style.backgroundColor = state.openMenu === menu.label ? 'var(--dv-selection)' : 'transparent';
+
+          btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            state.openMenu = state.openMenu === menu.label ? null : menu.label;
+            renderMenuBar();
+          });
+
+          wrapper.appendChild(btn);
+
+          if (state.openMenu === menu.label) {
+            const drop = document.createElement('div');
+            drop.className = 'absolute left-0 top-full mt-0.5 w-64 rounded-lg border shadow-lg py-1 z-50';
+            drop.style.backgroundColor = 'var(--dv-surface)';
+            drop.style.borderColor = 'var(--dv-border)';
+
+            menu.items.forEach(function (item) {
+              if (item === '---') {
+                const hr = document.createElement('div');
+                hr.className = 'my-1 border-t';
+                hr.style.borderColor = 'var(--dv-border)';
+                drop.appendChild(hr);
+                return;
+              }
+              const row = document.createElement('button');
+              row.className = 'w-full text-left px-3 py-1.5 text-xs hover:opacity-90 cursor-pointer block';
+              row.style.color = 'var(--dv-text)';
+              row.textContent = item;
+              row.addEventListener('mouseenter', function () { row.style.backgroundColor = 'var(--dv-hover)'; });
+              row.addEventListener('mouseleave', function () { row.style.backgroundColor = 'transparent'; });
+              row.addEventListener('click', function () {
+                state.openMenu = null;
+                setStatus('Menu Action: ' + menu.label + ' → ' + item);
+                if (item === 'Basic Editor') openEditorTab('core_basic');
+                if (item === 'Input Files') openEditorTab('core_inputs');
+                if (item === 'Project Settings') openEditorTab('core_settings');
+                if (item === 'Open Scripting AUTOSAR Viewer') openEditorTab('core_script');
+                if (item === 'Switch Configuration Phase') {
+                  state.phaseIdx = (state.phaseIdx + 1) % PHASES.length;
+                  updatePhaseBtn();
+                }
+                renderMenuBar();
+              });
+              drop.appendChild(row);
+            });
+            wrapper.appendChild(drop);
+          }
+
+          bar.appendChild(wrapper);
+        });
+      }
+
+      /* 渲染左侧 11 个配置领域树 */
+      function renderDomainTree() {
+        const container = document.getElementById('domainTreeContainer');
+        const filterInput = document.getElementById('domainFilterInput');
+        if (!container) return;
+
+        const keyword = (filterInput ? filterInput.value : '').trim().toLowerCase();
+        container.innerHTML = '';
+
+        DOMAINS.forEach(function (dom) {
+          const domMatches =
+            !keyword ||
+            dom.name.toLowerCase().includes(keyword) ||
+            dom.deps.toLowerCase().includes(keyword) ||
+            dom.editors.some(function (e) { return e.name.toLowerCase().includes(keyword); }) ||
+            dom.assistants.some(function (a) { return a.toLowerCase().includes(keyword); });
+
+          if (!domMatches) return;
+
+          const isExpanded = keyword.length > 0 || state.expandedDomains.has(dom.id);
+          const group = document.createElement('div');
+          group.className = 'rounded-md overflow-hidden';
+
+          const header = document.createElement('button');
+          header.className = 'tree-row w-full flex items-center justify-between px-2 py-1.5 rounded text-left text-xs font-semibold cursor-pointer';
+          header.innerHTML =
+            '<span class="flex items-center gap-1.5 truncate">' +
+              '<span class="inline-block w-3 text-[10px]">' + (isExpanded ? '▼' : '▶') + '</span>' +
+              '<span>' + dom.name + '</span>' +
+            '</span>' +
+            '<span class="text-[10px] px-1.5 py-0.5 rounded font-normal" style="background-color: var(--dv-badge-bg); color: var(--dv-text-muted);">' +
+              dom.editors.length +
+            '</span>';
+
+          header.addEventListener('click', function () {
+            if (state.expandedDomains.has(dom.id)) {
+              state.expandedDomains.delete(dom.id);
+            } else {
+              state.expandedDomains.add(dom.id);
+            }
+            renderDomainTree();
+          });
+          group.appendChild(header);
+
+          if (isExpanded) {
+            const list = document.createElement('div');
+            list.className = 'pl-4 pr-1 py-0.5 space-y-0.5';
+
+            dom.editors.forEach(function (ed) {
+              const item = document.createElement('button');
+              const isSelected = state.activeTab === ed.id;
+              item.className = 'tree-row w-full text-left px-2 py-1 rounded text-[11.5px] flex items-center gap-1.5 cursor-pointer truncate' + (isSelected ? ' selected' : '');
+              item.innerHTML = '<span style="color: var(--dv-accent);">▪</span><span class="truncate">' + ed.name + '</span>';
+              item.addEventListener('click', function () { openEditorTab(ed.id); });
+              list.appendChild(item);
+            });
+
+            if (dom.assistants.length > 0) {
+              dom.assistants.forEach(function (ast) {
+                const astBtn = document.createElement('button');
+                astBtn.className = 'tree-row w-full text-left px-2 py-1 rounded text-[11px] flex items-center gap-1.5 cursor-pointer truncate';
+                astBtn.style.color = 'var(--dv-text-muted)';
+                astBtn.innerHTML = '<span>✨</span><span class="truncate">' + ast + '</span>';
+                astBtn.addEventListener('click', function () {
+                  setStatus('Launched Assistant: ' + ast + ' (' + dom.name + ')');
+                });
+                list.appendChild(astBtn);
+              });
+            }
+
+            group.appendChild(list);
+          }
+
+          container.appendChild(group);
+        });
+      }
+
+      /* 渲染真实 Basic Editor（左：ECUC Tree，右：Parameters / References / Incoming References） */
+      function renderBasicEditor(body) {
+        body.innerHTML = '';
+
+        const split = document.createElement('div');
+        split.className = 'flex-1 flex flex-col md:flex-row min-h-0 h-full';
+
+        /* 左栏：ECUC Tree */
+        const leftPane = document.createElement('div');
+        leftPane.className = 'w-full md:w-[37%] border-b md:border-b-0 md:border-r flex flex-col min-h-[200px]';
+        leftPane.style.borderColor = 'var(--dv-border)';
+
+        const treeToolbar = document.createElement('div');
+        treeToolbar.className = 'p-2 border-b flex items-center gap-1.5';
+        treeToolbar.style.borderColor = 'var(--dv-border)';
+        treeToolbar.style.backgroundColor = 'var(--dv-toolbar-bg)';
+
+        const filterBox = document.createElement('input');
+        filterBox.type = 'text';
+        filterBox.placeholder = 'Filter ECUC Module / Container...';
+        filterBox.value = state.ecucFilter;
+        filterBox.className = 'flex-1 px-2 py-1 rounded border text-[11.5px] outline-none';
+        filterBox.style.backgroundColor = 'var(--dv-cell-bg)';
+        filterBox.style.borderColor = 'var(--dv-border)';
+        filterBox.style.color = 'var(--dv-text)';
+        filterBox.addEventListener('input', function () {
+          state.ecucFilter = filterBox.value;
+          renderEcucTreeNodes(treeScroll);
+        });
+
+        const addBtn = document.createElement('button');
+        addBtn.textContent = '＋';
+        addBtn.title = 'Add ECUC Container';
+        addBtn.className = 'px-2 py-0.5 rounded border text-xs font-bold cursor-pointer';
+        addBtn.style.backgroundColor = 'var(--dv-surface)';
+        addBtn.style.borderColor = 'var(--dv-border)';
+        addBtn.addEventListener('click', function () {
+          setStatus('Basic Editor: Add Container Wizard triggered');
+        });
+
+        treeToolbar.appendChild(filterBox);
+        treeToolbar.appendChild(addBtn);
+        leftPane.appendChild(treeToolbar);
+
+        const treeScroll = document.createElement('div');
+        treeScroll.className = 'flex-1 overflow-y-auto p-1.5 text-xs';
+        leftPane.appendChild(treeScroll);
+
+        function renderEcucTreeNodes(containerEl) {
+          containerEl.innerHTML = '';
+          const kw = state.ecucFilter.trim().toLowerCase();
+
+          function appendNodes(nodes, depth) {
+            nodes.forEach(function (node) {
+              if (!ecucNodeMatches(node, kw)) return;
+
+              const hasChildren = node.children && node.children.length > 0;
+              const isExpanded = kw.length > 0 || state.expandedEcuc.has(node.id);
+              const isSelected = state.selectedEcucId === node.id;
+
+              const row = document.createElement('div');
+              row.className = 'tree-row flex items-center gap-1.5 py-1 pr-2 rounded cursor-pointer select-none' + (isSelected ? ' selected' : '');
+              row.style.paddingLeft = (8 + depth * 16) + 'px';
+
+              const toggle = document.createElement('span');
+              toggle.className = 'inline-block w-3 text-[10px] text-center shrink-0';
+              toggle.textContent = hasChildren ? (isExpanded ? '▼' : '▶') : '·';
+              toggle.addEventListener('click', function (e) {
+                if (!hasChildren) return;
+                e.stopPropagation();
+                if (state.expandedEcuc.has(node.id)) state.expandedEcuc.delete(node.id);
+                else state.expandedEcuc.add(node.id);
+                renderEcucTreeNodes(containerEl);
+              });
+
+              const icon = document.createElement('span');
+              icon.className = 'text-[11px] shrink-0';
+              icon.textContent = node.kind === 'Module' ? '📦' : '📁';
+
+              const nameSpan = document.createElement('span');
+              nameSpan.className = 'truncate font-mono-code text-[11.5px]';
+              nameSpan.textContent = node.label;
+
+              const badge = document.createElement('span');
+              badge.className = 'ml-auto text-[10px] px-1 rounded shrink-0';
+              badge.style.backgroundColor = 'var(--dv-badge-bg)';
+              badge.style.color = 'var(--dv-text-muted)';
+              badge.textContent = node.kind === 'Module' ? 'BSW' : node.multiplicity;
+
+              row.appendChild(toggle);
+              row.appendChild(icon);
+              row.appendChild(nameSpan);
+              row.appendChild(badge);
+
+              row.addEventListener('click', function () {
+                state.selectedEcucId = node.id;
+                setStatus('Basic Editor Selected: ' + node.defRef + ' [' + node.label + ']');
+                renderBasicEditor(body);
+                renderBottomLeft();
+              });
+
+              containerEl.appendChild(row);
+
+              if (hasChildren && isExpanded) {
+                appendNodes(node.children, depth + 1);
+              }
+            });
+          }
+
+          /* 顶层 ActiveEcuC 根节点标签 */
+          const rootTag = document.createElement('div');
+          rootTag.className = 'px-2 py-1 mb-1 text-[11px] font-semibold font-mono-code rounded';
+          rootTag.style.backgroundColor = 'var(--dv-header-bg)';
+          rootTag.textContent = '▼ /ActiveEcuC (ECU Configuration Values)';
+          containerEl.appendChild(rootTag);
+
+          appendNodes(ECUC_TREE, 0);
+        }
+
+        renderEcucTreeNodes(treeScroll);
+
+        /* 右栏：选中容器的 Parameters / References / Incoming References */
+        const rightPane = document.createElement('div');
+        rightPane.className = 'w-full md:w-[63%] flex-1 overflow-y-auto p-3 space-y-3';
+
+        const selectedNode = findEcucNode(ECUC_TREE, state.selectedEcucId) || ECUC_TREE[0];
+
+        /* 容器标题与 BSWMD 定义路径 */
+        const headerCard = document.createElement('div');
+        headerCard.className = 'p-2.5 rounded-lg border';
+        headerCard.style.backgroundColor = 'var(--dv-cell-bg)';
+        headerCard.style.borderColor = 'var(--dv-border)';
+        headerCard.innerHTML =
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<span class="font-bold font-mono-code text-xs">' + selectedNode.label + '</span>' +
+            '<span class="text-[11px] font-mono-code px-2 py-0.5 rounded" style="background-color: var(--dv-accent-soft); color: var(--dv-accent);">' + selectedNode.defRef + '</span>' +
+          '</div>' +
+          '<div class="mt-1 text-[11.5px]" style="color: var(--dv-text-muted);">' + selectedNode.desc + '</div>';
+        rightPane.appendChild(headerCard);
+
+        /* 表 1：Parameters */
+        const paramSection = document.createElement('div');
+        paramSection.innerHTML = '<div class="font-semibold text-xs mb-1.5">Parameters（参数列表）</div>';
+        if (selectedNode.params && selectedNode.params.length) {
+          const tbl = document.createElement('table');
+          tbl.className = 'nattable';
+          tbl.innerHTML =
+            '<thead><tr><th>Parameter</th><th>Value</th><th>Type</th><th>Mult.</th><th>Origin</th></tr></thead>' +
+            '<tbody>' +
+              selectedNode.params.map(function (p) {
+                return '<tr>' +
+                  '<td class="font-mono-code font-medium">' + p.name + '</td>' +
+                  '<td class="font-mono-code" style="color: var(--dv-accent);">' + p.value + '</td>' +
+                  '<td>' + p.type + '</td>' +
+                  '<td class="font-mono-code">' + p.mult + '</td>' +
+                  '<td class="text-[11px]" style="color: var(--dv-text-muted);">' + p.origin + '</td>' +
+                '</tr>';
+              }).join('') +
+            '</tbody>';
+          paramSection.appendChild(tbl);
+        } else {
+          paramSection.innerHTML += '<div class="text-xs italic" style="color: var(--dv-text-muted);">当前容器无直接参数</div>';
+        }
+        rightPane.appendChild(paramSection);
+
+        /* 表 2：References（对外引用） */
+        if (selectedNode.refs && selectedNode.refs.length) {
+          const refSection = document.createElement('div');
+          refSection.innerHTML = '<div class="font-semibold text-xs mb-1.5">References（引用目标）</div>';
+          const tbl = document.createElement('table');
+          tbl.className = 'nattable';
+          tbl.innerHTML =
+            '<thead><tr><th>Reference Name</th><th>Target Path</th><th>Kind</th></tr></thead>' +
+            '<tbody>' +
+              selectedNode.refs.map(function (r) {
+                return '<tr>' +
+                  '<td class="font-mono-code font-medium">' + r.name + '</td>' +
+                  '<td class="font-mono-code text-[11px]" style="color: var(--dv-accent);">' + r.target + '</td>' +
+                  '<td class="text-[11px]">' + r.type + '</td>' +
+                '</tr>';
+              }).join('') +
+            '</tbody>';
+          refSection.appendChild(tbl);
+          rightPane.appendChild(refSection);
+        }
+
+        /* 表 3：Incoming References（反向被引用关系，排查依赖的利器） */
+        if (selectedNode.incoming && selectedNode.incoming.length) {
+          const incSection = document.createElement('div');
+          incSection.innerHTML =
+            '<div class="font-semibold text-xs mb-1">Incoming References（谁引用了当前容器）</div>' +
+            '<div class="p-2 rounded border font-mono-code text-[11px] space-y-1" style="background-color: var(--dv-cell-bg); border-color: var(--dv-border); color: var(--dv-text-muted);">' +
+              selectedNode.incoming.map(function (path) { return '<div>← ' + path + '</div>'; }).join('') +
+            '</div>';
+          rightPane.appendChild(incSection);
+        }
+
+        split.appendChild(leftPane);
+        split.appendChild(rightPane);
+        body.appendChild(split);
+      }
+
+      /* 渲染真实 Project Settings（左分类树 + 右动态配置表单） */
+      function renderProjectSettings(body) {
+        body.innerHTML = '';
+        const split = document.createElement('div');
+        split.className = 'flex-1 flex flex-col md:flex-row min-h-0 h-full';
+
+        const leftPane = document.createElement('div');
+        leftPane.className = 'w-full md:w-[26%] border-b md:border-b-0 md:border-r p-2 space-y-1 overflow-y-auto';
+        leftPane.style.borderColor = 'var(--dv-border)';
+        leftPane.style.backgroundColor = 'var(--dv-toolbar-bg)';
+
+        Object.keys(PROJECT_SETTINGS_DATA).forEach(function (cat) {
+          const btn = document.createElement('button');
+          const isSel = state.selectedSettingsCat === cat;
+          btn.className = 'tree-row w-full text-left px-2.5 py-1.5 rounded text-xs flex items-center justify-between cursor-pointer' + (isSel ? ' selected' : '');
+          btn.innerHTML = '<span>⚙ ' + cat + '</span><span class="text-[10px] opacity-60">›</span>';
+          btn.addEventListener('click', function () {
+            state.selectedSettingsCat = cat;
+            setStatus('Project Settings → ' + cat);
+            renderProjectSettings(body);
+            renderBottomLeft();
+          });
+          leftPane.appendChild(btn);
+        });
+
+        const rightPane = document.createElement('div');
+        rightPane.className = 'w-full md:w-[74%] flex-1 overflow-y-auto p-3.5 space-y-3';
+        const catData = PROJECT_SETTINGS_DATA[state.selectedSettingsCat];
+
+        const head = document.createElement('div');
+        head.className = 'pb-2 border-b';
+        head.style.borderColor = 'var(--dv-border)';
+        head.innerHTML =
+          '<div class="font-bold text-sm">' + state.selectedSettingsCat + '</div>' +
+          '<div class="text-xs mt-0.5" style="color: var(--dv-text-muted);">' + catData.desc + '</div>';
+        rightPane.appendChild(head);
+
+        if (catData.fields) {
+          const form = document.createElement('div');
+          form.className = 'space-y-2.5 max-w-2xl';
+          catData.fields.forEach(function (f) {
+            const row = document.createElement('div');
+            row.className = 'grid grid-cols-1 sm:grid-cols-3 items-center gap-2';
+            row.innerHTML =
+              '<label class="text-xs font-medium">' + f.label + '</label>' +
+              '<input type="text" value="' + f.value + '"' + (f.type === 'readonly' ? ' readonly' : '') +
+              ' class="sm:col-span-2 px-2.5 py-1 rounded border font-mono-code text-xs outline-none" ' +
+              'style="background-color: var(--dv-cell-bg); border-color: var(--dv-border); color: var(--dv-text); opacity:' + (f.type === 'readonly' ? '0.8' : '1') + ';" />';
+            form.appendChild(row);
+          });
+          rightPane.appendChild(form);
+        }
+
+        if (catData.paths) {
+          const form = document.createElement('div');
+          form.className = 'space-y-2.5';
+          catData.paths.forEach(function (p) {
+            const row = document.createElement('div');
+            row.className = 'grid grid-cols-1 sm:grid-cols-4 items-center gap-2';
+            const lbl = document.createElement('label');
+            lbl.className = 'text-xs font-medium';
+            lbl.textContent = p.label;
+
+            const inputWrap = document.createElement('div');
+            inputWrap.className = 'sm:col-span-3 flex items-center gap-1.5';
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.value = p.value;
+            inp.className = 'flex-1 px-2.5 py-1 rounded border font-mono-code text-xs outline-none';
+            inp.style.backgroundColor = 'var(--dv-cell-bg)';
+            inp.style.borderColor = 'var(--dv-border)';
+            inp.style.color = 'var(--dv-text)';
+
+            const browse = document.createElement('button');
+            browse.textContent = 'Browse...';
+            browse.className = 'px-2.5 py-1 rounded border text-xs cursor-pointer';
+            browse.style.backgroundColor = 'var(--dv-surface)';
+            browse.style.borderColor = 'var(--dv-border)';
+            browse.addEventListener('click', function () {
+              setStatus('Project Settings: Browse dialog for ' + p.label);
+            });
+
+            inputWrap.appendChild(inp);
+            inputWrap.appendChild(browse);
+            row.appendChild(lbl);
+            row.appendChild(inputWrap);
+            form.appendChild(row);
+          });
+          rightPane.appendChild(form);
+        }
+
+        if (catData.modules) {
+          const tbl = document.createElement('table');
+          tbl.className = 'nattable';
+          tbl.innerHTML = '<thead><tr><th style="width:60px;">Active</th><th>BSW Module</th><th>Layer</th><th>SIP Version</th></tr></thead>';
+          const tb = document.createElement('tbody');
+          catData.modules.forEach(function (m) {
+            const tr = document.createElement('tr');
+            const tdChk = document.createElement('td');
+            const chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.checked = m.active;
+            chk.className = 'cursor-pointer';
+            chk.addEventListener('change', function () {
+              m.active = chk.checked;
+              setStatus('Module ' + m.name + ' ' + (m.active ? 'Activated' : 'Deactivated'));
+            });
+            tdChk.appendChild(chk);
+            tr.appendChild(tdChk);
+            tr.insertAdjacentHTML(
+              'beforeend',
+              '<td class="font-mono-code font-semibold">' + m.name + '</td>' +
+              '<td>' + m.layer + '</td>' +
+              '<td class="font-mono-code text-[11px]" style="color: var(--dv-text-muted);">' + m.version + '</td>'
+            );
+            tb.appendChild(tr);
+          });
+          tbl.appendChild(tb);
+          rightPane.appendChild(tbl);
+        }
+
+        if (catData.generators) {
+          const tbl = document.createElement('table');
+          tbl.className = 'nattable';
+          tbl.innerHTML = '<thead><tr><th style="width:60px;">Run</th><th>Generator Name</th><th>Execution Mode</th></tr></thead>';
+          const tb = document.createElement('tbody');
+          catData.generators.forEach(function (g) {
+            const tr = document.createElement('tr');
+            const tdChk = document.createElement('td');
+            const chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.checked = g.enabled;
+            chk.className = 'cursor-pointer';
+            chk.addEventListener('change', function () {
+              g.enabled = chk.checked;
+              setStatus('Generator ' + g.name + ': ' + (g.enabled ? 'Enabled' : 'Disabled'));
+            });
+            tdChk.appendChild(chk);
+            tr.appendChild(tdChk);
+            tr.insertAdjacentHTML(
+              'beforeend',
+              '<td class="font-semibold">' + g.name + '</td><td class="font-mono-code text-[11px]">' + g.mode + '</td>'
+            );
+            tb.appendChild(tr);
+          });
+          tbl.appendChild(tb);
+          rightPane.appendChild(tbl);
+        }
+
+        if (catData.generators) {
+          const tbl = document.createElement('table');
+          tbl.className = 'nattable';
+          tbl.innerHTML = '<thead><tr><th style="width:60px;">Run</th><th>Generator Name</th><th>Execution Mode</th></tr></thead>';
+          const tb = document.createElement('tbody');
+          catData.generators.forEach(function (g) {
+            const tr = document.createElement('tr');
+            const tdChk = document.createElement('td');
+            const chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.checked = g.enabled;
+            chk.className = 'cursor-pointer';
+            chk.addEventListener('change', function () {
+              g.enabled = chk.checked;
+              setStatus('Generator ' + g.name + ': ' + (g.enabled ? 'Enabled' : 'Disabled'));
+            });
+            tdChk.appendChild(chk);
+            tr.appendChild(tdChk);
+            tr.innerHTML += '<td class="font-semibold">' + g.name + '</td><td class="font-mono-code text-[11px]">' + g.mode + '</td>';
+            tr.firstChild.replaceWith(tdChk);
+            tb.appendChild(tr);
+          });
+          tbl.appendChild(tb);
+          rightPane.appendChild(tbl);
+        }
+
+        split.appendChild(leftPane);
+        split.appendChild(rightPane);
+        body.appendChild(split);
+      }
+
+      /* 渲染真实 Input Files（顶部工作流工具条 + 按类型分组可折叠区块） */
+      function renderInputFiles(body) {
+        body.innerHTML = '';
+
+        const toolbar = document.createElement('div');
+        toolbar.className = 'px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2';
+        toolbar.style.backgroundColor = 'var(--dv-toolbar-bg)';
+        toolbar.style.borderColor = 'var(--dv-border)';
+
+        const leftBtns = document.createElement('div');
+        leftBtns.className = 'flex flex-wrap items-center gap-1.5';
+
+        const updBtn = document.createElement('button');
+        updBtn.textContent = '🔄 Update Workflow (Compare & Derive)';
+        updBtn.className = 'px-2.5 py-1 rounded text-xs font-semibold cursor-pointer';
+        updBtn.style.backgroundColor = 'var(--dv-accent)';
+        updBtn.style.color = '#ffffff';
+        updBtn.addEventListener('click', function () {
+          INPUT_FILES_GROUPS[2].files[2].status = 'Up to date (Derived)';
+          setStatus('Update Workflow finished: MotorCtrl.arxml merged & auto-derived into ECU Extract.');
+          renderInputFiles(body);
+        });
+
+        const syncBtn = document.createElement('button');
+        syncBtn.textContent = '⇄ Sync with DaVinci Developer';
+        syncBtn.className = 'px-2.5 py-1 rounded border text-xs font-medium cursor-pointer';
+        syncBtn.style.backgroundColor = 'var(--dv-surface)';
+        syncBtn.style.borderColor = 'var(--dv-border)';
+        syncBtn.addEventListener('click', function () {
+          setStatus('Synced SWC Architecture with Config/Developer/ECU_Demo.dcf');
+        });
+
+        const addBtn = document.createElement('button');
+        addBtn.textContent = '＋ Add Input File';
+        addBtn.className = 'px-2.5 py-1 rounded border text-xs cursor-pointer';
+        addBtn.style.backgroundColor = 'var(--dv-surface)';
+        addBtn.style.borderColor = 'var(--dv-border)';
+        addBtn.addEventListener('click', function () {
+          setStatus('Add Input File wizard opened (.arxml / .dbc / .ldf / .cdd)');
+        });
+
+        leftBtns.appendChild(updBtn);
+        leftBtns.appendChild(syncBtn);
+        leftBtns.appendChild(addBtn);
+        toolbar.appendChild(leftBtns);
+        body.appendChild(toolbar);
+
+        const content = document.createElement('div');
+        content.className = 'flex-1 overflow-y-auto p-3 space-y-3';
+
+        INPUT_FILES_GROUPS.forEach(function (grp) {
+          const collapsed = state.collapsedInputGroups.has(grp.id);
+          const card = document.createElement('div');
+          card.className = 'rounded-lg border overflow-hidden';
+          card.style.borderColor = 'var(--dv-border)';
+
+          const hdr = document.createElement('button');
+          hdr.className = 'w-full px-3 py-2 flex items-center justify-between text-left text-xs font-bold cursor-pointer';
+          hdr.style.backgroundColor = 'var(--dv-header-bg)';
+          hdr.innerHTML =
+            '<span>' + (collapsed ? '▶ ' : '▼ ') + grp.title + '</span>' +
+            '<span class="font-mono-code font-normal text-[11px]" style="color: var(--dv-text-muted);">' + grp.formats + ' (' + grp.files.length + ')</span>';
+          hdr.addEventListener('click', function () {
+            if (collapsed) state.collapsedInputGroups.delete(grp.id);
+            else state.collapsedInputGroups.add(grp.id);
+            renderInputFiles(body);
+          });
+          card.appendChild(hdr);
+
+          if (!collapsed) {
+            const tbl = document.createElement('table');
+            tbl.className = 'nattable';
+            tbl.innerHTML = '<thead><tr><th>File Path</th><th>Format</th><th>Scope / Bus</th><th>Sync Status</th></tr></thead>';
+            const tb = document.createElement('tbody');
+            grp.files.forEach(function (f) {
+              const tr = document.createElement('tr');
+              tr.className = 'cursor-pointer' + (state.selectedInputFile === f.path ? ' selected' : '');
+              const isWarn = f.status.includes('Pending');
+              tr.innerHTML =
+                '<td class="font-mono-code text-[11.5px]">' + f.path + '</td>' +
+                '<td>' + f.type + '</td>' +
+                '<td class="font-mono-code text-[11px]">' + f.bus + '</td>' +
+                '<td class="font-semibold ' + (isWarn ? 'text-amber-600' : 'text-emerald-600') + '">' + (isWarn ? '⚠ ' : '✔ ') + f.status + '</td>';
+              tr.addEventListener('click', function () {
+                state.selectedInputFile = f.path;
+                setStatus('Input File Selected: ' + f.path);
+                renderInputFiles(body);
+                renderBottomLeft();
+              });
+              tb.appendChild(tr);
+            });
+            tbl.appendChild(tb);
+            card.appendChild(tbl);
+          }
+
+          content.appendChild(card);
+        });
+
+        body.appendChild(content);
+      }
+
+      /* 渲染真实 Scripting AUTOSAR Viewer（左 Model Tree + 右 API Inspector 与脚本片段） */
+      function renderScriptingViewer(body) {
+        body.innerHTML = '';
+        const split = document.createElement('div');
+        split.className = 'flex-1 flex flex-col md:flex-row min-h-0 h-full';
+
+        /* 左栏：ARXML / MDF 模型树 */
+        const leftPane = document.createElement('div');
+        leftPane.className = 'w-full md:w-[38%] border-b md:border-b-0 md:border-r flex flex-col min-h-[200px]';
+        leftPane.style.borderColor = 'var(--dv-border)';
+
+        const tbar = document.createElement('div');
+        tbar.className = 'p-2 border-b';
+        tbar.style.borderColor = 'var(--dv-border)';
+        tbar.style.backgroundColor = 'var(--dv-toolbar-bg)';
+        const finp = document.createElement('input');
+        finp.type = 'text';
+        finp.placeholder = 'Filter AUTOSAR Model / Java Class...';
+        finp.value = state.scriptFilter;
+        finp.className = 'w-full px-2 py-1 rounded border text-[11.5px] outline-none';
+        finp.style.backgroundColor = 'var(--dv-cell-bg)';
+        finp.style.borderColor = 'var(--dv-border)';
+        finp.style.color = 'var(--dv-text)';
+        finp.addEventListener('input', function () {
+          state.scriptFilter = finp.value;
+          renderScriptTree(treeEl);
+        });
+        tbar.appendChild(finp);
+        leftPane.appendChild(tbar);
+
+        const treeEl = document.createElement('div');
+        treeEl.className = 'flex-1 overflow-y-auto p-1.5 text-xs';
+        leftPane.appendChild(treeEl);
+
+        function renderScriptTree(container) {
+          container.innerHTML = '';
+          const kw = state.scriptFilter.trim().toLowerCase();
+
+          function walk(nodes, depth) {
+            nodes.forEach(function (n) {
+              if (!scriptNodeMatches(n, kw)) return;
+              const hasC = n.children && n.children.length > 0;
+              const exp = kw.length > 0 || state.expandedScriptNodes.has(n.id);
+              const sel = state.selectedScriptNodeId === n.id;
+
+              const row = document.createElement('div');
+              row.className = 'tree-row flex items-center gap-1.5 py-1 pr-2 rounded cursor-pointer select-none' + (sel ? ' selected' : '');
+              row.style.paddingLeft = (8 + depth * 15) + 'px';
+
+              const tog = document.createElement('span');
+              tog.className = 'inline-block w-3 text-[10px] text-center shrink-0';
+              tog.textContent = hasC ? (exp ? '▼' : '▶') : '·';
+              tog.addEventListener('click', function (e) {
+                if (!hasC) return;
+                e.stopPropagation();
+                if (state.expandedScriptNodes.has(n.id)) state.expandedScriptNodes.delete(n.id);
+                else state.expandedScriptNodes.add(n.id);
+                renderScriptTree(container);
+              });
+
+              const lbl = document.createElement('span');
+              lbl.className = 'font-mono-code text-[11.5px] truncate';
+              lbl.textContent = n.label;
+
+              row.appendChild(tog);
+              row.appendChild(lbl);
+              row.addEventListener('click', function () {
+                state.selectedScriptNodeId = n.id;
+                setStatus('Scripting Viewer: ' + n.label + ' [' + n.javaClass + ']');
+                renderScriptingViewer(body);
+                renderBottomLeft();
+              });
+              container.appendChild(row);
+              if (hasC && exp) walk(n.children, depth + 1);
+            });
+          }
+          walk(SCRIPT_MODEL_TREE, 0);
+        }
+        renderScriptTree(treeEl);
+
+        /* 右栏：API Inspector */
+        const rightPane = document.createElement('div');
+        rightPane.className = 'w-full md:w-[62%] flex-1 overflow-y-auto p-3 space-y-3';
+        const curNode = findScriptNode(SCRIPT_MODEL_TREE, state.selectedScriptNodeId) || SCRIPT_MODEL_TREE[0];
+
+        const metaCard = document.createElement('div');
+        metaCard.className = 'p-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2';
+        metaCard.style.backgroundColor = 'var(--dv-cell-bg)';
+        metaCard.style.borderColor = 'var(--dv-border)';
+        metaCard.innerHTML =
+          '<div><div class="font-bold font-mono-code text-xs">' + curNode.label + '</div>' +
+          '<div class="text-[11px] font-mono-code mt-0.5" style="color: var(--dv-text-muted);">XML Tag: &lt;' + curNode.xmlTag + '&gt;</div></div>' +
+          '<span class="px-2 py-0.5 rounded font-mono-code text-[11px]" style="background-color: var(--dv-accent-soft); color: var(--dv-accent);">Java Class: ' + curNode.javaClass + '</span>';
+        rightPane.appendChild(metaCard);
+
+        const attrTbl = document.createElement('table');
+        attrTbl.className = 'nattable';
+        attrTbl.innerHTML =
+          '<thead><tr><th>Model Attribute</th><th>Value</th></tr></thead><tbody>' +
+          curNode.attrs.map(function (a) {
+            return '<tr><td class="font-mono-code font-medium">' + a.name + '</td><td class="font-mono-code">' + a.value + '</td></tr>';
+          }).join('') +
+          (curNode.refs || []).map(function (r) {
+            return '<tr><td class="font-mono-code font-medium">REF: ' + r.name + '</td><td class="font-mono-code" style="color: var(--dv-accent);">' + r.target + '</td></tr>';
+          }).join('') +
+          '</tbody>';
+        rightPane.appendChild(attrTbl);
+
+        /* Groovy AutomationInterface 访问代码片段 */
+        const snipBox = document.createElement('div');
+        snipBox.className = 'rounded-lg border overflow-hidden';
+        snipBox.style.borderColor = 'var(--dv-border)';
+        const snipHead = document.createElement('div');
+        snipHead.className = 'px-2.5 py-1.5 flex items-center justify-between text-[11px] font-semibold border-b';
+        snipHead.style.backgroundColor = 'var(--dv-header-bg)';
+        snipHead.style.borderColor = 'var(--dv-border)';
+        snipHead.innerHTML = '<span>AutomationInterface Groovy 访问片段</span>';
+
+        const cpBtn = document.createElement('button');
+        cpBtn.textContent = '复制脚本';
+        cpBtn.className = 'px-2 py-0.5 rounded border text-[11px] cursor-pointer';
+        cpBtn.style.backgroundColor = 'var(--dv-surface)';
+        cpBtn.style.borderColor = 'var(--dv-border)';
+        cpBtn.addEventListener('click', function () {
+          copyTextSafe(curNode.snippet, cpBtn);
+          setStatus('Copied Groovy snippet for ' + curNode.label);
+        });
+        snipHead.appendChild(cpBtn);
+
+        const pre = document.createElement('pre');
+        pre.className = 'p-2.5 m-0 font-mono-code text-[11.5px] overflow-x-auto';
+        pre.style.backgroundColor = 'var(--dv-cell-bg)';
+        pre.textContent = curNode.snippet;
+
+        snipBox.appendChild(snipHead);
+        snipBox.appendChild(pre);
+        rightPane.appendChild(snipBox);
+
+        split.appendChild(leftPane);
+        split.appendChild(rightPane);
+        body.appendChild(split);
+      }
+
+      /* 渲染真实 Task Mapping（左 OS Tasks 树与调序 ↔ 右待映射 Runnable 列表） */
+      function renderTaskMapping(body) {
+        body.innerHTML = '';
+        const split = document.createElement('div');
+        split.className = 'flex-1 flex flex-col md:flex-row min-h-0 h-full';
+
+        /* 左栏：Mapped OS Tasks */
+        const leftPane = document.createElement('div');
+        leftPane.className = 'w-full md:w-[58%] border-b md:border-b-0 md:border-r flex flex-col min-h-[210px]';
+        leftPane.style.borderColor = 'var(--dv-border)';
+
+        const lBar = document.createElement('div');
+        lBar.className = 'px-2.5 py-1.5 border-b flex flex-wrap items-center justify-between gap-1.5';
+        lBar.style.backgroundColor = 'var(--dv-toolbar-bg)';
+        lBar.style.borderColor = 'var(--dv-border)';
+        lBar.innerHTML = '<span class="font-bold text-xs">OS Tasks &amp; Execution Order（已映射顺序）</span>';
+
+        const orderBtns = document.createElement('div');
+        orderBtns.className = 'flex items-center gap-1';
+
+        const curTask = state.taskMapTasks.find(function (t) { return t.id === state.selectedTaskId; }) || state.taskMapTasks[0];
+
+        const upBtn = document.createElement('button');
+        upBtn.textContent = '↑ 上移';
+        upBtn.className = 'px-2 py-0.5 rounded border text-[11px] cursor-pointer';
+        upBtn.style.backgroundColor = 'var(--dv-surface)';
+        upBtn.style.borderColor = 'var(--dv-border)';
+        upBtn.addEventListener('click', function () {
+          const i = state.selectedMappedIdx;
+          if (curTask && i > 0 && i < curTask.items.length) {
+            const tmp = curTask.items[i - 1];
+            curTask.items[i - 1] = curTask.items[i];
+            curTask.items[i] = tmp;
+            state.selectedMappedIdx = i - 1;
+            setStatus('Task Mapping: Moved ' + curTask.items[i - 1].name + ' → Pos ' + (i - 1));
+            renderTaskMapping(body);
+            renderBottomLeft();
+          }
+        });
+
+        const downBtn = document.createElement('button');
+        downBtn.textContent = '↓ 下移';
+        downBtn.className = 'px-2 py-0.5 rounded border text-[11px] cursor-pointer';
+        downBtn.style.backgroundColor = 'var(--dv-surface)';
+        downBtn.style.borderColor = 'var(--dv-border)';
+        downBtn.addEventListener('click', function () {
+          const i = state.selectedMappedIdx;
+          if (curTask && i >= 0 && i < curTask.items.length - 1) {
+            const tmp = curTask.items[i + 1];
+            curTask.items[i + 1] = curTask.items[i];
+            curTask.items[i] = tmp;
+            state.selectedMappedIdx = i + 1;
+            setStatus('Task Mapping: Moved ' + curTask.items[i + 1].name + ' → Pos ' + (i + 1));
+            renderTaskMapping(body);
+            renderBottomLeft();
+          }
+        });
+
+        const unmapBtn = document.createElement('button');
+        unmapBtn.textContent = 'Unmap ≫';
+        unmapBtn.className = 'px-2 py-0.5 rounded border text-[11px] cursor-pointer';
+        unmapBtn.style.backgroundColor = 'var(--dv-surface)';
+        unmapBtn.style.borderColor = 'var(--dv-border)';
+        unmapBtn.addEventListener('click', function () {
+          const i = state.selectedMappedIdx;
+          if (curTask && i >= 0 && i < curTask.items.length) {
+            const removed = curTask.items.splice(i, 1)[0];
+            state.unmappedRunnables.push(removed);
+            state.selectedMappedIdx = Math.max(0, i - 1);
+            setStatus('Task Mapping: Unmapped ' + removed.name + ' from ' + curTask.id);
+            renderTaskMapping(body);
+            renderBottomLeft();
+          }
+        });
+
+        orderBtns.appendChild(upBtn);
+        orderBtns.appendChild(downBtn);
+        orderBtns.appendChild(unmapBtn);
+        lBar.appendChild(orderBtns);
+        leftPane.appendChild(lBar);
+
+        const taskScroll = document.createElement('div');
+        taskScroll.className = 'flex-1 overflow-y-auto p-2 space-y-2 text-xs';
+
+        state.taskMapTasks.forEach(function (task) {
+          const card = document.createElement('div');
+          card.className = 'rounded-lg border overflow-hidden';
+          card.style.borderColor = state.selectedTaskId === task.id ? 'var(--dv-accent)' : 'var(--dv-border)';
+
+          const th = document.createElement('div');
+          th.className = 'px-2.5 py-1.5 flex items-center justify-between cursor-pointer font-semibold';
+          th.style.backgroundColor = 'var(--dv-header-bg)';
+          th.innerHTML =
+            '<span class="font-mono-code">▼ ' + task.id + '</span>' +
+            '<span class="text-[10.5px] font-normal" style="color: var(--dv-text-muted);">' + task.meta + '</span>';
+          th.addEventListener('click', function () {
+            state.selectedTaskId = task.id;
+            state.selectedMappedIdx = 0;
+            renderTaskMapping(body);
+            renderBottomLeft();
+          });
+          card.appendChild(th);
+
+          const list = document.createElement('div');
+          list.className = 'divide-y';
+          list.style.borderColor = 'var(--dv-border)';
+
+          if (task.items.length === 0) {
+            list.innerHTML = '<div class="px-3 py-2 italic text-[11px]" style="color: var(--dv-text-muted);">（空任务，可从右侧选择 Runnable 映射进来）</div>';
+          } else {
+            task.items.forEach(function (item, idx) {
+              const isSel = state.selectedTaskId === task.id && state.selectedMappedIdx === idx;
+              const row = document.createElement('div');
+              row.className = 'tree-row px-2.5 py-1.5 flex items-center justify-between gap-2 cursor-pointer' + (isSel ? ' selected' : '');
+              row.innerHTML =
+                '<div class="flex items-center gap-2 truncate">' +
+                  '<span class="font-mono-code text-[10.5px] px-1.5 py-0.5 rounded font-bold" style="background-color: var(--dv-accent-soft); color: var(--dv-accent);">Pos ' + idx + '</span>' +
+                  '<span class="font-mono-code truncate">' + item.name + '</span>' +
+                '</div>' +
+                '<div class="flex items-center gap-1.5 shrink-0">' +
+                  '<span class="text-[10px] px-1.5 py-0.5 rounded" style="background-color: var(--dv-badge-bg);">' + item.kind + '</span>' +
+                  '<span class="text-[10.5px]" style="color: var(--dv-text-muted);">' + item.event + '</span>' +
+                '</div>';
+              row.addEventListener('click', function () {
+                state.selectedTaskId = task.id;
+                state.selectedMappedIdx = idx;
+                setStatus('Selected ' + item.name + ' at ' + task.id + ' [Pos ' + idx + ']');
+                renderTaskMapping(body);
+                renderBottomLeft();
+              });
+              list.appendChild(row);
+            });
+          }
+
+          card.appendChild(list);
+          taskScroll.appendChild(card);
+        });
+        leftPane.appendChild(taskScroll);
+
+        /* 右栏：Unmapped / Available Runnables */
+        const rightPane = document.createElement('div');
+        rightPane.className = 'w-full md:w-[42%] flex flex-col min-h-[180px]';
+
+        const rBar = document.createElement('div');
+        rBar.className = 'px-2.5 py-1.5 border-b flex items-center justify-between gap-2';
+        rBar.style.backgroundColor = 'var(--dv-toolbar-bg)';
+        rBar.style.borderColor = 'var(--dv-border)';
+        rBar.innerHTML = '<span class="font-bold text-xs">Unmapped Events / Runnables (' + state.unmappedRunnables.length + ')</span>';
+
+        const mapBtn = document.createElement('button');
+        mapBtn.textContent = '≪ Map to ' + state.selectedTaskId;
+        mapBtn.className = 'px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer';
+        mapBtn.style.backgroundColor = 'var(--dv-accent)';
+        mapBtn.style.color = '#ffffff';
+        mapBtn.addEventListener('click', function () {
+          if (state.unmappedRunnables.length === 0) return;
+          const idx = Math.min(state.selectedUnmappedIdx, state.unmappedRunnables.length - 1);
+          const item = state.unmappedRunnables.splice(idx, 1)[0];
+          curTask.items.push(item);
+          state.selectedMappedIdx = curTask.items.length - 1;
+          setStatus('Task Mapping: Mapped ' + item.name + ' → ' + curTask.id + ' [Pos ' + state.selectedMappedIdx + ']');
+          renderTaskMapping(body);
+          renderBottomLeft();
+        });
+        rBar.appendChild(mapBtn);
+        rightPane.appendChild(rBar);
+
+        const rSearchWrap = document.createElement('div');
+        rSearchWrap.className = 'p-2 border-b';
+        rSearchWrap.style.borderColor = 'var(--dv-border)';
+        const rSearch = document.createElement('input');
+        rSearch.type = 'text';
+        rSearch.placeholder = 'Filter unmapped SWC / BSW entities...';
+        rSearch.value = state.taskFilter;
+        rSearch.className = 'w-full px-2 py-1 rounded border text-[11.5px] outline-none';
+        rSearch.style.backgroundColor = 'var(--dv-cell-bg)';
+        rSearch.style.borderColor = 'var(--dv-border)';
+        rSearch.style.color = 'var(--dv-text)';
+        rSearch.addEventListener('input', function () {
+          state.taskFilter = rSearch.value;
+          renderTaskMapping(body);
+        });
+        rSearchWrap.appendChild(rSearch);
+        rightPane.appendChild(rSearchWrap);
+
+        const rList = document.createElement('div');
+        rList.className = 'flex-1 overflow-y-auto p-1.5 space-y-1 text-xs';
+        const kw = state.taskFilter.trim().toLowerCase();
+
+        state.unmappedRunnables.forEach(function (u, idx) {
+          if (kw && !u.name.toLowerCase().includes(kw) && !u.event.toLowerCase().includes(kw)) return;
+          const row = document.createElement('div');
+          row.className = 'tree-row p-2 rounded border cursor-pointer flex items-center justify-between gap-2' + (state.selectedUnmappedIdx === idx ? ' selected' : '');
+          row.style.borderColor = 'var(--dv-border)';
+          row.innerHTML =
+            '<div class="truncate"><div class="font-mono-code font-medium truncate">' + u.name + '</div>' +
+            '<div class="text-[10.5px]" style="color: var(--dv-text-muted);">' + u.event + '</div></div>' +
+            '<span class="text-[10px] px-1.5 py-0.5 rounded shrink-0" style="background-color: var(--dv-badge-bg);">' + u.kind + '</span>';
+          row.addEventListener('click', function () {
+            state.selectedUnmappedIdx = idx;
+            renderTaskMapping(body);
+          });
+          rList.appendChild(row);
+        });
+
+        if (state.unmappedRunnables.length === 0) {
+          rList.innerHTML = '<div class="p-3 text-center text-emerald-600 font-medium">✔ 所有 Runnable 与 BSW 实体均已完成映射</div>';
+        }
+
+        rightPane.appendChild(rList);
+        split.appendChild(leftPane);
+        split.appendChild(rightPane);
+        body.appendChild(split);
+      }
+
+      /* 渲染真实 ECU Software Components（左 SWC 列表 + 右多子页签：Ports/Services/Runnables/PIM） */
+      function renderSwcEditor(body) {
+        body.innerHTML = '';
+        const split = document.createElement('div');
+        split.className = 'flex-1 flex flex-col md:flex-row min-h-0 h-full';
+
+        const leftPane = document.createElement('div');
+        leftPane.className = 'w-full md:w-[28%] border-b md:border-b-0 md:border-r p-2 space-y-1 overflow-y-auto';
+        leftPane.style.borderColor = 'var(--dv-border)';
+        leftPane.style.backgroundColor = 'var(--dv-toolbar-bg)';
+
+        SWC_CATALOG.forEach(function (swc) {
+          const isSel = state.selectedSwcId === swc.id;
+          const btn = document.createElement('button');
+          btn.className = 'tree-row w-full text-left p-2 rounded border cursor-pointer' + (isSel ? ' selected' : '');
+          btn.style.borderColor = isSel ? 'var(--dv-accent)' : 'transparent';
+          btn.innerHTML =
+            '<div class="flex items-center justify-between gap-1">' +
+              '<span class="font-mono-code font-semibold text-xs">🧩 ' + swc.id + '</span>' +
+              (swc.multiInst ? '<span class="text-[10px] px-1 rounded" style="background-color: var(--dv-accent-soft); color: var(--dv-accent);">Multi</span>' : '') +
+            '</div>' +
+            '<div class="text-[10.5px] mt-0.5 truncate" style="color: var(--dv-text-muted);">' + swc.osApp + '</div>';
+          btn.addEventListener('click', function () {
+            state.selectedSwcId = swc.id;
+            setStatus('SWC Selected: ' + swc.id + ' (' + swc.type + ')');
+            renderSwcEditor(body);
+            renderBottomLeft();
+          });
+          leftPane.appendChild(btn);
+        });
+
+        const rightPane = document.createElement('div');
+        rightPane.className = 'w-full md:w-[72%] flex-1 flex flex-col min-h-0';
+        const curSwc = SWC_CATALOG.find(function (s) { return s.id === state.selectedSwcId; }) || SWC_CATALOG[0];
+
+        /* 内部子页签栏 */
+        const subTabs = [
+          { id: 'ports', label: 'Ports & Data Mapping (' + curSwc.ports.length + ')' },
+          { id: 'services', label: 'Service Mapping (' + curSwc.services.length + ')' },
+          { id: 'runnables', label: 'Runnables (' + curSwc.runnables.length + ')' },
+          { id: 'pims', label: 'Per-Instance Memory (' + curSwc.pims.length + ')' }
+        ];
+
+        const subBar = document.createElement('div');
+        subBar.className = 'dv-tab-bar flex items-center overflow-x-auto text-xs select-none';
+        subTabs.forEach(function (st) {
+          const b = document.createElement('button');
+          b.className = 'dv-tab px-3 py-1.5 cursor-pointer whitespace-nowrap' + (state.activeSwcSubTab === st.id ? ' active' : '');
+          b.textContent = st.label;
+          b.addEventListener('click', function () {
+            state.activeSwcSubTab = st.id;
+            renderSwcEditor(body);
+          });
+          subBar.appendChild(b);
+        });
+        rightPane.appendChild(subBar);
+
+        const subBody = document.createElement('div');
+        subBody.className = 'flex-1 overflow-auto p-3';
+
+        if (state.activeSwcSubTab === 'ports') {
+          subBody.innerHTML =
+            '<table class="nattable"><thead><tr><th>Port Name</th><th>Direction</th><th>Interface</th><th>Data Mapping Target</th><th>Transformer Chain</th></tr></thead><tbody>' +
+            curSwc.ports.map(function (p) {
+              return '<tr><td class="font-mono-code font-semibold">' + p.name + '</td><td>' + p.dir + '</td><td class="font-mono-code">' + p.iface + '</td><td class="font-mono-code" style="color: var(--dv-accent);">' + p.mapping + '</td><td>' + p.xfrm + '</td></tr>';
+            }).join('') +
+            '</tbody></table>';
+        } else if (state.activeSwcSubTab === 'services') {
+          if (curSwc.services.length === 0) {
+            subBody.innerHTML = '<div class="text-xs italic" style="color: var(--dv-text-muted);">当前 SWC 无 Client-Server BSW 服务端口。可切换至 MotorCtrl 查看 Dem 映射。</div>';
+          } else {
+            subBody.innerHTML =
+              '<table class="nattable"><thead><tr><th>Service Port</th><th>Interface</th><th>Mapped BSW Service</th><th>Injected Handle</th></tr></thead><tbody>' +
+              curSwc.services.map(function (s) {
+                return '<tr><td class="font-mono-code font-semibold">' + s.port + '</td><td>' + s.iface + '</td><td class="font-mono-code" style="color: var(--dv-accent);">' + s.target + '</td><td class="font-mono-code">' + s.param + '</td></tr>';
+              }).join('') +
+              '</tbody></table>';
+          }
+        } else if (state.activeSwcSubTab === 'runnables') {
+          subBody.innerHTML =
+            '<table class="nattable"><thead><tr><th>Runnable Symbol</th><th>Trigger Event</th><th>Mapped OS Task</th><th>CanBeInvokedConcurrently</th></tr></thead><tbody>' +
+            curSwc.runnables.map(function (r) {
+              return '<tr><td class="font-mono-code font-semibold">' + r.symbol + '</td><td>' + r.event + '</td><td class="font-mono-code" style="color: var(--dv-accent);">' + r.task + '</td><td class="font-mono-code">' + r.concurrent + '</td></tr>';
+            }).join('') +
+            '</tbody></table>';
+        } else {
+          if (curSwc.pims.length === 0) {
+            subBody.innerHTML = '<div class="text-xs italic" style="color: var(--dv-text-muted);">当前 SWC 未定义 Per-Instance Memory (PIM)。可切换至 Window_FL / Window_FR 查看多实例化 PIM。</div>';
+          } else {
+            subBody.innerHTML =
+              '<table class="nattable"><thead><tr><th>PIM Name</th><th>Data Type</th><th>Init Value</th><th>Generated CDS Descriptor</th></tr></thead><tbody>' +
+              curSwc.pims.map(function (pm) {
+                return '<tr><td class="font-mono-code font-semibold">' + pm.name + '</td><td class="font-mono-code">' + pm.type + '</td><td class="font-mono-code">' + pm.init + '</td><td class="font-mono-code" style="color: var(--dv-accent);">' + pm.cdsField + '</td></tr>';
+              }).join('') +
+              '</tbody></table>';
+          }
+        }
+
+        rightPane.appendChild(subBody);
+        split.appendChild(leftPane);
+        split.appendChild(rightPane);
+        body.appendChild(split);
+      }
+
+      /* 渲染增强版 PDUs Comfort Editor（顶部方向/总线过滤条 + NatTable + 底部信号与路由详情） */
+      function renderPdusEditor(body) {
+        body.innerHTML = '';
+
+        /* 顶部过滤条 */
+        const fBar = document.createElement('div');
+        fBar.className = 'px-3 py-2 border-b flex flex-wrap items-center gap-2 text-xs';
+        fBar.style.backgroundColor = 'var(--dv-toolbar-bg)';
+        fBar.style.borderColor = 'var(--dv-border)';
+
+        const dirs = ['ALL', 'Tx', 'Rx'];
+        const dirGroup = document.createElement('div');
+        dirGroup.className = 'flex items-center gap-1';
+        dirGroup.innerHTML = '<span class="text-[11px] font-semibold mr-1">Direction:</span>';
+        dirs.forEach(function (d) {
+          const b = document.createElement('button');
+          b.textContent = d;
+          b.className = 'px-2 py-0.5 rounded border text-[11px] cursor-pointer';
+          b.style.backgroundColor = state.pduDirFilter === d ? 'var(--dv-accent)' : 'var(--dv-surface)';
+          b.style.color = state.pduDirFilter === d ? '#ffffff' : 'var(--dv-text)';
+          b.style.borderColor = state.pduDirFilter === d ? 'var(--dv-accent)' : 'var(--dv-border)';
+          b.addEventListener('click', function () {
+            state.pduDirFilter = d;
+            renderPdusEditor(body);
+          });
+          dirGroup.appendChild(b);
+        });
+
+        const buses = ['ALL', 'CANFD', 'ETH'];
+        const busGroup = document.createElement('div');
+        busGroup.className = 'flex items-center gap-1 ml-2';
+        busGroup.innerHTML = '<span class="text-[11px] font-semibold mr-1">Bus:</span>';
+        buses.forEach(function (bs) {
+          const b = document.createElement('button');
+          b.textContent = bs;
+          b.className = 'px-2 py-0.5 rounded border text-[11px] cursor-pointer';
+          b.style.backgroundColor = state.pduBusFilter === bs ? 'var(--dv-accent)' : 'var(--dv-surface)';
+          b.style.color = state.pduBusFilter === bs ? '#ffffff' : 'var(--dv-text)';
+          b.style.borderColor = state.pduBusFilter === bs ? 'var(--dv-accent)' : 'var(--dv-border)';
+          b.addEventListener('click', function () {
+            state.pduBusFilter = bs;
+            renderPdusEditor(body);
+          });
+          busGroup.appendChild(b);
+        });
+
+        const sInp = document.createElement('input');
+        sInp.type = 'text';
+        sInp.placeholder = 'Search I-PDU / Routing...';
+        sInp.value = state.pduSearch;
+        sInp.className = 'ml-auto px-2 py-0.5 rounded border text-[11.5px] outline-none w-48';
+        sInp.style.backgroundColor = 'var(--dv-cell-bg)';
+        sInp.style.borderColor = 'var(--dv-border)';
+        sInp.style.color = 'var(--dv-text)';
+        sInp.addEventListener('input', function () {
+          state.pduSearch = sInp.value;
+          renderPdusEditor(body);
+        });
+
+        fBar.appendChild(dirGroup);
+        fBar.appendChild(busGroup);
+        fBar.appendChild(sInp);
+        body.appendChild(fBar);
+
+        const filtered = PDUS_DATA.filter(function (p) {
+          if (state.pduDirFilter !== 'ALL' && p.dir !== state.pduDirFilter) return false;
+          if (state.pduBusFilter !== 'ALL' && p.busType !== state.pduBusFilter) return false;
+          const kw = state.pduSearch.trim().toLowerCase();
+          if (kw && !p.id.toLowerCase().includes(kw) && !p.path.toLowerCase().includes(kw)) return false;
+          return true;
+        });
+
+        const curPdu = filtered.find(function (p) { return p.id === state.selectedPduId; }) || filtered[0] || PDUS_DATA[0];
+        if (curPdu) state.selectedPduId = curPdu.id;
+
+        /* 中间 NatTable */
+        const tblWrap = document.createElement('div');
+        tblWrap.className = 'p-2.5 overflow-x-auto';
+        const tbl = document.createElement('table');
+        tbl.className = 'nattable';
+        tbl.innerHTML = '<thead><tr><th>I-PDU Name</th><th>Bus / Channel</th><th>Direction</th><th>Length (B)</th><th>Routing Path (PduR)</th></tr></thead>';
+        const tb = document.createElement('tbody');
+        filtered.forEach(function (p) {
+          const tr = document.createElement('tr');
+          tr.className = 'cursor-pointer' + (p.id === state.selectedPduId ? ' selected' : '');
+          tr.innerHTML =
+            '<td class="font-mono-code font-semibold">' + p.id + '</td>' +
+            '<td class="font-mono-code">' + p.bus + '</td>' +
+            '<td>' + p.dir + '</td>' +
+            '<td class="font-mono-code">' + p.length + '</td>' +
+            '<td class="font-mono-code text-[11px]">' + p.path + '</td>';
+          tr.addEventListener('click', function () {
+            state.selectedPduId = p.id;
+            setStatus('PDU Selected: ' + p.id + ' (' + p.path + ')');
+            renderPdusEditor(body);
+            renderBottomLeft();
+          });
+          tb.appendChild(tr);
+        });
+        tbl.appendChild(tb);
+        tblWrap.appendChild(tbl);
+        body.appendChild(tblWrap);
+
+        /* 底部 Selected PDU Details（信号布局 + PduR 路由详情） */
+        if (curPdu) {
+          const detailWrap = document.createElement('div');
+          detailWrap.className = 'mx-2.5 mb-2.5 p-2.5 rounded-lg border grid grid-cols-1 lg:grid-cols-3 gap-3';
+          detailWrap.style.backgroundColor = 'var(--dv-toolbar-bg)';
+          detailWrap.style.borderColor = 'var(--dv-border)';
+
+          detailWrap.innerHTML =
+            '<div class="lg:col-span-2">' +
+              '<div class="font-bold text-xs mb-1.5">Selected PDU Signal / Byte Layout — <span class="font-mono-code" style="color: var(--dv-accent);">' + curPdu.id + '</span></div>' +
+              '<table class="nattable"><thead><tr><th>Signal / Field</th><th>Byte / Bit Position</th><th>Byte Order</th><th>Owner Module</th></tr></thead><tbody>' +
+                curPdu.signals.map(function (s) {
+                  return '<tr><td class="font-mono-code font-medium">' + s.name + '</td><td class="font-mono-code">' + s.bytePos + '</td><td>' + s.endian + '</td><td>' + s.owner + '</td></tr>';
+                }).join('') +
+              '</tbody></table>' +
+            '</div>' +
+            '<div class="p-2.5 rounded border space-y-1.5 text-xs" style="background-color: var(--dv-surface); border-color: var(--dv-border);">' +
+              '<div class="font-bold border-b pb-1" style="border-color: var(--dv-border);">PduR Routing Summary</div>' +
+              '<div><span style="color: var(--dv-text-muted);">Source:</span><div class="font-mono-code text-[11px]">' + curPdu.routing.src + '</div></div>' +
+              '<div><span style="color: var(--dv-text-muted);">Destination:</span><div class="font-mono-code text-[11px]" style="color: var(--dv-accent);">' + curPdu.routing.dst + '</div></div>' +
+              '<div><span style="color: var(--dv-text-muted);">Transfer Mode:</span><div class="font-mono-code text-[11px]">' + curPdu.routing.type + '</div></div>' +
+            '</div>';
+
+          body.appendChild(detailWrap);
+        }
+      }
+
+      /* 打开或切换中央编辑器标签 */
+      function openEditorTab(editorId) {
+        if (!state.openTabs.includes(editorId)) {
+          state.openTabs.push(editorId);
+        }
+        state.activeTab = editorId;
+        state.selectedRowIdx = 0;
+        const spec = getEditorSpec(editorId);
+        setStatus('Active Editor: ' + spec.title + ' [' + spec.domain + ']');
+        renderDomainTree();
+        renderCenterEditor();
+        renderBottomLeft();
+      }
+
+      /* 渲染中央主编辑区 */
+      function renderCenterEditor() {
+        const tabBar = document.getElementById('centerTabBar');
+        const metaStrip = document.getElementById('editorMetaStrip');
+        const body = document.getElementById('centerEditorBody');
+        if (!tabBar || !metaStrip || !body) return;
+
+        tabBar.innerHTML = '';
+        state.openTabs.forEach(function (edId) {
+          const spec = getEditorSpec(edId);
+          const tab = document.createElement('div');
+          tab.className = 'dv-tab px-3 py-2 flex items-center gap-2 cursor-pointer whitespace-nowrap' + (state.activeTab === edId ? ' active' : '');
+
+          const labelSpan = document.createElement('span');
+          labelSpan.textContent = spec.title;
+          tab.appendChild(labelSpan);
+
+          if (state.openTabs.length > 1) {
+            const closeBtn = document.createElement('button');
+            closeBtn.textContent = '×';
+            closeBtn.className = 'text-xs opacity-60 hover:opacity-100 cursor-pointer';
+            closeBtn.addEventListener('click', function (e) {
+              e.stopPropagation();
+              state.openTabs = state.openTabs.filter(function (id) { return id !== edId; });
+              if (state.activeTab === edId) {
+                state.activeTab = state.openTabs[0];
+              }
+              renderCenterEditor();
+              renderDomainTree();
+              renderBottomLeft();
+            });
+            tab.appendChild(closeBtn);
+          }
+
+          tab.addEventListener('click', function () { openEditorTab(edId); });
+          tabBar.appendChild(tab);
+        });
+
+        const current = getEditorSpec(state.activeTab);
+        metaStrip.innerHTML =
+          '<div class="flex flex-wrap items-center gap-2">' +
+            '<span class="font-bold">' + current.title + '</span>' +
+            '<span class="px-2 py-0.5 rounded text-[11px]" style="background-color: var(--dv-accent-soft); color: var(--dv-accent);">Domain: ' + current.domain + '</span>' +
+            '<span class="text-[11px] font-mono-code" style="color: var(--dv-text-muted);">触发依赖模块: ' + current.deps + '</span>' +
+          '</div>' +
+          '<div class="flex flex-wrap items-center gap-1.5">' +
+            current.assistants.map(function (a) {
+              return '<span class="px-2 py-0.5 rounded border text-[11px]" style="background-color: var(--dv-surface); border-color: var(--dv-border);">✨ ' + a + '</span>';
+            }).join('') +
+          '</div>';
+
+        /* 按真实 CFG5 形态分发到对应的专属编辑器渲染器 */
+        if (current.renderer === 'basic') { renderBasicEditor(body); return; }
+        if (current.renderer === 'settings') { renderProjectSettings(body); return; }
+        if (current.renderer === 'inputs') { renderInputFiles(body); return; }
+        if (current.renderer === 'script') { renderScriptingViewer(body); return; }
+        if (current.renderer === 'taskMapping') { renderTaskMapping(body); return; }
+        if (current.renderer === 'swc') { renderSwcEditor(body); return; }
+        if (current.renderer === 'pdus') { renderPdusEditor(body); return; }
+
+        /* 其他未单独展开的 Comfort Editor：渲染通用 NatTable 视图 */
+        const wrap = document.createElement('div');
+        wrap.className = 'p-3';
+        const table = document.createElement('table');
+        table.className = 'nattable';
+
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        current.headers.forEach(function (h) {
+          const th = document.createElement('th');
+          th.textContent = h;
+          headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement('tbody');
+        current.rows.forEach(function (r, idx) {
+          const tr = document.createElement('tr');
+          tr.className = 'cursor-pointer' + (idx === state.selectedRowIdx ? ' selected' : '');
+          r.forEach(function (cell) {
+            const td = document.createElement('td');
+            td.textContent = cell;
+            tr.appendChild(td);
+          });
+          tr.addEventListener('click', function () {
+            state.selectedRowIdx = idx;
+            renderCenterEditor();
+            renderBottomLeft();
+          });
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+
+        wrap.appendChild(table);
+        body.innerHTML = '';
+        body.appendChild(wrap);
+      }
+
+      /* 渲染左下辅助区 */
+      function renderBottomLeft() {
+        const body = document.getElementById('bottomLeftBody');
+        if (!body) return;
+
+        const current = getEditorSpec(state.activeTab);
+        let selectedLabel = '-';
+        if (current.renderer === 'basic') {
+          const node = findEcucNode(ECUC_TREE, state.selectedEcucId);
+          selectedLabel = node ? (node.label + ' (' + node.defRef + ')') : '-';
+        } else if (current.renderer === 'settings') {
+          selectedLabel = 'ProjectSettings / ' + state.selectedSettingsCat;
+        } else if (current.renderer === 'inputs') {
+          selectedLabel = state.selectedInputFile;
+        } else if (current.renderer === 'script') {
+          const sNode = findScriptNode(SCRIPT_MODEL_TREE, state.selectedScriptNodeId);
+          selectedLabel = sNode ? (sNode.label + ' [' + sNode.javaClass + ']') : '-';
+        } else if (current.renderer === 'taskMapping') {
+          const t = state.taskMapTasks.find(function (x) { return x.id === state.selectedTaskId; });
+          const it = t && t.items[state.selectedMappedIdx];
+          selectedLabel = it ? (t.id + ' [Pos ' + state.selectedMappedIdx + '] → ' + it.name) : state.selectedTaskId;
+        } else if (current.renderer === 'swc') {
+          selectedLabel = 'SWC Prototype: ' + state.selectedSwcId + ' (' + state.activeSwcSubTab + ')';
+        } else if (current.renderer === 'pdus') {
+          selectedLabel = 'I-PDU: ' + state.selectedPduId;
+        } else if (current.rows) {
+          const selRow = current.rows[state.selectedRowIdx] || current.rows[0];
+          selectedLabel = selRow ? (selRow[0] + ' / ' + selRow[1]) : '-';
+        }
+
+        if (state.activeBottomLeft === 'properties') {
+          const propTabs = [
+            'Data Element Prototypes',
+            'Sender/Receiver ComSpec',
+            'Operation Prototypes',
+            'Mode Declaration Group Prototypes'
+          ];
+
+          const subBar = document.createElement('div');
+          subBar.className = 'flex flex-wrap gap-1 mb-2 pb-1.5 border-b';
+          subBar.style.borderColor = 'var(--dv-border)';
+
+          propTabs.forEach(function (pt) {
+            const b = document.createElement('button');
+            b.className = 'px-2 py-0.5 rounded text-[11px] cursor-pointer border';
+            b.textContent = pt;
+            if (state.activePropSubTab === pt) {
+              b.style.backgroundColor = 'var(--dv-selection)';
+              b.style.borderColor = 'var(--dv-accent)';
+              b.style.fontWeight = '600';
+            } else {
+              b.style.backgroundColor = 'var(--dv-cell-bg)';
+              b.style.borderColor = 'var(--dv-border)';
+              b.style.color = 'var(--dv-text-muted)';
+            }
+            b.addEventListener('click', function () {
+              state.activePropSubTab = pt;
+              renderBottomLeft();
+            });
+            subBar.appendChild(b);
+          });
+
+          const details = document.createElement('table');
+          details.className = 'nattable';
+          details.innerHTML =
+            '<thead><tr><th>Property (' + state.activePropSubTab + ')</th><th>Value</th></tr></thead>' +
+            '<tbody>' +
+              '<tr><td class="font-mono-code">Selected Element</td><td class="font-mono-code">' + selectedLabel + '</td></tr>' +
+              '<tr><td class="font-mono-code">ShortName Display</td><td>' + (state.shortNameMode ? 'Enabled (AUTOSAR ShortName)' : 'Display Label') + '</td></tr>' +
+              '<tr><td class="font-mono-code">Numeric Radix / InitValue</td><td class="font-mono-code">' + (state.hexMode ? '0x0102 (HEX)' : '258 (DEC)') + '</td></tr>' +
+            '</tbody>';
+
+          body.innerHTML = '';
+          body.appendChild(subBar);
+          body.appendChild(details);
+        } else if (state.activeBottomLeft === 'diffDetails') {
+          body.innerHTML =
+            '<div class="p-2 rounded border" style="background-color: var(--dv-cell-bg); border-color: var(--dv-border);">' +
+              '<div class="font-semibold mb-1">Difference Details（Comparison Mode 按需堆叠）</div>' +
+              '<p style="color: var(--dv-text-muted);">开启 File → Start Comparison Mode 后，此处逐字段对比当前 ECUC 与基准版本的参数差异。</p>' +
+            '</div>';
+        } else {
+          body.innerHTML =
+            '<div class="p-2 rounded border" style="background-color: var(--dv-cell-bg); border-color: var(--dv-border);">' +
+              '<div class="font-semibold mb-1">Variance Details（Post-Build / Predefined Variant）</div>' +
+              '<p style="color: var(--dv-text-muted);">展示当前选中容器在不同整车变体（Variant_High / Variant_Base）下的条件表达式与取值差异。</p>' +
+            '</div>';
+        }
+      }
+
+      /* 渲染右下辅助区 */
+      function renderBottomRight() {
+        const body = document.getElementById('bottomRightBody');
+        if (!body) return;
+
+        if (state.activeBottomRight === 'validation') {
+          body.innerHTML =
+            '<table class="nattable">' +
+              '<thead><tr><th>ID</th><th>Severity</th><th>Message</th><th>Solving Action</th></tr></thead>' +
+              '<tbody>' +
+                '<tr><td class="font-mono-code">RTE04012</td><td><span class="text-amber-600 font-semibold">Warning</span></td><td>MotorCtrl.RPort_Diag 未绑定故障事件</td><td><span style="color: var(--dv-accent);">⚡ Map to Dem Event_OverSpeed</span></td></tr>' +
+                '<tr><td class="font-mono-code">COM01028</td><td><span class="text-emerald-600 font-semibold">Info</span></td><td>ComSignalGroup_Torque 已启用 ArrayAccess</td><td>—</td></tr>' +
+                '<tr><td class="font-mono-code">RTE01005</td><td><span class="text-emerald-600 font-semibold">Info</span></td><td>SpeedSensor 与 MotorCtrl 同 Task，已裁剪临界区锁</td><td>—</td></tr>' +
+              '</tbody>' +
+            '</table>';
+        } else if (state.activeBottomRight === 'unresolved') {
+          body.innerHTML =
+            '<table class="nattable">' +
+              '<thead><tr><th>Source Container</th><th>Broken Reference Path</th><th>Status</th></tr></thead>' +
+              '<tbody>' +
+                '<tr><td class="font-mono-code">/ActiveEcuC/PduR/PduRRoutingPaths/Path_Dbg</td><td class="font-mono-code">/ActiveEcuC/EcuC/EcucPduCollection/Pdu_Legacy</td><td class="text-rose-500 font-semibold">Unresolved</td></tr>' +
+              '</tbody>' +
+            '</table>';
+        } else if (state.activeBottomRight === 'workflow') {
+          body.innerHTML =
+            '<div class="font-mono-code text-[11px] space-y-1" style="color: var(--dv-text-muted);">' +
+              '<div>[19:12:04] INFO  Update Workflow: Imported 4 ARXML + 1 DBC files.</div>' +
+              '<div>[19:12:06] INFO  Auto-Derived Com/PduR/CanIf routing tables (0 conflicts).</div>' +
+              '<div>[19:12:09] INFO  On-Demand Generator Validation finished: 0 Errors, 1 Warning.</div>' +
+            '</div>';
+        } else if (state.activeBottomRight === 'find') {
+          body.innerHTML =
+            '<div class="p-2 rounded border" style="background-color: var(--dv-cell-bg); border-color: var(--dv-border);">' +
+              '<div class="font-semibold mb-1">Find / Element Usage / Differences（同位堆叠）</div>' +
+              '<div class="font-mono-code text-[11px]" style="color: var(--dv-text-muted);">Element Usage for ComSignalGroup_Torque: Referenced by RteDataMapping (1), ComXf (1), E2EXf (1)</div>' +
+            '</div>';
+        } else if (state.activeBottomRight === 'scripting') {
+          body.innerHTML =
+            '<div class="flex flex-wrap items-center gap-2 mb-2">' +
+              '<button class="px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer" style="background-color: var(--dv-accent-soft); color: var(--dv-accent); border-color: var(--dv-accent);">▶ Execute Script</button>' +
+              '<button class="px-2 py-1 rounded border text-[11px] cursor-pointer" style="background-color: var(--dv-cell-bg); border-color: var(--dv-border);">＋ New Script Project</button>' +
+              '<button class="px-2 py-1 rounded border text-[11px] cursor-pointer" style="background-color: var(--dv-cell-bg); border-color: var(--dv-border);">📖 AutomationInterface Doc</button>' +
+            '</div>' +
+            '<div class="font-mono-code text-[11px]" style="color: var(--dv-text-muted);">Script Locations: ./Scripts/AutoMapComSignals.groovy (Ready)</div>';
+        } else {
+          body.innerHTML =
+            '<div class="font-mono-code text-[11px] space-y-1" style="color: var(--dv-text-muted);">' +
+              '<div>MICROSAR Generator Console — Ready.</div>' +
+              '<div>Tip: Use Project → Generate or toolbar [⚙ Generate] to invoke RteGenerator + BSW Generators.</div>' +
+            '</div>';
+        }
+      }
+
+      function updatePhaseBtn() {
+        const btn = document.getElementById('phaseCycleBtn');
+        if (btn) btn.textContent = PHASES[state.phaseIdx];
+      }
+
+      function init() {
+        try {
+          const themeBtn = document.getElementById('toggleThemeBtn');
+          if (themeBtn) {
+            themeBtn.addEventListener('click', function () {
+              const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+              if (isDark) {
+                document.documentElement.removeAttribute('data-theme');
+                themeBtn.textContent = '切换深色主题 (#262626)';
+              } else {
+                document.documentElement.setAttribute('data-theme', 'dark');
+                themeBtn.textContent = '切换浅色主题 (#FFFFFF)';
+              }
+            });
+          }
+
+          const annBtn = document.getElementById('toggleAnnotateBtn');
+          if (annBtn) {
+            annBtn.addEventListener('click', function () {
+              const on = document.body.classList.toggle('show-annotations');
+              annBtn.textContent = on ? '隐藏布局比例标注' : '显示布局比例标注';
+            });
+          }
+
+          document.querySelectorAll('.left-tab').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const target = btn.getAttribute('data-left');
+              document.querySelectorAll('.left-tab').forEach(function (b) {
+                b.classList.toggle('active', b === btn);
+              });
+              document.getElementById('leftPanelCfgEditors').classList.toggle('hidden', target !== 'cfgEditors');
+              document.getElementById('leftPanelGenResult').classList.toggle('hidden', target !== 'genResult');
+            });
+          });
+
+          const filterInput = document.getElementById('domainFilterInput');
+          if (filterInput) {
+            filterInput.addEventListener('input', renderDomainTree);
+          }
+
+          document.querySelectorAll('.core-open-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              openEditorTab(btn.getAttribute('data-editor'));
+            });
+          });
+
+          document.querySelectorAll('.tb-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const act = btn.getAttribute('data-action');
+              setStatus('Toolbar Triggered: ' + act);
+              if (act === 'Generate Code (BSW + RTE)') {
+                document.querySelector('.left-tab[data-left="genResult"]').click();
+              }
+            });
+          });
+
+          const radixBtn = document.getElementById('radixToggleBtn');
+          if (radixBtn) {
+            radixBtn.addEventListener('click', function () {
+              state.hexMode = !state.hexMode;
+              radixBtn.textContent = state.hexMode ? '0x HEX' : '10 DEC';
+              renderBottomLeft();
+            });
+          }
+          const snBtn = document.getElementById('shortNameToggleBtn');
+          if (snBtn) {
+            snBtn.addEventListener('click', function () {
+              state.shortNameMode = !state.shortNameMode;
+              snBtn.textContent = state.shortNameMode ? 'ShortName: ON' : 'ShortName: OFF';
+              renderBottomLeft();
+            });
+          }
+
+          document.querySelectorAll('.bl-tab').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              state.activeBottomLeft = btn.getAttribute('data-bl');
+              document.querySelectorAll('.bl-tab').forEach(function (b) {
+                b.classList.toggle('active', b === btn);
+              });
+              renderBottomLeft();
+            });
+          });
+          document.querySelectorAll('.br-tab').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              state.activeBottomRight = btn.getAttribute('data-br');
+              document.querySelectorAll('.br-tab').forEach(function (b) {
+                b.classList.toggle('active', b === btn);
+              });
+              renderBottomRight();
+            });
+          });
+
+          const phaseBtn = document.getElementById('phaseCycleBtn');
+          if (phaseBtn) {
+            phaseBtn.addEventListener('click', function () {
+              state.phaseIdx = (state.phaseIdx + 1) % PHASES.length;
+              updatePhaseBtn();
+              setStatus('Switched Configuration Phase → ' + PHASES[state.phaseIdx]);
+            });
+          }
+
+          document.addEventListener('click', function () {
+            if (state.openMenu !== null) {
+              state.openMenu = null;
+              renderMenuBar();
+            }
+          });
+
+          renderMenuBar();
+          renderDomainTree();
+          renderCenterEditor();
+          renderBottomLeft();
+          renderBottomRight();
+          updatePhaseBtn();
+        } catch (err) {
+          console.error('初始化 DaVinci 界面示意图失败:', err);
+        }
+      }
+
+      document.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>
