@@ -193,6 +193,7 @@ class RteModelExtractor:
             swc_index=resolved_swc,
             os_apps=os_apps,
             memmap_mods=memmap_mods,
+            report=report,
         )
 
         model = RteProjectModel(
@@ -864,6 +865,7 @@ class RteModelExtractor:
         swc_index: SwcSystemIndex,
         os_apps: List[str],
         memmap_mods: Set[str],
+        report: Optional[RteGenerationReport] = None,
     ) -> Tuple[
         List[SwcComponentModel],
         List[OsTaskScheduleModel],
@@ -884,6 +886,7 @@ class RteModelExtractor:
         swc_ea_impls: Dict[str, Dict[str, ExclusiveAreaModel]] = {}
         swc_instances_ecuc: List[Tuple[str, Any, Optional[SwcTypeData]]] = []
         instance_to_type: Dict[str, str] = {}
+        missing_system_warned = False
 
         bsw_api_by_inst: Dict[str, str] = {}
         for bm in bsw_modules:
@@ -927,7 +930,29 @@ class RteModelExtractor:
                 inst_ref_v = top.reference_values.get("RteSoftwareComponentInstanceRef")
                 inst_ref = inst_ref_v.value_ref.strip().rstrip("/") if inst_ref_v and inst_ref_v.value_ref else ""
                 proto_name = _ar_leaf(inst_ref) or top.short_name
-                swc_type = swc_index.resolve_swc_type_for_instance(inst_ref, proto_name)
+                swc_type, resolve_method = swc_index.resolve_swc_type_with_method(inst_ref, proto_name)
+                if report is not None:
+                    ref_txt = inst_ref or "(空)"
+                    if swc_type is None:
+                        if not swc_index.swc_types_by_name:
+                            if not missing_system_warned:
+                                missing_system_warned = True
+                                report.add_swc_input_warning(
+                                    "SWC_SYSTEM_MISSING",
+                                    "已配置 RteSwComponentInstance，但工程 system/ 目录缺失或未解析到任何 SWC 类型，"
+                                    "Phase 2/3 输出可能不完整"
+                                )
+                        else:
+                            report.add_swc_input_warning(
+                                "SWC_TYPE_UNRESOLVED",
+                                f"SWC 实例 '{proto_name}' 无法解析 SWC 类型（引用 {ref_txt}），已跳过"
+                            )
+                    elif resolve_method == "name_fallback":
+                        report.add_swc_input_warning(
+                            "SWC_TYPE_NAME_FALLBACK",
+                            f"SWC 实例 '{proto_name}' 的引用 {ref_txt} 未能直接解析，"
+                            f"按名称猜测为 SWC 类型 '{swc_type.short_name}'，请确认"
+                        )
                 swc_instances_ecuc.append((proto_name, top, swc_type))
                 if swc_type is not None:
                     instance_to_type[proto_name] = swc_type.short_name

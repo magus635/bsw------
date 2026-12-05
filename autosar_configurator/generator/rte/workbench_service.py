@@ -2751,6 +2751,24 @@ class RteWorkbenchService:
                         )
                     )
 
+        # SWC input degradation (missing system/, name-fallback or unresolved instance types)
+        try:
+            _model, _report = RteModelExtractor.extract(self.project)
+        except Exception:  # diagnostics must never break validation
+            _report = None
+        for code, message in (_report.swc_input_warnings if _report is not None else []):
+            diags.append(
+                RteSchmDiagnostic(
+                    severity="warning",
+                    code=code,
+                    message=message,
+                    container_path="/Rte",
+                    parameter_name="RteSoftwareComponentInstanceRef",
+                    workbench_tab=4,
+                    suggested_fix="检查工程 system/ 目录及 RteSoftwareComponentInstanceRef 引用",
+                )
+            )
+
         return diags
 
     # ------------------------------------------------------------------

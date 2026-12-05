@@ -1050,26 +1050,35 @@ class SwcSystemIndex:
         return leaf or fallback
 
     def resolve_swc_type_for_instance(self, instance_ref: Optional[str], fallback_name: str = "") -> Optional[SwcTypeData]:
+        return self.resolve_swc_type_with_method(instance_ref, fallback_name)[0]
+
+    def resolve_swc_type_with_method(
+        self, instance_ref: Optional[str], fallback_name: str = ""
+    ) -> Tuple[Optional[SwcTypeData], str]:
+        """Resolve the SWC type and report how: ``reference``, ``name_fallback`` or ``none``."""
         norm = _norm_path(instance_ref)
+        method = "reference"
         proto = self.prototypes_by_path.get(norm)
         if proto is None and norm:
             proto = self.prototypes_by_name.get(_ar_leaf(norm))
         if proto is None and fallback_name:
             proto = self.prototypes_by_name.get(fallback_name)
+            if proto is not None:
+                method = "name_fallback"
         if proto is not None and proto.type_ref:
             swc = self.swc_types_by_path.get(_norm_path(proto.type_ref))
             if swc is not None:
-                return swc
+                return swc, method
             swc = self.swc_types_by_name.get(_ar_leaf(proto.type_ref))
             if swc is not None:
-                return swc
+                return swc, method
         for cand in (_ar_leaf(norm), fallback_name):
             if cand and cand in self.swc_types_by_name:
-                return self.swc_types_by_name[cand]
+                return self.swc_types_by_name[cand], "name_fallback"
             base = cand[:-4] if cand.endswith("_swc") else cand
             if base and base in self.swc_types_by_name:
-                return self.swc_types_by_name[base]
-        return None
+                return self.swc_types_by_name[base], "name_fallback"
+        return None, "none"
 
     def resolve_system_signal_for_com_ref(self, com_sys_ref: Optional[str]) -> str:
         """Resolve ComSystemTemplateSystemSignalRef (`/PDU/...` or `/Signal/...`) to normalized `/Signal/...`."""

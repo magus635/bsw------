@@ -75,6 +75,13 @@ def test_builtin_rte_bswmd_parses_and_validates_cleanly():
         "RteBswModuleInstance",
         "RteOsInteraction",
         "RteSwComponentInstance",
+        # Added for MICROSAR definition parity (add-rte-builtin-definition-parity).
+        "RteSwComponentType",
+        "RteImplicitCommunication",
+        "RteInitializationBehavior",
+        "RteInitializationRunnableBatch",
+        "RteExclusiveAccessOptimization",
+        "RtePostBuildVariantConfiguration",
     }
     assert set(module_def.containers.keys()) == expected_top
     for cname in expected_top:
@@ -89,6 +96,11 @@ def test_builtin_rte_bswmd_parses_and_validates_cleanly():
     assert set(inst_def.sub_containers.keys()) == {
         "RteBswExclusiveAreaImpl",
         "RteBswEventToTaskMapping",
+        # Added for MICROSAR definition parity (add-rte-builtin-definition-parity).
+        "RteBswExternalTriggerConfig",
+        "RteBswInternalTriggerConfig",
+        "RteBswRequiredModeGroupConnection",
+        "RteBswRequiredTriggerConnection",
     }
     ea_def = inst_def.sub_containers["RteBswExclusiveAreaImpl"]
     mech_def = ea_def.parameters["RteExclusiveAreaImplMechanism"]

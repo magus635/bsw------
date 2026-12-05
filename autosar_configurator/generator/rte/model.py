@@ -224,6 +224,12 @@ class RteGenerationReport:
     skipped_modules: List[Tuple[str, str]] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
+    # (code, message) pairs for SWC-input degradation; also mirrored into ``warnings``.
+    swc_input_warnings: List[Tuple[str, str]] = field(default_factory=list)
+
+    def add_swc_input_warning(self, code: str, message: str) -> None:
+        self.swc_input_warnings.append((code, message))
+        self.warnings.append(message)
 
     @property
     def ok(self) -> bool:
