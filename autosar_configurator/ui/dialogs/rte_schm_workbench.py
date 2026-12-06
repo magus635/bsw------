@@ -1,4 +1,4 @@
-"""4-tab RTE / SchM Configuration & Generation Workbench."""
+"""5-view RuntimeSystem RTE / SchM Configuration & Generation Workbench."""
 
 import logging
 import re
@@ -20,8 +20,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -41,6 +39,7 @@ from ...generator.rte.workbench_service import (
     GENERATION_MODES,
     OPTIMIZATION_MODES,
     RteGenerationSettings,
+    RteSchmDiagnostic,
     RteWorkbenchService,
     compute_preview_diff,
 )
@@ -52,8 +51,11 @@ from .rte_schm_guide_content import (
     get_guide_topic,
     resolve_guide_key,
 )
-from .rte_schm_phase23_tabs import DataMappingTab, ServiceMappingTab
+from .rte_schm_phase23_tabs import BatchAssistantsTab, DataMappingTab, ServiceMappingTab
+from .rte_schm_swc_tab import SwcComponentsTab
 from .rte_schm_tabs import (
+    BswBehaviorTab,
+    BswInstancesTab,
     ExclusiveAreasTab,
     TaskMappingTab,
     _ERROR_COLOR,
@@ -90,13 +92,12 @@ _STAGE3_DIAG_CODES = frozenset({
 
 _FALLBACK_GUIDE_MD = """# RTE / SchM 配置与生成工作台使用指南
 
-1. **页签 1（BSW 实例与同步）**：检查活跃、未加载与未注册 BSW 模块，勾选需要项后点击 **一键同步**。
-2. **页签 2（临界区矩阵）**：为各 ExclusiveArea 选择保护机制（初学者建议保持 `ALL_INTERRUPT_BLOCKING`），若选 `OS_RESOURCE` / `OS_SPINLOCK` 需同时选择目标 OS 对象。
-3. **页签 3（Task 调度映射）**：支持 `Ctrl`/`Shift` 多选未映射 BSW 事件并查看智能周期推荐，点击 **映射到选中 Task**；勾选 **编辑 SWC 事件映射** 后也可调整 SWC Runnable 在各 Task 中的顺序。
-4. **页签 4（数据映射 SWC↔Com）**：查看与编辑 SWC Sender/Receiver 端口与 `ComSignal` 的绑定关系，支持一键按信号名/方向自动匹配（写入 `.dpa` 覆盖层，不修改只读 System ARXML）。
-5. **页签 5（服务与端口连接）**：连接 ServiceComponent（`ComM`/`EcuM`/`BswM`/`Det` 等）与 Client-Server / Mode / SWC 核间端口，查看双核 `OsApplication` 分区总览。
-6. **页签 6（全局开关与生成预览）**：配置 `RteGeneration` 开关，预览阶段 1 头文件与阶段 2/3 SWC 契约头（`Components/Rte_*.h`）及多核 `Rte.c` / `Rte_<OsApp>.c` 源码，确认无误后点击 **立即生成 RTE / SchM**。
-7. **保存与撤销**：点击 **确定** 会推入主窗口撤销栈（`Ctrl+Z` / `Cmd+Z`），点击 **取消** 或 **恢复打开前状态** 会一键回滚（含数据映射与服务连接覆盖层）。
+1. **页签 1（ECU 软件组件 SWC）**：Master-Detail 浏览各 SWC 实例的 Ports & Data Mapping、Service Mapping、Runnables & Events、Internal Data (PIM / IRV) 与 ExclusiveAreas，支持从 Composition 自动发现并登记缺失的 SWC 实例。
+2. **页签 2（BSW 内核行为 SchM）**：左侧管理 BSW 模块实例同步与状态，右侧联动查看可调度实体（MainFunction）及 SchM 临界区保护机制矩阵。
+3. **页签 3（Task 调度映射）**：左侧 OsTask 树展示事件类型徽章（`[DRE]`/`[ModeSw]`/`[Timing]`）及 `RteUsedOsActivation` 激活周期，右侧支持批量分配与顺序调整。
+4. **页签 4（批量映射与连接助手）**：全局批处理 SR→`ComSignal` 数据映射与 Service/C-S/Mode 端口连接。
+5. **页签 5（生成、输入与诊断）**：查看 `System Description / Input Files` 扫描状态，配置 `RteGeneration` / `RteBswGeneral`，按需执行 **Contract Phase（仅契约头）** 或 **完整 RTE/SchM** 生成，并在诊断列表中直接点击 `⚡` 快速修复按钮（Solving Action）。
+6. **保存与撤销**：点击 **确定** 会推入主窗口撤销栈（`Ctrl+Z` / `Cmd+Z`），点击 **取消** 或 **恢复打开前状态** 会一键回滚全部修改与覆盖层。
 """
 
 
@@ -320,171 +321,14 @@ class RteSchmGuideDialog(QDialog):
         return _FALLBACK_GUIDE_MD
 
 
-class BswInstancesTab(QWidget):
-    """Tab 1: Manage BSW module instances and sync with loaded modules / IB metadata."""
-
-    config_changed = Signal()
-
-    def __init__(self, service: RteWorkbenchService, parent=None) -> None:
-        super().__init__(parent)
-        self.service = service
-        self._rows: List[BswInstanceRow] = []
-
-        outer = QVBoxLayout(self)
-
-        top = QHBoxLayout()
-        self.add_btn = QPushButton("添加到 Rte 实例")
-        self.add_btn.setEnabled(False)
-        self.add_btn.clicked.connect(self._on_add_selected)
-        top.addWidget(self.add_btn)
-
-        self.remove_btn = QPushButton("移除实例")
-        self.remove_btn.setEnabled(False)
-        self.remove_btn.clicked.connect(self._on_remove_selected)
-        top.addWidget(self.remove_btn)
-
-        top.addSpacing(12)
-        self.chk_sync_ea = QCheckBox("补齐缺失临界区")
-        self.chk_sync_ea.setChecked(True)
-        top.addWidget(self.chk_sync_ea)
-
-        self.chk_add_missing = QCheckBox("补齐未注册 BSW 模块")
-        self.chk_add_missing.setChecked(False)
-        top.addWidget(self.chk_add_missing)
-
-        self.chk_clean_unloaded = QCheckBox("清理未加载实例")
-        self.chk_clean_unloaded.setChecked(False)
-        top.addWidget(self.chk_clean_unloaded)
-
-        self.sync_btn = QPushButton("一键同步")
-        self.sync_btn.clicked.connect(self._on_sync)
-        top.addWidget(self.sync_btn)
-
-        top.addStretch()
-        self.summary_label = QLabel("")
-        self.summary_label.setStyleSheet("color: gray;")
-        top.addWidget(self.summary_label)
-        outer.addLayout(top)
-
-        self.table = QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels([
-            "模块",
-            "状态",
-            "SchM API 名称",
-            "MemMap 头文件",
-            "调度实体",
-            "临界区 (已配/IB)",
-            "Task 映射",
-            "IB 来源",
-        ])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.Interactive)
-        for col, width in enumerate((110, 145, 165, 195, 75, 115, 80, 230)):
-            self.table.setColumnWidth(col, width)
-        self.table.itemSelectionChanged.connect(self._update_buttons)
-        outer.addWidget(self.table, 1)
-
-        self.reload()
-
-    def reload(self) -> None:
-        self._rows = self.service.list_bsw_instance_rows()
-        self.table.setRowCount(len(self._rows))
-
-        active_cnt = sum(1 for r in self._rows if r.status == "active")
-        unloaded_cnt = sum(1 for r in self._rows if r.status == "unloaded")
-        unreg_cnt = sum(1 for r in self._rows if r.status == "unregistered")
-        self.summary_label.setText(
-            f"活跃 {active_cnt} | 未加载 {unloaded_cnt} | 未注册 {unreg_cnt}"
-        )
-
-        for r_idx, row in enumerate(self._rows):
-            mod_item = QTableWidgetItem(row.module_name)
-            mod_item.setData(Qt.UserRole, row)
-            self.table.setItem(r_idx, 0, mod_item)
-
-            st_text, st_color = _STATUS_LABELS.get(row.status, (row.status, QColor("black")))
-            st_item = QTableWidgetItem(st_text)
-            st_item.setForeground(st_color)
-            self.table.setItem(r_idx, 1, st_item)
-
-            self.table.setItem(r_idx, 2, QTableWidgetItem(row.api_name))
-            self.table.setItem(r_idx, 3, QTableWidgetItem(row.memmap_header))
-            self.table.setItem(r_idx, 4, QTableWidgetItem(str(row.entity_count)))
-            self.table.setItem(r_idx, 5, QTableWidgetItem(f"{row.ea_configured_count} / {row.ea_ib_count}"))
-            self.table.setItem(r_idx, 6, QTableWidgetItem(str(row.mapping_count)))
-            self.table.setItem(r_idx, 7, QTableWidgetItem(row.ib_source or "-"))
-
-        self._update_buttons()
-
-    def _selected_row(self) -> Optional[BswInstanceRow]:
-        r_idx = self.table.currentRow()
-        if r_idx < 0:
-            return None
-        item = self.table.item(r_idx, 0)
-        return item.data(Qt.UserRole) if item is not None else None
-
-    def _update_buttons(self) -> None:
-        row = self._selected_row()
-        self.add_btn.setEnabled(row is not None and row.status == "unregistered")
-        self.remove_btn.setEnabled(row is not None and row.status in ("active", "unloaded"))
-
-    def _on_add_selected(self) -> None:
-        row = self._selected_row()
-        if row is None or row.status != "unregistered":
-            return
-        try:
-            self.service.add_bsw_instance(row.module_name, populate_exclusive_areas=True)
-        except PreLockedError as exc:
-            QMessageBox.warning(self, "受基线 Pre 锁保护", f"无法添加实例 '{row.module_name}'：\n{exc}")
-            return
-        self.reload()
-        self.config_changed.emit()
-
-    def _on_remove_selected(self) -> None:
-        row = self._selected_row()
-        if row is None or row.status not in ("active", "unloaded"):
-            return
-        try:
-            removed = self.service.remove_bsw_instance(row.instance_name)
-        except PreLockedError as exc:
-            QMessageBox.warning(self, "受基线 Pre 锁保护", f"无法移除实例 '{row.instance_name}'：\n{exc}")
-            return
-        if removed:
-            self.reload()
-            self.config_changed.emit()
-
-    def _on_sync(self) -> None:
-        summary = self.service.sync_bsw_instances(
-            add_missing_modules=self.chk_add_missing.isChecked(),
-            sync_exclusive_areas=self.chk_sync_ea.isChecked(),
-            remove_unloaded=self.chk_clean_unloaded.isChecked(),
-        )
-        self.reload()
-        changed = bool(
-            summary.added_instances or summary.added_exclusive_areas or summary.removed_instances
-        )
-        if changed:
-            self.config_changed.emit()
-        msg = (
-            f"新增实例 {summary.added_instances} 个，"
-            f"补齐临界区 {summary.added_exclusive_areas} 项，"
-            f"清理未加载实例 {summary.removed_instances} 个。"
-        )
-        if summary.skipped_locked:
-            msg += f"\n\n跳过受 Pre 锁保护项：{len(summary.skipped_locked)} 处。"
-        QMessageBox.information(self, "BSW 实例同步", msg)
-
-
 class GeneratePreviewTab(QWidget):
-    """Tab 4: RteGeneration flags, live header preview, diagnostics, and standalone generation."""
+    """View 5 (index 4): Input status, RteGeneration/RteBswGeneral options, Contract/Production generation, preview, and diagnostics."""
 
     config_changed = Signal()
     generation_completed = Signal(object)
     memmap_settings_changed = Signal()
+    rescan_inputs_requested = Signal()
+    solving_action_requested = Signal(object)
 
     def __init__(self, service: RteWorkbenchService, parent=None) -> None:
         super().__init__(parent)
@@ -495,24 +339,32 @@ class GeneratePreviewTab(QWidget):
 
         outer = QVBoxLayout(self)
 
-        # Global settings split into Phase-1 active vs ECUC-only groups
-        phase1_box = QGroupBox("阶段 1 生效开关（实时影响 Rte_Main.h 生成结果）")
-        phase1_row = QHBoxLayout(phase1_box)
+        # System Description / Input Files status strip
+        self.input_status_bar = QFrame()
+        self.input_status_bar.setStyleSheet(
+            "QFrame { background-color: #f6f8fa; border: 1px solid #d0d7de; border-radius: 4px; }"
+        )
+        in_row = QHBoxLayout(self.input_status_bar)
+        in_row.setContentsMargins(8, 4, 8, 4)
+        self.input_status_label = QLabel("")
+        self.input_status_label.setStyleSheet("border: none; color: #1f2328;")
+        in_row.addWidget(self.input_status_label, 1)
+        self.rescan_inputs_btn = QPushButton("重新扫描输入文件")
+        self.rescan_inputs_btn.setToolTip("重新扫描 system/**/*.arxml、SWC 模型及 BSW InternalBehavior 文件")
+        self.rescan_inputs_btn.clicked.connect(lambda: self.rescan_inputs_requested.emit())
+        in_row.addWidget(self.rescan_inputs_btn)
+        outer.addWidget(self.input_status_bar)
+
+        # RteGeneration & RteBswGeneral option groups
+        rte_gen_box = QGroupBox("RteGeneration — 代码生成与多核选项")
+        grid = QGridLayout(rte_gen_box)
+
         self.chk_multi_core = QCheckBox("RteEnableMultiCore (多核支持)")
         self.chk_disable_init_mem = QCheckBox("RteDisableRteInitMemory (禁用 Rte_InitMemory)")
-        phase1_row.addWidget(self.chk_multi_core)
-        phase1_row.addWidget(self.chk_disable_init_mem)
-        phase1_row.addStretch()
-        outer.addWidget(phase1_box)
-
-        ecuc_box = QGroupBox("ECUC 预留参数（写入 Rte.arxml，供后续阶段 2/3 或外部生成器使用，不改变阶段 1 预览）")
-        grid = QGridLayout(ecuc_box)
-
         self.chk_mem_prot = QCheckBox("RteEnableMemoryProtection (内存保护)")
         self.chk_det = QCheckBox("RteDevErrorDetect (DET 开发错误检测)")
         self.chk_det_uninit = QCheckBox("RteDevErrorDetectUninit (未初始化检测)")
         self.chk_vfb_trace = QCheckBox("RteVfbTraceEnabled (VFB 跟踪)")
-        self.chk_schm_version_info = QCheckBox("RteSchMVersionInfoApi (SchM 版本查询 API)")
 
         self.combo_gen_mode = QComboBox()
         for mode in GENERATION_MODES:
@@ -522,11 +374,12 @@ class GeneratePreviewTab(QWidget):
         for mode in OPTIMIZATION_MODES:
             self.combo_opt_mode.addItem(mode, mode)
 
-        grid.addWidget(self.chk_mem_prot, 0, 0)
-        grid.addWidget(self.chk_det, 0, 1)
-        grid.addWidget(self.chk_det_uninit, 0, 2)
-        grid.addWidget(self.chk_vfb_trace, 1, 0)
-        grid.addWidget(self.chk_schm_version_info, 1, 1)
+        grid.addWidget(self.chk_multi_core, 0, 0)
+        grid.addWidget(self.chk_disable_init_mem, 0, 1)
+        grid.addWidget(self.chk_mem_prot, 0, 2)
+        grid.addWidget(self.chk_det, 1, 0)
+        grid.addWidget(self.chk_det_uninit, 1, 1)
+        grid.addWidget(self.chk_vfb_trace, 1, 2)
 
         mode_row = QHBoxLayout()
         mode_row.addWidget(QLabel("RteGenerationMode："))
@@ -537,9 +390,17 @@ class GeneratePreviewTab(QWidget):
         opt_row.addWidget(QLabel("RteOptimizationMode："))
         opt_row.addWidget(self.combo_opt_mode)
         grid.addLayout(opt_row, 2, 1)
+        outer.addWidget(rte_gen_box)
+
+        bsw_gen_box = QGroupBox("RteBswGeneral — BSW / SchM 选项")
+        bsw_row = QHBoxLayout(bsw_gen_box)
+        self.chk_schm_version_info = QCheckBox("RteSchMVersionInfoApi (SchM 版本查询 API)")
+        bsw_row.addWidget(self.chk_schm_version_info)
+        bsw_row.addStretch()
+        outer.addWidget(bsw_gen_box)
 
         for chk in (self.chk_multi_core, self.chk_disable_init_mem):
-            chk.stateChanged.connect(lambda _s=None: self._on_setting_edited(affect_phase1=True))
+            chk.stateChanged.connect(lambda _s=None: self._on_setting_edited(affect_preview=True))
         for chk in (
             self.chk_mem_prot,
             self.chk_det,
@@ -547,51 +408,64 @@ class GeneratePreviewTab(QWidget):
             self.chk_vfb_trace,
             self.chk_schm_version_info,
         ):
-            chk.stateChanged.connect(lambda _s=None: self._on_setting_edited(affect_phase1=False))
+            chk.stateChanged.connect(lambda _s=None: self._on_setting_edited(affect_preview=False))
         self.combo_gen_mode.currentIndexChanged.connect(
-            lambda _i=None: self._on_setting_edited(affect_phase1=False)
+            lambda _i=None: self._on_setting_edited(affect_preview=False)
         )
         self.combo_opt_mode.currentIndexChanged.connect(
-            lambda _i=None: self._on_setting_edited(affect_phase1=False)
+            lambda _i=None: self._on_setting_edited(affect_preview=False)
         )
 
-        outer.addWidget(ecuc_box)
-
-        # Output options & action bar
-        gen_bar = QHBoxLayout()
+        # Output options bar
+        opt_bar = QHBoxLayout()
         self.output_dir_label = QLabel("")
-        gen_bar.addWidget(self.output_dir_label, 1)
+        opt_bar.addWidget(self.output_dir_label, 1)
 
         self.browse_dir_btn = QPushButton("切换目录...")
         self.browse_dir_btn.clicked.connect(self._on_browse_dir)
-        gen_bar.addWidget(self.browse_dir_btn)
+        opt_bar.addWidget(self.browse_dir_btn)
 
-        self.chk_type_stub = QCheckBox("生成 Rte_Type.h 桩")
+        self.chk_type_stub = QCheckBox("生成 Rte_Type.h")
         self.chk_type_stub.setChecked(True)
         self.chk_type_stub.stateChanged.connect(lambda: self.refresh_preview())
-        gen_bar.addWidget(self.chk_type_stub)
+        opt_bar.addWidget(self.chk_type_stub)
 
-        self.chk_phase2_3 = QCheckBox("生成阶段 2/3 SWC 契约与 Rte.c")
+        self.chk_phase2_3 = QCheckBox("包含 SWC 契约与调度源码")
         self.chk_phase2_3.setChecked(True)
         self.chk_phase2_3.setToolTip("同时生成 Components/Rte_<Swc>.h、Rte_Type.h 完整定义、Rte.c 与按核划分的 Rte_<OsApp>.c")
         self.chk_phase2_3.stateChanged.connect(lambda: self.refresh_preview())
-        gen_bar.addWidget(self.chk_phase2_3)
+        opt_bar.addWidget(self.chk_phase2_3)
+
+        self.chk_contract_preview = QCheckBox("仅预览契约头 (Contract Phase)")
+        self.chk_contract_preview.setChecked(False)
+        self.chk_contract_preview.stateChanged.connect(lambda: self.refresh_preview())
+        opt_bar.addWidget(self.chk_contract_preview)
 
         self.chk_apply_overlay = QCheckBox("应用 templates/Rte/ 覆盖层")
         self.chk_apply_overlay.setChecked(True)
         self.chk_apply_overlay.stateChanged.connect(lambda: self.refresh_preview())
-        gen_bar.addWidget(self.chk_apply_overlay)
+        opt_bar.addWidget(self.chk_apply_overlay)
 
         self.chk_force = QCheckBox("强制覆写未变更文件")
         self.chk_force.setChecked(False)
-        gen_bar.addWidget(self.chk_force)
+        opt_bar.addWidget(self.chk_force)
+        outer.addLayout(opt_bar)
 
+        # Generation actions bar
+        gen_bar = QHBoxLayout()
         self.refresh_btn = QPushButton("刷新预览")
         self.refresh_btn.clicked.connect(lambda: self.refresh_preview())
         gen_bar.addWidget(self.refresh_btn)
 
-        self.generate_btn = QPushButton("立即生成 RTE / SchM")
-        self.generate_btn.clicked.connect(self._on_generate)
+        self.contract_gen_btn = QPushButton("仅生成 SWC 契约头 (Contract Phase)")
+        self.contract_gen_btn.setToolTip(
+            "仅渲染 Components/Rte_<Swc>*.h、Rte_Type.h 与 Rte_DataHandleType.h，不生成/覆写 Rte.c 或 Rte_<OsApp>.c"
+        )
+        self.contract_gen_btn.clicked.connect(lambda: self._on_generate(contract_only=True))
+        gen_bar.addWidget(self.contract_gen_btn)
+
+        self.generate_btn = QPushButton("生成完整 RTE / SchM")
+        self.generate_btn.clicked.connect(lambda: self._on_generate(contract_only=False))
         gen_bar.addWidget(self.generate_btn)
 
         self.open_dir_btn = QPushButton("打开输出目录")
@@ -599,12 +473,13 @@ class GeneratePreviewTab(QWidget):
         gen_bar.addWidget(self.open_dir_btn)
 
         self.check_memmap_btn = QPushButton("在内存映射工作台中校验")
-        self.check_memmap_btn.setToolTip("打开内存映射工作台扫描生成的 SchM_*.h 与 MemMap.h 段定义")
+        self.check_memmap_btn.setToolTip("打开内存映射工作台扫描生成的 SchM_*.h / Rte_*.h 与 MemMap.h 段定义")
         self.check_memmap_btn.clicked.connect(self._on_check_memmap)
         gen_bar.addWidget(self.check_memmap_btn)
+        gen_bar.addStretch()
         outer.addLayout(gen_bar)
 
-        # Preview splitter
+        # Preview & diagnostics splitter
         splitter = QSplitter(Qt.Horizontal)
 
         left = QWidget()
@@ -624,11 +499,22 @@ class GeneratePreviewTab(QWidget):
         self.files_table.setColumnWidth(1, 95)
         self.files_table.setColumnWidth(2, 75)
         self.files_table.itemSelectionChanged.connect(self._on_file_selected)
-        left_layout.addWidget(self.files_table, 3)
+        left_layout.addWidget(self.files_table, 2)
 
-        left_layout.addWidget(QLabel("模型诊断与告警"))
-        self.diag_list = QListWidget()
-        left_layout.addWidget(self.diag_list, 1)
+        left_layout.addWidget(QLabel("模型诊断、告警与快速修复 (Solving Actions)"))
+        self.diag_table = QTableWidget(0, 4)
+        self.diag_table.setHorizontalHeaderLabels(["级别", "诊断代码", "诊断说明", "快速修复"])
+        self.diag_table.verticalHeader().setVisible(False)
+        self.diag_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.diag_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.diag_table.setAlternatingRowColors(True)
+        dhdr = self.diag_table.horizontalHeader()
+        dhdr.setSectionResizeMode(QHeaderView.Interactive)
+        dhdr.setSectionResizeMode(2, QHeaderView.Stretch)
+        self.diag_table.setColumnWidth(0, 55)
+        self.diag_table.setColumnWidth(1, 165)
+        self.diag_table.setColumnWidth(3, 145)
+        left_layout.addWidget(self.diag_table, 2)
         splitter.addWidget(left)
 
         right = QWidget()
@@ -654,14 +540,31 @@ class GeneratePreviewTab(QWidget):
         right_layout.addWidget(self.preview_edit, 1)
         splitter.addWidget(right)
 
-        splitter.setSizes([410, 730])
+        splitter.setSizes([540, 620])
         outer.addWidget(splitter, 1)
 
         self.reload()
 
     def reload(self) -> None:
         self._load_settings()
+        self._refresh_input_status()
         self.refresh_preview()
+
+    def _refresh_input_status(self) -> None:
+        st = self.service.get_system_input_status()
+        if st.system_dir_exists:
+            self.input_status_label.setText(
+                f"Input Files: system/ 已加载 | {st.arxml_file_count} 个 ARXML | "
+                f"SWC 类型 {st.swc_type_count} | 原型 {st.swc_prototype_count} "
+                f"(已登记 {st.registered_swc_count} / 未登记 {st.unregistered_swc_count}) | "
+                f"IB 模块 {st.ib_module_count}"
+            )
+            self.input_status_label.setStyleSheet("border: none; color: #1f2328;")
+        else:
+            self.input_status_label.setText(
+                f"⚠️ Input Files: 未检测到 system/ 目录（ARXML 0；IB 模块 {st.ib_module_count}）"
+            )
+            self.input_status_label.setStyleSheet("border: none; color: #a65e00;")
 
     def _load_settings(self) -> None:
         self._reloading = True
@@ -698,7 +601,7 @@ class GeneratePreviewTab(QWidget):
             optimization_mode=self.combo_opt_mode.currentData() or self.combo_opt_mode.currentText(),
         )
 
-    def _on_setting_edited(self, *, affect_phase1: bool = True) -> None:
+    def _on_setting_edited(self, *, affect_preview: bool = True) -> None:
         if self._reloading:
             return
         try:
@@ -711,7 +614,7 @@ class GeneratePreviewTab(QWidget):
             )
             self._load_settings()
             return
-        if affect_phase1:
+        if affect_preview:
             self.refresh_preview()
         self.config_changed.emit()
 
@@ -722,6 +625,7 @@ class GeneratePreviewTab(QWidget):
         return default_dir
 
     def refresh_preview(self) -> None:
+        self._refresh_input_status()
         _, is_flat, _, _ = self.service.default_output_layout()
         out_root = self._effective_output_root()
         target_inc = out_root / ("include" if is_flat else "Rte/include")
@@ -733,12 +637,14 @@ class GeneratePreviewTab(QWidget):
         if 0 <= cur_row < len(self._preview_files):
             prev_filename = self._preview_files[cur_row].filename
 
+        contract_only = self.chk_contract_preview.isChecked()
         files, report = self.service.preview_generation(
             output_dir=out_root,
             flat=is_flat,
             generate_type_stub=self.chk_type_stub.isChecked(),
             include_phase2_3=self.chk_phase2_3.isChecked(),
             apply_overlay=self.chk_apply_overlay.isChecked(),
+            contract_only=contract_only,
         )
         self._preview_files = files
 
@@ -758,30 +664,71 @@ class GeneratePreviewTab(QWidget):
             if prev_filename and pf.filename == prev_filename:
                 reselect_row = r_idx
 
-        self.diag_list.clear()
+        diags = list(self.service.collect_diagnostics())
+        seen_msgs = {d.message for d in diags}
         for err in report.errors:
-            item = QListWidgetItem(f"[错误] {err}")
-            item.setForeground(_ERROR_COLOR)
-            self.diag_list.addItem(item)
+            if err not in seen_msgs:
+                seen_msgs.add(err)
+                diags.insert(
+                    0,
+                    RteSchmDiagnostic(
+                        severity="error",
+                        code="GEN_ERROR",
+                        message=err,
+                        container_path="/Rte",
+                    ),
+                )
         for warn in report.warnings:
-            item = QListWidgetItem(f"[告警] {warn}")
-            item.setForeground(_WARN_COLOR)
-            self.diag_list.addItem(item)
-        stage3_warnings = [
-            d.message
-            for d in self.service.collect_diagnostics()
-            if d.workbench_tab == 2 and d.code in _STAGE3_DIAG_CODES
-        ]
-        for s3_warn in stage3_warnings:
-            item = QListWidgetItem(f"[阶段3调度告警] {s3_warn}")
-            item.setForeground(_WARN_COLOR)
-            self.diag_list.addItem(item)
-        if not report.errors and not report.warnings and not stage3_warnings:
-            item = QListWidgetItem("校验通过：无错误或告警")
-            item.setForeground(_OK_COLOR)
-            self.diag_list.addItem(item)
+            if warn not in seen_msgs:
+                seen_msgs.add(warn)
+                diags.append(
+                    RteSchmDiagnostic(
+                        severity="warning",
+                        code="GEN_WARNING",
+                        message=warn,
+                        container_path="/Rte",
+                    ),
+                )
 
-        self.generate_btn.setEnabled(not report.errors)
+        self.diag_table.setRowCount(0)
+        if not diags:
+            self.diag_table.setRowCount(1)
+            ok_it = QTableWidgetItem("OK")
+            ok_it.setForeground(_OK_COLOR)
+            self.diag_table.setItem(0, 0, ok_it)
+            self.diag_table.setItem(0, 1, QTableWidgetItem("-"))
+            msg_it = QTableWidgetItem("校验通过：无错误或告警")
+            msg_it.setForeground(_OK_COLOR)
+            self.diag_table.setItem(0, 2, msg_it)
+            self.diag_table.setItem(0, 3, QTableWidgetItem("-"))
+        else:
+            self.diag_table.setRowCount(len(diags))
+            for r_idx, d in enumerate(diags):
+                sev_up = (d.severity or "info").upper()
+                sev_col = (
+                    _ERROR_COLOR
+                    if sev_up == "ERROR"
+                    else (_WARN_COLOR if sev_up == "WARNING" else QColor("#1f5fbf"))
+                )
+                sev_it = QTableWidgetItem(sev_up)
+                sev_it.setForeground(sev_col)
+                self.diag_table.setItem(r_idx, 0, sev_it)
+                self.diag_table.setItem(r_idx, 1, QTableWidgetItem(d.code))
+                msg_it = QTableWidgetItem(d.message)
+                if d.suggested_fix:
+                    msg_it.setToolTip(d.suggested_fix)
+                self.diag_table.setItem(r_idx, 2, msg_it)
+                if d.solving_action_id:
+                    btn = QPushButton(d.solving_action_label or "⚡ 修复")
+                    btn.setToolTip(d.suggested_fix or d.message)
+                    btn.clicked.connect(lambda _chk=False, diag=d: self.solving_action_requested.emit(diag))
+                    self.diag_table.setCellWidget(r_idx, 3, btn)
+                else:
+                    self.diag_table.setItem(r_idx, 3, QTableWidgetItem("-"))
+
+        can_generate = not report.errors
+        self.generate_btn.setEnabled(can_generate)
+        self.contract_gen_btn.setEnabled(can_generate)
         if reselect_row >= 0:
             self.files_table.selectRow(reselect_row)
             self._show_preview_row(reselect_row)
@@ -824,7 +771,7 @@ class GeneratePreviewTab(QWidget):
             self._custom_output_dir = Path(chosen)
             self.refresh_preview()
 
-    def _on_generate(self) -> None:
+    def _on_generate(self, *, contract_only: bool = False) -> None:
         out_root = self._effective_output_root()
         ok, report, detail = self.service.run_generation(
             output_dir=out_root,
@@ -832,19 +779,21 @@ class GeneratePreviewTab(QWidget):
             include_phase2_3=self.chk_phase2_3.isChecked(),
             force=self.chk_force.isChecked(),
             apply_overlay=self.chk_apply_overlay.isChecked(),
+            contract_only=contract_only,
         )
         self.refresh_preview()
+        title_prefix = "SWC 契约头 (Contract Phase)" if contract_only else "RTE / SchM"
         if not ok:
             QMessageBox.critical(
                 self,
-                "RTE / SchM 生成失败",
+                f"{title_prefix} 生成失败",
                 f"生成失败：\n{detail or '; '.join(report.errors)}",
             )
             return
         self.generation_completed.emit(report)
         QMessageBox.information(
             self,
-            "RTE / SchM 生成完成",
+            f"{title_prefix} 生成完成",
             f"生成成功！\n写入 {len(report.generated_files)} 个文件，未变 {len(report.unchanged_files)} 个，保留桩 {len(report.preserved_files)} 个。"
             + (f"\n\n提示：{detail}" if detail else ""),
         )
@@ -865,7 +814,7 @@ class GeneratePreviewTab(QWidget):
             QMessageBox.information(
                 self,
                 "内存映射校验",
-                f"目标输出目录尚未生成：\n{out_root}\n\n请先点击「立即生成 RTE / SchM」产出头文件后再校验。",
+                f"目标输出目录尚未生成：\n{out_root}\n\n请先生成头文件后再校验。",
             )
             return
         from .memory_map_workbench import MemoryMapWorkbench
@@ -880,7 +829,7 @@ class GeneratePreviewTab(QWidget):
 
 
 class RteSchmWorkbench(QDialog):
-    """4-tab graphical RTE / SchM configuration and standalone generation workbench."""
+    """5-view RuntimeSystem RTE / SchM configuration and generation workbench."""
 
     config_changed = Signal()
     generation_completed = Signal(object)
@@ -895,7 +844,7 @@ class RteSchmWorkbench(QDialog):
         self._dirty_tabs = set()
 
         self.setWindowTitle("RTE / SchM 配置与生成工作台")
-        self.resize(1180, 760)
+        self.resize(1240, 790)
 
         root = QVBoxLayout(self)
 
@@ -913,7 +862,7 @@ class RteSchmWorkbench(QDialog):
             self.variant_notice_label.hide()
         header.addWidget(self.variant_notice_label)
 
-        self.reload_ib_btn = QPushButton("重新扫描 IB")
+        self.reload_ib_btn = QPushButton("重新扫描 IB / SWC")
         self.reload_ib_btn.clicked.connect(lambda: self.reload_all(rescan_ib=True))
         header.addWidget(self.reload_ib_btn)
         root.addLayout(header)
@@ -932,6 +881,13 @@ class RteSchmWorkbench(QDialog):
         self.health_ok_label = QLabel("✅ 当前配置健康，可直接预览并生成头文件")
         self.health_ok_label.setStyleSheet("color: #1b7f37; border: none;")
         hb_layout.addWidget(self.health_ok_label)
+
+        self.btn_discover_swcs = QPushButton()
+        self.btn_discover_swcs.setStyleSheet(
+            "QPushButton { color: #1f5fbf; background: #eef4ff; border: 1px solid #b6d0ff; border-radius: 3px; padding: 2px 8px; }"
+        )
+        self.btn_discover_swcs.clicked.connect(self._jump_to_discover_swcs)
+        hb_layout.addWidget(self.btn_discover_swcs)
 
         self.btn_fix_ea_errors = QPushButton()
         self.btn_fix_ea_errors.setStyleSheet(
@@ -982,19 +938,23 @@ class RteSchmWorkbench(QDialog):
         root.addWidget(self.health_bar)
 
         self.tabs = QTabWidget()
-        self.modules_tab = BswInstancesTab(self.service, self)
-        self.ea_tab = ExclusiveAreasTab(self.service, self)
+        self.swc_tab = SwcComponentsTab(self.service, self)
+        self.bsw_tab = BswBehaviorTab(self.service, self)
         self.task_tab = TaskMappingTab(self.service, self)
-        self.data_mapping_tab = DataMappingTab(self.service, self)
-        self.service_mapping_tab = ServiceMappingTab(self.service, self)
+        self.assistants_tab = BatchAssistantsTab(self.service, self)
         self.generate_tab = GeneratePreviewTab(self.service, self)
 
-        self.tabs.addTab(self.modules_tab, "1. BSW 实例与同步")
-        self.tabs.addTab(self.ea_tab, "2. 临界区矩阵 (SchM)")
+        # Compatibility aliases for child panes & existing tests
+        self.modules_tab = self.bsw_tab.instances_tab
+        self.ea_tab = self.bsw_tab.ea_tab
+        self.data_mapping_tab = self.assistants_tab.data_mapping_tab
+        self.service_mapping_tab = self.assistants_tab.service_mapping_tab
+
+        self.tabs.addTab(self.swc_tab, "1. ECU 软件组件 (SWC)")
+        self.tabs.addTab(self.bsw_tab, "2. BSW 内核行为 (SchM)")
         self.tabs.addTab(self.task_tab, "3. Task 调度映射")
-        self.tabs.addTab(self.data_mapping_tab, "4. 数据映射 (SWC↔Com)")
-        self.tabs.addTab(self.service_mapping_tab, "5. 服务与端口连接")
-        self.tabs.addTab(self.generate_tab, "6. 全局开关与生成预览")
+        self.tabs.addTab(self.assistants_tab, "4. 批量映射与连接助手")
+        self.tabs.addTab(self.generate_tab, "5. 生成、输入与诊断")
         self.tabs.currentChanged.connect(self._on_current_tab_changed)
         root.addWidget(self.tabs, 1)
 
@@ -1017,12 +977,13 @@ class RteSchmWorkbench(QDialog):
         self.close_btn = self.ok_btn
         root.addLayout(bottom)
 
-        self.modules_tab.config_changed.connect(lambda: self._on_tab_config_changed(self.modules_tab))
-        self.ea_tab.config_changed.connect(lambda: self._on_tab_config_changed(self.ea_tab))
+        self.swc_tab.config_changed.connect(lambda: self._on_tab_config_changed(self.swc_tab))
+        self.bsw_tab.config_changed.connect(lambda: self._on_tab_config_changed(self.bsw_tab))
         self.task_tab.config_changed.connect(lambda: self._on_tab_config_changed(self.task_tab))
-        self.data_mapping_tab.config_changed.connect(lambda: self._on_tab_config_changed(self.data_mapping_tab))
-        self.service_mapping_tab.config_changed.connect(lambda: self._on_tab_config_changed(self.service_mapping_tab))
+        self.assistants_tab.config_changed.connect(lambda: self._on_tab_config_changed(self.assistants_tab))
         self.generate_tab.config_changed.connect(lambda: self._on_tab_config_changed(self.generate_tab))
+        self.generate_tab.rescan_inputs_requested.connect(lambda: self.reload_all(rescan_ib=True))
+        self.generate_tab.solving_action_requested.connect(self._on_solving_action_requested)
         self.generate_tab.generation_completed.connect(self.generation_completed.emit)
         self.generate_tab.memmap_settings_changed.connect(self.memmap_settings_changed.emit)
 
@@ -1049,11 +1010,10 @@ class RteSchmWorkbench(QDialog):
             self.service.reload_ib_index()
             self.service.reload_swc_index()
         self._dirty_tabs.clear()
-        self.modules_tab.reload()
-        self.ea_tab.reload()
+        self.swc_tab.reload()
+        self.bsw_tab.reload()
         self.task_tab.reload()
-        self.data_mapping_tab.reload()
-        self.service_mapping_tab.reload()
+        self.assistants_tab.reload()
         self.generate_tab.reload()
         self._update_header_summary()
 
@@ -1071,31 +1031,51 @@ class RteSchmWorkbench(QDialog):
         self.has_edits = True
         self.revert_btn.setEnabled(True)
 
-        if source is self.modules_tab:
-            self.ea_tab.reload()
+        if source is self.swc_tab:
+            self._dirty_tabs.add(self.assistants_tab)
+            self._dirty_tabs.add(self.task_tab)
+            self.generate_tab.refresh_preview()
+        elif source is self.bsw_tab:
             if self.tabs.currentWidget() is self.task_tab:
                 self.task_tab.reload()
             else:
                 self._dirty_tabs.add(self.task_tab)
             self.generate_tab.refresh_preview()
-        elif source is self.ea_tab:
-            self.modules_tab.reload()
-            self.generate_tab.refresh_preview()
         elif source is self.task_tab:
-            self.modules_tab.reload()
-            self._dirty_tabs.add(self.service_mapping_tab)
+            self.bsw_tab.reload()
+            self._dirty_tabs.add(self.swc_tab)
+            self._dirty_tabs.add(self.assistants_tab)
             self._dirty_tabs.add(self.generate_tab)
-        elif source is self.data_mapping_tab:
-            self._dirty_tabs.add(self.service_mapping_tab)
-            self._dirty_tabs.add(self.generate_tab)
-        elif source is self.service_mapping_tab:
-            self._dirty_tabs.add(self.data_mapping_tab)
+        elif source is self.assistants_tab:
+            self._dirty_tabs.add(self.swc_tab)
             self._dirty_tabs.add(self.generate_tab)
         elif source is self.generate_tab:
             pass
 
         self._update_header_summary()
         self.config_changed.emit()
+
+    def _on_solving_action_requested(self, diag: RteSchmDiagnostic) -> None:
+        action_id = diag.solving_action_id
+        if not action_id:
+            return
+        if action_id == "goto_tab":
+            if diag.code == "EA_INVALID_CONFIG":
+                self._jump_to_ea_issues()
+            elif diag.code in ("DATA_MAPPING_DIRECTION_MISMATCH", "QUEUED_SR_INVALID_LENGTH"):
+                self.tabs.setCurrentWidget(self.assistants_tab)
+                self.assistants_tab.select_data_mapping()
+            else:
+                self.select_tab(diag.workbench_tab)
+            return
+
+        mutated, _msg = self.service.apply_solving_action(action_id, diag)
+        if mutated:
+            self.has_edits = True
+            self.revert_btn.setEnabled(True)
+        self.reload_all(rescan_ib=False)
+        if mutated:
+            self.config_changed.emit()
 
     def _on_revert(self) -> None:
         if self.initial_snapshot is not None:
@@ -1113,21 +1093,26 @@ class RteSchmWorkbench(QDialog):
     def _on_open_help(self) -> None:
         RteSchmGuideDialog(self, tab_index=self.current_guide_context()).exec()
 
+    def _jump_to_discover_swcs(self) -> None:
+        self.tabs.setCurrentWidget(self.swc_tab)
+        if self.swc_tab.discover_btn.isEnabled():
+            self.swc_tab.discover_btn.click()
+
     def _jump_to_ea_issues(self) -> None:
-        self.tabs.setCurrentWidget(self.ea_tab)
+        self.tabs.setCurrentWidget(self.bsw_tab)
         self.ea_tab.module_filter.setCurrentIndex(0)
         self.ea_tab.search_edit.clear()
         self.ea_tab.only_issues_check.setChecked(True)
 
     def _jump_to_unloaded_instances(self) -> None:
-        self.tabs.setCurrentWidget(self.modules_tab)
+        self.tabs.setCurrentWidget(self.bsw_tab)
         for r_idx, row in enumerate(self.modules_tab._rows):
             if row.status == "unloaded":
                 self.modules_tab.table.selectRow(r_idx)
                 break
 
     def _quick_sync_missing_eas(self) -> None:
-        self.tabs.setCurrentWidget(self.ea_tab)
+        self.tabs.setCurrentWidget(self.bsw_tab)
         self.ea_tab._on_sync_missing()
 
     def _jump_to_unmapped_events(self) -> None:
@@ -1137,13 +1122,15 @@ class RteSchmWorkbench(QDialog):
             self.task_tab.unmapped_table.selectRow(0)
 
     def _jump_to_data_mapping(self) -> None:
-        self.tabs.setCurrentWidget(self.data_mapping_tab)
+        self.tabs.setCurrentWidget(self.assistants_tab)
+        self.assistants_tab.select_data_mapping()
         idx = self.data_mapping_tab.status_combo.findData("errors")
         if idx >= 0:
             self.data_mapping_tab.status_combo.setCurrentIndex(idx)
 
     def _jump_to_service_mapping(self) -> None:
-        self.tabs.setCurrentWidget(self.service_mapping_tab)
+        self.tabs.setCurrentWidget(self.assistants_tab)
+        self.assistants_tab.select_service_mapping()
         self.service_mapping_tab.only_issues_check.setChecked(True)
 
     def _update_header_summary(self) -> None:
@@ -1154,20 +1141,29 @@ class RteSchmWorkbench(QDialog):
         ea_rows = self.ea_tab._rows
         ea_err = sum(1 for r in ea_rows if r.validation_error)
         ea_unconf = sum(1 for r in ea_rows if not r.configured)
+        unreg_swcs = self.service.discover_unregistered_swc_prototypes()
+
         if self.task_tab in self._dirty_tabs:
             _, unmapped_rows = self.service.list_task_mappings(include_swc=False)
             unmapped_cnt = len(unmapped_rows)
         else:
             unmapped_cnt = sum(1 for r in self.task_tab._unmapped if not r.is_swc)
 
-        dm_rows = self.service.list_data_mapping_rows() if self.data_mapping_tab in self._dirty_tabs else self.data_mapping_tab._all_rows
+        dm_rows = self.service.list_data_mapping_rows() if self.assistants_tab in self._dirty_tabs else self.data_mapping_tab._all_rows
         dm_err = sum(1 for r in dm_rows if r.status in ("broken_com", "direction_mismatch"))
-        sp_rows = self.service.list_service_port_rows() if self.service_mapping_tab in self._dirty_tabs else self.service_mapping_tab._all_ports
-        sp_issues = sum(1 for r in sp_rows if r.status == "broken" or (r.status == "unconnected" and (r.is_service or r.interface_kind in ("CS", "MODE"))))
+        sp_rows = self.service.list_service_port_rows() if self.assistants_tab in self._dirty_tabs else self.service_mapping_tab._all_ports
+        sp_issues = sum(
+            1
+            for r in sp_rows
+            if r.status == "broken" or (r.status == "unconnected" and (r.is_service or r.interface_kind in ("CS", "MODE")))
+        )
 
         self.header_summary_label.setText(
             f"工程：{proj_name}  |  活跃 BSW 实例：{active}  |  未加载：{unloaded}  |  临界区：{len(ea_rows)}（错误 {ea_err}）"
         )
+
+        self.btn_discover_swcs.setText(f"ℹ️ {len(unreg_swcs)} 个未登记 SWC [自动发现]")
+        self.btn_discover_swcs.setVisible(bool(unreg_swcs))
 
         self.btn_fix_ea_errors.setText(f"❌ {ea_err} 个临界区报错 [去修复]")
         self.btn_fix_ea_errors.setVisible(ea_err > 0)
@@ -1194,6 +1190,7 @@ class RteSchmWorkbench(QDialog):
             and unmapped_cnt == 0
             and dm_err == 0
             and sp_issues == 0
+            and not unreg_swcs
         )
         self.health_ok_label.setVisible(all_healthy)
         self.btn_goto_generate.setVisible(ea_err == 0)

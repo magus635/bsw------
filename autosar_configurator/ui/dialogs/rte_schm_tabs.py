@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -26,6 +27,8 @@ from PySide6.QtWidgets import (
 
 from ...core.config_manager import PreLockedError
 from ...generator.rte.workbench_service import (
+    BswInstanceRow,
+    BswSchedulableEntityRow,
     EA_MECHANISMS,
     ExclusiveAreaRow,
     OsActivationInfo,
@@ -93,6 +96,188 @@ def _centered_checkbox(checked: bool) -> Tuple[QWidget, QCheckBox]:
 
 
 _format_period = format_period_label
+
+_BSW_STATUS_LABELS = {
+    "active": ("活跃 (将生成 SchM)", _OK_COLOR),
+    "unloaded": ("未加载 (将跳过)", _ERROR_COLOR),
+    "unregistered": ("未在 Rte 注册", _WARN_COLOR),
+}
+
+
+def _event_kind_badge(event_kind: str) -> str:
+    kind = (event_kind or "").upper()
+    if kind == "DATA-RECEIVED-EVENT":
+        return "[DRE]"
+    if kind == "SWC-MODE-SWITCH-EVENT":
+        return "[ModeSw]"
+    if kind in ("TIMING-EVENT", "BSW-TIMING-EVENT"):
+        return "[Timing]"
+    if kind == "INIT-EVENT":
+        return "[Init]"
+    if kind == "OPERATION-INVOKED-EVENT":
+        return "[OIE]"
+    if kind in ("BACKGROUND-EVENT", "BSW-BACKGROUND-EVENT"):
+        return "[Bg]"
+    return ""
+
+
+class BswInstancesTab(QWidget):
+    """Manage BSW module instances and sync with loaded modules / IB metadata."""
+
+    config_changed = Signal()
+
+    def __init__(self, service: RteWorkbenchService, parent=None) -> None:
+        super().__init__(parent)
+        self.service = service
+        self._rows: List[BswInstanceRow] = []
+
+        outer = QVBoxLayout(self)
+
+        top = QHBoxLayout()
+        self.add_btn = QPushButton("添加到 Rte 实例")
+        self.add_btn.setEnabled(False)
+        self.add_btn.clicked.connect(self._on_add_selected)
+        top.addWidget(self.add_btn)
+
+        self.remove_btn = QPushButton("移除实例")
+        self.remove_btn.setEnabled(False)
+        self.remove_btn.clicked.connect(self._on_remove_selected)
+        top.addWidget(self.remove_btn)
+
+        top.addSpacing(8)
+        self.chk_sync_ea = QCheckBox("补齐缺失临界区")
+        self.chk_sync_ea.setChecked(True)
+        top.addWidget(self.chk_sync_ea)
+
+        self.chk_add_missing = QCheckBox("补齐未注册 BSW 模块")
+        self.chk_add_missing.setChecked(False)
+        top.addWidget(self.chk_add_missing)
+
+        self.chk_clean_unloaded = QCheckBox("清理未加载实例")
+        self.chk_clean_unloaded.setChecked(False)
+        top.addWidget(self.chk_clean_unloaded)
+
+        self.sync_btn = QPushButton("一键同步")
+        self.sync_btn.clicked.connect(self._on_sync)
+        top.addWidget(self.sync_btn)
+
+        top.addStretch()
+        self.summary_label = QLabel("")
+        self.summary_label.setStyleSheet("color: gray;")
+        top.addWidget(self.summary_label)
+        outer.addLayout(top)
+
+        self.table = QTableWidget(0, 8)
+        self.table.setHorizontalHeaderLabels([
+            "模块",
+            "状态",
+            "SchM API 名称",
+            "MemMap 头文件",
+            "调度实体",
+            "临界区 (已配/IB)",
+            "Task 映射",
+            "IB 来源",
+        ])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        for col, width in enumerate((100, 130, 140, 175, 70, 110, 75, 200)):
+            self.table.setColumnWidth(col, width)
+        self.table.itemSelectionChanged.connect(self._update_buttons)
+        outer.addWidget(self.table, 1)
+
+        self.reload()
+
+    def reload(self) -> None:
+        self._rows = self.service.list_bsw_instance_rows()
+        self.table.setRowCount(len(self._rows))
+
+        active_cnt = sum(1 for r in self._rows if r.status == "active")
+        unloaded_cnt = sum(1 for r in self._rows if r.status == "unloaded")
+        unreg_cnt = sum(1 for r in self._rows if r.status == "unregistered")
+        self.summary_label.setText(
+            f"活跃 {active_cnt} | 未加载 {unloaded_cnt} | 未注册 {unreg_cnt}"
+        )
+
+        for r_idx, row in enumerate(self._rows):
+            mod_item = QTableWidgetItem(row.module_name)
+            mod_item.setData(Qt.UserRole, row)
+            self.table.setItem(r_idx, 0, mod_item)
+
+            st_text, st_color = _BSW_STATUS_LABELS.get(row.status, (row.status, QColor("black")))
+            st_item = QTableWidgetItem(st_text)
+            st_item.setForeground(st_color)
+            self.table.setItem(r_idx, 1, st_item)
+
+            self.table.setItem(r_idx, 2, QTableWidgetItem(row.api_name))
+            self.table.setItem(r_idx, 3, QTableWidgetItem(row.memmap_header))
+            self.table.setItem(r_idx, 4, QTableWidgetItem(str(row.entity_count)))
+            self.table.setItem(r_idx, 5, QTableWidgetItem(f"{row.ea_configured_count} / {row.ea_ib_count}"))
+            self.table.setItem(r_idx, 6, QTableWidgetItem(str(row.mapping_count)))
+            self.table.setItem(r_idx, 7, QTableWidgetItem(row.ib_source or "-"))
+
+        self._update_buttons()
+
+    def _selected_row(self) -> Optional[BswInstanceRow]:
+        r_idx = self.table.currentRow()
+        if r_idx < 0:
+            return None
+        item = self.table.item(r_idx, 0)
+        return item.data(Qt.UserRole) if item is not None else None
+
+    def _update_buttons(self) -> None:
+        row = self._selected_row()
+        self.add_btn.setEnabled(row is not None and row.status == "unregistered")
+        self.remove_btn.setEnabled(row is not None and row.status in ("active", "unloaded"))
+
+    def _on_add_selected(self) -> None:
+        row = self._selected_row()
+        if row is None or row.status != "unregistered":
+            return
+        try:
+            self.service.add_bsw_instance(row.module_name, populate_exclusive_areas=True)
+        except PreLockedError as exc:
+            QMessageBox.warning(self, "受基线 Pre 锁保护", f"无法添加实例 '{row.module_name}'：\n{exc}")
+            return
+        self.reload()
+        self.config_changed.emit()
+
+    def _on_remove_selected(self) -> None:
+        row = self._selected_row()
+        if row is None or row.status not in ("active", "unloaded"):
+            return
+        try:
+            removed = self.service.remove_bsw_instance(row.instance_name)
+        except PreLockedError as exc:
+            QMessageBox.warning(self, "受基线 Pre 锁保护", f"无法移除实例 '{row.instance_name}'：\n{exc}")
+            return
+        if removed:
+            self.reload()
+            self.config_changed.emit()
+
+    def _on_sync(self) -> None:
+        summary = self.service.sync_bsw_instances(
+            add_missing_modules=self.chk_add_missing.isChecked(),
+            sync_exclusive_areas=self.chk_sync_ea.isChecked(),
+            remove_unloaded=self.chk_clean_unloaded.isChecked(),
+        )
+        self.reload()
+        changed = bool(
+            summary.added_instances or summary.added_exclusive_areas or summary.removed_instances
+        )
+        if changed:
+            self.config_changed.emit()
+        msg = (
+            f"新增实例 {summary.added_instances} 个，"
+            f"补齐临界区 {summary.added_exclusive_areas} 项，"
+            f"清理未加载实例 {summary.removed_instances} 个。"
+        )
+        if summary.skipped_locked:
+            msg += f"\n\n跳过受 Pre 锁保护项：{len(summary.skipped_locked)} 处。"
+        QMessageBox.information(self, "BSW 实例同步", msg)
 
 
 class ExclusiveAreasTab(QWidget):
@@ -732,8 +917,16 @@ class TaskMappingTab(QWidget):
                 else:
                     task_source_text = "Alarm"
                 act_details = [
-                    f"{a.name}: {a.schedule_table_name or a.alarm_name}" for a in task_acts
+                    f"{a.name}: {a.schedule_table_name or a.alarm_name}"
+                    + (f" ({_format_period(a.expected_tick_duration)})" if a.expected_tick_duration else "")
+                    + (f" +{a.expected_offset * 1000:g} ms" if a.expected_offset else "")
+                    for a in task_acts
                 ]
+                tick_hint = next(
+                    (f" ({_format_period(a.expected_tick_duration)})" for a in task_acts if a.expected_tick_duration),
+                    "",
+                )
+                task_source_text = f"{task_source_text}{tick_hint}"
                 task_source_tooltip = "RteOsInteraction 激活源：\n" + "\n".join(act_details)
             elif getattr(self, "_os_loaded", False) and (not task_info.missing_in_os) and periodic_bsw:
                 if not all(r.used_os_alarm or r.used_os_schtbl_ep for r in periodic_bsw):
@@ -767,15 +960,18 @@ class TaskMappingTab(QWidget):
 
             for r in matching_children if query else task_rows:
                 edit_swc = bool(getattr(self, "edit_swc_check", None) and self.edit_swc_check.isChecked())
+                badge = _event_kind_badge(r.event_kind)
+                ev_suffix = f" · {r.used_os_event}" if r.used_os_event else ""
                 if r.is_swc:
-                    src_col = "SWC (可编辑)" if edit_swc else "SWC (只读)"
-                    src_tip = r.event_kind or ""
+                    mode_lbl = "(可编辑)" if edit_swc else "(只读)"
+                    src_col = f"SWC {badge}{ev_suffix} {mode_lbl}".strip()
+                    src_tip = f"{r.event_kind or ''}" + (f"\nOsEvent: {r.used_os_event}" if r.used_os_event else "")
                 elif task_info.task_type == "EXTENDED" and not r.used_os_event:
-                    src_col = "BSW ⚠️缺OsEvent"
+                    src_col = f"BSW {badge} ⚠️缺OsEvent".strip()
                     src_tip = "目标任务为 EXTENDED 类型，缺少 RteBswUsedOsEventRef"
                 else:
-                    src_col = "BSW"
-                    src_tip = f"OsEvent: {r.used_os_event}" if r.used_os_event else ""
+                    src_col = f"BSW {badge}{ev_suffix}".strip()
+                    src_tip = f"{r.event_kind or ''}" + (f"\nOsEvent: {r.used_os_event}" if r.used_os_event else "")
 
                 child = QTreeWidgetItem([
                     r.event_name,
@@ -789,7 +985,7 @@ class TaskMappingTab(QWidget):
                 if r.is_swc and not edit_swc:
                     for col in range(6):
                         child.setForeground(col, _MUTED_COLOR)
-                elif src_col == "BSW ⚠️缺OsEvent":
+                elif "⚠️缺OsEvent" in src_col:
                     child.setForeground(5, _WARN_COLOR)
                 if src_tip:
                     child.setToolTip(5, src_tip)
@@ -804,7 +1000,7 @@ class TaskMappingTab(QWidget):
         if item_to_select is not None:
             self.mapped_tree.setCurrentItem(item_to_select)
 
-        # Unmapped BSW table
+        # Unmapped BSW/SWC table
         filtered_unmapped = [
             r
             for r in self._unmapped
@@ -821,7 +1017,9 @@ class TaskMappingTab(QWidget):
             self.unmapped_table.setItem(r_idx, 1, QTableWidgetItem(row.event_name))
             self.unmapped_table.setItem(r_idx, 2, QTableWidgetItem(row.entity_name or "-"))
             self.unmapped_table.setItem(r_idx, 3, QTableWidgetItem(_format_period(row.period_sec)))
-            src_item = QTableWidgetItem("ECUC (未映射)" if row.has_ecuc_container else "仅 IB")
+            badge = _event_kind_badge(row.event_kind)
+            base_src = "ECUC (未映射)" if row.has_ecuc_container else "仅 IB"
+            src_item = QTableWidgetItem(f"{badge} {base_src}".strip())
             if not row.has_ecuc_container:
                 src_item.setForeground(_WARN_COLOR)
             self.unmapped_table.setItem(r_idx, 4, src_item)
@@ -1051,3 +1249,174 @@ class TaskMappingTab(QWidget):
         if changed:
             self.reload()
             self.config_changed.emit()
+
+
+class BswBehaviorTab(QWidget):
+    """View 2 (index 1): BSW / SchM Master-Detail (BSW Instances | Schedulable Entities + EA Matrix)."""
+
+    config_changed = Signal()
+
+    def __init__(self, service: RteWorkbenchService, parent=None) -> None:
+        super().__init__(parent)
+        self.service = service
+        self._syncing = False
+
+        outer = QVBoxLayout(self)
+        splitter = QSplitter(Qt.Horizontal)
+
+        # Left pane: BSW instances & sync
+        left_box = QGroupBox("BSW 模块实例清单与同步")
+        ll = QVBoxLayout(left_box)
+        self.instances_tab = BswInstancesTab(service, self)
+        ll.addWidget(self.instances_tab, 1)
+        splitter.addWidget(left_box)
+
+        # Right pane: vertical split of Schedulable Entities + ExclusiveArea matrix
+        right_split = QSplitter(Qt.Vertical)
+
+        ent_box = QGroupBox("BSW 可调度实体 (Schedulable Entities / MainFunctions)")
+        el = QVBoxLayout(ent_box)
+        ent_hdr = QHBoxLayout()
+        self.selected_bsw_label = QLabel("全部 BSW 模块（选中左侧模块可过滤实体与临界区）")
+        self.selected_bsw_label.setStyleSheet("color: #57606a;")
+        ent_hdr.addWidget(self.selected_bsw_label, 1)
+        self.show_all_ea_btn = QPushButton("显示全部模块")
+        self.show_all_ea_btn.clicked.connect(self.show_all_modules)
+        ent_hdr.addWidget(self.show_all_ea_btn)
+        el.addLayout(ent_hdr)
+
+        self.entities_table = QTableWidget(0, 6)
+        self.entities_table.setHorizontalHeaderLabels([
+            "模块",
+            "可调度实体",
+            "关联事件",
+            "事件类型",
+            "周期",
+            "OsTask (序号)",
+        ])
+        self.entities_table.verticalHeader().setVisible(False)
+        self.entities_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.entities_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.entities_table.setAlternatingRowColors(True)
+        ehdr = self.entities_table.horizontalHeader()
+        ehdr.setSectionResizeMode(QHeaderView.Interactive)
+        ehdr.setSectionResizeMode(2, QHeaderView.Stretch)
+        el.addWidget(self.entities_table, 1)
+        right_split.addWidget(ent_box)
+
+        ea_box = QGroupBox("SchM 临界区保护矩阵 (ExclusiveArea)")
+        eal = QVBoxLayout(ea_box)
+        self.ea_tab = ExclusiveAreasTab(service, self)
+        eal.addWidget(self.ea_tab, 1)
+        right_split.addWidget(ea_box)
+
+        right_split.setSizes([240, 420])
+        splitter.addWidget(right_split)
+        splitter.setSizes([450, 700])
+        outer.addWidget(splitter, 1)
+
+        self.instances_tab.table.itemSelectionChanged.connect(self._on_bsw_row_selected)
+        self.instances_tab.config_changed.connect(self._on_instances_changed)
+        self.ea_tab.config_changed.connect(self._on_ea_changed)
+        self._refresh_entities(None)
+
+    def reload(self) -> None:
+        self._syncing = True
+        try:
+            selected = self.instances_tab._selected_row()
+            sel_mod = selected.module_name if selected is not None else None
+            self.instances_tab.reload()
+            self.ea_tab.reload()
+            if sel_mod:
+                for idx, row in enumerate(self.instances_tab._rows):
+                    if row.module_name == sel_mod:
+                        self.instances_tab.table.selectRow(idx)
+                        break
+            self._refresh_entities(sel_mod)
+        finally:
+            self._syncing = False
+
+    def show_all_modules(self) -> None:
+        self._syncing = True
+        try:
+            self.instances_tab.table.clearSelection()
+            self.ea_tab.module_filter.setCurrentIndex(0)
+            self._refresh_entities(None)
+        finally:
+            self._syncing = False
+
+    def _refresh_entities(self, module_name: Optional[str]) -> None:
+        rows: List[BswSchedulableEntityRow] = []
+        if module_name:
+            rows = self.service.list_bsw_schedulable_entities(module_name)
+            self.selected_bsw_label.setText(f"当前模块：{module_name}（可调度实体 {len(rows)} 项）")
+        else:
+            seen_mods: List[str] = [
+                r.module_name for r in self.instances_tab._rows if r.status in ("active", "unregistered")
+            ]
+            for mod in seen_mods:
+                rows.extend(self.service.list_bsw_schedulable_entities(mod))
+            self.selected_bsw_label.setText(f"全部 BSW 模块（可调度实体 {len(rows)} 项；点击左侧行可过滤）")
+
+        self.entities_table.setRowCount(len(rows))
+        for idx, ent in enumerate(rows):
+            task_desc = (
+                f"{ent.task_name} (#{ent.position if ent.position is not None else '-'})"
+                if ent.task_name
+                else "未映射"
+            )
+            badge = _event_kind_badge(ent.event_kind)
+            vals = [
+                ent.module_name,
+                ent.symbol,
+                ent.event_name,
+                badge or ent.event_kind,
+                _format_period(ent.period_sec),
+                task_desc,
+            ]
+            for c_idx, txt in enumerate(vals):
+                it = QTableWidgetItem(txt)
+                if c_idx == 5 and not ent.task_name:
+                    it.setForeground(_WARN_COLOR)
+                self.entities_table.setItem(idx, c_idx, it)
+
+    def _on_bsw_row_selected(self) -> None:
+        if self._syncing:
+            return
+        row = self.instances_tab._selected_row()
+        mod = row.module_name if row is not None else None
+        self._refresh_entities(mod)
+        if mod:
+            idx = self.ea_tab.module_filter.findData(mod)
+            if idx >= 0:
+                self.ea_tab.module_filter.setCurrentIndex(idx)
+
+    def _on_instances_changed(self) -> None:
+        if self._syncing:
+            return
+        self._syncing = True
+        try:
+            self.ea_tab.reload()
+            row = self.instances_tab._selected_row()
+            self._refresh_entities(row.module_name if row is not None else None)
+        finally:
+            self._syncing = False
+        self.config_changed.emit()
+
+    def _on_ea_changed(self) -> None:
+        if self._syncing:
+            return
+        self._syncing = True
+        try:
+            row = self.instances_tab._selected_row()
+            sel_mod = row.module_name if row is not None else None
+            self.instances_tab.reload()
+            if sel_mod:
+                for idx, r in enumerate(self.instances_tab._rows):
+                    if r.module_name == sel_mod:
+                        self.instances_tab.table.selectRow(idx)
+                        break
+            self._refresh_entities(sel_mod)
+        finally:
+            self._syncing = False
+        self.config_changed.emit()

@@ -611,7 +611,7 @@ def test_data_mapping_service_mapping_auto_match_and_dpa_roundtrip(tmp_path):
     # Service port auto connect & diagnostics
     sp_before = {(r.requester_component, r.requester_port): r for r in svc.list_service_port_rows()}
     assert sp_before[("MotorCtrl", "UR_CN_CAN00")].status == "unconnected"
-    assert any(d.code == "SERVICE_PORT_UNCONNECTED" and d.workbench_tab == 4 for d in svc.collect_diagnostics())
+    assert any(d.code == "SERVICE_PORT_UNCONNECTED" and d.workbench_tab == 3 for d in svc.collect_diagnostics())
 
     assert svc.auto_connect_service_ports() == 1
     sp_after = {(r.requester_component, r.requester_port): r for r in svc.list_service_port_rows()}

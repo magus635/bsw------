@@ -13,7 +13,7 @@ def test_workbench_four_tabs_populate_and_tab1_syncs(qtbot, tmp_path, monkeypatc
     wb = RteSchmWorkbench(project)
     qtbot.addWidget(wb)
 
-    assert wb.tabs.count() == 6
+    assert wb.tabs.count() == 5
     # Tab 1 shows Com (active), CanNm (unloaded), Dcm (unregistered)
     mods = {wb.modules_tab.table.item(r, 0).text(): r for r in range(wb.modules_tab.table.rowCount())}
     assert {"Com", "CanNm", "Dcm"}.issubset(mods)
@@ -337,9 +337,9 @@ def test_p1_health_bar_bilingual_mechanisms_batch_mapping_diff_and_help(qtbot, t
     assert wb.btn_fix_ea_errors.isHidden()
     assert wb.health_ok_label.isHidden()
 
-    # Click unloaded jump -> switches to Tab 1 and selects CanNm -> remove it
+    # Click unloaded jump -> switches to View 2 (BswBehaviorTab) and selects CanNm -> remove it
     wb.btn_clean_unloaded.click()
-    assert wb.tabs.currentWidget() is wb.modules_tab
+    assert wb.tabs.currentWidget() is wb.bsw_tab
     sel_mod = wb.modules_tab.table.item(wb.modules_tab.table.currentRow(), 0).text()
     assert sel_mod == "CanNm"
     wb.modules_tab.remove_btn.click()
@@ -348,7 +348,7 @@ def test_p1_health_bar_bilingual_mechanisms_batch_mapping_diff_and_help(qtbot, t
     # Click sync missing EAs -> syncs COM_EXCLUSIVE_AREA_TX and hides sync button
     with patch("autosar_configurator.ui.dialogs.rte_schm_tabs.QMessageBox.information"):
         wb.btn_sync_missing_ea.click()
-    assert wb.tabs.currentWidget() is wb.ea_tab
+    assert wb.tabs.currentWidget() is wb.bsw_tab
     assert wb.btn_sync_missing_ea.isHidden()
 
     # 2. Tab 2 bilingual labels preserve canonical enum in userData + health error jump
@@ -365,9 +365,9 @@ def test_p1_health_bar_bilingual_mechanisms_batch_mapping_diff_and_help(qtbot, t
     assert not wb.btn_fix_ea_errors.isHidden()
     assert wb.btn_goto_generate.isHidden()
 
-    wb.tabs.setCurrentWidget(wb.modules_tab)
+    wb.tabs.setCurrentWidget(wb.bsw_tab)
     wb.btn_fix_ea_errors.click()
-    assert wb.tabs.currentWidget() is wb.ea_tab
+    assert wb.tabs.currentWidget() is wb.bsw_tab
     assert wb.ea_tab.only_issues_check.isChecked() is True
     assert wb.ea_tab.table.rowCount() == 1
     res_combo = wb.ea_tab.table.cellWidget(0, 5)
@@ -431,7 +431,7 @@ def test_p1_health_bar_bilingual_mechanisms_batch_mapping_diff_and_help(qtbot, t
         wb.generate_tab.generate_btn.click()
 
     # Edit EA in Tab 2 so SchM_Com.h becomes 'updated' and check unified diff against disk
-    wb.tabs.setCurrentWidget(wb.ea_tab)
+    wb.tabs.setCurrentWidget(wb.bsw_tab)
     tx_ea_row = next(
         r
         for r in range(wb.ea_tab.table.rowCount())
@@ -574,9 +574,13 @@ def test_p2_problems_view_jump_stage3_ui_and_memmap_closed_loop(qtbot, tmp_path,
     assert "缺激活源" in ext_item.text(5)
     assert "缺OsEvent" in ext_item.child(0).text(5)
 
-    # Tab 4 surfaces [阶段3调度告警] without blocking Phase-1 generation
-    diag_texts = [wb.generate_tab.diag_list.item(i).text() for i in range(wb.generate_tab.diag_list.count())]
-    assert any("[阶段3调度告警]" in txt for txt in diag_texts)
+    # View 5 surfaces Stage-3 scheduling diagnostics with solving buttons without blocking generation
+    diag_codes = {
+        wb.generate_tab.diag_table.item(r, 1).text()
+        for r in range(wb.generate_tab.diag_table.rowCount())
+        if wb.generate_tab.diag_table.item(r, 1) is not None
+    }
+    assert {"TASK_MISSING_ACTIVATION", "MIXED_TASK_PERIOD", "EXTENDED_TASK_MISSING_EVENT"}.issubset(diag_codes)
     assert wb.generate_tab.generate_btn.isEnabled() is True
 
     # Clicking MemMap check before generating headers shows info dialog without opening MemoryMapWorkbench
@@ -776,10 +780,10 @@ def test_rte_schm_guide_dialog_adapts_to_active_tab(qtbot, tmp_path, monkeypatch
     )
     from autosar_configurator.ui.dialogs.rte_schm_workbench import RteSchmGuideDialog
 
-    # 1) All 6 workbench tabs resolve to 6 distinct progressive beginner topics
-    keys = [resolve_guide_key(i) for i in range(6)]
-    assert len(set(keys)) == 6
-    assert len(GUIDE_TOPICS) == 6
+    # 1) All 5 workbench tabs resolve to 5 distinct progressive beginner topics
+    keys = [resolve_guide_key(i) for i in range(5)]
+    assert len(set(keys)) == 5
+    assert len(GUIDE_TOPICS) == 5
     for k in keys:
         title, md = get_guide_topic(k)
         assert title.strip()
@@ -797,12 +801,11 @@ def test_rte_schm_guide_dialog_adapts_to_active_tab(qtbot, tmp_path, monkeypatch
     wb.show()
 
     cases = [
-        (0, "tab0", "RteBswModuleInstance", "清理未加载实例"),
+        (0, "tab0", "SwcSystemIndex", "从 Composition 自动发现并登记 SWC"),
         (1, "tab1", "ALL_INTERRUPT_BLOCKING", "OsSpinlock"),
         (2, "tab2", "RteBswPositionInTask", "切换到推荐 Task"),
         (3, "tab3", "ComSignal", "自动匹配 ComSignal"),
-        (4, "tab4", "ServiceComponent", "自动连接服务端口"),
-        (5, "tab5", "RteEnableMultiCore", "立即生成 RTE / SchM"),
+        (4, "tab4", "RteEnableMultiCore", "生成完整 RTE / SchM"),
     ]
 
     for tab_idx, expected_key, tok1, tok2 in cases:
@@ -833,6 +836,7 @@ def test_rte_schm_guide_dialog_adapts_to_active_tab(qtbot, tmp_path, monkeypatch
     assert len(opened) == 1
     assert opened[0][0] == "tab3"
     assert "自动匹配 ComSignal" in opened[0][1]
+    assert "ServiceComponent" in opened[0][1]
 
     dlg = RteSchmGuideDialog(wb)
     qtbot.addWidget(dlg)
@@ -852,5 +856,5 @@ def test_rte_schm_guide_dialog_adapts_to_active_tab(qtbot, tmp_path, monkeypatch
     assert idx_tab4 >= 0
     dlg.topic_combo.setCurrentIndex(idx_tab4)
     assert dlg.current_guide_key == "tab4"
-    assert "ServiceComponent" in dlg.browser.toPlainText()
+    assert "RteEnableMultiCore" in dlg.browser.toPlainText()
 

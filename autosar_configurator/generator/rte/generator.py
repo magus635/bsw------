@@ -78,6 +78,7 @@ def run_rte_schm_pipeline(
     configuration: Any = None,
     ib_index: Optional[Any] = None,
     swc_index: Optional[Any] = None,
+    contract_only: bool = False,
 ) -> Tuple[bool, RteGenerationReport, str]:
     """Run Phase 1-3 model-driven RTE/SchM generation and optional ``templates/Rte/`` overlays."""
     from ..generator import CodeGenerator
@@ -87,7 +88,12 @@ def run_rte_schm_pipeline(
         generate_type_stub=generate_type_stub,
         include_phase2_3=include_phase2_3,
     ).generate(
-        Path(output_dir), flat=flat, force=force, ib_index=ib_index, swc_index=swc_index
+        Path(output_dir),
+        flat=flat,
+        force=force,
+        ib_index=ib_index,
+        swc_index=swc_index,
+        contract_only=contract_only,
     )
     for w in report.warnings:
         logger.warning("[RteSchMGen] %s", w)
@@ -97,7 +103,8 @@ def run_rte_schm_pipeline(
         return False, report, err_msg
 
     if (
-        apply_overlay
+        not contract_only
+        and apply_overlay
         and overlay_root is not None
         and module_def is not None
         and configuration is not None
@@ -155,6 +162,7 @@ class RteSchMGenerator:
         force: bool = False,
         ib_index: Optional[Any] = None,
         swc_index: Optional[Any] = None,
+        contract_only: bool = False,
     ) -> RteGenerationReport:
         """Extract models and emit Phase 1-3 files into ``output_dir``."""
         model, report = RteModelExtractor.extract(
@@ -172,13 +180,17 @@ class RteSchMGenerator:
             model,
             include_phase2_3=self.include_phase2_3,
             generate_type_stub=self.generate_type_stub,
+            contract_only=contract_only,
         )
         for rel_name, content in sorted(outputs.items()):
             dst = include_dir / rel_name
             dst.parent.mkdir(parents=True, exist_ok=True)
             self._write_if_changed(dst, content, report, force=force)
 
-        stubs = self._build_stubs(model, include_phase2_3=self.include_phase2_3)
+        stubs = self._build_stubs(
+            model,
+            include_phase2_3=(self.include_phase2_3 or contract_only),
+        )
         for rel_name, (content, _src_kind) in sorted(stubs.items()):
             dst = include_dir / rel_name
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -188,7 +200,7 @@ class RteSchMGenerator:
                 dst.write_text(content, encoding="utf-8")
                 report.generated_files.append(dst)
 
-        if self.include_phase2_3:
+        if self.include_phase2_3 and not contract_only:
             c_sources = self._build_c_sources(model)
             if c_sources:
                 src_dir.mkdir(parents=True, exist_ok=True)
@@ -208,6 +220,7 @@ class RteSchMGenerator:
         package_dir_name: Optional[str] = None,
         ib_index: Optional[Any] = None,
         swc_index: Optional[Any] = None,
+        contract_only: bool = False,
     ) -> Tuple[List[RtePreviewFile], RteGenerationReport]:
         """Compute non-mutating Phase 1-3 file previews and diagnostics against ``output_dir``."""
         model, report = RteModelExtractor.extract(
@@ -226,6 +239,7 @@ class RteSchMGenerator:
                 model,
                 include_phase2_3=self.include_phase2_3,
                 generate_type_stub=self.generate_type_stub,
+                contract_only=contract_only,
             ).items()
         ):
             dst = include_dir / rel_name
@@ -244,7 +258,7 @@ class RteSchMGenerator:
             )
 
         for rel_name, (content, src_kind) in sorted(
-            self._build_stubs(model, include_phase2_3=self.include_phase2_3).items()
+            self._build_stubs(model, include_phase2_3=(self.include_phase2_3 or contract_only)).items()
         ):
             dst = include_dir / rel_name
             if dst.is_file():
@@ -268,7 +282,7 @@ class RteSchMGenerator:
                     source=src_kind,
                 )
 
-        if self.include_phase2_3:
+        if self.include_phase2_3 and not contract_only:
             for rel_name, content in sorted(self._build_c_sources(model).items()):
                 dst = src_dir / rel_name
                 status = "new"
@@ -285,7 +299,7 @@ class RteSchMGenerator:
                     source="model",
                 )
 
-        if overlay_root is not None:
+        if overlay_root is not None and not contract_only:
             for rel_name, dst_dir, content in self._collect_overlay_previews(
                 Path(overlay_root), include_dir, src_dir, package_dir_name
             ):
@@ -306,22 +320,23 @@ class RteSchMGenerator:
         *,
         include_phase2_3: bool = True,
         generate_type_stub: bool = True,
+        contract_only: bool = False,
     ) -> Dict[str, str]:
-        outputs: Dict[str, str] = {
-            "Rte.h": render_rte_h(model),
-            "Rte_Main.h": render_rte_main_h(model),
-            "Rte_Cfg.h": render_rte_cfg_h(model),
-            "Rte_Cbk.h": render_rte_cbk_h(model),
-        }
-        for bsw_mod in model.bsw_modules:
-            outputs[f"SchM_{bsw_mod.api_name}.h"] = render_schm_h(bsw_mod)
-            outputs[f"SchM_{bsw_mod.api_name}_Type.h"] = render_schm_type_h(bsw_mod)
+        outputs: Dict[str, str] = {}
+        if not contract_only:
+            outputs["Rte.h"] = render_rte_h(model)
+            outputs["Rte_Main.h"] = render_rte_main_h(model)
+            outputs["Rte_Cfg.h"] = render_rte_cfg_h(model)
+            outputs["Rte_Cbk.h"] = render_rte_cbk_h(model)
+            for bsw_mod in model.bsw_modules:
+                outputs[f"SchM_{bsw_mod.api_name}.h"] = render_schm_h(bsw_mod)
+                outputs[f"SchM_{bsw_mod.api_name}_Type.h"] = render_schm_type_h(bsw_mod)
 
-        if include_phase2_3:
+        if include_phase2_3 or contract_only:
             outputs["Rte_Compiler_Cfg.h"] = render_rte_compiler_cfg_h(model)
             outputs["Rte_Hook.h"] = render_rte_hook_h(model)
 
-        if include_phase2_3 and (model.swc_components or model.rte_type_defs):
+        if (include_phase2_3 or contract_only) and (model.swc_components or model.rte_type_defs):
             # Model-derived Rte_Type.h is always regenerated when the model changes.
             if generate_type_stub:
                 outputs["Rte_Type.h"] = render_rte_type_h_full(model)
@@ -447,6 +462,7 @@ class RteSchMGenerator:
         force: bool = False,
         generate_type_stub: bool = True,
         include_phase2_3: bool = True,
+        contract_only: bool = False,
     ) -> RteGenerationReport:
         """Convenience entry point resolving layout and default output root from ``project``."""
         if flat is None:
@@ -456,4 +472,4 @@ class RteSchMGenerator:
             project,
             generate_type_stub=generate_type_stub,
             include_phase2_3=include_phase2_3,
-        ).generate(target, flat=flat, force=force)
+        ).generate(target, flat=flat, force=force, contract_only=contract_only)

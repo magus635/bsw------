@@ -705,7 +705,7 @@ def test_p2_collect_diagnostics_stage3_os_interaction_and_validation_rule(tmp_pa
     base_diags = svc.collect_diagnostics()
     base_codes = {d.code for d in base_diags}
     assert {"UNLOADED_INSTANCE", "EA_UNCONFIGURED", "UNMAPPED_EVENT"}.issubset(base_codes)
-    assert any(d.workbench_tab == 0 for d in base_diags if d.code == "UNLOADED_INSTANCE")
+    assert any(d.workbench_tab == 1 for d in base_diags if d.code == "UNLOADED_INSTANCE")
     assert any(d.workbench_tab == 1 for d in base_diags if d.code == "EA_UNCONFIGURED")
     assert any(d.workbench_tab == 2 for d in base_diags if d.code == "UNMAPPED_EVENT")
 
@@ -872,4 +872,109 @@ def test_rte_snapshot_preserves_module_params_variants_project_dirty_and_swc_tas
     diags = svc.collect_diagnostics()
     assert any(d.code == "MISSING_OS_TASK" and "OsTask_DoesNotExist" in d.message for d in diags)
     assert any(d.code == "EXTENDED_TASK_MISSING_EVENT" and "OsTask_SwcExt" in d.message for d in diags)
+
+
+def test_ui1_service_apis_solving_actions_and_contract_only_generation(tmp_path):
+    from tests.generator.test_rte_core_api_parity import _setup_core_parity_project
+
+    project, _, _ = _setup_core_parity_project(tmp_path / "parity")
+    project.rte_data_mappings.clear()
+    project.rte_service_connectors.clear()
+    os_cfg = project.module_managers["Os"].configuration
+    os_cfg.add_container(EcucContainerValue(short_name="OsResource_Rte", definition_ref="/MICROSAR/Os/OsResource"))
+    rte_cfg = project.module_managers["Rte"].configuration
+    c1_inst = next(c for c in rte_cfg.containers if c.short_name == "Core1DiagSwc_EcuSwComposition")
+    rte_cfg.remove_container(c1_inst)
+
+    svc = RteWorkbenchService(project)
+
+    # 1. SystemInputStatus & Composition SWC discovery / undoable registration
+    in_st = svc.get_system_input_status()
+    assert in_st.system_dir_exists is True
+    assert in_st.arxml_file_count >= 5
+    assert in_st.swc_type_count >= 3
+    assert in_st.swc_prototype_count == 3
+    assert in_st.registered_swc_count == 2
+    assert in_st.unregistered_swc_count == 1
+
+    unreg = svc.discover_unregistered_swc_prototypes()
+    assert [(u[0], u[2]) for u in unreg] == [("Core1DiagSwc", "Core1DiagSwc")]
+
+    snap = svc.capture_snapshot()
+    added = svc.sync_swc_instances_from_composition()
+    assert added == 1
+    assert svc.get_system_input_status().unregistered_swc_count == 0
+    svc.restore_snapshot(snap)
+    assert svc.get_system_input_status().unregistered_swc_count == 1
+
+    # 2. SWC Component Master-Detail & SWC ExclusiveArea update
+    detail = svc.get_swc_component_detail("MotorCtrl")
+    assert detail is not None
+    assert detail.supports_multiple_instantiation is True
+    assert detail.registered_in_ecuc is True
+    assert detail.os_application == "SystemApplication_OsCore0"
+    assert detail.core_id == 0
+    assert any(p.port_name == "PpQScalar" and p.is_queued for p in detail.ports)
+    assert any(p.port_name == "SigRP_Proto_VcuCmd" and p.direction == "RX" for p in detail.ports)
+    assert any(s.port_name == "UR_CN_CAN00" and s.direction == "R" for s in detail.services)
+    assert any(r.event_kind == "DATA-RECEIVED-EVENT" for r in detail.runnable_events)
+    assert any(d.kind == "PIM" and d.short_name == "CounterPim" for d in detail.internal_data)
+    assert any(d.kind.startswith("IRV") and d.short_name == "ScalarIrv" for d in detail.internal_data)
+    assert any(ea.ea_name == "EA_OnlyViaRef" and not ea.configured for ea in detail.exclusive_areas)
+
+    svc.update_swc_exclusive_area(
+        "MotorCtrl",
+        "EA_OnlyViaRef",
+        mechanism="OS_RESOURCE",
+        os_resource="OsResource_Rte",
+        ea_ref="/ComponentTypes/MotorCtrl/MotorCtrl_IB/EA_OnlyViaRef",
+    )
+    detail_after = svc.get_swc_component_detail("MotorCtrl")
+    ea_row = next(ea for ea in detail_after.exclusive_areas if ea.ea_name == "EA_OnlyViaRef")
+    assert ea_row.configured is True
+    assert ea_row.mechanism == "OS_RESOURCE"
+    assert ea_row.os_resource == "OsResource_Rte"
+
+    # 3. Diagnostics solving_action_id & apply_solving_action()
+    diags = svc.collect_diagnostics()
+    assert any(d.code == "SWC_UNREGISTERED_PROTOTYPE" and d.solving_action_id == "discover_swc_instances" for d in diags)
+    assert any(d.code == "SERVICE_PORT_UNCONNECTED" and d.solving_action_id == "auto_connect_services" for d in diags)
+
+    assert svc.apply_solving_action("discover_swc_instances")[0] is True
+    assert svc.apply_solving_action("auto_match_data_mapping")[0] is True
+    assert svc.apply_solving_action("auto_connect_services")[0] is True
+    rescan_mut, rescan_msg = svc.apply_solving_action("rescan_inputs")
+    assert rescan_mut is False and "ARXML" in rescan_msg
+
+    # 4. contract_only=True generates only SWC contract headers and preserves existing Rte.c / Rte_<OsApp>.c
+    out_dir = tmp_path / "contract_out"
+    src_dir = out_dir / "src"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    rte_c = src_dir / "Rte.c"
+    c0_c = src_dir / "Rte_SystemApplication_OsCore0.c"
+    rte_c.write_text("/* sentinel Rte.c */\n", encoding="utf-8")
+    c0_c.write_text("/* sentinel OsCore0 */\n", encoding="utf-8")
+
+    report = RteSchMGenerator(project).generate(out_dir, flat=True, contract_only=True)
+    assert report.ok is True
+    inc_dir = out_dir / "include"
+    assert (inc_dir / "Components" / "Rte_MotorCtrl.h").is_file()
+    assert (inc_dir / "Components" / "Rte_MotorCtrl_Type.h").is_file()
+    assert (inc_dir / "Components" / "MotorCtrl_MemMap.h").is_file()
+    assert (inc_dir / "Rte_Type.h").is_file()
+    assert (inc_dir / "Rte_DataHandleType.h").is_file()
+    assert (inc_dir / "Rte_Compiler_Cfg.h").is_file()
+    assert (inc_dir / "Rte_Hook.h").is_file()
+    assert not (inc_dir / "Rte.h").exists()
+    assert not (inc_dir / "Rte_Main.h").exists()
+    assert not (inc_dir / "SchM_Com.h").exists()
+    assert rte_c.read_text(encoding="utf-8") == "/* sentinel Rte.c */\n"
+    assert c0_c.read_text(encoding="utf-8") == "/* sentinel OsCore0 */\n"
+
+    # 5. BSW solving actions on synthetic project
+    synth_proj, _, _ = _build_synthetic_project(tmp_path / "synth")
+    synth_svc = RteWorkbenchService(synth_proj)
+    assert synth_svc.apply_solving_action("clean_unloaded_bsw")[0] is True
+    assert synth_svc.apply_solving_action("sync_missing_ea")[0] is True
+
 

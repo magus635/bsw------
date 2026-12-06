@@ -2,6 +2,7 @@
 
 import copy
 import difflib
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -130,6 +131,8 @@ class RteSchmDiagnostic:
     parameter_name: Optional[str] = None
     workbench_tab: int = 0
     suggested_fix: Optional[str] = None
+    solving_action_id: Optional[str] = None
+    solving_action_label: Optional[str] = None
 
 
 @dataclass
@@ -321,7 +324,7 @@ class ServicePortRow:
 
 @dataclass
 class SwcInstanceSummaryRow:
-    """Tab 5 bottom summary of SWC instances, OsApplication core partitioning, and mappings."""
+    """Summary of SWC instances, OsApplication core partitioning, mappings, and health."""
 
     instance_name: str
     swc_type_name: str
@@ -332,6 +335,136 @@ class SwcInstanceSummaryRow:
     runnable_count: int
     mapped_events: int
     unmapped_events: int
+    supports_multiple_instantiation: bool = False
+    registered_in_ecuc: bool = True
+    health_status: str = "ok"
+    health_issue_count: int = 0
+
+
+@dataclass
+class SystemInputStatus:
+    """Summary of ``system/`` description files, SWC inventory, and IB modules."""
+
+    system_dir: Optional[str]
+    system_dir_exists: bool
+    arxml_file_count: int
+    swc_type_count: int
+    swc_prototype_count: int
+    registered_swc_count: int
+    unregistered_swc_count: int
+    ib_module_count: int
+
+
+@dataclass
+class SwcPortDetailRow:
+    """Contextual SR port row displayed inside the SWC Ports & Data Mapping sub-tab."""
+
+    port_name: str
+    direction: str  # "TX" | "RX"
+    interface_name: str
+    interface_kind: str
+    data_element_name: str
+    c_type: str
+    comspec_kind: str  # "QUEUED" | "NONQUEUED"
+    access_kind: str  # "EXPLICIT" | "IMPLICIT" | "MIXED" | "-"
+    is_queued: bool = False
+    queue_length: int = 0
+    target_summary: str = ""
+    status: str = "unmapped"
+    data_mapping_row: Optional[DataMappingRow] = None
+
+
+@dataclass
+class SwcServiceDetailRow:
+    """Contextual CS / Mode / Service port row inside the SWC Service Mapping sub-tab."""
+
+    port_name: str
+    direction: str  # "R" | "P"
+    interface_name: str
+    interface_kind: str
+    is_service: bool
+    peer_component: str = ""
+    peer_port: str = ""
+    server_symbol: str = ""
+    port_defined_args: str = ""
+    status: str = "unconnected"
+    service_port_row: Optional[ServicePortRow] = None
+
+
+@dataclass
+class SwcRunnableEventRow:
+    """Contextual runnable & triggering event row inside the SWC Runnables & Events sub-tab."""
+
+    runnable_name: str
+    symbol: str
+    can_be_concurrent: bool
+    event_name: str
+    event_kind: str
+    trigger_summary: str
+    task_name: Optional[str] = None
+    position: Optional[int] = None
+    os_event: Optional[str] = None
+
+
+@dataclass
+class SwcInternalDataRow:
+    """Contextual PIM / IRV entry inside the SWC Internal Data sub-tab."""
+
+    kind: str  # "PIM" | "IRV (Explicit)" | "IRV (Implicit)"
+    short_name: str
+    c_type: str
+    init_value: str
+    access_summary: str
+    generated_api: str
+
+
+@dataclass
+class SwcExclusiveAreaRow:
+    """Contextual ExclusiveArea row inside the SWC ExclusiveAreas sub-tab."""
+
+    instance_name: str
+    ea_name: str
+    ea_ref: Optional[str]
+    configured: bool
+    mechanism: str
+    os_resource: Optional[str]
+    os_spinlock: Optional[str]
+    referencing_runnables: List[str] = field(default_factory=list)
+
+
+@dataclass
+class SwcComponentDetail:
+    """Aggregated detail payload for a single selected SWC prototype."""
+
+    instance_name: str
+    ecuc_container_name: str
+    swc_type_name: str
+    is_service: bool
+    supports_multiple_instantiation: bool
+    os_application: str
+    core_id: int
+    registered_in_ecuc: bool
+    health_status: str
+    health_summary: str
+    ports: List[SwcPortDetailRow] = field(default_factory=list)
+    services: List[SwcServiceDetailRow] = field(default_factory=list)
+    runnable_events: List[SwcRunnableEventRow] = field(default_factory=list)
+    internal_data: List[SwcInternalDataRow] = field(default_factory=list)
+    exclusive_areas: List[SwcExclusiveAreaRow] = field(default_factory=list)
+
+
+@dataclass
+class BswSchedulableEntityRow:
+    """Schedulable entity & mapped event summary for BSW Master-Detail view."""
+
+    module_name: str
+    entity_name: str
+    symbol: str
+    event_name: str
+    event_kind: str
+    period_sec: Optional[float]
+    task_name: Optional[str]
+    position: Optional[int]
 
 
 def format_period_label(period_sec: Optional[float]) -> str:
@@ -833,6 +966,83 @@ class RteWorkbenchService:
     # ------------------------------------------------------------------
     # Tab 2: SchM ExclusiveArea Matrix
     # ------------------------------------------------------------------
+
+    def list_bsw_schedulable_entities(self, module_name: str) -> List[BswSchedulableEntityRow]:
+        """Return IB schedulable entities and event-to-task bindings for ``module_name``."""
+        if not module_name:
+            return []
+        ib_index = self._ib_index()
+        container = next(
+            (c for c in self._bsw_instance_containers() if self._target_mod_of_instance(c) == module_name),
+            None,
+        )
+        _, _, ib_data, _ = self._resolve_module_impl_and_ib(
+            module_name, container=container, ib_index=ib_index
+        )
+        mapped_by_task, unmapped = self.list_task_mappings(include_swc=False)
+        ev_by_entity: Dict[str, List[TaskEventMappingRow]] = {}
+        for task_rows in mapped_by_task.values():
+            for row in task_rows:
+                if row.module_name == module_name and row.entity_name:
+                    ev_by_entity.setdefault(row.entity_name, []).append(row)
+        for row in unmapped:
+            if row.module_name == module_name and row.entity_name:
+                ev_by_entity.setdefault(row.entity_name, []).append(row)
+
+        rows: List[BswSchedulableEntityRow] = []
+        seen_entities: Set[str] = set()
+        if ib_data is not None:
+            for entity_sn, entry_name in sorted(
+                ib_data.schedulable_entities, key=lambda pair: (pair[1] or pair[0])
+            ):
+                sym = entry_name or entity_sn
+                seen_entities.add(entity_sn)
+                seen_entities.add(sym)
+                ev_matches = ev_by_entity.get(entity_sn) or ev_by_entity.get(sym) or []
+                if ev_matches:
+                    for m in ev_matches:
+                        rows.append(
+                            BswSchedulableEntityRow(
+                                module_name=module_name,
+                                entity_name=entity_sn,
+                                symbol=sym,
+                                event_name=m.event_name,
+                                event_kind=m.event_kind,
+                                period_sec=m.period_sec,
+                                task_name=m.task_name,
+                                position=m.position,
+                            )
+                        )
+                else:
+                    rows.append(
+                        BswSchedulableEntityRow(
+                            module_name=module_name,
+                            entity_name=entity_sn,
+                            symbol=sym,
+                            event_name="-",
+                            event_kind="-",
+                            period_sec=None,
+                            task_name=None,
+                            position=None,
+                        )
+                    )
+        for ent_name, ev_rows in sorted(ev_by_entity.items()):
+            if ent_name in seen_entities:
+                continue
+            for m in ev_rows:
+                rows.append(
+                    BswSchedulableEntityRow(
+                        module_name=module_name,
+                        entity_name=ent_name,
+                        symbol=ent_name,
+                        event_name=m.event_name,
+                        event_kind=m.event_kind,
+                        period_sec=m.period_sec,
+                        task_name=m.task_name,
+                        position=m.position,
+                    )
+                )
+        return rows
 
     def list_os_resources(self) -> List[str]:
         return self._list_os_names("OsResource")
@@ -1938,7 +2148,23 @@ class RteWorkbenchService:
         _, task_to_app, app_to_core, _, _, default_app = RteModelExtractor._collect_os_partition_info(os_mgr, os_apps)
 
         rows: List[SwcInstanceSummaryRow] = []
+        dm_rows = self.list_data_mapping_rows()
+        sp_rows = self.list_service_port_rows()
+        dm_err_by_comp: Dict[str, int] = {}
+        for dm in dm_rows:
+            if dm.status in ("broken_com", "direction_mismatch"):
+                dm_err_by_comp[dm.component_name] = dm_err_by_comp.get(dm.component_name, 0) + 1
+        sp_err_by_comp: Dict[str, int] = {}
+        sp_warn_by_comp: Dict[str, int] = {}
+        for sp in sp_rows:
+            if sp.status == "broken":
+                sp_err_by_comp[sp.requester_component] = sp_err_by_comp.get(sp.requester_component, 0) + 1
+            elif sp.status == "unconnected" and (sp.is_service or sp.interface_kind in ("CS", "MODE")):
+                sp_warn_by_comp[sp.requester_component] = sp_warn_by_comp.get(sp.requester_component, 0) + 1
+
+        seen_comps: Set[str] = set()
         for proto_name, ecuc_inst, swc_type, mapped_tasks in entries:
+            seen_comps.add(proto_name)
             chosen_app = next((task_to_app[t] for t in mapped_tasks if t in task_to_app), None)
             if not chosen_app:
                 guess_c = RteModelExtractor._core_num(proto_name, 0)
@@ -1948,6 +2174,12 @@ class RteWorkbenchService:
             total_sched = 0
             if swc_type is not None:
                 total_sched = sum(1 for e in swc_type.events if e.event_kind != "OPERATION-INVOKED-EVENT")
+            unmapped_ev = max(0, total_sched - mapped_cnt)
+            err_cnt = dm_err_by_comp.get(proto_name, 0) + sp_err_by_comp.get(proto_name, 0)
+            warn_cnt = sp_warn_by_comp.get(proto_name, 0) + unmapped_ev + (0 if ecuc_inst is not None else 1)
+            if swc_type is None:
+                err_cnt += 1
+            health = "error" if err_cnt > 0 else ("warning" if warn_cnt > 0 else "ok")
             rows.append(
                 SwcInstanceSummaryRow(
                     instance_name=proto_name,
@@ -1958,11 +2190,616 @@ class RteWorkbenchService:
                     port_count=len(swc_type.ports) if swc_type else 0,
                     runnable_count=len(swc_type.runnables) if swc_type else 0,
                     mapped_events=mapped_cnt,
-                    unmapped_events=max(0, total_sched - mapped_cnt),
+                    unmapped_events=unmapped_ev,
+                    supports_multiple_instantiation=bool(getattr(swc_type, "supports_multiple_instantiation", False)) if swc_type else False,
+                    registered_in_ecuc=(ecuc_inst is not None),
+                    health_status=health,
+                    health_issue_count=err_cnt + warn_cnt,
                 )
             )
-        rows.sort(key=lambda r: (r.is_service, r.core_id, r.instance_name))
+
+        for proto_name, proto_path, _ in self.discover_unregistered_swc_prototypes():
+            if proto_name in seen_comps:
+                continue
+            swc_type = swc_index.resolve_swc_type_for_instance(proto_path, proto_name)
+            guess_c = RteModelExtractor._core_num(proto_name, 0)
+            chosen_app = next((a for a, cid in app_to_core.items() if cid == guess_c), default_app)
+            cid = app_to_core.get(chosen_app, guess_c)
+            total_sched = (
+                sum(1 for e in swc_type.events if e.event_kind != "OPERATION-INVOKED-EVENT")
+                if swc_type is not None
+                else 0
+            )
+            rows.append(
+                SwcInstanceSummaryRow(
+                    instance_name=proto_name,
+                    swc_type_name=swc_type.short_name if swc_type else proto_name,
+                    is_service=bool(swc_type.is_service) if swc_type else False,
+                    os_application=chosen_app,
+                    core_id=cid,
+                    port_count=len(swc_type.ports) if swc_type else 0,
+                    runnable_count=len(swc_type.runnables) if swc_type else 0,
+                    mapped_events=0,
+                    unmapped_events=total_sched,
+                    supports_multiple_instantiation=bool(getattr(swc_type, "supports_multiple_instantiation", False)) if swc_type else False,
+                    registered_in_ecuc=False,
+                    health_status="warning",
+                    health_issue_count=max(1, total_sched + 1),
+                )
+            )
+        rows.sort(key=lambda r: (not r.registered_in_ecuc, r.is_service, r.core_id, r.instance_name))
         return rows
+
+    def get_system_input_status(self) -> SystemInputStatus:
+        """Return ``system/`` description scan summary and SWC / IB inventory counts."""
+        sys_dir: Optional[Path] = None
+        if getattr(self.project, "path", None) is not None:
+            try:
+                sys_dir = Path(project_paths.resolve(self.project, "system"))
+            except Exception:
+                sys_dir = None
+        sys_exists = bool(sys_dir is not None and sys_dir.is_dir())
+        arxml_count = 0
+        if sys_exists and sys_dir is not None:
+            visited: Set[Path] = set()
+            for dirpath, dirnames, filenames in os.walk(sys_dir, followlinks=True):
+                real_dp = Path(dirpath).resolve()
+                if real_dp in visited:
+                    dirnames[:] = []
+                    continue
+                visited.add(real_dp)
+                for fname in filenames:
+                    if fname.lower().endswith(".arxml") and (Path(dirpath) / fname).is_file():
+                        arxml_count += 1
+        swc_index = self._swc_index()
+        ib_index = self._ib_index()
+        unreg = self.discover_unregistered_swc_prototypes()
+        return SystemInputStatus(
+            system_dir=str(sys_dir) if sys_dir is not None else None,
+            system_dir_exists=sys_exists,
+            arxml_file_count=arxml_count,
+            swc_type_count=len(swc_index.swc_types_by_name),
+            swc_prototype_count=len(swc_index.prototypes_by_path),
+            registered_swc_count=len(self._swc_instance_containers()),
+            unregistered_swc_count=len(unreg),
+            ib_module_count=len(ib_index.by_module_name),
+        )
+
+    def discover_unregistered_swc_prototypes(self) -> List[Tuple[str, str, str]]:
+        """Return ``[(proto_name, proto_ar_path, swc_type_name)]`` not registered as ``RteSwComponentInstance``."""
+        swc_index = self._swc_index()
+        if not swc_index.prototypes_by_path:
+            return []
+        registered_refs: Set[str] = set()
+        registered_leaves: Set[str] = set()
+        for inst in self._swc_instance_containers():
+            rv = inst.reference_values.get("RteSoftwareComponentInstanceRef")
+            if rv and rv.value_ref:
+                norm_r = rv.value_ref.strip().rstrip("/")
+                registered_refs.add(norm_r)
+                registered_leaves.add(_ar_leaf(norm_r))
+            elif inst.short_name:
+                registered_leaves.add(inst.short_name)
+
+        missing: List[Tuple[str, str, str]] = []
+        for proto_path, proto in sorted(swc_index.prototypes_by_path.items(), key=lambda kv: (kv[1].short_name, kv[0])):
+            if proto_path in registered_refs or proto.short_name in registered_leaves:
+                continue
+            swc_t = swc_index.resolve_swc_type_for_instance(proto_path, proto.short_name)
+            t_name = swc_t.short_name if swc_t is not None else (_ar_leaf(proto.type_ref) or proto.short_name)
+            missing.append((proto.short_name, proto.ar_path, t_name))
+        return missing
+
+    def sync_swc_instances_from_composition(self) -> int:
+        """Create ``RteSwComponentInstance`` containers for unregistered composition prototypes."""
+        rte_cfg = self._rte_cfg()
+        if rte_cfg is None:
+            return 0
+        missing = self.discover_unregistered_swc_prototypes()
+        if not missing:
+            return 0
+        existing_names = {c.short_name for c in getattr(rte_cfg, "containers", []) or []}
+        added = 0
+        for proto_name, proto_path, _tname in missing:
+            cand = f"{proto_name}_EcuSwComposition"
+            if cand in existing_names:
+                cand = proto_name
+            idx = 2
+            base = cand
+            while cand in existing_names:
+                cand = f"{base}_{idx}"
+                idx += 1
+            inst = EcucContainerValue(
+                short_name=cand,
+                definition_ref=f"{self._base_def()}/RteSwComponentInstance",
+                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            )
+            try:
+                self._check_editable(rte_cfg, None)
+                rte_cfg.add_container(inst)
+                self._set_ref(
+                    inst,
+                    "RteSoftwareComponentInstanceRef",
+                    proto_path,
+                    dest_type="ECUC-FOREIGN-REFERENCE-DEF",
+                    value_ref_dest="SW-COMPONENT-PROTOTYPE",
+                )
+                existing_names.add(cand)
+                added += 1
+            except PreLockedError:
+                if inst in getattr(rte_cfg, "containers", []):
+                    rte_cfg.remove_container(inst)
+                continue
+        if added > 0:
+            self._mark_rte_modified()
+        return added
+
+    def update_swc_exclusive_area(
+        self,
+        instance_name: str,
+        ea_name: str,
+        *,
+        mechanism: str,
+        os_resource: Optional[str] = None,
+        os_spinlock: Optional[str] = None,
+        ea_ref: Optional[str] = None,
+    ) -> EcucContainerValue:
+        """Create or update an SWC ``RteExclusiveAreaImplementation`` sub-container."""
+        inst = self._find_swc_instance(instance_name)
+        if inst is None:
+            raise ValueError(f"未找到已登记的 SWC 实例 '{instance_name}'，请先自动发现并登记")
+        mech = mechanism.strip()
+        if mech not in EA_MECHANISMS:
+            raise ValueError(f"不支持的临界区保护机制: {mech}")
+
+        target_sub: Optional[EcucContainerValue] = None
+        for sub in getattr(inst, "sub_containers", []) or []:
+            if _ar_leaf(getattr(sub, "definition_ref", None)) != "RteExclusiveAreaImplementation":
+                continue
+            ref_v = sub.reference_values.get("RteExclusiveAreaRef")
+            cand = _ar_leaf(ref_v.value_ref if ref_v else None) or sub.short_name
+            if cand == ea_name or sub.short_name == ea_name:
+                target_sub = sub
+                break
+
+        created_new = target_sub is None
+        if target_sub is None:
+            self._check_editable(inst, None)
+            target_sub = EcucContainerValue(
+                short_name=ea_name,
+                definition_ref=f"{inst.definition_ref.rstrip('/')}/RteExclusiveAreaImplementation",
+                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            )
+            inst.add_sub_container(target_sub)
+
+        try:
+            if ea_ref and "RteExclusiveAreaRef" not in target_sub.reference_values:
+                self._set_ref(
+                    target_sub,
+                    "RteExclusiveAreaRef",
+                    ea_ref,
+                    dest_type="ECUC-FOREIGN-REFERENCE-DEF",
+                    value_ref_dest="EXCLUSIVE-AREA",
+                )
+            self._set_param(target_sub, "RteExclusiveAreaImplMechanism", mech, "ECUC-ENUMERATION-PARAM-DEF")
+            if mech == "OS_RESOURCE":
+                self._remove_ref(target_sub, "RteExclusiveAreaOsSpinlockRef")
+                if os_resource:
+                    self._set_ref(
+                        target_sub,
+                        "RteExclusiveAreaOsResourceRef",
+                        self._module_ref_prefix("Os", os_resource),
+                        dest_type="ECUC-REFERENCE-DEF",
+                        value_ref_dest="ECUC-CONTAINER-VALUE",
+                    )
+                else:
+                    self._remove_ref(target_sub, "RteExclusiveAreaOsResourceRef")
+            elif mech == "OS_SPINLOCK":
+                self._remove_ref(target_sub, "RteExclusiveAreaOsResourceRef")
+                if os_spinlock:
+                    self._set_ref(
+                        target_sub,
+                        "RteExclusiveAreaOsSpinlockRef",
+                        self._module_ref_prefix("Os", os_spinlock),
+                        dest_type="ECUC-REFERENCE-DEF",
+                        value_ref_dest="ECUC-CONTAINER-VALUE",
+                    )
+                else:
+                    self._remove_ref(target_sub, "RteExclusiveAreaOsSpinlockRef")
+            else:
+                self._remove_ref(target_sub, "RteExclusiveAreaOsResourceRef")
+                self._remove_ref(target_sub, "RteExclusiveAreaOsSpinlockRef")
+        except PreLockedError:
+            if created_new:
+                inst.remove_sub_container(target_sub)
+                rte_cfg = self._rte_cfg()
+                if rte_cfg is not None:
+                    rte_cfg._unregister_instance(target_sub)
+            raise
+        return target_sub
+
+    def get_swc_component_detail(self, instance_name: str) -> Optional[SwcComponentDetail]:
+        """Return contextual ports, services, runnables, internal data, and EAs for ``instance_name``."""
+        if not instance_name:
+            return None
+        swc_index = self._swc_index()
+        summary = next((s for s in self.list_swc_instance_rows() if s.instance_name == instance_name), None)
+        entries = self._resolve_swc_entries()
+        entry = next((e for e in entries if e[0] == instance_name), None)
+        ecuc_inst = entry[1] if entry else None
+        swc_type = entry[2] if entry else None
+        if swc_type is None and summary is not None:
+            proto = swc_index.prototypes_by_name.get(instance_name)
+            swc_type = swc_index.resolve_swc_type_for_instance(proto.ar_path if proto else "", instance_name)
+        if summary is None and swc_type is None:
+            return None
+
+        ecuc_name = ecuc_inst.short_name if ecuc_inst is not None else instance_name
+        swc_type_name = swc_type.short_name if swc_type else (summary.swc_type_name if summary else instance_name)
+        is_service = bool(swc_type.is_service) if swc_type else (summary.is_service if summary else False)
+        multi = bool(getattr(swc_type, "supports_multiple_instantiation", False)) if swc_type else False
+        os_app = summary.os_application if summary else ""
+        core_id = summary.core_id if summary else 0
+        registered = bool(summary.registered_in_ecuc) if summary else (ecuc_inst is not None)
+        health_status = summary.health_status if summary else "ok"
+
+        eff_conns = RteModelExtractor.resolve_effective_connectors(self.project, swc_index)
+        dm_by_key = {
+            (dm.port_name, dm.data_element_name): dm
+            for dm in self.list_data_mapping_rows()
+            if dm.component_name == instance_name
+        }
+        sp_by_port = {
+            sp.requester_port: sp
+            for sp in self.list_service_port_rows()
+            if sp.requester_component == instance_name
+        }
+        conns_by_prov: Dict[str, List[Any]] = {}
+        conns_by_req: Dict[str, Any] = {}
+        for ac in eff_conns:
+            if ac.provider_comp_name == instance_name and ac.provider_port_name:
+                conns_by_prov.setdefault(ac.provider_port_name, []).append(ac)
+            if ac.requester_comp_name == instance_name and ac.requester_port_name:
+                conns_by_req[ac.requester_port_name] = ac
+
+        # 1. Contextual Ports & Data Mapping
+        access_by_port_de: Dict[Tuple[str, str], Set[str]] = {}
+        if swc_type is not None:
+            for r in swc_type.runnables:
+                for acc in list(r.reads) + list(r.writes):
+                    p_leaf = _ar_leaf(acc.port_ref)
+                    de_leaf = _ar_leaf(acc.target_ref)
+                    lbl = "IMPLICIT" if getattr(acc, "is_implicit", False) else "EXPLICIT"
+                    access_by_port_de.setdefault((p_leaf, de_leaf), set()).add(lbl)
+
+        port_rows: List[SwcPortDetailRow] = []
+        service_rows: List[SwcServiceDetailRow] = []
+        if swc_type is not None:
+            for port in sorted(swc_type.ports.values(), key=lambda p: p.short_name):
+                iface = (
+                    swc_index.interfaces_by_path.get(port.interface_ref.strip().rstrip("/"))
+                    if port.interface_ref
+                    else None
+                )
+                iface_kind = iface.kind if iface is not None else (port.interface_kind or "")
+                iface_name = iface.short_name if iface is not None else (_ar_leaf(port.interface_ref) or "-")
+                if iface_kind == "SR":
+                    direction = "TX" if port.direction == "P" else "RX"
+                    elems = iface.data_elements.items() if iface is not None and iface.data_elements else []
+                    for de_name, de in sorted(elems):
+                        dm = dm_by_key.get((port.short_name, de_name))
+                        c_type = dm.c_type if dm else swc_index.resolve_c_type_name(de.type_ref, "uint8")
+                        qmap = getattr(port, "queue_length_by_de", {}) or {}
+                        qlen = qmap.get(de_name, qmap.get("*", 0))
+                        is_q = bool(getattr(de, "is_queued", False) or getattr(port, "is_queued", False))
+                        if is_q and qlen == 0 and port.direction == "R" and port.short_name in conns_by_req:
+                            qlen = 1
+                        comspec_kind = "QUEUED" if is_q else "NONQUEUED"
+                        acc_set = access_by_port_de.get((port.short_name, de_name), set())
+                        if len(acc_set) > 1:
+                            acc_str = "MIXED"
+                        elif len(acc_set) == 1:
+                            acc_str = next(iter(acc_set))
+                        else:
+                            acc_str = "-"
+                        status = dm.status if dm is not None else "unmapped"
+                        target_summary = ""
+                        if dm is not None and dm.com_signal_name:
+                            target_summary = f"COM: {dm.com_signal_name}"
+                        elif port.direction == "P" and port.short_name in conns_by_prov:
+                            peers = [f"{a.requester_comp_name}.{a.requester_port_name}" for a in conns_by_prov[port.short_name]]
+                            target_summary = "-> " + ", ".join(peers)
+                            if status == "unmapped":
+                                status = "inter_swc"
+                        elif port.direction == "R" and port.short_name in conns_by_req:
+                            ac = conns_by_req[port.short_name]
+                            target_summary = f"<- {ac.provider_comp_name}.{ac.provider_port_name}"
+                            if status == "unmapped":
+                                status = "inter_swc"
+                        port_rows.append(
+                            SwcPortDetailRow(
+                                port_name=port.short_name,
+                                direction=direction,
+                                interface_name=iface_name,
+                                interface_kind="SR",
+                                data_element_name=de_name,
+                                c_type=c_type,
+                                comspec_kind=comspec_kind,
+                                access_kind=acc_str,
+                                is_queued=is_q,
+                                queue_length=qlen if is_q else 0,
+                                target_summary=target_summary or "-",
+                                status=status,
+                                data_mapping_row=dm,
+                            )
+                        )
+                elif iface_kind in ("CS", "MODE") or port.is_service:
+                    pargs = [
+                        f"{swc_index.resolve_c_type_name(vt, 'uint8')}={val}"
+                        for vt, val in (getattr(port, "port_arg_values", None) or [])
+                    ]
+                    parg_str = ", ".join(pargs) if pargs else "-"
+                    if port.direction == "R":
+                        sp = sp_by_port.get(port.short_name)
+                        service_rows.append(
+                            SwcServiceDetailRow(
+                                port_name=port.short_name,
+                                direction="R",
+                                interface_name=sp.interface_name if sp else iface_name,
+                                interface_kind=sp.interface_kind if sp else (iface_kind or "-"),
+                                is_service=sp.is_service if sp else bool(port.is_service),
+                                peer_component=sp.provider_component if sp else "",
+                                peer_port=sp.provider_port if sp else "",
+                                server_symbol=sp.server_symbol if sp else "",
+                                port_defined_args=parg_str,
+                                status=sp.status if sp else "unconnected",
+                                service_port_row=sp,
+                            )
+                        )
+                    else:
+                        peers = conns_by_prov.get(port.short_name, [])
+                        peer_c = ", ".join(a.requester_comp_name for a in peers) if peers else ""
+                        peer_p = ", ".join(a.requester_port_name for a in peers) if peers else ""
+                        oie_syms = [
+                            ev.runnable_symbol
+                            for ev in swc_type.events
+                            if ev.event_kind == "OPERATION-INVOKED-EVENT" and _ar_leaf(ev.port_ref) == port.short_name and ev.runnable_symbol
+                        ]
+                        service_rows.append(
+                            SwcServiceDetailRow(
+                                port_name=port.short_name,
+                                direction="P",
+                                interface_name=iface_name,
+                                interface_kind=iface_kind or "-",
+                                is_service=bool(port.is_service or (iface.is_service if iface else False)),
+                                peer_component=peer_c,
+                                peer_port=peer_p,
+                                server_symbol=", ".join(sorted(set(oie_syms))) or "-",
+                                port_defined_args=parg_str,
+                                status="connected" if peers else "provider",
+                                service_port_row=None,
+                            )
+                        )
+
+        # 2. Runnables & Events
+        mapped_by_task, _ = self.list_task_mappings(include_swc=True, include_unmapped_swc=False)
+        ev_map_info: Dict[str, TaskEventMappingRow] = {}
+        for trows in mapped_by_task.values():
+            for tr in trows:
+                if tr.is_swc and (tr.instance_name == ecuc_name or tr.module_name == instance_name):
+                    ev_map_info[tr.event_name] = tr
+                    if tr.event_ref:
+                        ev_map_info[tr.event_ref.strip().rstrip("/")] = tr
+        if ecuc_inst is not None:
+            for sub in getattr(ecuc_inst, "sub_containers", []) or []:
+                if _ar_leaf(getattr(sub, "definition_ref", None)) != "RteEventToTaskMapping":
+                    continue
+                ev_v = sub.reference_values.get("RteEventRef")
+                t_v = sub.reference_values.get("RteMappedToTaskRef")
+                oe_v = sub.reference_values.get("RteUsedOsEventRef")
+                pos_p = sub.parameter_values.get("RtePositionInTask")
+                epath = ev_v.value_ref.strip().rstrip("/") if ev_v and ev_v.value_ref else ""
+                ekey = _ar_leaf(epath) or sub.short_name
+                if ekey in ev_map_info and oe_v and oe_v.value_ref and not ev_map_info[ekey].used_os_event:
+                    ev_map_info[ekey].used_os_event = _ar_leaf(oe_v.value_ref)
+                elif ekey not in ev_map_info and t_v and t_v.value_ref:
+                    pos_val = _parse_int(pos_p.value if pos_p else None, None) if pos_p else None
+                    ev_map_info[ekey] = TaskEventMappingRow(
+                        instance_name=ecuc_name,
+                        module_name=instance_name,
+                        api_name=swc_type_name,
+                        mapping_name=sub.short_name,
+                        event_name=ekey,
+                        event_ref=epath or None,
+                        event_kind="SWC-EVENT",
+                        entity_name=None,
+                        period_sec=None,
+                        task_name=_ar_leaf(t_v.value_ref),
+                        position=None if pos_val == -1 else pos_val,
+                        immediate_restart=False,
+                        is_swc=True,
+                        has_ecuc_container=True,
+                        used_os_event=_ar_leaf(oe_v.value_ref) if oe_v and oe_v.value_ref else None,
+                    )
+
+        runnable_rows: List[SwcRunnableEventRow] = []
+        if swc_type is not None:
+            events_by_run: Dict[str, List[Any]] = {}
+            for ev in swc_type.events:
+                r_key = _ar_leaf(ev.runnable_ref)
+                events_by_run.setdefault(r_key, []).append(ev)
+            for rn in swc_type.runnables:
+                evs = events_by_run.get(rn.short_name, [])
+                if not evs:
+                    runnable_rows.append(
+                        SwcRunnableEventRow(
+                            runnable_name=rn.short_name,
+                            symbol=rn.symbol or rn.short_name,
+                            can_be_concurrent=rn.can_be_concurrent,
+                            event_name="-",
+                            event_kind="-",
+                            trigger_summary="-",
+                        )
+                    )
+                    continue
+                for ev in evs:
+                    mr = ev_map_info.get(ev.ar_path) or ev_map_info.get(ev.short_name)
+                    if ev.event_kind == "TIMING-EVENT":
+                        trig = format_period_label(ev.period_sec)
+                    elif ev.event_kind == "DATA-RECEIVED-EVENT":
+                        trig = f"{_ar_leaf(ev.port_ref)}.{_ar_leaf(ev.data_elem_ref)}".strip(".")
+                    elif ev.event_kind == "SWC-MODE-SWITCH-EVENT":
+                        trig = f"{_ar_leaf(ev.port_ref)} -> {_ar_leaf(ev.mode_decl_ref or ev.mode_group_ref)}"
+                    elif ev.event_kind == "OPERATION-INVOKED-EVENT":
+                        trig = f"{_ar_leaf(ev.port_ref)}.{_ar_leaf(ev.operation_ref)}".strip(".")
+                    else:
+                        trig = ev.event_kind
+                    os_ev = mr.used_os_event if mr else None
+                    if not os_ev and ecuc_inst is not None:
+                        for sub in getattr(ecuc_inst, "sub_containers", []) or []:
+                            if _ar_leaf(getattr(sub, "definition_ref", None)) == "RteEventToTaskMapping":
+                                ev_v = sub.reference_values.get("RteEventRef")
+                                if _ar_leaf(ev_v.value_ref if ev_v else None) == ev.short_name:
+                                    oe_v = sub.reference_values.get("RteUsedOsEventRef")
+                                    os_ev = _ar_leaf(oe_v.value_ref) if oe_v and oe_v.value_ref else None
+                                    break
+                    runnable_rows.append(
+                        SwcRunnableEventRow(
+                            runnable_name=rn.short_name,
+                            symbol=rn.symbol or rn.short_name,
+                            can_be_concurrent=rn.can_be_concurrent,
+                            event_name=ev.short_name,
+                            event_kind=ev.event_kind,
+                            trigger_summary=trig,
+                            task_name=mr.task_name if mr else None,
+                            position=mr.position if mr else None,
+                            os_event=os_ev,
+                        )
+                    )
+
+        # 3. Internal Data (PIM & IRV)
+        internal_rows: List[SwcInternalDataRow] = []
+        if swc_type is not None:
+            for pm in getattr(swc_type, "pims", []) or []:
+                c_type = (
+                    swc_index.resolve_c_type_name(pm.type_ref, "uint8")
+                    if pm.is_ar_typed and pm.type_ref
+                    else (pm.type_decl or "uint8")
+                )
+                internal_rows.append(
+                    SwcInternalDataRow(
+                        kind="PIM",
+                        short_name=pm.short_name,
+                        c_type=c_type,
+                        init_value=str(pm.init_value) if pm.init_value is not None else "-",
+                        access_summary="AR-TYPED" if pm.is_ar_typed else "TYPE-DEFINITION",
+                        generated_api=f"Rte_Pim_{pm.short_name}()",
+                    )
+                )
+            for irv in getattr(swc_type, "irvs", []) or []:
+                c_type = swc_index.resolve_c_type_name(irv.type_ref, "uint8")
+                readers = [r.short_name for r in swc_type.runnables if irv.short_name in (getattr(r, "irv_reads", None) or [])]
+                writers = [r.short_name for r in swc_type.runnables if irv.short_name in (getattr(r, "irv_writes", None) or [])]
+                acc_parts: List[str] = []
+                if readers:
+                    acc_parts.append(f"读: {', '.join(readers)}")
+                if writers:
+                    acc_parts.append(f"写: {', '.join(writers)}")
+                internal_rows.append(
+                    SwcInternalDataRow(
+                        kind="IRV (Implicit)" if irv.is_implicit else "IRV (Explicit)",
+                        short_name=irv.short_name,
+                        c_type=c_type,
+                        init_value=str(irv.init_value) if irv.init_value is not None else "0",
+                        access_summary=" | ".join(acc_parts) or "-",
+                        generated_api=f"Rte_IrvRead_*_{irv.short_name} / Rte_IrvWrite_*_{irv.short_name}",
+                    )
+                )
+
+        # 4. SWC ExclusiveAreas
+        ea_runnables: Dict[str, List[str]] = {}
+        ea_paths_by_name: Dict[str, str] = {}
+        if swc_type is not None:
+            for ep, ename in swc_type.exclusive_areas.items():
+                ea_paths_by_name[ename] = ep
+            for rn in swc_type.runnables:
+                for ref in getattr(rn, "exclusive_area_refs", None) or []:
+                    en = _ar_leaf(ref)
+                    if en:
+                        ea_paths_by_name.setdefault(en, ref.strip().rstrip("/"))
+                        ea_runnables.setdefault(en, []).append(rn.short_name)
+
+        ecuc_ea_subs: Dict[str, EcucContainerValue] = {}
+        if ecuc_inst is not None:
+            for sub in getattr(ecuc_inst, "sub_containers", []) or []:
+                if _ar_leaf(getattr(sub, "definition_ref", None)) != "RteExclusiveAreaImplementation":
+                    continue
+                ref_v = sub.reference_values.get("RteExclusiveAreaRef")
+                en = _ar_leaf(ref_v.value_ref if ref_v else None) or sub.short_name
+                ecuc_ea_subs[en] = sub
+
+        ea_rows: List[SwcExclusiveAreaRow] = []
+        for ea_name in sorted(set(ea_paths_by_name) | set(ecuc_ea_subs)):
+            sub = ecuc_ea_subs.get(ea_name)
+            if sub is not None:
+                mech_p = sub.parameter_values.get("RteExclusiveAreaImplMechanism")
+                mech = str(mech_p.value).strip() if mech_p and mech_p.value else "ALL_INTERRUPT_BLOCKING"
+                res_v = sub.reference_values.get("RteExclusiveAreaOsResourceRef") or sub.reference_values.get("RteBswExclusiveAreaOsResourceRef")
+                spin_v = sub.reference_values.get("RteExclusiveAreaOsSpinlockRef") or sub.reference_values.get("RteBswExclusiveAreaOsSpinlockRef")
+                ref_v = sub.reference_values.get("RteExclusiveAreaRef")
+                ea_rows.append(
+                    SwcExclusiveAreaRow(
+                        instance_name=instance_name,
+                        ea_name=ea_name,
+                        ea_ref=(ref_v.value_ref if ref_v and ref_v.value_ref else None) or ea_paths_by_name.get(ea_name),
+                        configured=True,
+                        mechanism=mech,
+                        os_resource=_ar_leaf(res_v.value_ref) if res_v and res_v.value_ref else None,
+                        os_spinlock=_ar_leaf(spin_v.value_ref) if spin_v and spin_v.value_ref else None,
+                        referencing_runnables=ea_runnables.get(ea_name, []),
+                    )
+                )
+            else:
+                ea_rows.append(
+                    SwcExclusiveAreaRow(
+                        instance_name=instance_name,
+                        ea_name=ea_name,
+                        ea_ref=ea_paths_by_name.get(ea_name),
+                        configured=False,
+                        mechanism="ALL_INTERRUPT_BLOCKING",
+                        os_resource=None,
+                        os_spinlock=None,
+                        referencing_runnables=ea_runnables.get(ea_name, []),
+                    )
+                )
+
+        health_parts: List[str] = []
+        if not registered:
+            health_parts.append("尚未在 RteSwComponentInstance 登记")
+        if summary and summary.unmapped_events > 0:
+            health_parts.append(f"未映射事件 {summary.unmapped_events} 个")
+        if any(p.status in ("broken_com", "direction_mismatch") for p in port_rows):
+            health_parts.append("存在 SR 映射错误")
+        if any(s.status == "broken" or (s.status == "unconnected" and (s.is_service or s.interface_kind in ("CS", "MODE"))) for s in service_rows):
+            health_parts.append("存在未连/失效服务或模式端口")
+
+        return SwcComponentDetail(
+            instance_name=instance_name,
+            ecuc_container_name=ecuc_name,
+            swc_type_name=swc_type_name,
+            is_service=is_service,
+            supports_multiple_instantiation=multi,
+            os_application=os_app,
+            core_id=core_id,
+            registered_in_ecuc=registered,
+            health_status=health_status,
+            health_summary="；".join(health_parts) if health_parts else "配置完整",
+            ports=port_rows,
+            services=service_rows,
+            runnable_events=runnable_rows,
+            internal_data=internal_rows,
+            exclusive_areas=ea_rows,
+        )
 
     def list_service_port_rows(self) -> List[ServicePortRow]:
         """List R-Ports across SWCs (Client-Server, Mode, and inter-SWC SR) with connected provider status."""
@@ -2417,7 +3254,7 @@ class RteWorkbenchService:
 
         diags: List[RteSchmDiagnostic] = []
 
-        # Tab 1: BSW instances
+        # Tab 2 (index 1): BSW instances & ExclusiveAreas
         for row in self.list_bsw_instance_rows():
             if row.status == "unloaded":
                 diags.append(
@@ -2427,12 +3264,13 @@ class RteWorkbenchService:
                         message=f"Rte 中登记了未加载模块 '{row.module_name}'，生成时将跳过",
                         container_path=f"/Rte/{row.instance_name}",
                         parameter_name="RteBswModuleConfigurationRef",
-                        workbench_tab=0,
-                        suggested_fix="在 RTE / SchM 工作台页签 1 中移除未加载实例或在工程中加载对应模块",
+                        workbench_tab=1,
+                        suggested_fix="在 RTE / SchM 工作台页签 2 中移除未加载实例或在工程中加载对应模块",
+                        solving_action_id="clean_unloaded_bsw",
+                        solving_action_label="⚡ 清理未加载实例",
                     )
                 )
 
-        # Tab 2: ExclusiveAreas
         for row in self.list_exclusive_area_rows():
             if row.validation_error:
                 if row.mechanism == "OS_RESOURCE":
@@ -2450,6 +3288,8 @@ class RteWorkbenchService:
                         parameter_name=p_name,
                         workbench_tab=1,
                         suggested_fix="在 RTE / SchM 工作台页签 2 中修正临界区保护机制或补选目标 OsResource / OsSpinlock",
+                        solving_action_id="goto_tab",
+                        solving_action_label="⚡ 前往临界区修复",
                     )
                 )
             elif not row.configured:
@@ -2462,10 +3302,12 @@ class RteWorkbenchService:
                         parameter_name=None,
                         workbench_tab=1,
                         suggested_fix="在 RTE / SchM 工作台页签 2 点击「同步缺失临界区」",
+                        solving_action_id="sync_missing_ea",
+                        solving_action_label="⚡ 同步缺失临界区",
                     )
                 )
 
-        # Tab 3: Task mappings & Stage-3 RteOsInteraction checks (BSW + mapped SWC events)
+        # Tab 3 (index 2): Task mappings & Stage-3 RteOsInteraction checks (BSW + mapped SWC events)
         tasks = self.list_os_tasks()
         task_map = {t.name: t for t in tasks}
         mapped_by_task, unmapped = self.list_task_mappings(include_swc=True)
@@ -2486,6 +3328,8 @@ class RteWorkbenchService:
                     parameter_name="RteBswMappedToTaskRef" if ev.has_ecuc_container else None,
                     workbench_tab=2,
                     suggested_fix="在 RTE / SchM 工作台页签 3 将该事件分配到目标 OsTask",
+                    solving_action_id="goto_tab",
+                    solving_action_label="⚡ 前往 Task 调度映射",
                 )
             )
 
@@ -2511,6 +3355,8 @@ class RteWorkbenchService:
                             parameter_name=task_ref_param,
                             workbench_tab=2,
                             suggested_fix="在 RTE / SchM 工作台页签 3 改派至已存在的 OsTask 或在 Os 中创建该任务",
+                            solving_action_id="goto_tab",
+                            solving_action_label="⚡ 前往 Task 调度映射",
                         )
                     )
 
@@ -2531,6 +3377,8 @@ class RteWorkbenchService:
                         parameter_name="RteBswMappedToTaskRef",
                         workbench_tab=2,
                         suggested_fix="建议按周期拆分到独立 OsTask 或确认调度分频逻辑",
+                        solving_action_id="goto_tab",
+                        solving_action_label="⚡ 前往 Task 调度映射",
                     )
                 )
 
@@ -2550,6 +3398,8 @@ class RteWorkbenchService:
                                 parameter_name=ev_ref_param,
                                 workbench_tab=2,
                                 suggested_fix=f"在 Os 模块补充对应 OsEvent 或修正 {ev_ref_param}",
+                                solving_action_id="goto_tab",
+                                solving_action_label="⚡ 前往 Task 调度映射",
                             )
                         )
                 elif is_extended:
@@ -2561,7 +3411,9 @@ class RteWorkbenchService:
                             container_path=m_path,
                             parameter_name=ev_ref_param,
                             workbench_tab=2,
-                            suggested_fix="为该映射绑定 OsEvent（面向阶段 3 WaitEvent 调度生成）",
+                            suggested_fix="为该映射绑定 OsEvent（面向 WaitEvent 调度生成）",
+                            solving_action_id="goto_tab",
+                            solving_action_label="⚡ 前往 Task 调度映射",
                         )
                     )
 
@@ -2581,6 +3433,8 @@ class RteWorkbenchService:
                         parameter_name="RteActivationOsAlarmRef",
                         workbench_tab=2,
                         suggested_fix="在 RteOsInteraction 中补充关联 OsAlarm 或 OsScheduleTable",
+                        solving_action_id="goto_tab",
+                        solving_action_label="⚡ 前往 Task 调度映射",
                     )
                 )
 
@@ -2595,6 +3449,8 @@ class RteWorkbenchService:
                             parameter_name="RteActivationOsTaskRef",
                             workbench_tab=2,
                             suggested_fix="核对 Os 模块中的 OsTask 名称并更新 RteActivationOsTaskRef",
+                            solving_action_id="goto_tab",
+                            solving_action_label="⚡ 前往 Task 调度映射",
                         )
                     )
                 if act.alarm_name and act.alarm_name not in os_alarms:
@@ -2607,6 +3463,8 @@ class RteWorkbenchService:
                             parameter_name="RteActivationOsAlarmRef",
                             workbench_tab=2,
                             suggested_fix="核对 Os 模块中的 OsAlarm 名称并更新 RteActivationOsAlarmRef",
+                            solving_action_id="goto_tab",
+                            solving_action_label="⚡ 前往 Task 调度映射",
                         )
                     )
                 if act.schedule_table_name and act.schedule_table_name not in os_schtbls:
@@ -2619,6 +3477,8 @@ class RteWorkbenchService:
                             parameter_name="RteActivationOsSchTblRef",
                             workbench_tab=2,
                             suggested_fix="核对 Os 模块中的 OsScheduleTable 名称并更新 RteActivationOsSchTblRef",
+                            solving_action_id="goto_tab",
+                            solving_action_label="⚡ 前往 Task 调度映射",
                         )
                     )
 
@@ -2645,6 +3505,8 @@ class RteWorkbenchService:
                                 parameter_name="RteExpectedTickDuration",
                                 workbench_tab=2,
                                 suggested_fix="调整 RteExpectedTickDuration 或将不匹配周期的事件迁移至对应 Task",
+                                solving_action_id="goto_tab",
+                                solving_action_label="⚡ 前往 Task 调度映射",
                             )
                         )
 
@@ -2678,11 +3540,30 @@ class RteWorkbenchService:
                             container_path=f"/Rte/{periodic_bsw[0].instance_name}/{periodic_bsw[0].mapping_name}",
                             parameter_name=None,
                             workbench_tab=2,
-                            suggested_fix="在 RteOsInteraction/RteUsedOsActivation 中为该任务关联 OsAlarm 或 OsScheduleTable（面向阶段 3 调度生成）",
+                            suggested_fix="在 RteOsInteraction/RteUsedOsActivation 中为该任务关联 OsAlarm 或 OsScheduleTable",
+                            solving_action_id="goto_tab",
+                            solving_action_label="⚡ 前往 Task 调度映射",
                         )
                     )
 
-        # Tab 4 & Tab 5: SWC Data Mapping & Service Port diagnostics (only when SWCs or overlays exist)
+        # Tab 1 (index 0): Unregistered SWC prototypes discovered from Composition
+        unreg_swcs = self.discover_unregistered_swc_prototypes()
+        for proto_name, proto_path, swc_type_name in unreg_swcs:
+            diags.append(
+                RteSchmDiagnostic(
+                    severity="info",
+                    code="SWC_UNREGISTERED_PROTOTYPE",
+                    message=f"Composition 中发现未登记的 SWC 原型 '{proto_name}' ({swc_type_name})",
+                    container_path=proto_path or "/Rte",
+                    parameter_name="RteSoftwareComponentInstanceRef",
+                    workbench_tab=0,
+                    suggested_fix="在页签 1「ECU 软件组件」点击「从 Composition 自动发现并登记 SWC」",
+                    solving_action_id="discover_swc_instances",
+                    solving_action_label="⚡ 自动登记 SWC 实例",
+                )
+            )
+
+        # Tab 4 (index 3): SWC Data Mapping & Service Port diagnostics (when SWCs or overlays exist)
         has_swc_ctx = bool(self._swc_index()) or bool(getattr(self.project, "rte_data_mappings", None)) or bool(
             getattr(self.project, "rte_service_connectors", None)
         )
@@ -2697,7 +3578,9 @@ class RteWorkbenchService:
                             container_path=f"/Rte/{dm.component_name}",
                             parameter_name=None,
                             workbench_tab=3,
-                            suggested_fix="在 RTE 工作台页签 4「数据映射」重新选择有效的 ComSignal 或点击自动匹配",
+                            suggested_fix="在 RTE 工作台页签 4「批量映射与连接助手」重新选择有效的 ComSignal 或点击自动匹配",
+                            solving_action_id="auto_match_data_mapping",
+                            solving_action_label="⚡ 自动匹配 ComSignal",
                         )
                     )
                 elif dm.status == "direction_mismatch":
@@ -2709,7 +3592,9 @@ class RteWorkbenchService:
                             container_path=f"/Rte/{dm.component_name}",
                             parameter_name=None,
                             workbench_tab=3,
-                            suggested_fix="在 RTE 工作台页签 4「数据映射」重新绑定方向匹配的 ComSignal",
+                            suggested_fix="在 RTE 工作台页签 4「批量映射与连接助手」重新绑定方向匹配的 ComSignal",
+                            solving_action_id="goto_tab",
+                            solving_action_label="⚡ 前往数据映射检查",
                         )
                     )
                 elif dm.status == "unmapped":
@@ -2721,7 +3606,9 @@ class RteWorkbenchService:
                             container_path=f"/Rte/{dm.component_name}",
                             parameter_name=None,
                             workbench_tab=3,
-                            suggested_fix="若需经 CAN 发送/接收，请在页签 4 绑定 ComSignal；若为核内/核间通信，请在页签 5 连接端口",
+                            suggested_fix="若需经 CAN 收发，请在页签 4 绑定 ComSignal；若为核内/核间通信，请在页签 4 服务助手连接端口",
+                            solving_action_id="auto_match_data_mapping",
+                            solving_action_label="⚡ 自动匹配 ComSignal",
                         )
                     )
 
@@ -2734,8 +3621,10 @@ class RteWorkbenchService:
                             message=f"端口连接 {sp.requester_component}.{sp.requester_port} -> {sp.provider_component}.{sp.provider_port} 无效或接口类型不匹配",
                             container_path=f"/Rte/{sp.requester_component}",
                             parameter_name=None,
-                            workbench_tab=4,
-                            suggested_fix="在 RTE 工作台页签 5「服务与端口连接」重新选择兼容的提供方端口",
+                            workbench_tab=3,
+                            suggested_fix="在 RTE 工作台页签 4「端口与服务连接助手」重新选择兼容的提供方端口",
+                            solving_action_id="auto_connect_services",
+                            solving_action_label="⚡ 自动连接服务端口",
                         )
                     )
                 elif sp.status == "unconnected" and (sp.is_service or sp.interface_kind in ("CS", "MODE")):
@@ -2746,12 +3635,14 @@ class RteWorkbenchService:
                             message=f"{'服务' if sp.is_service else ''}请求端口 {sp.requester_component}.{sp.requester_port} ({sp.interface_name}) 尚未连接到提供方端口",
                             container_path=f"/Rte/{sp.requester_component}",
                             parameter_name=None,
-                            workbench_tab=4,
-                            suggested_fix="在 RTE 工作台页签 5 连接兼容的服务端口或点击「自动连接服务端口」",
+                            workbench_tab=3,
+                            suggested_fix="在 RTE 工作台页签 4 连接兼容的服务端口或点击「自动连接服务端口」",
+                            solving_action_id="auto_connect_services",
+                            solving_action_label="⚡ 自动连接服务端口",
                         )
                     )
 
-        # SWC input degradation (missing system/, name-fallback or unresolved instance types)
+        # SWC input degradation, invalid queued length, and DRE mapping warnings
         try:
             _model, _report = RteModelExtractor.extract(self.project)
         except Exception:  # diagnostics must never break validation
@@ -2762,16 +3653,29 @@ class RteWorkbenchService:
                 workbench_tab = 3
                 parameter_name = None
                 suggested_fix = "将发送端/接收端端口 ComSpec 的 QUEUE-LENGTH 设为大于 0 的整数"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 前往数据映射检查"
             elif code == "DRE_INVALID_TASK":
                 severity = "warning"
                 workbench_tab = 2
                 parameter_name = "RteMappedToTaskRef"
                 suggested_fix = "在 RTE 工作台页签 3 为事件触发的 Runnable 绑定有效的 OS Task"
-            else:
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 前往 Task 调度映射"
+            elif code in ("SWC_SYSTEM_MISSING", "SWC_SYSTEM_DIR_MISSING"):
                 severity = "warning"
                 workbench_tab = 4
                 parameter_name = "RteSoftwareComponentInstanceRef"
+                suggested_fix = "检查工程 system/ 目录及 *.arxml 文件后点击「重新扫描输入」"
+                solving_action_id = "rescan_inputs"
+                solving_action_label = "⚡ 重新扫描输入文件"
+            else:
+                severity = "warning"
+                workbench_tab = 0
+                parameter_name = "RteSoftwareComponentInstanceRef"
                 suggested_fix = "检查工程 system/ 目录及 RteSoftwareComponentInstanceRef 引用"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 前往 SWC 检查引用"
             diags.append(
                 RteSchmDiagnostic(
                     severity=severity,
@@ -2781,10 +3685,46 @@ class RteWorkbenchService:
                     parameter_name=parameter_name,
                     workbench_tab=workbench_tab,
                     suggested_fix=suggested_fix,
+                    solving_action_id=solving_action_id,
+                    solving_action_label=solving_action_label,
                 )
             )
 
         return diags
+
+    def apply_solving_action(
+        self,
+        action_id: str,
+        diag: Optional[RteSchmDiagnostic] = None,
+    ) -> Tuple[bool, str]:
+        """Execute a structured ``solving_action_id`` and return ``(mutated, detail_message)``."""
+        if action_id == "clean_unloaded_bsw":
+            summary = self.sync_bsw_instances(remove_unloaded=True, sync_exclusive_areas=False)
+            return summary.removed_instances > 0, f"已清理 {summary.removed_instances} 个未加载 BSW 实例"
+        if action_id == "sync_missing_ea":
+            created, locked = self._sync_missing_exclusive_areas_detailed()
+            msg = f"已同步 {created} 项缺失临界区"
+            if locked:
+                msg += f"（跳过 {len(locked)} 项 Pre 锁保护项）"
+            return created > 0, msg
+        if action_id == "auto_match_data_mapping":
+            matched = self.auto_match_data_mappings()
+            return matched > 0, f"已自动匹配 {matched} 个 SR 端口到 ComSignal"
+        if action_id == "auto_connect_services":
+            connected = self.auto_connect_service_ports()
+            return connected > 0, f"已自动连接 {connected} 个服务/端口"
+        if action_id == "discover_swc_instances":
+            added = self.sync_swc_instances_from_composition()
+            return added > 0, f"已从 Composition 自动登记 {added} 个 SWC 实例"
+        if action_id == "rescan_inputs":
+            self.reload_ib_index()
+            self.reload_swc_index()
+            status = self.get_system_input_status()
+            return False, f"已重新扫描输入（{status.arxml_file_count} 个 ARXML，{status.swc_prototype_count} 个 SWC 原型）"
+        if action_id == "goto_tab":
+            msg = diag.suggested_fix if diag and diag.suggested_fix else "已定位到对应配置页签"
+            return False, msg
+        return False, f"未知修复动作: {action_id}"
 
     # ------------------------------------------------------------------
     # Tab 4: Global RteGeneration Settings, Live Preview & Generation
@@ -2897,6 +3837,7 @@ class RteWorkbenchService:
         generate_type_stub: bool = True,
         include_phase2_3: bool = True,
         apply_overlay: bool = True,
+        contract_only: bool = False,
     ) -> Tuple[List[RtePreviewFile], RteGenerationReport]:
         """Compute non-mutating Phase 1-3 file previews and extraction diagnostics."""
         default_dir, default_flat, overlay_root, pkg_dir_name = self.default_output_layout()
@@ -2910,10 +3851,11 @@ class RteWorkbenchService:
         return gen.preview(
             target_dir,
             flat=is_flat,
-            overlay_root=overlay_root if apply_overlay else None,
+            overlay_root=overlay_root if (apply_overlay and not contract_only) else None,
             package_dir_name=pkg_dir_name,
             ib_index=self._ib_index(),
             swc_index=self._swc_index(),
+            contract_only=contract_only,
         )
 
     def run_generation(
@@ -2925,6 +3867,7 @@ class RteWorkbenchService:
         include_phase2_3: bool = True,
         force: bool = False,
         apply_overlay: bool = True,
+        contract_only: bool = False,
     ) -> Tuple[bool, RteGenerationReport, str]:
         """Execute Phase 1-3 RTE/SchM generation (with optional overlay override pass)."""
         default_dir, default_flat, overlay_root, pkg_dir_name = self.default_output_layout()
@@ -2981,5 +3924,6 @@ class RteWorkbenchService:
             configuration=getattr(rte_mgr, "configuration", None) if rte_mgr else None,
             ib_index=self._ib_index(),
             swc_index=self._swc_index(),
+            contract_only=contract_only,
         )
         return ok, report, detail

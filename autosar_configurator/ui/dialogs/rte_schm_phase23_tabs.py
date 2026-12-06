@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSplitter,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -509,9 +510,10 @@ class ServiceMappingTab(QWidget):
             self.combo_provider.addItem(f"{prov_c}.{prov_p} ({ifn})", (prov_c, prov_p))
 
         if row.provider_component and row.provider_port:
-            idx = self.combo_provider.findData((row.provider_component, row.provider_port))
-            if idx >= 0:
-                self.combo_provider.setCurrentIndex(idx)
+            for i in range(self.combo_provider.count()):
+                if tuple(self.combo_provider.itemData(i) or ()) == (row.provider_component, row.provider_port):
+                    self.combo_provider.setCurrentIndex(i)
+                    break
 
         self.connect_btn.setEnabled(self.combo_provider.count() > 0)
         self.disconnect_btn.setEnabled(row.status in ("connected", "broken"))
@@ -539,3 +541,59 @@ class ServiceMappingTab(QWidget):
         self.reload()
         if connected > 0:
             self.config_changed.emit()
+
+
+class BatchAssistantsTab(QWidget):
+    """View 4 (index 3): Consolidated Data Mapping Assistant & Service Connection Assistant."""
+
+    config_changed = Signal()
+
+    def __init__(self, service: RteWorkbenchService, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.service = service
+        self._syncing = False
+
+        layout = QVBoxLayout(self)
+        self.sub_tabs = QTabWidget()
+        self.data_mapping_tab = DataMappingTab(service, self)
+        self.service_mapping_tab = ServiceMappingTab(service, self)
+        self.sub_tabs.addTab(self.data_mapping_tab, "数据映射助手 (SWC ↔ ComSignal)")
+        self.sub_tabs.addTab(self.service_mapping_tab, "端口与服务连接助手")
+        layout.addWidget(self.sub_tabs, 1)
+
+        self.data_mapping_tab.config_changed.connect(self._on_dm_changed)
+        self.service_mapping_tab.config_changed.connect(self._on_sp_changed)
+
+    def reload(self) -> None:
+        self._syncing = True
+        try:
+            self.data_mapping_tab.reload()
+            self.service_mapping_tab.reload()
+        finally:
+            self._syncing = False
+
+    def select_data_mapping(self) -> None:
+        self.sub_tabs.setCurrentWidget(self.data_mapping_tab)
+
+    def select_service_mapping(self) -> None:
+        self.sub_tabs.setCurrentWidget(self.service_mapping_tab)
+
+    def _on_dm_changed(self) -> None:
+        if self._syncing:
+            return
+        self._syncing = True
+        try:
+            self.service_mapping_tab.reload()
+        finally:
+            self._syncing = False
+        self.config_changed.emit()
+
+    def _on_sp_changed(self) -> None:
+        if self._syncing:
+            return
+        self._syncing = True
+        try:
+            self.data_mapping_tab.reload()
+        finally:
+            self._syncing = False
+        self.config_changed.emit()
