@@ -166,7 +166,6 @@ def test_main_window_rte_workbench_action_wiring_and_launch(qtbot, tmp_path, mon
     assert win.rte_workbench_action.isEnabled() is False
 
     menus = {m.title(): m for m in win.menuBar().findChildren(QMenu)}
-    assert win.rte_workbench_action in menus["Generate"].actions()
     assert win.rte_workbench_action in menus["Tools"].actions()
 
     project, _, _ = _build_synthetic_project(tmp_path)

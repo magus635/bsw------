@@ -81,7 +81,10 @@ AUTOSAR_DOMAINS: Tuple[Dict[str, object], ...] = (
         "editors": [
             ("OS Configuration (Tasks / Alarms)", "system_services", 2),
             ("ECU Software Components (SWC)", "rte_workbench", 0),
-            ("Task Mapping & SchM", "rte_workbench", 2),
+            ("BSW Behavior & ExclusiveAreas (SchM)", "rte_workbench", 1),
+            ("Task Mapping & Scheduling", "rte_workbench", 2),
+            ("Batch Mapping & Service Assistants", "rte_workbench", 3),
+            ("RTE Generate, Inputs & Diagnostics", "rte_workbench", 4),
             ("Memory Mapping (RTE / LinkGen)", "memmap", 0),
         ],
     },
@@ -183,6 +186,7 @@ class DomainNavigatorWidget(QWidget):
             ("🌳 Basic Editor (ECUC Tree)", "basic_editor", 0),
             ("⚙ Project Settings", "project_settings", 0),
             ("📥 Input Files", "input_files", 0),
+            ("🔄 Project Update (同步与合并)", "project_update", 0),
         ]
         matching_core = [c for c in core_items if not kw or kw in c[0].lower() or "core" in kw]
         if matching_core:

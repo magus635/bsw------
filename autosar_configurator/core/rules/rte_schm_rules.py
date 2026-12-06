@@ -50,6 +50,9 @@ class RteSchmValidationRule(ValidationRule):
                     parameter_name=diag.parameter_name,
                     details=f"workbench_tab={diag.workbench_tab}; code={diag.code}",
                     suggested_fix=diag.suggested_fix,
+                    solving_action_id=diag.solving_action_id,
+                    solving_action_label=diag.solving_action_label,
+                    solving_payload=diag,
                 )
             )
         return result

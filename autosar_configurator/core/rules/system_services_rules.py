@@ -54,6 +54,9 @@ class SystemServicesValidationRule(ValidationRule):
                     parameter_name=diag.parameter_name,
                     details=f"workbench_tab={diag.workbench_tab}; code={diag.code}",
                     suggested_fix=diag.suggested_fix,
+                    solving_action_id="goto_tab",
+                    solving_action_label="前往工作台 →",
+                    solving_payload=diag,
                 )
             )
         return result

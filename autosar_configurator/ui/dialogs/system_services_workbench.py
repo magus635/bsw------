@@ -150,13 +150,17 @@ class SystemServicesWorkbench(QDialog):
     """Unified 5-tab workbench for EcuM, BswM, Os, Dcm+CanTp, and Det/CDD services."""
 
     config_changed = Signal()
+    live_edit_committed = Signal(object, object, str)
     navigate_to_path_requested = Signal(str)
 
-    def __init__(self, project: Any, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, project: Any, parent: Optional[QWidget] = None, *, embedded: bool = False) -> None:
         super().__init__(parent)
         self.project = project
         self.service = SystemServicesWorkbenchService(project)
         self.initial_snapshots = self.service.capture_snapshots()
+        self._last_committed_snapshots = self.initial_snapshots
+        self._embedded = False
+        self._reloading_from_external = False
         self.has_edits = False
         self._dirty_tabs = set()
 
@@ -234,14 +238,17 @@ class SystemServicesWorkbench(QDialog):
         self.help_btn = QPushButton("使用说明 (?)")
         self.help_btn.clicked.connect(self._on_open_help)
         btn_row.addWidget(self.help_btn)
+        self.live_sync_label = QLabel("🔄 实时同步模式：改动即时生效，支持 Ctrl+Z 撤销")
+        self.live_sync_label.hide()
+        btn_row.addWidget(self.live_sync_label)
         btn_row.addStretch()
 
-        button_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        button_box.button(QDialogButtonBox.Ok).setText("确定")
-        button_box.button(QDialogButtonBox.Cancel).setText("取消")
-        button_box.accepted.connect(self.accept)
-        button_box.rejected.connect(self.reject)
-        btn_row.addWidget(button_box)
+        self.button_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.button_box.button(QDialogButtonBox.Ok).setText("确定")
+        self.button_box.button(QDialogButtonBox.Cancel).setText("取消")
+        self.button_box.accepted.connect(self.accept)
+        self.button_box.rejected.connect(self.reject)
+        btn_row.addWidget(self.button_box)
         root.addLayout(btn_row)
 
         for tab in (self.ecum_tab, self.bswm_tab, self.os_tab, self.diag_tab, self.det_cdd_tab):
@@ -250,6 +257,35 @@ class SystemServicesWorkbench(QDialog):
 
         self._update_header_summary()
         self._update_help_button_context()
+        if embedded:
+            self.set_embedded_mode(True)
+
+    def set_embedded_mode(self, enabled: bool = True) -> None:
+        """Toggle IDE live-sync mode (hide OK/Cancel/Revert, push immediate undo commits)."""
+        self._embedded = bool(enabled)
+        self.button_box.setVisible(not self._embedded)
+        self.revert_btn.setVisible(not self._embedded)
+        self.live_sync_label.setVisible(self._embedded)
+        if self._embedded:
+            self._last_committed_snapshots = self.service.capture_snapshots()
+
+    def sync_after_external_change(self) -> None:
+        """Refresh open tabs after external undo/redo/fix without re-emitting live commits."""
+        self._reloading_from_external = True
+        try:
+            self.reload_all()
+            self._last_committed_snapshots = self.service.capture_snapshots()
+        finally:
+            self._reloading_from_external = False
+
+    def _emit_live_commit_if_embedded(self, description: str = "编辑系统服务与诊断配置") -> None:
+        if not self._embedded or self._reloading_from_external:
+            return
+        after_snaps = self.service.capture_snapshots()
+        before_snaps = self._last_committed_snapshots
+        self._last_committed_snapshots = after_snaps
+        if before_snaps is not None and after_snaps is not None:
+            self.live_edit_committed.emit(before_snaps, after_snaps, description)
 
     def current_guide_context(self) -> int:
         """Return active tab index for context-sensitive guide lookup."""
@@ -298,6 +334,7 @@ class SystemServicesWorkbench(QDialog):
                 self._dirty_tabs.add(tab)
         self._update_header_summary()
         self.config_changed.emit()
+        self._emit_live_commit_if_embedded("编辑系统服务与诊断配置")
 
     def _on_revert(self) -> None:
         if self.initial_snapshots:
@@ -307,6 +344,9 @@ class SystemServicesWorkbench(QDialog):
         self.reload_all()
 
     def reject(self) -> None:
+        if self._embedded:
+            super().reject()
+            return
         if self.has_edits and self.initial_snapshots:
             self.service.restore_snapshots(self.initial_snapshots)
             self.has_edits = False

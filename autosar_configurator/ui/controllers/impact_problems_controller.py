@@ -253,6 +253,8 @@ class ImpactProblemsController:
         win.problems_view = ProblemsView()
         win.problems_view.item_requested.connect(self._on_problems_item_requested)
         win.problems_view.problem_activated.connect(self._on_problem_activated)
+        win.problems_view.solve_requested.connect(self._on_problem_solve_requested)
+        win.problems_view.solve_all_requested.connect(self._on_problem_solve_all_requested)
         win.problems_dock.setWidget(win.problems_view)
 
         win.addDockWidget(Qt.BottomDockWidgetArea, win.problems_dock)
@@ -270,9 +272,12 @@ class ImpactProblemsController:
                 break
 
     def _setup_bottom_aux_docks(self):
-        """Setup bottom auxiliary tabified docks: Unresolved References & Workflow Log."""
+        """Setup bottom auxiliary tabified docks: Unresolved References, Difference, Variance, Find/Usage & Workflow Log."""
         win = self.win
         from ..widgets.unresolved_references_view import UnresolvedReferencesView
+        from ..widgets.difference_details_view import DifferenceDetailsView
+        from ..widgets.variance_details_view import VarianceDetailsView
+        from ..widgets.find_usage_view import FindUsageView
         from ..widgets.console_log_view import ConsoleLogView
 
         win.unresolved_refs_dock = QDockWidget("Unresolved References (0)", win)
@@ -286,6 +291,33 @@ class ImpactProblemsController:
         win.addDockWidget(Qt.BottomDockWidgetArea, win.unresolved_refs_dock)
         win.unresolved_refs_dock.hide()
 
+        win.difference_dock = QDockWidget("Difference Details", win)
+        win.difference_dock.setObjectName("DifferenceDetailsDock")
+        win.difference_dock.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.TopDockWidgetArea)
+        win.difference_view = DifferenceDetailsView()
+        win.difference_view.item_requested.connect(self._on_problems_item_requested)
+        win.difference_dock.setWidget(win.difference_view)
+        win.addDockWidget(Qt.BottomDockWidgetArea, win.difference_dock)
+        win.difference_dock.hide()
+
+        win.variance_dock = QDockWidget("Variance Details", win)
+        win.variance_dock.setObjectName("VarianceDetailsDock")
+        win.variance_dock.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.TopDockWidgetArea)
+        win.variance_view = VarianceDetailsView()
+        win.variance_view.item_requested.connect(self._on_problems_item_requested)
+        win.variance_dock.setWidget(win.variance_view)
+        win.addDockWidget(Qt.BottomDockWidgetArea, win.variance_dock)
+        win.variance_dock.hide()
+
+        win.find_usage_dock = QDockWidget("Find / Usage", win)
+        win.find_usage_dock.setObjectName("FindUsageDock")
+        win.find_usage_dock.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.TopDockWidgetArea)
+        win.find_usage_view = FindUsageView()
+        win.find_usage_view.item_requested.connect(self._on_problems_item_requested)
+        win.find_usage_dock.setWidget(win.find_usage_view)
+        win.addDockWidget(Qt.BottomDockWidgetArea, win.find_usage_dock)
+        win.find_usage_dock.hide()
+
         win.console_dock = QDockWidget("Workflow Log", win)
         win.console_dock.setObjectName("WorkflowLogDock")
         win.console_dock.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.TopDockWidgetArea)
@@ -296,10 +328,22 @@ class ImpactProblemsController:
 
         if hasattr(win, "problems_dock") and win.problems_dock is not None:
             win.tabifyDockWidget(win.problems_dock, win.unresolved_refs_dock)
-            win.tabifyDockWidget(win.unresolved_refs_dock, win.console_dock)
+            win.tabifyDockWidget(win.unresolved_refs_dock, win.difference_dock)
+            win.tabifyDockWidget(win.difference_dock, win.variance_dock)
+            win.tabifyDockWidget(win.variance_dock, win.find_usage_dock)
+            win.tabifyDockWidget(win.find_usage_dock, win.console_dock)
 
         win.toggle_unresolved_refs_action = win.unresolved_refs_dock.toggleViewAction()
         win.toggle_unresolved_refs_action.setText("Unresolved References")
+
+        win.toggle_difference_action = win.difference_dock.toggleViewAction()
+        win.toggle_difference_action.setText("Difference Details")
+
+        win.toggle_variance_action = win.variance_dock.toggleViewAction()
+        win.toggle_variance_action.setText("Variance Details")
+
+        win.toggle_find_usage_action = win.find_usage_dock.toggleViewAction()
+        win.toggle_find_usage_action.setText("Find / Usage")
 
         win.toggle_console_action = win.console_dock.toggleViewAction()
         win.toggle_console_action.setText("Workflow Log")
@@ -309,6 +353,9 @@ class ImpactProblemsController:
             if action.text() == "View":
                 view_menu = action.menu()
                 view_menu.addAction(win.toggle_unresolved_refs_action)
+                view_menu.addAction(win.toggle_difference_action)
+                view_menu.addAction(win.toggle_variance_action)
+                view_menu.addAction(win.toggle_find_usage_action)
                 view_menu.addAction(win.toggle_console_action)
                 break
 
@@ -360,3 +407,176 @@ class ImpactProblemsController:
             self.win._launch_communication_workbench(**launch_kwargs)
         elif rule_name == "SystemServicesRule" and hasattr(self.win, "_launch_system_services_workbench"):
             self.win._launch_system_services_workbench(initial_tab=tab_idx)
+
+    def _apply_single_solving_message(self, msg) -> bool:
+        """Execute one automated solving message with UndoStack support; return True if mutated."""
+        win = self.win
+        project = getattr(win, "current_project", None)
+        action_id = getattr(msg, "solving_action_id", None)
+        if project is None or not action_id:
+            return False
+        if action_id == "goto_tab":
+            self._on_problem_activated(msg)
+            return False
+
+        from ..commands import ReplaceModuleContainersCommand, ReplaceMultipleModulesCommand
+
+        payload = getattr(msg, "solving_payload", None)
+        rule_name = getattr(msg, "rule_name", None)
+        undo_stack = getattr(win, "undo_stack", None)
+
+        if rule_name == "RteSchmRule" or action_id in (
+            "clean_unloaded_bsw",
+            "sync_missing_ea",
+            "discover_swc_instances",
+            "auto_match_data_mapping",
+            "auto_connect_services",
+        ):
+            from ...generator.rte.workbench_service import RteWorkbenchService
+
+            rte_mgr = (getattr(project, "module_managers", None) or {}).get("Rte")
+            rte_cfg = getattr(rte_mgr, "configuration", None) if rte_mgr is not None else None
+            if rte_cfg is None:
+                return False
+            svc = RteWorkbenchService(project)
+            before_snap = svc.capture_snapshot()
+            mutated, detail = svc.apply_solving_action(action_id, payload)
+            if mutated:
+                after_snap = svc.capture_snapshot()
+                if before_snap is not None and after_snap is not None and undo_stack is not None:
+                    undo_stack.push(
+                        ReplaceModuleContainersCommand(
+                            project,
+                            rte_cfg,
+                            before_snap,
+                            after_snap,
+                            text=getattr(msg, "solving_action_label", None) or "⚡ 修复 RTE 问题",
+                            on_applied=win._on_rte_workbench_changed,
+                            skip_first_redo=True,
+                        )
+                    )
+                if hasattr(win, "_on_rte_workbench_changed"):
+                    win._on_rte_workbench_changed()
+                log_fn = getattr(win, "log_workflow", None)
+                if callable(log_fn):
+                    log_fn("Solving Action", detail or msg.message, level="SUCCESS")
+            return bool(mutated)
+
+        if rule_name == "CommunicationRule" or str(action_id).startswith("comm:"):
+            from ...core.communication.service import CommunicationWorkbenchService
+
+            comm_action_id = str(action_id).split(":", 1)[1] if ":" in str(action_id) else str(action_id)
+            svc = CommunicationWorkbenchService(project)
+            before_snaps = svc.capture_snapshots()
+            res = svc.apply_comm_solving(selected_action_ids=[comm_action_id])
+            if getattr(res, "applied_count", 0) > 0:
+                after_snaps = svc.capture_snapshots()
+                if before_snaps is not None and after_snaps is not None and undo_stack is not None:
+                    undo_stack.push(
+                        ReplaceMultipleModulesCommand(
+                            project,
+                            before_snaps,
+                            after_snaps,
+                            text=getattr(msg, "solving_action_label", None) or "⚡ 修复通信问题",
+                            on_applied=win._on_communication_workbench_changed,
+                            skip_first_redo=True,
+                        )
+                    )
+                if hasattr(win, "_on_communication_workbench_changed"):
+                    win._on_communication_workbench_changed()
+                log_fn = getattr(win, "log_workflow", None)
+                if callable(log_fn):
+                    log_fn("Solving Action", f"{msg.message} -> 已应用 {res.applied_count} 项修复", level="SUCCESS")
+                return True
+        return False
+
+    def _on_problem_solve_requested(self, msg):
+        """Handle inline ⚡ solve click from ProblemsView."""
+        mutated = self._apply_single_solving_message(msg)
+        if not mutated:
+            return
+        win = self.win
+        sync_fn = getattr(win, "_sync_embedded_workbenches_after_undo", None)
+        if callable(sync_fn):
+            sync_fn()
+        val_ctrl = getattr(win, "validation_controller", None)
+        if val_ctrl is not None and hasattr(val_ctrl, "validate_configuration"):
+            val_ctrl.validate_configuration()
+
+    def _on_problem_solve_all_requested(self):
+        """Execute all automated Solving Actions in ProblemsView inside one undo macro."""
+        win = self.win
+        project = getattr(win, "current_project", None)
+        pview = getattr(win, "problems_view", None)
+        if project is None or pview is None:
+            return
+
+        candidates = [m for m in list(getattr(pview, "messages", []) or []) if pview.is_automated_solving_message(m)]
+        if not candidates:
+            return
+
+        undo_stack = getattr(win, "undo_stack", None)
+        fixed = 0
+        if undo_stack is not None:
+            undo_stack.beginMacro("执行全部可用修复")
+        try:
+            # Group communication actions efficiently in one batch when possible, plus individual RTE actions
+            comm_action_ids: List[str] = []
+            rte_msgs = []
+            for m in candidates:
+                aid = str(getattr(m, "solving_action_id", "") or "")
+                if aid.startswith("comm:"):
+                    cid = aid.split(":", 1)[1]
+                    if cid and cid not in comm_action_ids:
+                        comm_action_ids.append(cid)
+                else:
+                    rte_msgs.append(m)
+
+            if comm_action_ids:
+                from ...core.communication.service import CommunicationWorkbenchService
+                from ..commands import ReplaceMultipleModulesCommand
+
+                csvc = CommunicationWorkbenchService(project)
+                before_c = csvc.capture_snapshots()
+                cres = csvc.apply_comm_solving(selected_action_ids=comm_action_ids)
+                if getattr(cres, "applied_count", 0) > 0:
+                    after_c = csvc.capture_snapshots()
+                    if undo_stack is not None:
+                        undo_stack.push(
+                            ReplaceMultipleModulesCommand(
+                                project,
+                                before_c,
+                                after_c,
+                                text="批量修复通信问题",
+                                on_applied=win._on_communication_workbench_changed,
+                                skip_first_redo=True,
+                            )
+                        )
+                    if hasattr(win, "_on_communication_workbench_changed"):
+                        win._on_communication_workbench_changed()
+                    fixed += int(cres.applied_count)
+
+            seen_rte = set()
+            for m in rte_msgs:
+                key = (getattr(m, "solving_action_id", None), getattr(m, "container_path", None))
+                if key in seen_rte:
+                    continue
+                seen_rte.add(key)
+                if self._apply_single_solving_message(m):
+                    fixed += 1
+        finally:
+            if undo_stack is not None:
+                undo_stack.endMacro()
+
+        if fixed > 0:
+            sync_fn = getattr(win, "_sync_embedded_workbenches_after_undo", None)
+            if callable(sync_fn):
+                sync_fn()
+            val_ctrl = getattr(win, "validation_controller", None)
+            if val_ctrl is not None and hasattr(val_ctrl, "validate_configuration"):
+                val_ctrl.validate_configuration()
+            if hasattr(win, "statusbar") and win.statusbar is not None:
+                win.statusbar.showMessage(f"⚡ 已批量自动修复 {fixed} 个问题", 5000)
+            log_fn = getattr(win, "log_workflow", None)
+            if callable(log_fn):
+                log_fn("Solving Actions", f"批量修复完成：共应用 {fixed} 项自动修复", level="SUCCESS")

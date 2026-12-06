@@ -176,7 +176,7 @@ class LeftNavigationBar(QFrame):
     )
     WORKBENCH_ITEMS: Tuple[Tuple[str, str, str, str], ...] = (
         ("communication", "📡", "通信配置", "打开 9 页签 CAN 通信矩阵、信号网关、邮箱、CanNm/PNC、IpduM/SecOC 与一键修复工作台"),
-        ("rte_workbench", "⚡", "RTE/SchM", "打开 6 页签 RTE / SchM / 数据映射 / 服务连接与代码生成工作台"),
+        ("rte_workbench", "⚡", "RTE/SchM", "打开 5 视图 RTE / SchM / SWC / Task 调度与代码生成工作台"),
         ("system_services", "🛠️", "服务与诊断", "打开 5 页签 EcuM / BswM / Os / Dcm+CanTp / Det 与 CDD 系统服务工作台"),
         ("memmap", "🧭", "内存映射", "打开内存映射检查、布局与链接脚本工作台"),
         ("hw_mapping", "📌", "硬件映射", "打开硬件引脚/外设资源映射向导 (Ctrl+Shift+H)"),

@@ -656,6 +656,7 @@ class ReplaceModuleContainersCommand(QUndoCommand):
         after_snapshot,
         text: str = "Edit RTE / SchM Configuration",
         on_applied=None,
+        skip_first_redo: bool = False,
     ):
         super().__init__()
         self.project = project
@@ -663,6 +664,7 @@ class ReplaceModuleContainersCommand(QUndoCommand):
         self.before_snapshot = before_snapshot
         self.after_snapshot = after_snapshot
         self.on_applied = on_applied
+        self._skip_first_redo = bool(skip_first_redo)
         self.setText(text)
 
     def _apply(self, snapshot) -> None:
@@ -673,6 +675,9 @@ class ReplaceModuleContainersCommand(QUndoCommand):
             self.on_applied()
 
     def redo(self):
+        if self._skip_first_redo:
+            self._skip_first_redo = False
+            return
         self._apply(self.after_snapshot)
 
     def undo(self):
@@ -689,12 +694,14 @@ class ReplaceMultipleModulesCommand(QUndoCommand):
         after_snapshots,
         text: str = "编辑通信配置",
         on_applied=None,
+        skip_first_redo: bool = False,
     ):
         super().__init__()
         self.project = project
         self.before_snapshots = before_snapshots or {}
         self.after_snapshots = after_snapshots or {}
         self.on_applied = on_applied
+        self._skip_first_redo = bool(skip_first_redo)
         self.setText(text)
 
     def _apply(self, snapshots) -> None:
@@ -720,7 +727,11 @@ class ReplaceMultipleModulesCommand(QUndoCommand):
             mgr = managers.get(mod_name)
             cfg = getattr(mgr, "configuration", None) if mgr is not None else None
             if cfg is not None and snap is not None:
-                restore_rte_config(cfg, snap, project=None)
+                restore_rte_config(
+                    cfg,
+                    snap,
+                    project=self.project if mod_name == "Rte" else None,
+                )
 
         if self.project is not None and isinstance(snapshots, dict):
             if BASELINE_SENTINEL in snapshots:
@@ -747,6 +758,9 @@ class ReplaceMultipleModulesCommand(QUndoCommand):
             self.on_applied()
 
     def redo(self):
+        if self._skip_first_redo:
+            self._skip_first_redo = False
+            return
         self._apply(self.after_snapshots)
 
     def undo(self):

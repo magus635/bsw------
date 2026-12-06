@@ -188,13 +188,17 @@ class CommunicationWorkbench(QDialog):
     """Unified 9-tab workbench for CAN channels, messages, signals, routing/ComGw, sync, signal groups/E2E, Can mailboxes, CanNm/PNC, IpduM/SecOC, and Solving."""
 
     config_changed = Signal()
+    live_edit_committed = Signal(object, object, str)
     navigate_to_path_requested = Signal(str)
 
-    def __init__(self, project: Any, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, project: Any, parent: Optional[QWidget] = None, *, embedded: bool = False) -> None:
         super().__init__(parent)
         self.project = project
         self.service = CommunicationWorkbenchService(project)
         self.initial_snapshots = self.service.capture_snapshots()
+        self._last_committed_snapshots = self.initial_snapshots
+        self._embedded = False
+        self._reloading_from_external = False
         self.has_edits = False
         self.pending_navigate_path: Optional[str] = None
         self._dirty_tabs = set()
@@ -309,14 +313,17 @@ class CommunicationWorkbench(QDialog):
         )
         self.help_btn.clicked.connect(self._on_open_guide)
         btn_row.addWidget(self.help_btn)
+        self.live_sync_label = QLabel("🔄 实时同步模式：改动即时生效，支持 Ctrl+Z 撤销")
+        self.live_sync_label.hide()
+        btn_row.addWidget(self.live_sync_label)
         btn_row.addStretch()
 
-        button_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        button_box.button(QDialogButtonBox.Ok).setText("确定")
-        button_box.button(QDialogButtonBox.Cancel).setText("取消")
-        button_box.accepted.connect(self.accept)
-        button_box.rejected.connect(self.reject)
-        btn_row.addWidget(button_box)
+        self.button_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.button_box.button(QDialogButtonBox.Ok).setText("确定")
+        self.button_box.button(QDialogButtonBox.Cancel).setText("取消")
+        self.button_box.accepted.connect(self.accept)
+        self.button_box.rejected.connect(self.reject)
+        btn_row.addWidget(self.button_box)
         root.addLayout(btn_row)
 
         # Signal wiring
@@ -354,6 +361,35 @@ class CommunicationWorkbench(QDialog):
 
         self._update_header_summary()
         self._update_help_button_context()
+        if embedded:
+            self.set_embedded_mode(True)
+
+    def set_embedded_mode(self, enabled: bool = True) -> None:
+        """Toggle IDE live-sync mode (hide OK/Cancel/Revert, push immediate undo commits)."""
+        self._embedded = bool(enabled)
+        self.button_box.setVisible(not self._embedded)
+        self.revert_btn.setVisible(not self._embedded)
+        self.live_sync_label.setVisible(self._embedded)
+        if self._embedded:
+            self._last_committed_snapshots = self.service.capture_snapshots()
+
+    def sync_after_external_change(self) -> None:
+        """Refresh open tabs after external undo/redo/fix without re-emitting live commits."""
+        self._reloading_from_external = True
+        try:
+            self.reload_all()
+            self._last_committed_snapshots = self.service.capture_snapshots()
+        finally:
+            self._reloading_from_external = False
+
+    def _emit_live_commit_if_embedded(self, description: str = "编辑通信配置") -> None:
+        if not self._embedded or self._reloading_from_external:
+            return
+        after_snaps = self.service.capture_snapshots()
+        before_snaps = self._last_committed_snapshots
+        self._last_committed_snapshots = after_snaps
+        if before_snaps is not None and after_snaps is not None:
+            self.live_edit_committed.emit(before_snaps, after_snaps, description)
 
     def _all_tab_widgets(self):
         return (
@@ -436,6 +472,7 @@ class CommunicationWorkbench(QDialog):
                 self._dirty_tabs.add(tab)
         self._update_header_summary()
         self.config_changed.emit()
+        self._emit_live_commit_if_embedded("编辑通信配置")
 
     def _on_open_guide(self) -> None:
         tab_idx, sub_idx = self.current_guide_context()
@@ -449,6 +486,7 @@ class CommunicationWorkbench(QDialog):
             self.revert_btn.setEnabled(True)
             self.reload_all()
             self.config_changed.emit()
+            self._emit_live_commit_if_embedded("应用通信自动修复")
 
     def _on_revert(self) -> None:
         if self.initial_snapshots:
@@ -458,6 +496,9 @@ class CommunicationWorkbench(QDialog):
         self.reload_all()
 
     def reject(self) -> None:
+        if self._embedded:
+            super().reject()
+            return
         if self.has_edits and self.initial_snapshots:
             self.service.restore_snapshots(self.initial_snapshots)
             self.has_edits = False

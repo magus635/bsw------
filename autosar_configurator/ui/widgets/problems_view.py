@@ -1,7 +1,7 @@
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QTreeWidget, 
+    QWidget, QVBoxLayout, QHBoxLayout, QTreeWidget,
     QTreeWidgetItem, QLabel, QHeaderView, QToolButton,
-    QFrame, QMenu
+    QFrame, QMenu, QPushButton
 )
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIcon, QColor
@@ -16,6 +16,8 @@ class ProblemsView(QWidget):
     
     item_requested = Signal(str, str)  # container_path, parameter_name
     problem_activated = Signal(object)  # ValidationMessage
+    solve_requested = Signal(object)  # ValidationMessage
+    solve_all_requested = Signal()
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -50,19 +52,28 @@ class ProblemsView(QWidget):
         self.info_btn.setCheckable(True)
         self.info_btn.setChecked(True)
         self.info_btn.toggled.connect(self._refresh_view)
-        
+
         toolbar_layout.addWidget(self.error_btn)
         toolbar_layout.addWidget(self.warning_btn)
         toolbar_layout.addWidget(self.info_btn)
         toolbar_layout.addStretch()
-        
+
+        self.fix_all_btn = QToolButton()
+        self.fix_all_btn.setText("⚡ 执行全部可用修复 (0)")
+        self.fix_all_btn.setEnabled(False)
+        self.fix_all_btn.setToolTip("批量执行当前列表中所有支持自动修复的问题动作，并记入撤销栈")
+        self.fix_all_btn.clicked.connect(self.solve_all_requested.emit)
+        toolbar_layout.addWidget(self.fix_all_btn)
+
         layout.addWidget(toolbar)
-        
+
         # Tree Table
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Description", "Resource", "Path", "Rule"])
+        self.tree.setHeaderLabels(["Description", "Resource", "Path", "Rule", "Action"])
         self.tree.header().setSectionResizeMode(QHeaderView.Interactive)
-        self.tree.header().setStretchLastSection(True)
+        self.tree.header().setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        self.tree.header().setStretchLastSection(False)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tree.setAlternatingRowColors(True)
         self.tree.setRootIsDecorated(False)
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -77,14 +88,22 @@ class ProblemsView(QWidget):
         self._update_counts()
         self._refresh_view()
         
+    @staticmethod
+    def is_automated_solving_message(msg: ValidationMessage) -> bool:
+        action_id = getattr(msg, "solving_action_id", None)
+        return bool(action_id and action_id not in ("goto_tab", "rescan_inputs"))
+
     def _update_counts(self):
         errors = sum(1 for m in self.messages if m.severity == ValidationSeverity.ERROR)
         warnings = sum(1 for m in self.messages if m.severity == ValidationSeverity.WARNING)
         infos = sum(1 for m in self.messages if m.severity == ValidationSeverity.INFO)
-        
+        fixable = sum(1 for m in self.messages if self.is_automated_solving_message(m))
+
         self.error_btn.setText(f"{errors} Errors")
         self.warning_btn.setText(f"{warnings} Warnings")
         self.info_btn.setText(f"{infos} Info")
+        self.fix_all_btn.setText(f"⚡ 执行全部可用修复 ({fixable})")
+        self.fix_all_btn.setEnabled(fixable > 0)
         
     def _refresh_view(self):
         self.tree.clear()
@@ -114,16 +133,27 @@ class ProblemsView(QWidget):
                 msg.message,
                 resource,
                 msg.container_path or "",
-                msg.rule_name
+                msg.rule_name,
+                "",
             ])
-            
+
             item.setForeground(0, color)
             item.setData(0, Qt.UserRole, (msg.container_path, msg.parameter_name))
             item.setData(0, Qt.UserRole + 1, msg)
             if msg.suggested_fix:
                 item.setToolTip(0, f"建议：{msg.suggested_fix}")
-            
+
             self.tree.addTopLevelItem(item)
+            action_id = getattr(msg, "solving_action_id", None)
+            if action_id:
+                btn_label = getattr(msg, "solving_action_label", None) or "⚡ 修复"
+                btn = QPushButton(btn_label)
+                btn.setProperty("solvingButton", True)
+                btn.setCursor(Qt.PointingHandCursor)
+                if msg.suggested_fix:
+                    btn.setToolTip(msg.suggested_fix)
+                btn.clicked.connect(lambda _chk=False, m=msg: self.solve_requested.emit(m))
+                self.tree.setItemWidget(item, 4, btn)
             
         self.tree.resizeColumnToContents(1)
         self.tree.resizeColumnToContents(2)
@@ -141,10 +171,15 @@ class ProblemsView(QWidget):
             "SystemServicesRule": "🛠️ 在系统服务与诊断工作台对应页签中打开...",
         }
         label = action_labels.get(rule_name)
-        if label:
+        has_auto_solve = msg is not None and self.is_automated_solving_message(msg)
+        if label or has_auto_solve:
             menu = QMenu(self)
-            act = menu.addAction(label)
-            act.triggered.connect(lambda: self.problem_activated.emit(msg))
+            if has_auto_solve:
+                solve_act = menu.addAction(getattr(msg, "solving_action_label", None) or "⚡ 立即自动修复")
+                solve_act.triggered.connect(lambda: self.solve_requested.emit(msg))
+            if label:
+                act = menu.addAction(label)
+                act.triggered.connect(lambda: self.problem_activated.emit(msg))
             menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def _on_item_double_clicked(self, item, column):

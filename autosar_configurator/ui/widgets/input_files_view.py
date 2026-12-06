@@ -1,9 +1,9 @@
 """Input Files core editor view listing project ARXML / DBC / Baseline / Linker inputs."""
 
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
     QFrame,
@@ -21,6 +21,9 @@ from PySide6.QtWidgets import (
 
 class InputFilesView(QWidget):
     """Central editor tab summarizing all input files and search paths of a project."""
+
+    rescan_requested = Signal()
+    project_update_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -51,6 +54,17 @@ class InputFilesView(QWidget):
         self.copy_path_btn.clicked.connect(self._copy_selected_path)
         tb.addWidget(self.copy_path_btn)
 
+        self.rescan_btn = QPushButton("🔍 重新扫描输入")
+        self.rescan_btn.setToolTip("重新扫描 system/ SWC、InternalBehavior 与通信输入文件")
+        self.rescan_btn.clicked.connect(self._on_rescan_clicked)
+        tb.addWidget(self.rescan_btn)
+
+        self.project_update_btn = QPushButton("🔄 Project Update...")
+        self.project_update_btn.setToolTip("启动 DaVinci Stage-1 引导式工程输入更新与三路合并流水线")
+        self.project_update_btn.clicked.connect(self.project_update_requested.emit)
+        self.project_update_btn.setEnabled(False)
+        tb.addWidget(self.project_update_btn)
+
         self.refresh_btn = QPushButton("Refresh")
         self.refresh_btn.clicked.connect(self.refresh)
         tb.addWidget(self.refresh_btn)
@@ -76,6 +90,8 @@ class InputFilesView(QWidget):
         """Bind a WorkspaceProject (or single ConfigurationManager) and populate rows."""
         self._project = project
         self._config_manager = config_manager
+        if hasattr(self, "project_update_btn"):
+            self.project_update_btn.setEnabled(project is not None)
         self.refresh()
 
     def refresh(self) -> None:
@@ -147,6 +163,47 @@ class InputFilesView(QWidget):
             for d in getattr(project, "memmap_header_dirs", None) or []:
                 rows.append(self._make_row("MemoryMap Header Dir", "MemMap", str(d)))
 
+            # Scan project system/ and Config/{System,Developer,ServiceComponents} inputs
+            if proj_path:
+                try:
+                    proj_root = Path(proj_path).parent
+                except OSError:
+                    proj_root = None
+                if proj_root is not None and proj_root.is_dir():
+                    seen_paths: Set[str] = {r["path"] for r in rows}
+                    scan_dirs = [
+                        proj_root / "system",
+                        proj_root / "Config/System",
+                        proj_root / "Config/Developer",
+                        proj_root / "Config/ServiceComponents",
+                    ]
+                    for sdir in scan_dirs:
+                        if not sdir.is_dir():
+                            continue
+                        for fp in sorted(sdir.rglob("*")):
+                            if not fp.is_file():
+                                continue
+                            fp_str = str(fp)
+                            if fp_str in seen_paths:
+                                continue
+                            low_name = fp.name.lower()
+                            if low_name.endswith("_ib_bswmd.arxml"):
+                                rows.append(self._make_row("BSW InternalBehavior ARXML", fp.stem.split("_ib_bswmd")[0], fp_str))
+                                seen_paths.add(fp_str)
+                            elif low_name.endswith(".arxml"):
+                                rows.append(self._make_row("SWC / System Extract ARXML", "-", fp_str))
+                                seen_paths.add(fp_str)
+                            elif low_name.endswith(".dbc"):
+                                rows.append(self._make_row("DBC Communication Matrix", "Com/CanIf", fp_str))
+                                seen_paths.add(fp_str)
+                    for base_cand in (
+                        proj_root / "comm_matrix_baseline.json",
+                        proj_root / "baselines" / "comm_matrix_baseline.json",
+                    ):
+                        if base_cand.is_file() and str(base_cand) not in seen_paths:
+                            rows.append(self._make_row("Communication Matrix Baseline", "Com/CanIf", str(base_cand)))
+                            seen_paths.add(str(base_cand))
+
             proj_name = getattr(project, "name", "Project")
             self.summary_label.setText(f"{proj_name}: {len(rows)} input entries")
         elif mgr is not None:
@@ -209,6 +266,10 @@ class InputFilesView(QWidget):
 
         for cat, group_item in grouped.items():
             group_item.setText(0, f"{cat} ({group_item.childCount()})")
+
+    def _on_rescan_clicked(self) -> None:
+        self.rescan_requested.emit()
+        self.refresh()
 
     def _copy_selected_path(self) -> None:
         item = self.tree.currentItem()

@@ -43,8 +43,26 @@ class CommunicationValidationRule(ValidationRule):
         if not anchor or mod_name != anchor:
             return result
 
-        diags = CommunicationWorkbenchService(project_context).collect_diagnostics()
+        svc = CommunicationWorkbenchService(project_context)
+        diags = svc.collect_diagnostics()
+        solving_plan = svc.plan_comm_solving()
+        action_by_pair = {
+            (act.code, act.container_path): act for act in solving_plan.actions
+        }
+        action_by_code = {}
+        for act in solving_plan.actions:
+            action_by_code.setdefault(act.code, act)
+
         for diag in diags:
+            matched_action = action_by_pair.get((diag.code, diag.container_path)) or action_by_code.get(diag.code)
+            if matched_action is not None:
+                action_id = f"comm:{matched_action.action_id}"
+                action_label = f"⚡ {matched_action.title}"
+                payload = matched_action
+            else:
+                action_id = "goto_tab"
+                action_label = "前往工作台 →"
+                payload = diag
             result.add_message(
                 ValidationMessage(
                     severity=_SEVERITY_MAP.get(diag.severity, ValidationSeverity.WARNING),
@@ -54,6 +72,9 @@ class CommunicationValidationRule(ValidationRule):
                     parameter_name=diag.parameter_name,
                     details=f"workbench_tab={diag.workbench_tab}; code={diag.code}; module={diag.module_name}",
                     suggested_fix=diag.suggested_fix,
+                    solving_action_id=action_id,
+                    solving_action_label=action_label,
+                    solving_payload=payload,
                 )
             )
         return result

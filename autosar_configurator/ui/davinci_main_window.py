@@ -137,6 +137,8 @@ class DaVinciMainWindow(QMainWindow):
         self.undo_stack = QUndoStack(self)
         self.undo_stack.cleanChanged.connect(self.edit_controller._on_undo_clean_changed)
         self.undo_stack.indexChanged.connect(lambda idx: self.dep_graph_controller._update_dependency_graph_if_open())
+        self.undo_stack.indexChanged.connect(self._on_undo_stack_index_changed)
+        self._syncing_embedded_source = None
 
         # Internal Clipboard
         self.clipboard_instance: Optional[EcucContainerValue] = None
@@ -269,6 +271,12 @@ class DaVinciMainWindow(QMainWindow):
         self.meta_inputs_btn = QPushButton("📥 Input Files")
         self.meta_inputs_btn.clicked.connect(self.open_input_files_tab)
         meta_layout.addWidget(self.meta_inputs_btn)
+
+        self.meta_update_btn = QPushButton("🔄 Project Update")
+        self.meta_update_btn.setToolTip("启动 DaVinci Stage-1 Project Update 向导")
+        self.meta_update_btn.setEnabled(False)
+        self.meta_update_btn.clicked.connect(self._launch_project_update_dialog)
+        meta_layout.addWidget(self.meta_update_btn)
 
         self.meta_settings_btn = QPushButton("⚙ Project Settings")
         self.meta_settings_btn.clicked.connect(self.project_controller.show_project_properties)
@@ -577,6 +585,11 @@ class DaVinciMainWindow(QMainWindow):
         self.system_services_workbench_action.setEnabled(False)
         self.system_services_workbench_action.triggered.connect(self._launch_system_services_workbench)
 
+        self.project_update_action = QAction("Project Update...", self)
+        self.project_update_action.setStatusTip("启动 Stage-1 Project Update 流水线（DBC/Extract 合并 + SWC/BSW 同步）")
+        self.project_update_action.setEnabled(False)
+        self.project_update_action.triggered.connect(self._launch_project_update_dialog)
+
         # View actions
         self.toggle_nav_bar_action = QAction("Navigation Bar", self)
         self.toggle_nav_bar_action.setCheckable(True)
@@ -752,6 +765,8 @@ class DaVinciMainWindow(QMainWindow):
         tools_menu.addAction(self.communication_workbench_action)
         tools_menu.addAction(self.rte_workbench_action)
         tools_menu.addAction(self.system_services_workbench_action)
+        tools_menu.addSeparator()
+        tools_menu.addAction(self.project_update_action)
 
         # Help menu
         self.help_menu = menubar.addMenu("Help")
@@ -1125,6 +1140,7 @@ class DaVinciMainWindow(QMainWindow):
             )
         self.refresh_home_dashboard()
         self.refresh_unresolved_references()
+        self.refresh_analysis_docks()
         self._refresh_statusbar_summary()
         if hasattr(self, "domain_navigator") and self.domain_navigator is not None:
             self.domain_navigator.refresh(self.current_project, self.config_manager)
@@ -1305,8 +1321,13 @@ class DaVinciMainWindow(QMainWindow):
         self.communication_workbench_action.setEnabled(is_project_mode)
         self.rte_workbench_action.setEnabled(is_project_mode)
         self.system_services_workbench_action.setEnabled(is_project_mode)
+        if hasattr(self, "project_update_action"):
+            self.project_update_action.setEnabled(is_project_mode)
+        if hasattr(self, "meta_update_btn"):
+            self.meta_update_btn.setEnabled(is_project_mode)
 
         self._sync_nav_bar_states()
+        self.refresh_analysis_docks()
 
         # A1 transition: Home by default when idle; Basic Editor on newly loaded/created project
         last_proj = getattr(self, "_nav_last_project", None)
@@ -1330,6 +1351,7 @@ class DaVinciMainWindow(QMainWindow):
 
         self.refresh_home_dashboard()
         self.refresh_unresolved_references()
+        self.refresh_analysis_docks()
         self._refresh_statusbar_summary()
         if hasattr(self, "domain_navigator") and self.domain_navigator is not None:
             self.domain_navigator.refresh(self.current_project, self.config_manager)
@@ -1471,12 +1493,92 @@ class DaVinciMainWindow(QMainWindow):
             return
         view = InputFilesView()
         view.set_project(self.current_project, self.config_manager)
+        view.rescan_requested.connect(self._on_input_files_rescan_requested)
+        view.project_update_requested.connect(self._launch_project_update_dialog)
         self.open_editor_tab(
             "input_files",
             "📥 Input Files",
             view,
             meta_subtitle="Project ARXML / XDM / DBC / Baseline / Linker Inputs",
         )
+
+    def _on_input_files_rescan_requested(self) -> None:
+        """Reload SWC/IB indices when open and refresh input inventory."""
+        wb_rte = self._open_editor_tabs.get("wb_rte") if hasattr(self, "_open_editor_tabs") else None
+        if wb_rte is not None and hasattr(wb_rte, "reload_all"):
+            wb_rte.reload_all(rescan_ib=True)
+        input_view = self._open_editor_tabs.get("input_files") if hasattr(self, "_open_editor_tabs") else None
+        if input_view is not None and hasattr(input_view, "set_project"):
+            input_view.set_project(self.current_project, self.config_manager)
+        self.log_workflow("Input Files", "已重新扫描工程 system / ARXML / DBC 输入清单", level="INFO")
+
+    def _launch_project_update_dialog(self, _checked: bool = False) -> None:
+        """Open the guided DaVinci Stage-1 Project Update wizard."""
+        if not self.current_project:
+            QMessageBox.information(self, "Project Update", "请先打开一个项目。")
+            return
+        from .dialogs.project_update_dialog import ProjectUpdateDialog
+
+        def _collect_validation_messages():
+            self.validation_controller.validate_configuration()
+            return list(getattr(self.problems_view, "messages", []) or [])
+
+        def _solve_one(msg):
+            self.impact_problems_controller._on_problem_solve_requested(msg)
+            return True
+
+        def _solve_all():
+            self.impact_problems_controller._on_problem_solve_all_requested()
+
+        def _show_diffs():
+            self.refresh_analysis_docks()
+            if hasattr(self, "difference_dock") and self.difference_dock is not None:
+                self.difference_dock.show()
+                self.difference_dock.raise_()
+
+        dlg = ProjectUpdateDialog(
+            self.current_project,
+            parent=self,
+            on_validate_and_collect=_collect_validation_messages,
+            on_solve_message=_solve_one,
+            on_solve_all=_solve_all,
+            on_show_differences=_show_diffs,
+        )
+
+        def _on_update_applied(res):
+            if res.mutated and res.before_snapshots and res.after_snapshots:
+                from .commands import ReplaceMultipleModulesCommand
+
+                cmd = ReplaceMultipleModulesCommand(
+                    self.current_project,
+                    res.before_snapshots,
+                    res.after_snapshots,
+                    text="Project Update",
+                    on_applied=self._refresh_config_views,
+                    skip_first_redo=True,
+                )
+                if hasattr(self, "undo_stack") and self.undo_stack is not None:
+                    self.undo_stack.push(cmd)
+            self._has_unsaved_changes = self._has_unsaved_changes or bool(res.mutated)
+            if hasattr(self, "save_project_action") and res.mutated:
+                self.save_project_action.setEnabled(True)
+            resolve_fn = getattr(self.current_project, "resolve_all_references", None)
+            if callable(resolve_fn):
+                resolve_fn(force=True)
+            build_fn = getattr(self.current_project, "build_reverse_reference_index", None)
+            if callable(build_fn):
+                build_fn()
+            self._update_window_title()
+            self._refresh_config_views()
+            self._sync_embedded_workbenches_after_undo()
+            self.log_workflow(
+                "Project Update",
+                res.audit_text.splitlines()[0] if res.audit_text else "Project Update 执行完成",
+                level="SUCCESS" if res.mutated else "INFO",
+            )
+
+        dlg.update_applied.connect(_on_update_applied)
+        dlg.exec()
 
     def _open_generated_file_preview(self, file_path: str) -> None:
         """Open a lightweight read-only code preview tab for a generated artifact."""
@@ -1544,6 +1646,8 @@ class DaVinciMainWindow(QMainWindow):
             self.show_basic_editor(activate_basic_tab=True)
         elif editor_id == "input_files":
             self.open_input_files_tab()
+        elif editor_id == "project_update":
+            self._launch_project_update_dialog()
         elif editor_id == "project_settings":
             self.project_controller.show_project_properties()
         elif editor_id == "communication":
@@ -1855,6 +1959,8 @@ class DaVinciMainWindow(QMainWindow):
         dialog = CommunicationWorkbench(self.current_project, parent=self)
         if initial_tab is not None and hasattr(dialog, "select_tab"):
             dialog.select_tab(initial_tab, diagnostic_code=diagnostic_code, module_name=module_name)
+        if hasattr(dialog, "navigate_to_path_requested") and hasattr(self, "nav_controller"):
+            dialog.navigate_to_path_requested.connect(self.nav_controller._on_reference_jump_requested)
 
         def _commit_comm():
             if getattr(dialog, "has_edits", False):
@@ -1888,32 +1994,20 @@ class DaVinciMainWindow(QMainWindow):
             return
 
         dialog.setWindowFlags(Qt.Widget)
-        closed = [False]
+        if hasattr(dialog, "set_embedded_mode"):
+            dialog.set_embedded_mode(True)
 
-        def _on_accepted():
-            if closed[0]:
-                return
-            closed[0] = True
-            self.close_editor_tab("wb_comm")
-            _commit_comm()
+        def _on_live_comm_edit(before_snaps, after_snaps, desc: str):
+            self._push_live_multi_module_edit(dialog, before_snaps, after_snaps, desc or "编辑通信配置", self._on_communication_workbench_changed)
 
-        def _on_rejected():
-            if closed[0]:
-                return
-            closed[0] = True
-            self.close_editor_tab("wb_comm")
-            nav_path = getattr(dialog, "pending_navigate_path", None)
-            if nav_path and hasattr(self, "nav_controller"):
-                self.nav_controller._on_reference_jump_requested(nav_path)
-
-        dialog.accepted.connect(_on_accepted)
-        dialog.rejected.connect(_on_rejected)
+        if hasattr(dialog, "live_edit_committed"):
+            dialog.live_edit_committed.connect(_on_live_comm_edit)
         self.open_editor_tab(
             "wb_comm",
             "📡 通信配置",
             dialog,
             meta_subtitle="Communication & CAN Matrix Workbench",
-            on_close=dialog.reject,
+            on_close=None,
         )
 
     def _on_communication_workbench_changed(self):
@@ -2012,29 +2106,20 @@ class DaVinciMainWindow(QMainWindow):
             return
 
         dialog.setWindowFlags(Qt.Widget)
-        closed = [False]
+        if hasattr(dialog, "set_embedded_mode"):
+            dialog.set_embedded_mode(True)
 
-        def _on_accepted():
-            if closed[0]:
-                return
-            closed[0] = True
-            self.close_editor_tab("wb_syssvc")
-            _commit_syssvc()
+        def _on_live_syssvc_edit(before_snaps, after_snaps, desc: str):
+            self._push_live_multi_module_edit(dialog, before_snaps, after_snaps, desc or "编辑系统服务与诊断配置", self._on_system_services_workbench_changed)
 
-        def _on_rejected():
-            if closed[0]:
-                return
-            closed[0] = True
-            self.close_editor_tab("wb_syssvc")
-
-        dialog.accepted.connect(_on_accepted)
-        dialog.rejected.connect(_on_rejected)
+        if hasattr(dialog, "live_edit_committed"):
+            dialog.live_edit_committed.connect(_on_live_syssvc_edit)
         self.open_editor_tab(
             "wb_syssvc",
             "🛠️ 服务与诊断",
             dialog,
             meta_subtitle="System Services & Diagnostics Workbench",
-            on_close=dialog.reject,
+            on_close=None,
         )
 
     def _on_system_services_workbench_changed(self):
@@ -2064,7 +2149,7 @@ class DaVinciMainWindow(QMainWindow):
             self.statusbar.showMessage("系统服务与诊断配置已更新", 3000)
 
     def _launch_rte_schm_workbench(self, _checked: bool = False, *, initial_tab: Optional[int] = None):
-        """Open the 4-tab RTE / SchM configuration and generation workbench."""
+        """Open the 5-view RTE / SchM configuration and generation workbench."""
         if not self.current_project:
             QMessageBox.information(self, "RTE / SchM 工作台", "请先打开一个项目。")
             return
@@ -2124,30 +2209,92 @@ class DaVinciMainWindow(QMainWindow):
             return
 
         dialog.setWindowFlags(Qt.Widget)
-        closed = [False]
+        if hasattr(dialog, "set_embedded_mode"):
+            dialog.set_embedded_mode(True)
 
-        def _on_accepted():
-            if closed[0]:
-                return
-            closed[0] = True
-            self.close_editor_tab("wb_rte")
-            _commit_rte()
+        def _on_live_rte_edit(before_snap, after_snap, desc: str):
+            self._push_live_single_module_edit(
+                dialog,
+                rte_mgr.configuration,
+                before_snap,
+                after_snap,
+                desc or "编辑 RTE / SchM 配置",
+                self._on_rte_workbench_changed,
+            )
 
-        def _on_rejected():
-            if closed[0]:
-                return
-            closed[0] = True
-            self.close_editor_tab("wb_rte")
-
-        dialog.accepted.connect(_on_accepted)
-        dialog.rejected.connect(_on_rejected)
+        if hasattr(dialog, "live_edit_committed"):
+            dialog.live_edit_committed.connect(_on_live_rte_edit)
         self.open_editor_tab(
             "wb_rte",
             "⚡ RTE / SchM",
             dialog,
             meta_subtitle="Runtime System RTE / SchM Workbench",
-            on_close=dialog.reject,
+            on_close=None,
         )
+
+    def _push_live_single_module_edit(self, source_widget, configuration, before_snap, after_snap, desc: str, callback) -> None:
+        from .commands import ReplaceModuleContainersCommand
+
+        self._syncing_embedded_source = source_widget
+        try:
+            cmd = ReplaceModuleContainersCommand(
+                self.current_project,
+                configuration,
+                before_snap,
+                after_snap,
+                text=desc,
+                on_applied=callback,
+                skip_first_redo=True,
+            )
+            if hasattr(self, "undo_stack") and self.undo_stack is not None:
+                self.undo_stack.push(cmd)
+            callback()
+        finally:
+            self._syncing_embedded_source = None
+
+    def _push_live_multi_module_edit(self, source_widget, before_snaps, after_snaps, desc: str, callback) -> None:
+        from .commands import ReplaceMultipleModulesCommand
+
+        self._syncing_embedded_source = source_widget
+        try:
+            cmd = ReplaceMultipleModulesCommand(
+                self.current_project,
+                before_snaps,
+                after_snaps,
+                text=desc,
+                on_applied=callback,
+                skip_first_redo=True,
+            )
+            if hasattr(self, "undo_stack") and self.undo_stack is not None:
+                self.undo_stack.push(cmd)
+            callback()
+        finally:
+            self._syncing_embedded_source = None
+
+    def _on_undo_stack_index_changed(self, _index: int = -1) -> None:
+        self._sync_embedded_workbenches_after_undo()
+
+    def refresh_analysis_docks(self) -> None:
+        """Synchronize Difference Details, Variance Details, and Find / Usage docks."""
+        if hasattr(self, "difference_view") and self.difference_view is not None:
+            self.difference_view.refresh(self.current_project, self.config_manager)
+        if hasattr(self, "variance_view") and self.variance_view is not None:
+            self.variance_view.refresh(self.current_project, self.config_manager)
+        if hasattr(self, "find_usage_view") and self.find_usage_view is not None:
+            self.find_usage_view.set_project(self.current_project, self.config_manager)
+
+    def _sync_embedded_workbenches_after_undo(self) -> None:
+        open_tabs = getattr(self, "_open_editor_tabs", None) or {}
+        for tab_key in ("wb_rte", "wb_comm", "wb_syssvc"):
+            wb = open_tabs.get(tab_key)
+            if wb is None or wb is self._syncing_embedded_source:
+                continue
+            sync_fn = getattr(wb, "sync_after_external_change", None)
+            if callable(sync_fn):
+                sync_fn()
+        refresh_docks = getattr(self, "refresh_analysis_docks", None)
+        if callable(refresh_docks):
+            refresh_docks()
 
     def _on_rte_workbench_changed(self):
         """Synchronize dirty state, reference indexes, and views after RTE workbench edits."""

@@ -243,44 +243,55 @@ class NavigationController:
             win.statusbar.showMessage(f"Could not find: {target_path}", 3000)
 
     def _show_reverse_references(self, container):
-        """Show a dialog listing all containers that reference this container.
+        """Show reverse references non-modally in Find / Usage dock (with dialog fallback)."""
+        refs = getattr(container, 'referenced_by', [])
+        usages = []
+        for ref_val in refs:
+            source = self._find_reference_source(ref_val)
+            ref_name = ref_val.definition_ref.split('/')[-1] if getattr(ref_val, 'definition_ref', None) else "Unknown"
+            target_path = getattr(ref_val, 'value_ref', None) or (
+                container.get_path() if hasattr(container, 'get_path') else getattr(container, 'short_name', '')
+            )
+            src_path = source.get_path() if source and hasattr(source, 'get_path') else ""
+            usages.append((src_path, ref_name, target_path))
 
-        Part of the Object Graph Context Builder feature: enables users to
-        understand 'who depends on me?' for any container.
-        """
+        if hasattr(self.win, "find_usage_view") and hasattr(self.win, "find_usage_dock"):
+            self.win.find_usage_view.set_project(
+                getattr(self.win, "current_project", None),
+                getattr(self.win, "config_manager", None),
+            )
+            self.win.find_usage_view.show_usages(container, usages)
+            self.win.find_usage_dock.show()
+            self.win.find_usage_dock.raise_()
+            if hasattr(self.win, "statusbar") and self.win.statusbar is not None:
+                self.win.statusbar.showMessage(
+                    f"🔍 Find / Usage: {getattr(container, 'short_name', '')} ({len(usages)} 处引用)",
+                    4000,
+                )
+            return
+
         from PySide6.QtWidgets import (
             QDialog, QVBoxLayout, QListWidget, QLabel, QDialogButtonBox, QListWidgetItem
         )
 
-        # Get reverse references
-        refs = getattr(container, 'referenced_by', [])
-
-        # Create dialog
         dialog = QDialog(self.win)
         dialog.setWindowTitle(f"🔍 谁引用了 {container.short_name}?")
         dialog.resize(600, 400)
 
         layout = QVBoxLayout(dialog)
 
-        if refs:
-            layout.addWidget(QLabel(f"<b>{container.short_name}</b> 被 {len(refs)} 个位置引用:"))
+        if usages:
+            layout.addWidget(QLabel(f"<b>{container.short_name}</b> 被 {len(usages)} 个位置引用:"))
             list_widget = QListWidget()
-
-            for ref_val in refs:
-                # Find the source container holding this reference
-                source = self._find_reference_source(ref_val)
-                if source:
-                    ref_name = ref_val.definition_ref.split('/')[-1] if ref_val.definition_ref else "Unknown"
-                    item_text = f"📎 {source.get_path()} (via {ref_name})"
+            for src_path, ref_name, _tgt in usages:
+                if src_path:
+                    item_text = f"📎 {src_path} (via {ref_name})"
                     item = QListWidgetItem(item_text)
-                    item.setData(Qt.UserRole, source.get_path())
+                    item.setData(Qt.UserRole, src_path)
                     list_widget.addItem(item)
                 else:
-                    list_widget.addItem(f"📎 (未知来源) via {ref_val.definition_ref}")
-
-            # Enable click-to-navigate
+                    list_widget.addItem(f"📎 (未知来源) via {ref_name}")
             list_widget.itemDoubleClicked.connect(lambda item: self._navigate_to_path(item.data(Qt.UserRole)))
-
             layout.addWidget(list_widget)
             layout.addWidget(QLabel("<i>双击可跳转到引用位置</i>"))
         else:

@@ -36,6 +36,9 @@ class ValidationMessage:
     # Additional context
     details: Optional[str] = None
     suggested_fix: Optional[str] = None
+    solving_action_id: Optional[str] = None
+    solving_action_label: Optional[str] = None
+    solving_payload: Optional[Any] = None
     
     def __str__(self) -> str:
         """String representation for display"""

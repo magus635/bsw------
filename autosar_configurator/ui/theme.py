@@ -206,6 +206,9 @@ QFrame#EditorMetaStrip {{
     border-bottom: 1px solid {t['border']};
 }}
 QFrame#ProblemsToolbar,
+QFrame#DifferenceToolbar,
+QFrame#VarianceToolbar,
+QFrame#FindUsageToolbar,
 QFrame#ConsoleLogToolbar,
 QFrame#UnresolvedRefsToolbar,
 QFrame#InputFilesToolbar,

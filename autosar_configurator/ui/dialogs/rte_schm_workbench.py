@@ -832,14 +832,18 @@ class RteSchmWorkbench(QDialog):
     """5-view RuntimeSystem RTE / SchM configuration and generation workbench."""
 
     config_changed = Signal()
+    live_edit_committed = Signal(object, object, str)
     generation_completed = Signal(object)
     memmap_settings_changed = Signal()
 
-    def __init__(self, project, parent=None) -> None:
+    def __init__(self, project, parent=None, *, embedded: bool = False) -> None:
         super().__init__(parent)
         self.project = project
         self.service = RteWorkbenchService(project)
         self.initial_snapshot = self.service.capture_snapshot()
+        self._last_committed_snapshot = self.initial_snapshot
+        self._embedded = False
+        self._reloading_from_external = False
         self.has_edits = False
         self._dirty_tabs = set()
 
@@ -966,6 +970,9 @@ class RteSchmWorkbench(QDialog):
         self.help_btn = QPushButton("使用说明 (?)")
         self.help_btn.clicked.connect(self._on_open_help)
         bottom.addWidget(self.help_btn)
+        self.live_sync_label = QLabel("🔄 实时同步模式：改动即时生效，支持 Ctrl+Z 撤销")
+        self.live_sync_label.hide()
+        bottom.addWidget(self.live_sync_label)
         bottom.addStretch()
         self.cancel_btn = QPushButton("取消")
         self.cancel_btn.clicked.connect(self.reject)
@@ -989,6 +996,36 @@ class RteSchmWorkbench(QDialog):
 
         self._update_header_summary()
         self._update_help_button_context()
+        if embedded:
+            self.set_embedded_mode(True)
+
+    def set_embedded_mode(self, enabled: bool = True) -> None:
+        """Toggle IDE live-sync mode (hide OK/Cancel/Revert, push immediate undo commits)."""
+        self._embedded = bool(enabled)
+        self.ok_btn.setVisible(not self._embedded)
+        self.cancel_btn.setVisible(not self._embedded)
+        self.revert_btn.setVisible(not self._embedded)
+        self.live_sync_label.setVisible(self._embedded)
+        if self._embedded:
+            self._last_committed_snapshot = self.service.capture_snapshot()
+
+    def sync_after_external_change(self) -> None:
+        """Refresh open tabs after external undo/redo/fix without re-emitting live commits."""
+        self._reloading_from_external = True
+        try:
+            self.reload_all(rescan_ib=False)
+            self._last_committed_snapshot = self.service.capture_snapshot()
+        finally:
+            self._reloading_from_external = False
+
+    def _emit_live_commit_if_embedded(self, description: str = "编辑 RTE / SchM 配置") -> None:
+        if not self._embedded or self._reloading_from_external:
+            return
+        after_snap = self.service.capture_snapshot()
+        before_snap = self._last_committed_snapshot
+        self._last_committed_snapshot = after_snap
+        if before_snap is not None and after_snap is not None:
+            self.live_edit_committed.emit(before_snap, after_snap, description)
 
     def current_guide_context(self) -> int:
         """Return active tab index for context-sensitive guide lookup."""
@@ -1054,6 +1091,7 @@ class RteSchmWorkbench(QDialog):
 
         self._update_header_summary()
         self.config_changed.emit()
+        self._emit_live_commit_if_embedded("编辑 RTE / SchM 配置")
 
     def _on_solving_action_requested(self, diag: RteSchmDiagnostic) -> None:
         action_id = diag.solving_action_id
@@ -1076,6 +1114,7 @@ class RteSchmWorkbench(QDialog):
         self.reload_all(rescan_ib=False)
         if mutated:
             self.config_changed.emit()
+            self._emit_live_commit_if_embedded(diag.solving_action_label or "执行 RTE 问题修复")
 
     def _on_revert(self) -> None:
         if self.initial_snapshot is not None:
@@ -1085,6 +1124,9 @@ class RteSchmWorkbench(QDialog):
         self.reload_all(rescan_ib=False)
 
     def reject(self) -> None:
+        if self._embedded:
+            super().reject()
+            return
         if self.has_edits and self.initial_snapshot is not None:
             self.service.restore_snapshot(self.initial_snapshot)
             self.has_edits = False

@@ -109,6 +109,9 @@ class ValidationController:
         refresh_unres = getattr(win, "refresh_unresolved_references", None)
         if callable(refresh_unres):
             refresh_unres()
+        refresh_docks = getattr(win, "refresh_analysis_docks", None)
+        if callable(refresh_docks):
+            refresh_docks()
         log_fn = getattr(win, "log_workflow", None)
         if callable(log_fn):
             level = "SUCCESS" if all_results.is_valid else "ERROR"
