@@ -2,13 +2,21 @@
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from textwrap import dedent
+from typing import Optional
 
 import pytest
 
+from autosar_configurator.core.davinci_importer import DaVinciProjectImporter
 from autosar_configurator.core.workspace_manager import WorkspaceManager
+from autosar_configurator.generator.platform_gen import (
+    _rte_partition_sections,
+    generate_platform_artifacts,
+    render_module_memmap_h,
+)
 from autosar_configurator.generator.rte import RteModelExtractor, RteSchMGenerator, SwcSystemIndex
 from autosar_configurator.generator.rte.renderers_phase23 import render_rte_type_h_full
 from autosar_configurator.generator.rte.workbench_service import RteWorkbenchService
@@ -31,7 +39,7 @@ def _inject_before(path: Path, anchor: str, snippet: str) -> None:
     path.write_text(text.replace(anchor, snippet + "\n" + anchor, 1), encoding="utf-8")
 
 
-def _write_autosar_stubs(stub_dir: Path, *, com_signals=()):
+def _write_autosar_stubs(stub_dir: Path, *, com_signals=(), rte_memmap_text: Optional[str] = None):
     stub_dir.mkdir(parents=True, exist_ok=True)
     (stub_dir / "Platform_Types.h").write_text(
         dedent("""\
@@ -96,7 +104,9 @@ def _write_autosar_stubs(stub_dir: Path, *, com_signals=()):
     )
     (stub_dir / "MemMap.h").write_text("/* stub MemMap */\n", encoding="utf-8")
     (stub_dir / "Rte_MemMap.h").write_text(
-        dedent("""\
+        rte_memmap_text
+        if rte_memmap_text is not None
+        else dedent("""\
             /* stub Rte_MemMap */
             #undef RTE_START_SEC_CODE
             #undef RTE_STOP_SEC_CODE
@@ -133,6 +143,10 @@ def _write_autosar_stubs(stub_dir: Path, *, com_signals=()):
             uint32 GetCoreID(void);
             void SuspendAllInterrupts(void);
             void ResumeAllInterrupts(void);
+            void SuspendOSInterrupts(void);
+            void ResumeOSInterrupts(void);
+            void DisableAllInterrupts(void);
+            void EnableAllInterrupts(void);
             Std_ReturnType ActivateTask(TaskType task_id);
             Std_ReturnType SetEvent(TaskType task_id, EventMaskType mask);
             Std_ReturnType WaitEvent(EventMaskType mask);
@@ -141,6 +155,8 @@ def _write_autosar_stubs(stub_dir: Path, *, com_signals=()):
             Std_ReturnType TerminateTask(void);
             Std_ReturnType SetRelAlarm(AlarmType alarm_id, TickType inc, TickType cycle);
             Std_ReturnType CancelAlarm(AlarmType alarm_id);
+            Std_ReturnType StartScheduleTableRel(uint32 schtbl_id, TickType offset);
+            Std_ReturnType StopScheduleTable(uint32 schtbl_id);
             void GetResource(uint8 res);
             void ReleaseResource(uint8 res);
             void GetSpinlock(uint8 lock);
@@ -394,6 +410,22 @@ def _setup_core_parity_project(
             <DATA-SEND-POINTS>
               <VARIABLE-ACCESS><SHORT-NAME>DA_ExpWrite</SHORT-NAME><ACCESSED-VARIABLE><AUTOSAR-VARIABLE-IREF>
                 <PORT-PROTOTYPE-REF DEST="P-PORT-PROTOTYPE">/ComponentTypes/MotorCtrl/PpQScalar</PORT-PROTOTYPE-REF>
+                <TARGET-DATA-PROTOTYPE-REF DEST="VARIABLE-DATA-PROTOTYPE">/PortInterfaces/If_QScalar/Val</TARGET-DATA-PROTOTYPE-REF>
+              </AUTOSAR-VARIABLE-IREF></ACCESSED-VARIABLE></VARIABLE-ACCESS>
+              <VARIABLE-ACCESS><SHORT-NAME>DA_ExpWriteFsm</SHORT-NAME><ACCESSED-VARIABLE><AUTOSAR-VARIABLE-IREF>
+                <PORT-PROTOTYPE-REF DEST="P-PORT-PROTOTYPE">/ComponentTypes/MotorCtrl/PpInterFsm</PORT-PROTOTYPE-REF>
+                <TARGET-DATA-PROTOTYPE-REF DEST="VARIABLE-DATA-PROTOTYPE">/PortInterfaces/If_FsmState/State</TARGET-DATA-PROTOTYPE-REF>
+              </AUTOSAR-VARIABLE-IREF></ACCESSED-VARIABLE></VARIABLE-ACCESS>
+              <VARIABLE-ACCESS><SHORT-NAME>DA_ExpWriteQStruct</SHORT-NAME><ACCESSED-VARIABLE><AUTOSAR-VARIABLE-IREF>
+                <PORT-PROTOTYPE-REF DEST="P-PORT-PROTOTYPE">/ComponentTypes/MotorCtrl/PpQStruct</PORT-PROTOTYPE-REF>
+                <TARGET-DATA-PROTOTYPE-REF DEST="VARIABLE-DATA-PROTOTYPE">/PortInterfaces/If_QStruct/Info</TARGET-DATA-PROTOTYPE-REF>
+              </AUTOSAR-VARIABLE-IREF></ACCESSED-VARIABLE></VARIABLE-ACCESS>
+              <VARIABLE-ACCESS><SHORT-NAME>DA_ExpWriteQArray</SHORT-NAME><ACCESSED-VARIABLE><AUTOSAR-VARIABLE-IREF>
+                <PORT-PROTOTYPE-REF DEST="P-PORT-PROTOTYPE">/ComponentTypes/MotorCtrl/PpQArray</PORT-PROTOTYPE-REF>
+                <TARGET-DATA-PROTOTYPE-REF DEST="VARIABLE-DATA-PROTOTYPE">/PortInterfaces/If_QArray/Buf</TARGET-DATA-PROTOTYPE-REF>
+              </AUTOSAR-VARIABLE-IREF></ACCESSED-VARIABLE></VARIABLE-ACCESS>
+              <VARIABLE-ACCESS><SHORT-NAME>DA_ExpWriteQUnconn</SHORT-NAME><ACCESSED-VARIABLE><AUTOSAR-VARIABLE-IREF>
+                <PORT-PROTOTYPE-REF DEST="P-PORT-PROTOTYPE">/ComponentTypes/MotorCtrl/PpQUnconn</PORT-PROTOTYPE-REF>
                 <TARGET-DATA-PROTOTYPE-REF DEST="VARIABLE-DATA-PROTOTYPE">/PortInterfaces/If_QScalar/Val</TARGET-DATA-PROTOTYPE-REF>
               </AUTOSAR-VARIABLE-IREF></ACCESSED-VARIABLE></VARIABLE-ACCESS>
             </DATA-SEND-POINTS>
@@ -728,10 +760,12 @@ def test_pim_and_irv_generation(tmp_path):
     assert "VAR(SigTrq_Type, RTE_VAR_DEFAULT_RTE_PIM_GROUP) Rte_MotorCtrl_CounterPim = 42U;" in core0_c
     assert "VAR(boolean, RTE_VAR_DEFAULT_RTE_PIM_GROUP) Rte_MotorCtrl_LegacyFlagPim;" in core0_c
     assert "VAR(uint16, RTE_VAR_INIT) Rte_Irv_MotorCtrl_ScalarIrv = 7U;" in core0_c
+    assert "Rte_Irv_MotorCtrl_ScalarIrv = 7U;" in core0_c
     assert "SuspendAllInterrupts();" in core0_c and "ResumeAllInterrupts();" in core0_c
 
     rte_c = (src / "Rte.c").read_text(encoding="utf-8")
-    assert "Rte_Irv_MotorCtrl_ScalarIrv = 7U;" in rte_c
+    assert "Rte_InitMemory_SystemApplication_OsCore0();" in rte_c
+    assert "Rte_InitState = RTE_STATE_UNINIT;" in rte_c
 
 
 def test_queued_sr_generation_and_invalid_queue_length_diagnostic(tmp_path):
@@ -762,11 +796,12 @@ def test_queued_sr_generation_and_invalid_queue_length_diagnostic(tmp_path):
     core0_c = (src / "Rte_SystemApplication_OsCore0.c").read_text(encoding="utf-8")
     core1_c = (src / "Rte_SystemApplication_OsCore1.c").read_text(encoding="utf-8")
     assert "ret = RTE_E_LIMIT;" in core0_c
+    assert "Rte_Q_MotorCtrl_PpQScalar_Val.overflow = FALSE;" in core0_c
     assert "ret = RTE_E_NO_DATA;" in core1_c
     assert "ret = RTE_E_LOST_DATA;" in core1_c
 
     rte_c = (src / "Rte.c").read_text(encoding="utf-8")
-    assert "Rte_Q_MotorCtrl_PpQScalar_Val.overflow = FALSE;" in rte_c
+    assert "Rte_InitMemory_SystemApplication_OsCore0();" in rte_c
 
     # 2. Invalid QUEUE-LENGTH <= 0 -> diagnostic error and no zero-length array
     bad_proj, bad_dir, _ = _setup_core_parity_project(tmp_path / "invalid_qlen", qlen_scalar=0)
@@ -815,7 +850,8 @@ def test_event_driven_dispatch_com_callback_and_diagnostics(tmp_path):
     core0_c = (out / "Rte/src/Rte_SystemApplication_OsCore0.c").read_text(encoding="utf-8")
     assert "Rte_Write_MotorCtrl_PpInterFsm_State" in core0_c
     assert "(void)ActivateTask(OsTask_10ms_Core1);" in core0_c
-    assert "Rte_Switch_MotorCtrl_PpMode_SysModeGroup" in core0_c
+    assert "Rte_Switch_MotorCtrl_PpMode_SysMode" in core0_c
+    assert "Rte_GetInternalModeIndex_Rte_ModeType_SysModeGroup" in rte_c
     ext_body = core0_c.split("TASK(OsTask_Ext_Core0)")[1].split("TASK(")[0]
     assert "(void)WaitEvent(Ev_VcuCmd);" in ext_body
     assert "if ((ev & Ev_VcuCmd) != 0U)" in ext_body and "MotorCtrl_OnVcuCmd();" in ext_body
@@ -849,7 +885,8 @@ def test_full_e2e_clang_strict_syntax_and_runtime_behavior(tmp_path):
     comp_inc = inc / "Components"
     src = out / "Rte/src"
     stubs = tmp_path / "stubs"
-    _write_autosar_stubs(stubs, com_signals=("TrqMeas_Tx", "VcuCmd_Rx", "Speed_Rx"))
+    rte_mm_gcc = render_module_memmap_h("Rte", compiler="GCC", extra_sections=_rte_partition_sections(proj))
+    _write_autosar_stubs(stubs, com_signals=("TrqMeas_Tx", "VcuCmd_Rx", "Speed_Rx"), rte_memmap_text=rte_mm_gcc)
 
     mc_c = tmp_path / "swc_motorctrl.c"
     mc_c.write_text(
@@ -893,7 +930,8 @@ def test_full_e2e_clang_strict_syntax_and_runtime_behavior(tmp_path):
             Std_ReturnType swc_mc_send_struct(const MotorInfo_Struct *p) { return Rte_Send_PpQStruct_Info(p); }
             Std_ReturnType swc_mc_send_array(DiagBytes8_Type a) { return Rte_Send_PpQArray_Buf(a); }
             Std_ReturnType swc_mc_write_fsm(FsmState_Type s) { return Rte_Write_PpInterFsm_State(s); }
-            Std_ReturnType swc_mc_switch_mode(void) { return Rte_Switch_PpMode_SysModeGroup(RTE_MODE_SysModeGroup_RUN); }
+            Std_ReturnType swc_mc_switch_mode(void) { return Rte_Switch_PpMode_SysMode(RTE_MODE_SysModeGroup_RUN); }
+            Std_ReturnType swc_mc_switch_mode_val(uint8 m) { return Rte_Switch_PpMode_SysMode(m); }
         """),
         encoding="utf-8",
     )
@@ -933,6 +971,7 @@ def test_full_e2e_clang_strict_syntax_and_runtime_behavior(tmp_path):
             extern Std_ReturnType swc_mc_send_array(DiagBytes8_Type a);
             extern Std_ReturnType swc_mc_write_fsm(FsmState_Type s);
             extern Std_ReturnType swc_mc_switch_mode(void);
+            extern Std_ReturnType swc_mc_switch_mode_val(uint8 m);
             extern Std_ReturnType swc_c1_recv_scalar(SigTrq_Type *p);
             extern Std_ReturnType swc_c1_recv_struct(MotorInfo_Struct *p);
             extern Std_ReturnType swc_c1_recv_array(DiagBytes8_Type a);
@@ -946,6 +985,16 @@ def test_full_e2e_clang_strict_syntax_and_runtime_behavior(tmp_path):
             uint32 GetCoreID(void) { return 0U; }
             void SuspendAllInterrupts(void) { g_irq_depth++; }
             void ResumeAllInterrupts(void) { g_irq_depth--; }
+            void SuspendOSInterrupts(void) { g_irq_depth++; }
+            void ResumeOSInterrupts(void) { g_irq_depth--; }
+            void DisableAllInterrupts(void) { g_irq_depth++; }
+            void EnableAllInterrupts(void) { g_irq_depth--; }
+            Std_ReturnType StartScheduleTableRel(uint32 schtbl_id, TickType offset) {
+                (void)schtbl_id; (void)offset; return E_OK;
+            }
+            Std_ReturnType StopScheduleTable(uint32 schtbl_id) {
+                (void)schtbl_id; return E_OK;
+            }
             Std_ReturnType ActivateTask(TaskType task_id) {
                 if (task_id < 8U) { g_activate_task_count[task_id]++; }
                 g_last_task = task_id;
@@ -1029,7 +1078,23 @@ def test_full_e2e_clang_strict_syntax_and_runtime_behavior(tmp_path):
                 assert(g_activate_task_count[OsTask_10ms_Core1] == before_c1 + 1);
                 assert(swc_mc_switch_mode() == RTE_E_OK);
                 assert(g_activate_task_count[OsTask_10ms_Core1] == before_c1 + 2);
+                /* Invalid mode value must return RTE_E_LIMIT without firing triggers */
+                assert(swc_mc_switch_mode_val(99U) == RTE_E_LIMIT);
+                assert(g_activate_task_count[OsTask_10ms_Core1] == before_c1 + 2);
                 assert(g_irq_depth == 0);
+
+                /* Lifecycle state machine verification */
+                assert(Rte_InitState == RTE_STATE_UNINIT);
+                SchM_Start();
+                assert(Rte_InitState == RTE_STATE_SCHM_START);
+                SchM_Init();
+                assert(Rte_InitState == RTE_STATE_SCHM_INIT);
+                assert(Rte_Start() == RTE_E_OK);
+                assert(Rte_InitState == RTE_STATE_INIT);
+                assert(Rte_Stop() == RTE_E_OK);
+                assert(Rte_InitState == RTE_STATE_SCHM_INIT);
+                SchM_Deinit();
+                assert(Rte_InitState == RTE_STATE_UNINIT);
             }
 
             int main(void) {
@@ -1221,3 +1286,142 @@ def test_real_startapplication_parity_readonly(tmp_path):
     ) in gen_eth_h
     assert "#  define Rte_Receive_PpTxEthernetCommunication_DeEthernetCommunication Rte_Receive_StartApplicationEth_PpTxEthernetCommunication_DeEthernetCommunication" in gen_eth_h
     assert "#  define Rte_Send_PpRxEthernetCommunication_DeEthernetCommunication Rte_Send_StartApplicationEth_PpRxEthernetCommunication_DeEthernetCommunication" in gen_eth_h
+
+
+@pytest.mark.skipif(not SA_ROOT.is_dir(), reason="External StartApplication SIP fixture not present")
+def test_real_startapplication_davinci_full_parity(tmp_path):
+    """Full golden comparison against DaVinci Configurator Classic GenData for StartApplication.dpa."""
+    sa_dpa = SA_ROOT / "StartApplication.dpa"
+    ref_dir = SA_ROOT / "Appl/GenData"
+    if not sa_dpa.is_file() or not ref_dir.is_dir():
+        pytest.skip("StartApplication.dpa or Appl/GenData fixture not available")
+
+    imported_dir = tmp_path / "sa_imported"
+    proj, imp_report = DaVinciProjectImporter.import_project(
+        WorkspaceManager(), sa_dpa, target_dir=imported_dir
+    )
+    assert not getattr(imp_report, "failed_modules", []), f"Import failed: {imp_report}"
+    assert "Rte" in proj.module_managers
+
+    out = tmp_path / "sa_gen_out"
+    rte_rep = RteSchMGenerator(proj, include_phase2_3=True).generate(out, flat=False)
+    assert rte_rep.ok, f"RTE generation errors: {rte_rep.errors}"
+    plat_rep = generate_platform_artifacts(
+        proj, out, flat=False, include_comstack=False, include_vbrs=False
+    )
+    assert (out / "MemMap/include/Rte_MemMap.h") in (plat_rep.generated_files + plat_rep.unchanged_files)
+
+    def _funcs(txt: str):
+        return set(re.findall(r"FUNC\([^)]+\)\s+([A-Za-z0-9_]+)\s*\(", txt))
+
+    def _tasks(txt: str):
+        return set(re.findall(r"TASK\(([A-Za-z0-9_]+)\)", txt))
+
+    def _macros(txt: str, prefix: str):
+        return set(re.findall(rf"#\s*define\s+({prefix}[A-Za-z0-9_]+)", txt))
+
+    # 1. Exact function and task parity in Rte_SystemApplication_OsCore0.c & OsCore1.c
+    for fname in ("Rte_SystemApplication_OsCore0.c", "Rte_SystemApplication_OsCore1.c"):
+        gen_txt = (out / "Rte/src" / fname).read_text(encoding="utf-8")
+        ref_txt = (ref_dir / fname).read_text(encoding="utf-8")
+        assert _funcs(gen_txt) == _funcs(ref_txt), (
+            f"{fname} func diff: missing={sorted(_funcs(ref_txt) - _funcs(gen_txt))}, "
+            f"extra={sorted(_funcs(gen_txt) - _funcs(ref_txt))}"
+        )
+        assert _tasks(gen_txt) == _tasks(ref_txt), (
+            f"{fname} task diff: missing={sorted(_tasks(ref_txt) - _tasks(gen_txt))}, "
+            f"extra={sorted(_tasks(gen_txt) - _tasks(ref_txt))}"
+        )
+
+    core0_txt = (out / "Rte/src/Rte_SystemApplication_OsCore0.c").read_text(encoding="utf-8")
+    core1_txt = (out / "Rte/src/Rte_SystemApplication_OsCore1.c").read_text(encoding="utf-8")
+    # Mixed BSW+SWC tasks gate ASW calls on Rte_InitState == RTE_STATE_INIT; pure SWC tasks do not
+    t10_0 = core0_txt.split("TASK(OsTask_10ms_Core0)")[1].split("TASK(")[0]
+    assert "if (Rte_InitState == RTE_STATE_INIT)" in t10_0
+    assert "Det_ReportError()" not in t10_0
+    assert t10_0.count("BswM_MainFunction();") == 1
+    assert t10_0.count("EcuM_MainFunction();") == 1
+    assert t10_0.count("ComM_MainFunction_0();") == 1
+    assert t10_0.count("Dcm_MainFunction();") == 1
+    t100_0 = core0_txt.split("TASK(OsTask_100ms_Core0)")[1].split("TASK(")[0]
+    assert "Rte_InitState" not in t100_0
+    t1000_0 = core0_txt.split("TASK(OsTask_1000ms_Core0)")[1].split("TASK(")[0]
+    assert "Rte_InitState" not in t1000_0
+    t10_1 = core1_txt.split("TASK(OsTask_10ms_Core1)")[1].split("TASK(")[0]
+    assert "EcuM_MainFunction();" in t10_1
+    assert "if (Rte_InitState == RTE_STATE_INIT)" in t10_1 and "AswIocMainfunction_Core1();" in t10_1
+
+    # 2. Rte.c lifecycle, timer macros, schedule tables, and non-SchM_Enter/Exit functions
+    gen_rte_c = (out / "Rte/src/Rte.c").read_text(encoding="utf-8")
+    ref_rte_c = (ref_dir / "Rte.c").read_text(encoding="utf-8")
+    gen_rte_fns = {f for f in _funcs(gen_rte_c) if not f.startswith(("SchM_Enter_", "SchM_Exit_"))}
+    ref_rte_fns = {f for f in _funcs(ref_rte_c) if not f.startswith(("SchM_Enter_", "SchM_Exit_"))}
+    assert gen_rte_fns == ref_rte_fns
+    for tok in (
+        "OS_CORE_ID_0",
+        "OS_CORE_ID_1",
+        "Rte_InitState = RTE_STATE_UNINIT;",
+        "Rte_StartTiming_InitState = RTE_STATE_UNINIT;",
+        "Rte_InitState_1 = RTE_STATE_UNINIT;",
+        "Rte_C_AswIoc_MotorStatusType_Default",
+        "Rte_C_AswOptCapability_OptCmdType_Default",
+        "RTE_MSEC_SystemTimer_core0",
+        "RTE_SEC_SystemTimer_core0",
+        "StartScheduleTableRel(MainScheduleTable_OsTask_10ms_Core0, (TickType)1U);",
+        "StartScheduleTableRel(MainScheduleTable_OsTask_10ms_Core1, (TickType)1U);",
+        "StopScheduleTable(MainScheduleTable_OsTask_10ms_Core0);",
+        "StopScheduleTable(MainScheduleTable_OsTask_10ms_Core1);",
+        "SetRelAlarm(Rte_Al_TE_CanTp_CanTp_MainFunction, RTE_MSEC_SystemTimer_core0(0U) + (TickType)1U, RTE_MSEC_SystemTimer_core0(5U));",
+        "SetRelAlarm(Rte_Al_TE_ASW_FSM_C0_FlipLedChannel, RTE_SEC_SystemTimer_core0(0U) + (TickType)1U, RTE_SEC_SystemTimer_core0(1U));",
+        "SetRelAlarm(Rte_Al_TE_OsTask_100ms_Core0_0_100ms, RTE_MSEC_SystemTimer_core0(0U) + (TickType)1U, RTE_MSEC_SystemTimer_core0(100U));",
+    ):
+        assert tok in gen_rte_c, f"Missing {tok!r} in generated Rte.c"
+
+    # 3. Component headers & type headers exact API/mode macro parity
+    for ch_name in (
+        "Rte_BswM.h",
+        "Rte_McuFsmComponent.h",
+        "Rte_McuFaultDetectionComponent.h",
+        "Rte_Dcm.h",
+        "Rte_McuIocCore0Component.h",
+        "Rte_McuSampleProcessingComponent.h",
+    ):
+        g_h = (out / "Rte/include/Components" / ch_name).read_text(encoding="utf-8")
+        r_h = (ref_dir / "Components" / ch_name).read_text(encoding="utf-8")
+        pfx = r"Rte_(?:Read|Write|Call|Switch|Mode|InitValue)_"
+        assert _macros(g_h, pfx) == _macros(r_h, pfx), (
+            f"{ch_name} macro diff: missing={sorted(_macros(r_h, pfx) - _macros(g_h, pfx))}, "
+            f"extra={sorted(_macros(g_h, pfx) - _macros(r_h, pfx))}"
+        )
+
+    g_bswm_t = (out / "Rte/include/Components/Rte_BswM_Type.h").read_text(encoding="utf-8")
+    r_bswm_t = (ref_dir / "Components/Rte_BswM_Type.h").read_text(encoding="utf-8")
+    mpfx = r"(?:RTE_MODE_|RTE_TRANSITION_|RTE_MODETYPE_)"
+    assert _macros(g_bswm_t, mpfx) == _macros(r_bswm_t, mpfx)
+
+    # 4. Rte_Type.h contains dtRef_*, state flags, shared buffers, mode machines, and no leaked component enums
+    rte_type_txt = (out / "Rte/include/Rte_Type.h").read_text(encoding="utf-8")
+    for tok in (
+        "dtRef_VOID",
+        "dtRef_const_VOID",
+        "Rte_BitType",
+        "RTE_STATE_INIT",
+        "Rte_InitState",
+        "Rte_InitState_1",
+        "Rte_ModeMachine_BswM_Switch_ESH_ModeSwitch_BswM_MDGP_ESH_Mode",
+        "Rte_C_AswIoc_MotorStatusType_Default",
+        "Rte_C_AswOptCapability_OptCmdType_Default",
+    ):
+        assert tok in rte_type_txt
+    assert "COMM_NO_COMMUNICATION" not in rte_type_txt
+    assert "STARTUP" not in rte_type_txt
+
+    # 5. Generated Rte_MemMap.h covers 100% of sections used across all generated C/H files
+    mm_txt = (out / "MemMap/include/Rte_MemMap.h").read_text(encoding="utf-8")
+    mm_secs = set(
+        re.findall(r"#\s*(?:if\s+defined|elif\s+defined|ifdef)\s+(RTE_(?:START|STOP)_SEC_[A-Za-z0-9_]+)", mm_txt)
+    )
+    used_secs = set()
+    for p in list((out / "Rte/src").glob("*.c")) + list((out / "Rte/include").rglob("*.h")):
+        used_secs |= set(re.findall(r"#\s*define\s+(RTE_(?:START|STOP)_SEC_[A-Za-z0-9_]+)", p.read_text(encoding="utf-8")))
+    assert used_secs <= mm_secs, f"Unhandled Rte_MemMap sections: {sorted(used_secs - mm_secs)}"

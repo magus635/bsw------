@@ -87,6 +87,9 @@ class SwcDataEndpointModel:
     queue_length: int = 0
     queue_var_name: str = ""
     trigger_targets: List[EventTriggerTarget] = field(default_factory=list)
+    is_accessed: bool = True
+    has_init_value: bool = True
+    const_init_name: str = ""
 
 
 @dataclass
@@ -122,11 +125,17 @@ class SwcModePointModel:
     component_name: str
     swc_type_name: str
     port_name: str
-    mode_group_name: str
+    mode_group_name: str  # Prototype short name (e.g. BswM_MDGP_ESH_Mode)
     kind: str  # "SWITCH" | "ACCESS"
     initial_mode: str = ""
     modes: List[str] = field(default_factory=list)
     trigger_targets: List[EventTriggerTarget] = field(default_factory=list)
+    mode_decl_group_name: str = ""
+    mode_c_type: str = ""
+    mode_values: List[Tuple[str, int]] = field(default_factory=list)
+    on_transition_value: Optional[int] = None
+    has_state_machine: bool = False
+    state_var_name: str = ""
 
 
 @dataclass
@@ -208,6 +217,8 @@ class SwcComponentModel:
     exclusive_areas: List[ExclusiveAreaModel] = field(default_factory=list)
     pims: List[SwcPimModel] = field(default_factory=list)
     irvs: List[SwcIrvModel] = field(default_factory=list)
+    compu_literals: List[Tuple[str, int]] = field(default_factory=list)
+    extra_mode_type_groups: List[SwcModePointModel] = field(default_factory=list)
 
 
 @dataclass
@@ -218,6 +229,7 @@ class TaskCallEntry:
     symbol: str
     position: Optional[int] = None
     is_swc: bool = False
+    is_service: bool = False
     immediate_restart: bool = False
     os_event: Optional[str] = None
 
@@ -249,6 +261,26 @@ class OsActivationScheduleModel:
     offset_ms: float = 0.0
     period_ms: float = 10.0
     is_bsw: bool = True
+    counter_name: str = ""
+
+
+@dataclass
+class RteConstInitializerModel:
+    """Global CONST default initializer emitted in Rte.c for composite shared buffers."""
+
+    name: str
+    c_type: str
+    field_inits: List[str] = field(default_factory=list)
+
+
+@dataclass
+class CounterTickMacroModel:
+    """DaVinci OS counter tick conversion helper macros emitted in Rte.c & Rte_<OsApp>.c."""
+
+    counter_name: str
+    msec_values: List[int] = field(default_factory=list)
+    sec_values: List[int] = field(default_factory=list)
+    usec_values: List[int] = field(default_factory=list)
 
 
 @dataclass
@@ -256,7 +288,7 @@ class RteTypeDefEntry:
     """C typedef entry emitted into full ``Rte_Type.h``."""
 
     name: str
-    category: str  # "VALUE" | "TYPE_REFERENCE" | "ARRAY" | "STRUCTURE" | "UNION"
+    category: str  # "VALUE" | "TYPE_REFERENCE" | "ARRAY" | "STRUCTURE" | "UNION" | "DATA_REFERENCE"
     c_type: str = "uint8"
     array_size: Optional[int] = None
     fields: List[Tuple[str, str, Optional[int]]] = field(default_factory=list)
@@ -279,6 +311,8 @@ class RteProjectModel:
     shared_buffers: List[SwcSharedBufferModel] = field(default_factory=list)
     queue_buffers: List[SwcQueueBufferModel] = field(default_factory=list)
     com_rx_callbacks: List[ComRxCallbackModel] = field(default_factory=list)
+    const_initializers: List[RteConstInitializerModel] = field(default_factory=list)
+    counter_tick_macros: List[CounterTickMacroModel] = field(default_factory=list)
 
 
 @dataclass

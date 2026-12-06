@@ -732,10 +732,11 @@ def test_phase2_phase3_generation_and_clang_syntax_check(tmp_path):
             "#define TASK(x) void x(void)\n"
             "uint32 GetCoreID(void); void SuspendAllInterrupts(void); void ResumeAllInterrupts(void);\n"
             "void SuspendOSInterrupts(void); void ResumeOSInterrupts(void);\n"
+            "void DisableAllInterrupts(void); void EnableAllInterrupts(void);\n"
             "#define ActivateTask(t) ((void)#t)\n"
             "Std_ReturnType TerminateTask(void);\n"
             "Std_ReturnType SetRelAlarm(uint32 a, TickType i, TickType c); Std_ReturnType CancelAlarm(uint32 a);\n"
-            "Std_ReturnType StartScheduleTableRel(uint32 s, TickType o);\n"
+            "Std_ReturnType StartScheduleTableRel(uint32 s, TickType o); Std_ReturnType StopScheduleTable(uint32 s);\n"
             "#define WaitEvent(m) ((void)(m))\n"
             "#define GetEvent(t, e) ((void)(e))\n"
             "#define ClearEvent(e) ((void)(e))\n"
@@ -1170,8 +1171,10 @@ def test_phase23_inter_swc_array_extended_task_alarms_and_rte_type_overwrite(tmp
     assert (inc / "Rte_UserTypes.h") in report.preserved_files
 
     rte_type_txt = (inc / "Rte_Type.h").read_text(encoding="utf-8")
-    assert "#  define FSM_IDLE (0U)" in rte_type_txt
-    assert "#  define FSM_RUN (1U)" in rte_type_txt
+    assert "FSM_IDLE" not in rte_type_txt
+    mc_type_txt = (inc / "Components/Rte_MotorCtrl_Type.h").read_text(encoding="utf-8")
+    assert "#   define FSM_IDLE (0U)" in mc_type_txt
+    assert "#   define FSM_RUN (1U)" in mc_type_txt
 
     # INTER_SWC array write/read declarations & real copy implementations
     mc_h = (inc / "Components/Rte_MotorCtrl.h").read_text(encoding="utf-8")
@@ -1184,7 +1187,8 @@ def test_phase23_inter_swc_array_extended_task_alarms_and_rte_type_overwrite(tmp
     core0_c = (src / "Rte_SystemApplication_OsCore0.c").read_text(encoding="utf-8")
     core1_c = (src / "Rte_SystemApplication_OsCore1.c").read_text(encoding="utf-8")
     assert "VAR(DiagBytes8_Type, RTE_VAR_INIT) Rte_MotorCtrl_PpArr_Buf = {0};" in core0_c
-    assert "VAR(MotorInfo_Struct, RTE_VAR_INIT) Rte_MotorCtrl_PpStruct_Info = {0};" in core0_c
+    assert "VAR(MotorInfo_Struct, RTE_VAR_INIT) Rte_MotorCtrl_PpStruct_Info = { 0U, 0U };" in core0_c
+    assert "Rte_MotorCtrl_PpStruct_Info = Rte_C_MotorInfo_Struct_Default;" in core0_c
     assert "FUNC(Std_ReturnType, RTE_CODE) Rte_Write_MotorCtrl_PpArr_Buf(DiagBytes8_Type data)" in core0_c
     assert "sizeof(Rte_MotorCtrl_PpArr_Buf)" in core0_c
     assert "FUNC(Std_ReturnType, RTE_CODE) Rte_Read_Core1DiagSwc_RpArr_Buf(DiagBytes8_Type data)" in core1_c
@@ -1199,7 +1203,7 @@ def test_phase23_inter_swc_array_extended_task_alarms_and_rte_type_overwrite(tmp
     # Rte.c: sparse core ID 2, alarm deduplication, non-zero offset, no scalar = 0U on array/struct
     rte_c = (src / "Rte.c").read_text(encoding="utf-8")
     assert "SchM_StartTimingCore2();" in rte_c
-    assert "if (id == (uint32)2U)" in rte_c
+    assert "if (id == OS_CORE_ID_2)" in rte_c
     assert rte_c.count("SetRelAlarm(OsAlarm_10ms_Core0,") == 1
     assert "SetRelAlarm(OsAlarm_10ms_Core0, (TickType)5U, (TickType)10U);" in rte_c
     assert rte_c.count("CancelAlarm(OsAlarm_10ms_Core0);") == 1

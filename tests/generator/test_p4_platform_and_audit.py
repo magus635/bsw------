@@ -222,6 +222,49 @@ def test_render_module_memmap_h_covers_all_p4_and_brs_sections_and_skips_virtual
     assert "ECUM_START_SEC_VAR_PARTITION_SYSTEMAPPLICATION_OSCORE0_NOCACHE_NO_INIT_32" in ecum_mm
     assert "ECUM_START_SEC_VAR_PARTITION_SYSTEMAPPLICATION_OSCORE1_NOCACHE_NO_INIT_32" in ecum_mm
 
+    _c(os_cfg, "OsTask_10ms_Core0", "/MICROSAR/Os/OsTask")
+    generate_platform_artifacts(project, out_dir, flat=False, force=True)
+    rte_mm = (mm_dir / "Rte_MemMap.h").read_text(encoding="utf-8")
+    assert "RTE_START_SEC_SYSTEMAPPLICATION_OSCORE0_CODE" in rte_mm
+    assert "RTE_START_SEC_VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED" in rte_mm
+    assert "RTE_START_SEC_VAR_SystemApplication_OsCore0_NOCACHE_ZERO_INIT_8BIT" in rte_mm
+    assert "RTE_START_SEC_VAR_DEFAULT_RTE_PIM_GROUP_UNSPECIFIED" in rte_mm
+    assert "RTE_START_SEC_OSTASK_10MS_CORE0_CODE" in rte_mm
+
+    clang = shutil.which("clang")
+    if clang:
+        probe_c = tmp_path / "rte_memmap_check.c"
+        probe_c.write_text(
+            "\n".join([
+                '#define RTE_START_SEC_VAR_SystemApplication_OsCore0_NOCACHE_ZERO_INIT_8BIT',
+                '#include "Rte_MemMap.h"',
+                'static unsigned char g_state = 0U;',
+                '#define RTE_STOP_SEC_VAR_SystemApplication_OsCore0_NOCACHE_ZERO_INIT_8BIT',
+                '#include "Rte_MemMap.h"',
+                '#define RTE_START_SEC_SYSTEMAPPLICATION_OSCORE0_CODE',
+                '#include "Rte_MemMap.h"',
+                'unsigned char get_state(void) { return g_state; }',
+                '#define RTE_STOP_SEC_SYSTEMAPPLICATION_OSCORE0_CODE',
+                '#include "Rte_MemMap.h"',
+            ]),
+            encoding="utf-8",
+        )
+        proc = subprocess.run(
+            [
+                clang,
+                "--target=armv8r-none-eabi",
+                "-fsyntax-only",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                f"-I{mm_dir}",
+                str(probe_c),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 0, f"clang Rte_MemMap.h check failed:\n{proc.stderr}"
+
 
 def test_module_memmap_h_clang_syntax_check(tmp_path):
     clang = shutil.which("clang")

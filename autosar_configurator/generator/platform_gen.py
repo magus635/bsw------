@@ -605,6 +605,47 @@ def _ecum_partition_sections(project: Any) -> List[Tuple[str, str, str]]:
     ]
 
 
+def _rte_partition_sections(project: Any) -> List[Tuple[str, str, str]]:
+    """Collect per-OsApplication, per-OsTask, and PIM/NOCACHE RTE sections for ``Rte_MemMap.h``."""
+    os_cfg = _cfg_for(project, "Os")
+    app_names = sorted({
+        _sanitize_c_ident(c.short_name, "")
+        for c in _iter_by_def(os_cfg, "OsApplication")
+        if getattr(c, "short_name", "")
+    })
+    if not app_names:
+        app_names = ["SystemApplication_OsCore0"]
+    task_names = sorted({
+        _sanitize_c_ident(c.short_name, "")
+        for c in _iter_by_def(os_cfg, "OsTask")
+        if getattr(c, "short_name", "")
+    })
+
+    sections: List[Tuple[str, str, str]] = [
+        ("VAR_DEFAULT_RTE_PIM_GROUP_UNSPECIFIED", "data", ".MSR_VAR_INIT"),
+        ("VAR_ZERO_INIT_8BIT", "bss", ".MSR_VAR_ZERO_INIT"),
+        ("VAR_NOCACHE_ZERO_INIT_8BIT", "bss", ".MSR_VAR_ZERO_INIT"),
+        ("VAR_NOCACHE_INIT_UNSPECIFIED", "data", ".MSR_VAR_INIT"),
+        ("VAR_NOCACHE_NOINIT_UNSPECIFIED", "bss", ".MSR_VAR_NOINIT"),
+        ("VAR_NOCACHE_ZERO_INIT_UNSPECIFIED", "bss", ".MSR_VAR_ZERO_INIT"),
+        ("VAR_GLOBALSHARED_NOCACHE_ZERO_INIT_8BIT", "bss", ".MSR_VAR_ZERO_INIT"),
+    ]
+    for app in app_names:
+        sections.extend([
+            (f"{app.upper()}_CODE", "text", ".MSR_CODE"),
+            (f"VAR_{app}_INIT_UNSPECIFIED", "data", ".MSR_VAR_INIT"),
+            (f"VAR_{app}_ZERO_INIT_UNSPECIFIED", "bss", ".MSR_VAR_ZERO_INIT"),
+            (f"VAR_{app}_NOINIT_UNSPECIFIED", "bss", ".MSR_VAR_NOINIT"),
+            (f"VAR_{app}_NOCACHE_ZERO_INIT_8BIT", "bss", ".MSR_VAR_ZERO_INIT"),
+            (f"VAR_{app}_NOCACHE_INIT_UNSPECIFIED", "data", ".MSR_VAR_INIT"),
+            (f"VAR_{app}_NOCACHE_NOINIT_UNSPECIFIED", "bss", ".MSR_VAR_NOINIT"),
+            (f"VAR_{app}_NOCACHE_ZERO_INIT_UNSPECIFIED", "bss", ".MSR_VAR_ZERO_INIT"),
+        ])
+    for task in task_names:
+        sections.append((f"{task.upper()}_CODE", "text", ".MSR_CODE"))
+    return sections
+
+
 def generate_platform_artifacts(
     project: Any,
     output_dir: Path,
@@ -641,7 +682,12 @@ def generate_platform_artifacts(
         if "vBRS" in mgrs:
             memmap_set.add("Brs")
         for mod_name in sorted(memmap_set):
-            extra = _ecum_partition_sections(project) if mod_name == "EcuM" else ()
+            if mod_name == "EcuM":
+                extra = _ecum_partition_sections(project)
+            elif mod_name == "Rte":
+                extra = _rte_partition_sections(project)
+            else:
+                extra = ()
             content = render_module_memmap_h(mod_name, compiler=compiler, extra_sections=extra)
             _write_if_changed(_inc("MemMap") / f"{mod_name}_MemMap.h", content, report, force=force)
 

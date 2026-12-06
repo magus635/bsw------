@@ -181,6 +181,7 @@ class PortInterfaceData:
     operations: Dict[str, CsOperationDef] = field(default_factory=dict)
     mode_group_ref: str = ""
     mode_group_name: str = ""
+    mode_group_prototype_name: str = ""
 
 
 @dataclass
@@ -333,6 +334,8 @@ class ModeGroupData:
     short_name: str
     modes: List[str] = field(default_factory=list)
     initial_mode: str = ""
+    mode_values: List[Tuple[str, int]] = field(default_factory=list)
+    on_transition_value: Optional[int] = None
 
 
 @dataclass
@@ -392,6 +395,7 @@ class SwcSystemIndex:
         self.types_by_path: Dict[str, SwcDataType] = {}
         self.types_by_name: Dict[str, SwcDataType] = {}
         self.app_to_impl_type: Dict[str, str] = {}
+        self.mode_request_type_map: Dict[str, str] = {}
         self.constants_by_path: Dict[str, str] = {}
         self.compu_methods: Dict[str, List[Tuple[str, int]]] = {}
         self.mode_groups_by_path: Dict[str, ModeGroupData] = {}
@@ -499,6 +503,14 @@ class SwcSystemIndex:
                 imp_ref = _norm_path(_descendant_text(elem, "IMPLEMENTATION-DATA-TYPE-REF"))
                 if app_ref and imp_ref:
                     self.app_to_impl_type[app_ref] = imp_ref
+            elif tag == "MODE-REQUEST-TYPE-MAP":
+                mg_ref = _norm_path(
+                    _descendant_text(elem, "MODE-GROUP-REF")
+                    or _descendant_text(elem, "MODE-DECLARATION-GROUP-REF")
+                )
+                imp_ref = _norm_path(_descendant_text(elem, "IMPLEMENTATION-DATA-TYPE-REF"))
+                if mg_ref and imp_ref:
+                    self.mode_request_type_map[mg_ref] = imp_ref
             elif tag == "CONSTANT-SPECIFICATION":
                 self._parse_constant_spec(elem)
             elif tag == "COMPU-METHOD":
@@ -1154,7 +1166,16 @@ class SwcSystemIndex:
         cat = (_child_text(elem, "CATEGORY") or "VALUE").upper()
         base_ref = _norm_path(_descendant_text(elem, "BASE-TYPE-REF"))
         impl_ref = _norm_path(_descendant_text(elem, "IMPLEMENTATION-DATA-TYPE-REF"))
-        native = self.base_types_by_path.get(base_ref, _ar_leaf(base_ref)) if base_ref else ""
+        if cat == "DATA_REFERENCE":
+            target_base = self.base_types_by_path.get(base_ref, "")
+            if not target_base:
+                leaf_base = _ar_leaf(base_ref)
+                target_base = leaf_base if leaf_base and not leaf_base.startswith("dtRef") else "void"
+            impl_policy = (_descendant_text(elem, "SW-IMPL-POLICY") or "").strip().upper()
+            base_clean = target_base.rstrip("*").strip() or "void"
+            native = f"const {base_clean} *" if impl_policy == "CONST" else f"{base_clean} *"
+        else:
+            native = self.base_types_by_path.get(base_ref, _ar_leaf(base_ref)) if base_ref else ""
 
         array_size: Optional[int] = None
         elem_type_ref = ""
@@ -1264,14 +1285,23 @@ class SwcSystemIndex:
         if not p or not sn:
             return
         modes: List[str] = []
-        for md in elem.iter():
-            if _local(md.tag) == "MODE-DECLARATION":
-                msn = _child_text(md, "SHORT-NAME")
-                if msn and msn not in modes:
-                    modes.append(msn)
+        mode_values: List[Tuple[str, int]] = []
+        for idx, md in enumerate(ch for ch in elem.iter() if _local(ch.tag) == "MODE-DECLARATION"):
+            msn = _child_text(md, "SHORT-NAME")
+            if msn and msn not in modes:
+                modes.append(msn)
+                raw_val = _child_int(md, "VALUE")
+                mval = raw_val if raw_val is not None else len(mode_values)
+                mode_values.append((msn, mval))
         init_ref = _child_text(elem, "INITIAL-MODE-REF")
+        trans_val = _child_int(elem, "ON-TRANSITION-VALUE")
         self.mode_groups_by_path[p] = ModeGroupData(
-            ar_path=p, short_name=sn, modes=modes, initial_mode=_ar_leaf(init_ref)
+            ar_path=p,
+            short_name=sn,
+            modes=modes,
+            initial_mode=_ar_leaf(init_ref),
+            mode_values=mode_values,
+            on_transition_value=trans_val,
         )
 
     def _parse_sr_interface(self, elem: etree._Element) -> None:
@@ -1340,9 +1370,20 @@ class SwcSystemIndex:
         if not p or not sn:
             return
         is_srv = (_child_text(elem, "IS-SERVICE") or "false").lower() == "true"
-        mg_ref = _norm_path(_descendant_text(elem, "MODE-GROUP-REF") or _descendant_text(elem, "TYPE-TREF"))
+        mg_el = next((ch for ch in elem if _local(ch.tag) == "MODE-GROUP"), None)
+        proto_sn = _child_text(mg_el, "SHORT-NAME") or "" if mg_el is not None else ""
+        mg_ref = _norm_path(
+            (_child_text(mg_el, "TYPE-TREF") if mg_el is not None else None)
+            or _descendant_text(elem, "MODE-GROUP-REF")
+            or _descendant_text(elem, "TYPE-TREF")
+        )
         self.interfaces_by_path[p] = PortInterfaceData(
-            ar_path=p, short_name=sn, kind="MODE", is_service=is_srv, mode_group_ref=mg_ref
+            ar_path=p,
+            short_name=sn,
+            kind="MODE",
+            is_service=is_srv,
+            mode_group_ref=mg_ref,
+            mode_group_prototype_name=proto_sn,
         )
 
     def _extract_init_value(self, com_spec: etree._Element) -> Optional[str]:
@@ -1571,7 +1612,10 @@ class SwcSystemIndex:
                     if ms_el is not None:
                         for mp in ms_el:
                             pr = _norm_path(_descendant_text(mp, "CONTEXT-P-PORT-REF"))
-                            mr = _norm_path(_descendant_text(mp, "MODE-GROUP-DECLARATION-REF"))
+                            mr = _norm_path(
+                                _descendant_text(mp, "MODE-GROUP-DECLARATION-REF")
+                                or _descendant_text(mp, "TARGET-MODE-GROUP-REF")
+                            )
                             if pr:
                                 mswitches.append(SwcAccessRef(port_ref=pr, target_ref=mr, access_kind="MODE_SWITCH"))
 
@@ -1580,7 +1624,10 @@ class SwcSystemIndex:
                     if ma_el is not None:
                         for mp in ma_el:
                             pr = _norm_path(_descendant_text(mp, "CONTEXT-R-PORT-REF") or _descendant_text(mp, "CONTEXT-P-PORT-REF"))
-                            mr = _norm_path(_descendant_text(mp, "MODE-GROUP-DECLARATION-REF"))
+                            mr = _norm_path(
+                                _descendant_text(mp, "MODE-GROUP-DECLARATION-REF")
+                                or _descendant_text(mp, "TARGET-MODE-GROUP-REF")
+                            )
                             if pr:
                                 maccesses.append(SwcAccessRef(port_ref=pr, target_ref=mr, access_kind="MODE_ACCESS"))
 
