@@ -59,6 +59,14 @@ class BswModuleSchmModel:
 
 
 @dataclass
+class EventTriggerTarget:
+    """OS Task / optional OS Event activated when an RTE data/mode trigger fires."""
+
+    task_name: str
+    os_event: Optional[str] = None
+
+
+@dataclass
 class SwcDataEndpointModel:
     """Resolved SWC Sender-Receiver port data endpoint for Rte_<Swc>.h and Rte_<App>.c."""
 
@@ -74,6 +82,11 @@ class SwcDataEndpointModel:
     com_signal_macro: str = ""
     shared_var_name: str = ""
     is_array: bool = False
+    is_composite: bool = False
+    is_queued: bool = False
+    queue_length: int = 0
+    queue_var_name: str = ""
+    trigger_targets: List[EventTriggerTarget] = field(default_factory=list)
 
 
 @dataclass
@@ -113,6 +126,57 @@ class SwcModePointModel:
     kind: str  # "SWITCH" | "ACCESS"
     initial_mode: str = ""
     modes: List[str] = field(default_factory=list)
+    trigger_targets: List[EventTriggerTarget] = field(default_factory=list)
+
+
+@dataclass
+class SwcPimModel:
+    """Per-Instance Memory entry for an SWC."""
+
+    short_name: str
+    swc_type_name: str
+    var_name: str
+    c_type: str = "uint8"
+    init_value: Optional[str] = None
+    is_composite: bool = False
+    is_array: bool = False
+
+
+@dataclass
+class SwcIrvModel:
+    """Inter-Runnable Variable entry for an SWC."""
+
+    short_name: str
+    swc_type_name: str
+    var_name: str
+    c_type: str = "uint8"
+    init_value: str = "0U"
+    is_composite: bool = False
+    is_array: bool = False
+    is_implicit: bool = False
+    reader_runnables: List[str] = field(default_factory=list)
+    writer_runnables: List[str] = field(default_factory=list)
+
+
+@dataclass
+class SwcQueueBufferModel:
+    """Ring-buffer FIFO emitted for a queued inter-SWC S/R binding."""
+
+    var_name: str
+    type_name: str
+    c_type: str
+    queue_length: int
+    owner_os_application: str
+    is_composite: bool = False
+    is_array: bool = False
+
+
+@dataclass
+class ComRxCallbackModel:
+    """``Rte_COMCbk_<Signal>`` callback triggering mapped DataReceivedEvent tasks."""
+
+    signal_name: str
+    targets: List[EventTriggerTarget] = field(default_factory=list)
 
 
 @dataclass
@@ -142,6 +206,8 @@ class SwcComponentModel:
     mode_points: List[SwcModePointModel] = field(default_factory=list)
     runnables: List[SchedulableEntityModel] = field(default_factory=list)
     exclusive_areas: List[ExclusiveAreaModel] = field(default_factory=list)
+    pims: List[SwcPimModel] = field(default_factory=list)
+    irvs: List[SwcIrvModel] = field(default_factory=list)
 
 
 @dataclass
@@ -211,6 +277,8 @@ class RteProjectModel:
     os_activations: List[OsActivationScheduleModel] = field(default_factory=list)
     rte_type_defs: List[RteTypeDefEntry] = field(default_factory=list)
     shared_buffers: List[SwcSharedBufferModel] = field(default_factory=list)
+    queue_buffers: List[SwcQueueBufferModel] = field(default_factory=list)
+    com_rx_callbacks: List[ComRxCallbackModel] = field(default_factory=list)
 
 
 @dataclass

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 import logging
+import os
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 from lxml import etree
@@ -152,6 +153,7 @@ class DataElementDef:
     name: str
     ar_path: str
     type_ref: str = ""
+    is_queued: bool = False
 
 
 @dataclass
@@ -182,6 +184,25 @@ class PortInterfaceData:
 
 
 @dataclass
+class SwcPimData:
+    short_name: str
+    ar_path: str
+    type_ref: str = ""
+    type_decl: str = ""
+    init_value: Optional[str] = None
+    is_ar_typed: bool = True
+
+
+@dataclass
+class SwcIrvData:
+    short_name: str
+    ar_path: str
+    type_ref: str = ""
+    init_value: Optional[str] = None
+    is_implicit: bool = False
+
+
+@dataclass
 class SwcPortData:
     short_name: str
     ar_path: str
@@ -189,6 +210,8 @@ class SwcPortData:
     interface_ref: str = ""
     interface_kind: str = ""  # "SR" | "CS" | "MODE"
     is_service: bool = False
+    is_queued: bool = False
+    queue_length_by_de: Dict[str, int] = field(default_factory=dict)  # data_elem_name (or "*") -> queue length
     init_values: Dict[str, str] = field(default_factory=dict)  # data_elem_name -> init_val str
     port_arg_values: List[Tuple[str, str]] = field(default_factory=list)  # (type_ref, literal_val)
 
@@ -197,7 +220,15 @@ class SwcPortData:
 class SwcAccessRef:
     port_ref: str
     target_ref: str  # DATA-ELEMENT / OPERATION / MODE ref
-    access_kind: str  # "READ" | "WRITE" | "CALL_SYNC" | "CALL_ASYNC" | "MODE_SWITCH" | "MODE_ACCESS"
+    access_kind: str  # "READ_EXPLICIT" | "READ_IMPLICIT" | "WRITE_EXPLICIT" | "WRITE_IMPLICIT" | "CALL_SYNC" | "CALL_ASYNC" | "MODE_SWITCH" | "MODE_ACCESS"
+
+    @property
+    def is_explicit(self) -> bool:
+        return self.access_kind in ("READ_EXPLICIT", "WRITE_EXPLICIT", "READ", "WRITE")
+
+    @property
+    def is_implicit(self) -> bool:
+        return self.access_kind in ("READ_IMPLICIT", "WRITE_IMPLICIT")
 
 
 @dataclass
@@ -212,6 +243,8 @@ class SwcRunnableData:
     mode_switches: List[SwcAccessRef] = field(default_factory=list)
     mode_accesses: List[SwcAccessRef] = field(default_factory=list)
     exclusive_area_refs: List[str] = field(default_factory=list)
+    irv_reads: List[str] = field(default_factory=list)
+    irv_writes: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -225,6 +258,8 @@ class SwcEventData:
     port_ref: str = ""
     operation_ref: str = ""
     data_elem_ref: str = ""
+    mode_group_ref: str = ""
+    mode_decl_ref: str = ""
 
 
 @dataclass
@@ -237,6 +272,9 @@ class SwcTypeData:
     runnables: List[SwcRunnableData] = field(default_factory=list)
     events: List[SwcEventData] = field(default_factory=list)
     exclusive_areas: Dict[str, str] = field(default_factory=dict)  # ar_path -> short_name
+    pims: List[SwcPimData] = field(default_factory=list)
+    irvs: List[SwcIrvData] = field(default_factory=list)
+    supports_multiple_instantiation: bool = False
     source_file: str = ""
 
     @property
@@ -411,16 +449,21 @@ class SwcSystemIndex:
         root_dir = Path(system_dir)
         if not root_dir.is_dir():
             return idx
-        arxml_files = sorted(
-            (
-                p
-                for p in root_dir.rglob("*")
-                if p.is_file()
-                and p.suffix.lower() == ".arxml"
-                and not p.name.lower().endswith("_ib_bswmd.arxml")
-            ),
-            key=lambda p: p.relative_to(root_dir).as_posix(),
-        )
+        arxml_candidates: List[Path] = []
+        visited_dirs: Set[Path] = set()
+        for dirpath, dirnames, filenames in os.walk(root_dir, followlinks=True):
+            real_dp = Path(dirpath).resolve()
+            if real_dp in visited_dirs:
+                dirnames[:] = []
+                continue
+            visited_dirs.add(real_dp)
+            dirnames.sort()
+            for fname in sorted(filenames):
+                if fname.lower().endswith(".arxml") and not fname.lower().endswith("_ib_bswmd.arxml"):
+                    p = Path(dirpath) / fname
+                    if p.is_file():
+                        arxml_candidates.append(p)
+        arxml_files = sorted(arxml_candidates, key=lambda p: p.relative_to(root_dir).as_posix())
         for p in arxml_files:
             idx.index_file(p, rel_source=p.relative_to(root_dir).as_posix())
         idx.finalize()
@@ -852,6 +895,8 @@ class SwcSystemIndex:
                 if iface is not None:
                     port.interface_kind = iface.kind
                     port.is_service = iface.is_service
+                    if any(de.is_queued for de in iface.data_elements.values()):
+                        port.is_queued = True
             run_map = swc.runnables_by_path
             for ev in swc.events:
                 r = run_map.get(_norm_path(ev.runnable_ref))
@@ -1244,8 +1289,14 @@ class SwcSystemIndex:
                 dsn = _child_text(de, "SHORT-NAME")
                 dp = _norm_path(_ar_path(de))
                 tref = _norm_path(_child_text(de, "TYPE-TREF"))
+                impl_policy = (_descendant_text(de, "SW-IMPL-POLICY") or "").strip().upper()
                 if dsn and dp:
-                    elems[dsn] = DataElementDef(name=dsn, ar_path=dp, type_ref=tref)
+                    elems[dsn] = DataElementDef(
+                        name=dsn,
+                        ar_path=dp,
+                        type_ref=tref,
+                        is_queued=(impl_policy == "QUEUED"),
+                    )
         self.interfaces_by_path[p] = PortInterfaceData(
             ar_path=p, short_name=sn, kind="SR", is_service=is_srv, data_elements=elems
         )
@@ -1327,6 +1378,8 @@ class SwcSystemIndex:
                     or _child_text(port_el, "REQUIRED-INTERFACE-TREF")
                 )
                 init_vals: Dict[str, str] = {}
+                is_queued_port = False
+                queue_len_by_de: Dict[str, int] = {}
                 for cs_tag in ("NONQUEUED-SENDER-COM-SPEC", "NONQUEUED-RECEIVER-COM-SPEC"):
                     for cs in port_el.iter():
                         if _local(cs.tag) == cs_tag:
@@ -1334,25 +1387,109 @@ class SwcSystemIndex:
                             iv = self._extract_init_value(cs)
                             if de_ref and iv is not None:
                                 init_vals[_ar_leaf(de_ref)] = iv
+                for cs_tag in ("QUEUED-SENDER-COM-SPEC", "QUEUED-RECEIVER-COM-SPEC"):
+                    for cs in port_el.iter():
+                        if _local(cs.tag) == cs_tag:
+                            is_queued_port = True
+                            de_ref = _child_text(cs, "DATA-ELEMENT-REF")
+                            de_leaf = _ar_leaf(de_ref) if de_ref else "*"
+                            qlen_txt = _child_text(cs, "QUEUE-LENGTH")
+                            if qlen_txt is not None:
+                                try:
+                                    queue_len_by_de[de_leaf] = int(qlen_txt, 0)
+                                except ValueError:
+                                    queue_len_by_de[de_leaf] = 0
+                            else:
+                                queue_len_by_de.setdefault(de_leaf, 1)
                 ports[psn] = SwcPortData(
-                    short_name=psn, ar_path=pp, direction=direction, interface_ref=iref, init_values=init_vals
+                    short_name=psn,
+                    ar_path=pp,
+                    direction=direction,
+                    interface_ref=iref,
+                    is_queued=is_queued_port,
+                    queue_length_by_de=queue_len_by_de,
+                    init_values=init_vals,
                 )
 
         runnables: List[SwcRunnableData] = []
         events: List[SwcEventData] = []
         eas: Dict[str, str] = {}
+        pims: List[SwcPimData] = []
+        irvs: List[SwcIrvData] = []
+        supports_multi = False
 
         ib = next(
             (ch for ch in elem.iter() if _local(ch.tag) == "SWC-INTERNAL-BEHAVIOR"),
             None,
         )
         if ib is not None:
+            supports_multi = (_child_text(ib, "SUPPORTS-MULTIPLE-INSTANTIATION") or "").strip().lower() == "true"
+
             for ea in ib.iter():
                 if _local(ea.tag) == "EXCLUSIVE-AREA":
                     ep = _norm_path(_ar_path(ea))
                     esn = _child_text(ea, "SHORT-NAME")
                     if ep and esn:
                         eas[ep] = esn
+
+            ar_pims_el = next((ch for ch in ib if _local(ch.tag) == "AR-TYPED-PER-INSTANCE-MEMORYS"), None)
+            if ar_pims_el is not None:
+                for vdp in ar_pims_el:
+                    if _local(vdp.tag) != "VARIABLE-DATA-PROTOTYPE":
+                        continue
+                    psn_pim = _child_text(vdp, "SHORT-NAME")
+                    pp_pim = _norm_path(_ar_path(vdp))
+                    if psn_pim and pp_pim:
+                        pims.append(
+                            SwcPimData(
+                                short_name=psn_pim,
+                                ar_path=pp_pim,
+                                type_ref=_norm_path(_child_text(vdp, "TYPE-TREF")),
+                                init_value=self._extract_init_value(vdp),
+                                is_ar_typed=True,
+                            )
+                        )
+
+            legacy_pims_el = next((ch for ch in ib if _local(ch.tag) == "PER-INSTANCE-MEMORYS"), None)
+            if legacy_pims_el is not None:
+                for pm in legacy_pims_el:
+                    if _local(pm.tag) != "PER-INSTANCE-MEMORY":
+                        continue
+                    psn_pim = _child_text(pm, "SHORT-NAME")
+                    pp_pim = _norm_path(_ar_path(pm))
+                    if psn_pim and pp_pim:
+                        tdecl = (_child_text(pm, "TYPE-DEFINITION") or _child_text(pm, "TYPE") or "").strip()
+                        pims.append(
+                            SwcPimData(
+                                short_name=psn_pim,
+                                ar_path=pp_pim,
+                                type_decl=tdecl or "uint8",
+                                init_value=self._extract_init_value(pm),
+                                is_ar_typed=False,
+                            )
+                        )
+
+            for irv_tag, is_impl_irv in (
+                ("EXPLICIT-INTER-RUNNABLE-VARIABLES", False),
+                ("IMPLICIT-INTER-RUNNABLE-VARIABLES", True),
+            ):
+                irvs_el = next((ch for ch in ib if _local(ch.tag) == irv_tag), None)
+                if irvs_el is not None:
+                    for vdp in irvs_el:
+                        if _local(vdp.tag) != "VARIABLE-DATA-PROTOTYPE":
+                            continue
+                        isn = _child_text(vdp, "SHORT-NAME")
+                        ip = _norm_path(_ar_path(vdp))
+                        if isn and ip:
+                            irvs.append(
+                                SwcIrvData(
+                                    short_name=isn,
+                                    ar_path=ip,
+                                    type_ref=_norm_path(_child_text(vdp, "TYPE-TREF")),
+                                    init_value=self._extract_init_value(vdp),
+                                    is_implicit=is_impl_irv,
+                                )
+                            )
 
             # Port-defined argument values (used heavily by ServiceComponents such as ComM, NvM, Det)
             for pao in ib.iter():
@@ -1392,8 +1529,29 @@ class SwcSystemIndex:
                                     out.append(SwcAccessRef(port_ref=pr, target_ref=dr, access_kind=kind_lbl))
                         return out
 
-                    reads = _collect_var_access(("DATA-READ-ACCESSS", "DATA-RECEIVE-POINT-BY-ARGUMENTS", "DATA-RECEIVE-POINT-BY-VALUES"), "READ")
-                    writes = _collect_var_access(("DATA-WRITE-ACCESSS", "DATA-SEND-POINTS"), "WRITE")
+                    reads = (
+                        _collect_var_access(("DATA-RECEIVE-POINT-BY-ARGUMENTS", "DATA-RECEIVE-POINT-BY-VALUES"), "READ_EXPLICIT")
+                        + _collect_var_access(("DATA-READ-ACCESSS",), "READ_IMPLICIT")
+                    )
+                    writes = (
+                        _collect_var_access(("DATA-SEND-POINTS",), "WRITE_EXPLICIT")
+                        + _collect_var_access(("DATA-WRITE-ACCESSS",), "WRITE_IMPLICIT")
+                    )
+
+                    def _collect_local_vars(ctag: str) -> List[str]:
+                        out: List[str] = []
+                        c_el = next((ch for ch in rel if _local(ch.tag) == ctag), None)
+                        if c_el is None:
+                            return out
+                        for va in c_el:
+                            lref = _norm_path(_descendant_text(va, "LOCAL-VARIABLE-REF"))
+                            leaf = _ar_leaf(lref)
+                            if leaf and leaf not in out:
+                                out.append(leaf)
+                        return out
+
+                    irv_reads = _collect_local_vars("READ-LOCAL-VARIABLES")
+                    irv_writes = _collect_local_vars("WRITTEN-LOCAL-VARIABLES")
 
                     calls: List[SwcAccessRef] = []
                     scp_el = next((ch for ch in rel if _local(ch.tag) == "SERVER-CALL-POINTS"), None)
@@ -1445,6 +1603,8 @@ class SwcSystemIndex:
                             mode_switches=mswitches,
                             mode_accesses=maccesses,
                             exclusive_area_refs=ea_refs,
+                            irv_reads=irv_reads,
+                            irv_writes=irv_writes,
                         )
                     )
 
@@ -1466,9 +1626,12 @@ class SwcSystemIndex:
                     port_ref = _norm_path(
                         _descendant_text(ev, "CONTEXT-P-PORT-REF")
                         or _descendant_text(ev, "CONTEXT-R-PORT-REF")
+                        or _descendant_text(ev, "CONTEXT-PORT-REF")
                     )
                     op_ref = _norm_path(_descendant_text(ev, "TARGET-PROVIDED-OPERATION-REF"))
                     data_ref = _norm_path(_descendant_text(ev, "TARGET-DATA-ELEMENT-REF"))
+                    mg_ref = _norm_path(_descendant_text(ev, "CONTEXT-MODE-DECLARATION-GROUP-PROTOTYPE-REF"))
+                    md_ref = _norm_path(_descendant_text(ev, "TARGET-MODE-DECLARATION-REF"))
                     ev_obj = SwcEventData(
                         short_name=ev_sn,
                         ar_path=ev_p,
@@ -1478,6 +1641,8 @@ class SwcSystemIndex:
                         port_ref=port_ref,
                         operation_ref=op_ref,
                         data_elem_ref=data_ref,
+                        mode_group_ref=mg_ref,
+                        mode_decl_ref=md_ref,
                     )
                     events.append(ev_obj)
                     self.event_by_path[ev_p] = ev_obj
@@ -1491,6 +1656,9 @@ class SwcSystemIndex:
             runnables=runnables,
             events=events,
             exclusive_areas=eas,
+            pims=pims,
+            irvs=irvs,
+            supports_multiple_instantiation=supports_multi,
             source_file=source_file,
         )
         self.swc_types_by_path[p] = swc

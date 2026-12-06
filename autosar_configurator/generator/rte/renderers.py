@@ -293,6 +293,21 @@ def render_rte_cbk_h(model: RteProjectModel) -> str:
     ])
     if model.has_com:
         lines.extend(['# include "Com.h"', ""])
+    callbacks = getattr(model, "com_rx_callbacks", []) or []
+    if callbacks:
+        lines.extend([
+            "# define RTE_START_SEC_CODE",
+            '# include "Rte_MemMap.h"',
+            "",
+        ])
+        for cbk in callbacks:
+            lines.append(f"FUNC(void, RTE_CODE) Rte_COMCbk_{cbk.signal_name}(void);")
+        lines.extend([
+            "",
+            "# define RTE_STOP_SEC_CODE",
+            '# include "Rte_MemMap.h"',
+            "",
+        ])
     lines.extend([
         "#endif /* RTE_CBK_H */",
         "",

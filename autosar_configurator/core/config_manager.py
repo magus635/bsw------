@@ -1547,7 +1547,7 @@ class ConfigurationManager:
 
         def qualify(ref_value, ref_def) -> int:
             name = ref_value.value_ref
-            if not name or name.startswith('/') or ref_def is None:
+            if not name or name.startswith('/') or ref_def is None or not getattr(ref_def, 'targets_container', True):
                 return 0
             destinations = [d for d in [ref_def.destination_ref, *(ref_def.choice_destination_refs or [])]
                             if d and module_name in d.split('/')]
@@ -1615,10 +1615,13 @@ class ConfigurationManager:
 
         def fix_ref(value, ref_def) -> int:
             n = fix_path(value)
-            if ref_def is not None and getattr(value, 'dest_type', None) is None \
-                    and getattr(ref_def, 'is_choice_reference', False):
-                value.dest_type = defrefs.CHOICE_REFERENCE_DEST
-                n += 1
+            if ref_def is not None and getattr(value, 'dest_type', None) is None:
+                dest = defrefs.reference_dest(ref_def)
+                if dest != defrefs.REFERENCE_DEST:
+                    value.dest_type = dest
+                    if dest == defrefs.INSTANCE_REFERENCE_DEST:
+                        value.is_instance_reference = True
+                    n += 1
             return n
 
         def walk(container) -> int:
@@ -1694,7 +1697,11 @@ class ConfigurationManager:
                                     ref_def.definition_ref if ref_def and ref_def.definition_ref
                                     else f"{container.definition_ref}/{ref_def_name}"
                                 )
-                                container.set_reference_value(ref_def_name, ref_target, ref_definition_ref)
+                                ref_kwargs = {}
+                                if ref_def is not None and not getattr(ref_def, 'targets_container', True):
+                                    ref_kwargs['dest_type'] = defrefs.reference_dest(ref_def)
+                                    ref_kwargs['is_instance_reference'] = (getattr(ref_def, 'reference_kind', 'CONTAINER') == 'INSTANCE')
+                                container.set_reference_value(ref_def_name, ref_target, ref_definition_ref, **ref_kwargs)
                         else:
                             container.unknown_parameters[param_name] = param_val
                             preserved += 1

@@ -131,9 +131,9 @@ class EcucParameterDef:
 
 @dataclass
 class EcucReferenceDef:
-    """ECUC Reference Definition (ECUC-REFERENCE-DEF / ECUC-CHOICE-REFERENCE-DEF)
+    """ECUC Reference Definition (container, choice, symbolic, foreign, or instance)
 
-    Defines a reference to another container (e.g., link to Mcu module).
+    Defines a reference to another container or an external/system non-ECUC element.
     For choice references, multiple destination types are allowed.
     """
     short_name: str
@@ -142,6 +142,11 @@ class EcucReferenceDef:
     # Target specification
     destination_ref: str = ""  # e.g., "/AUTOSAR/EcucDefs/Mcu/McuModuleConfiguration/..."
     destination_type: str = "ECUC-PARAM-CONF-CONTAINER-DEF"
+
+    # Reference kind: "CONTAINER" | "FOREIGN" | "INSTANCE"
+    reference_kind: str = "CONTAINER"
+    destination_meta_class: str = ""
+    destination_context: List[str] = field(default_factory=list)
 
     # Choice reference: multiple allowed destination paths
     choice_destination_refs: list = None  # e.g., ["/AUTOSAR/.../AdcHwUnit", "/AUTOSAR/.../CanController", ...]
@@ -164,6 +169,21 @@ class EcucReferenceDef:
     def __post_init__(self):
         if self.choice_destination_refs is None:
             self.choice_destination_refs = []
+
+    @property
+    def targets_container(self) -> bool:
+        """True when this reference targets an ECUC container rather than a foreign/instance element."""
+        return self.reference_kind == "CONTAINER"
+
+    @property
+    def is_foreign_reference(self) -> bool:
+        """True for ECUC-FOREIGN-REFERENCE-DEF definitions."""
+        return self.reference_kind == "FOREIGN"
+
+    @property
+    def is_instance_reference(self) -> bool:
+        """True for ECUC-INSTANCE-REFERENCE-DEF definitions."""
+        return self.reference_kind == "INSTANCE"
 
     @property
     def is_choice_reference(self) -> bool:
@@ -271,8 +291,9 @@ class EcucContainerDef:
             return None
         if param_name in self.references:
             return param_name
-        if param_name == self.short_name and len(self.references) == 1:
-            return next(iter(self.references))
+        container_refs = [k for k, r in self.references.items() if getattr(r, "targets_container", True)]
+        if param_name == self.short_name and len(container_refs) == 1:
+            return container_refs[0]
         return None
 
 

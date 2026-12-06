@@ -2757,15 +2757,30 @@ class RteWorkbenchService:
         except Exception:  # diagnostics must never break validation
             _report = None
         for code, message in (_report.swc_input_warnings if _report is not None else []):
+            if code == "QUEUED_SR_INVALID_LENGTH":
+                severity = "error"
+                workbench_tab = 3
+                parameter_name = None
+                suggested_fix = "将发送端/接收端端口 ComSpec 的 QUEUE-LENGTH 设为大于 0 的整数"
+            elif code == "DRE_INVALID_TASK":
+                severity = "warning"
+                workbench_tab = 2
+                parameter_name = "RteMappedToTaskRef"
+                suggested_fix = "在 RTE 工作台页签 3 为事件触发的 Runnable 绑定有效的 OS Task"
+            else:
+                severity = "warning"
+                workbench_tab = 4
+                parameter_name = "RteSoftwareComponentInstanceRef"
+                suggested_fix = "检查工程 system/ 目录及 RteSoftwareComponentInstanceRef 引用"
             diags.append(
                 RteSchmDiagnostic(
-                    severity="warning",
+                    severity=severity,
                     code=code,
                     message=message,
                     container_path="/Rte",
-                    parameter_name="RteSoftwareComponentInstanceRef",
-                    workbench_tab=4,
-                    suggested_fix="检查工程 system/ 目录及 RteSoftwareComponentInstanceRef 引用",
+                    parameter_name=parameter_name,
+                    workbench_tab=workbench_tab,
+                    suggested_fix=suggested_fix,
                 )
             )
 

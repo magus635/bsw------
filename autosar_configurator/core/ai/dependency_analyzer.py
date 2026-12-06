@@ -73,6 +73,8 @@ class DependencyAnalyzer:
         
         # Check for references that point to other modules
         for ref_name, ref_def in container_def.references.items():
+            if not getattr(ref_def, 'targets_container', True):
+                continue
             dest_ref = ref_def.destination_ref or ""
             
             if not dest_ref:

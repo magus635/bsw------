@@ -309,16 +309,48 @@ class RequiredReferenceRule(ValidationRule):
         if not container_def:
             return
         
-        # Check for required references
+        # Check reference multiplicity (single- and multi-valued references)
         for ref_name, ref_def in container_def.references.items():
-            if ref_def.is_required:
-                if ref_name not in container.reference_values:
-                    result.add_message(self._create_error(
-                        f"Required reference '{ref_name}' is missing",
-                        container_path=container.get_path(),
-                        details=f"Destination: {ref_def.destination_ref}",
-                        suggested_fix=f"Add reference '{ref_name}'"
-                    ))
+            multi_vals = container.multi_reference_values.get(ref_name)
+            if multi_vals:
+                count = len(multi_vals)
+            elif ref_name in container.reference_values:
+                count = 1
+            else:
+                count = 0
+
+            if getattr(ref_def, "targets_container", True):
+                dest_details = f"Destination: {ref_def.destination_ref}"
+            else:
+                kind = getattr(ref_def, "reference_kind", "FOREIGN")
+                meta = getattr(ref_def, "destination_meta_class", "") or kind
+                ctx = getattr(ref_def, "destination_context", None) or []
+                ctx_suffix = f" [Context: {' -> '.join(ctx)}]" if ctx else ""
+                dest_details = f"Destination ({kind}): {meta}{ctx_suffix}"
+
+            if count < ref_def.lower_multiplicity:
+                if count == 0:
+                    msg = f"Required reference '{ref_name}' is missing"
+                else:
+                    msg = (
+                        f"Reference '{ref_name}' requires at least "
+                        f"{ref_def.lower_multiplicity} value(s), but only {count} exist"
+                    )
+                result.add_message(self._create_error(
+                    msg,
+                    container_path=container.get_path(),
+                    details=dest_details,
+                    suggested_fix=f"Add reference '{ref_name}'",
+                ))
+
+            if ref_def.upper_multiplicity != -1 and count > ref_def.upper_multiplicity:
+                result.add_message(self._create_error(
+                    f"Reference '{ref_name}' allows at most "
+                    f"{ref_def.upper_multiplicity} value(s), but {count} exist",
+                    container_path=container.get_path(),
+                    details=dest_details,
+                    suggested_fix=f"Remove {count - ref_def.upper_multiplicity} value(s) of '{ref_name}'",
+                ))
         
         # Recursively validate sub-containers
         for sub_container in container.sub_containers:

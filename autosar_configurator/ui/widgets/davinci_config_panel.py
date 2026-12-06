@@ -1729,6 +1729,8 @@ class DaVinciConfigPanel(QWidget):
         # Use stored UserRole data for navigation (works for both single and multi-ref)
         ref_value = name_item.data(Qt.UserRole)
         if isinstance(ref_value, EcucReferenceValue):
+            if ref_value.is_foreign_reference and not (ref_value.is_resolved and ref_value.target is not None):
+                return
             if ref_value.is_resolved and ref_value.target is not None:
                 target_path = ref_value.target.get_path()
                 self.reference_jump_requested.emit(target_path)
@@ -1740,6 +1742,8 @@ class DaVinciConfigPanel(QWidget):
         ref_name = name_item.text()
         if ref_name in self.current_instance.reference_values:
             rv = self.current_instance.reference_values[ref_name]
+            if rv.is_foreign_reference and not (rv.is_resolved and rv.target is not None):
+                return
             if rv.is_resolved and rv.target is not None:
                 self.reference_jump_requested.emit(rv.target.get_path())
             elif rv.value_ref:
@@ -1967,6 +1971,16 @@ class DaVinciConfigPanel(QWidget):
     @staticmethod
     def _format_destination_display(ref_def) -> Tuple[str, str]:
         """Format (Destination Type label, tooltip) for a reference definition."""
+        if not getattr(ref_def, 'targets_container', True):
+            meta = getattr(ref_def, 'destination_meta_class', '') or getattr(ref_def, 'reference_kind', 'FOREIGN')
+            kind_label = (
+                'Instance Reference'
+                if getattr(ref_def, 'reference_kind', '') == 'INSTANCE'
+                else 'Foreign Reference'
+            )
+            ctx = getattr(ref_def, 'destination_context', None) or []
+            tooltip_text = f"{kind_label}: {meta}" + (f"\nContext: {' -> '.join(ctx)}" if ctx else "")
+            return meta, tooltip_text
         choice_refs = [r for r in (getattr(ref_def, 'choice_destination_refs', None) or []) if r]
         if len(choice_refs) > 1:
             dest_type_text = f"Choice ({len(choice_refs)} types)"
@@ -2013,10 +2027,11 @@ class DaVinciConfigPanel(QWidget):
         for row, (display_name, ref_def, ref_val, is_multi) in enumerate(rows_data):
             dest_type_text, dest_tooltip = self._format_destination_display(ref_def)
             choice_refs = [r for r in (getattr(ref_def, 'choice_destination_refs', None) or []) if r]
+            is_non_container = not getattr(ref_def, 'targets_container', True)
 
             # Column 0: Reference name (store ref_value in UserRole for navigation)
             name_item = QTableWidgetItem(display_name)
-            if len(choice_refs) > 1:
+            if len(choice_refs) > 1 or is_non_container:
                 name_item.setToolTip(dest_tooltip)
             else:
                 name_item.setToolTip(f"Destination: {ref_def.destination_ref}")
@@ -2025,7 +2040,24 @@ class DaVinciConfigPanel(QWidget):
             self.refs_table.setItem(row, 0, name_item)
             
             # Column 1: Target selector or read-only label
-            if is_multi and ref_val is not None:
+            if is_non_container:
+                target_label = (ref_val.value_ref or "") if ref_val is not None else ""
+                label_item = QTableWidgetItem(target_label)
+                label_item.setFlags(label_item.flags() & ~Qt.ItemIsEditable)
+                if ref_val is not None:
+                    ctx_lines = [
+                        f"{cd}: {cp}" if cd else cp
+                        for cd, cp in (getattr(ref_val, 'context_element_refs', None) or [])
+                    ]
+                    tip = ref_val.value_ref or ""
+                    if ctx_lines:
+                        tip = f"{tip}\nContext:\n" + "\n".join(f"• {c}" for c in ctx_lines)
+                    label_item.setToolTip(tip)
+                else:
+                    label_item.setToolTip(dest_tooltip)
+                self.refs_table.setItem(row, 1, label_item)
+                self.refs_table.removeCellWidget(row, 1)
+            elif is_multi and ref_val is not None:
                 # Multi-valued ref: show read-only label with the target path
                 target_label = ref_val.value_ref or "(Not set)"
                 if ref_val.is_resolved and ref_val.target:
@@ -2109,9 +2141,10 @@ class DaVinciConfigPanel(QWidget):
                 elif ref_val.is_resolved:
                     status_icon = "✅"
                     status_tooltip = "引用解析成功"
-                elif ref_val.is_foreign_reference:
+                elif ref_val.is_foreign_reference or is_non_container:
                     status_icon = "🌐"
-                    status_tooltip = f"外部非 ECUC 引用 ({ref_val.dest_type}): {ref_val.value_ref}"
+                    kind_lbl = ref_val.dest_type or getattr(ref_def, 'reference_kind', 'FOREIGN')
+                    status_tooltip = f"外部非 ECUC 引用 ({kind_lbl}): {ref_val.value_ref}"
                 else:
                     status_icon = "⏳"
                     status_tooltip = "引用尚未解析"

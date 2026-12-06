@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +12,8 @@ from ...core.model.ecuc_paths import strip_ecuc_prefixes
 from .ib_parser import BswIbImplData, BswIbIndex, BswIbModuleData
 from .model import (
     BswModuleSchmModel,
+    ComRxCallbackModel,
+    EventTriggerTarget,
     ExclusiveAreaModel,
     OsActivationScheduleModel,
     OsTaskScheduleModel,
@@ -24,7 +26,10 @@ from .model import (
     SwcClientCallModel,
     SwcComponentModel,
     SwcDataEndpointModel,
+    SwcIrvModel,
     SwcModePointModel,
+    SwcPimModel,
+    SwcQueueBufferModel,
     SwcSharedBufferModel,
     TaskCallEntry,
 )
@@ -184,6 +189,8 @@ class RteModelExtractor:
             os_activations,
             rte_type_defs,
             shared_buffers,
+            queue_buffers,
+            com_rx_callbacks,
         ) = cls._extract_phase23_entities(
             project=project,
             rte_cfg=rte_mgr.configuration,
@@ -207,6 +214,8 @@ class RteModelExtractor:
             os_activations=os_activations,
             rte_type_defs=rte_type_defs,
             shared_buffers=shared_buffers,
+            queue_buffers=queue_buffers,
+            com_rx_callbacks=com_rx_callbacks,
         )
         return model, report
 
@@ -872,10 +881,13 @@ class RteModelExtractor:
         List[OsActivationScheduleModel],
         List[RteTypeDefEntry],
         List[SwcSharedBufferModel],
+        List[SwcQueueBufferModel],
+        List[ComRxCallbackModel],
     ]:
         task_meta, task_to_app, app_to_core, alarm_to_app, schtbl_to_app, default_app = (
             cls._collect_os_partition_info(managers.get("Os"), os_apps)
         )
+        os_loaded = bool(managers.get("Os") is not None and managers["Os"].configuration is not None and task_meta)
         com_by_name, com_by_sys_path, com_by_sys_leaf = cls.collect_com_signal_catalog(
             managers.get("Com"), swc_index
         )
@@ -886,6 +898,8 @@ class RteModelExtractor:
         swc_ea_impls: Dict[str, Dict[str, ExclusiveAreaModel]] = {}
         swc_instances_ecuc: List[Tuple[str, Any, Optional[SwcTypeData]]] = []
         instance_to_type: Dict[str, str] = {}
+        dre_targets: Dict[Tuple[str, str, str], List[EventTriggerTarget]] = {}
+        modesw_targets: Dict[Tuple[str, str, str], List[EventTriggerTarget]] = {}
         missing_system_warned = False
 
         bsw_api_by_inst: Dict[str, str] = {}
@@ -963,12 +977,18 @@ class RteModelExtractor:
                     if sleaf == "RteEventToTaskMapping":
                         tref = sub.reference_values.get("RteMappedToTaskRef")
                         tname = _ar_leaf(tref.value_ref if tref else None)
-                        if not tname:
-                            continue
-                        mapped_tasks.append(tname)
                         eref = sub.reference_values.get("RteEventRef")
                         epath = eref.value_ref.strip().rstrip("/") if eref and eref.value_ref else ""
                         ev_obj = swc_index.event_by_path.get(epath)
+                        if not tname or (os_loaded and tname not in task_meta):
+                            if ev_obj is not None and ev_obj.event_kind in ("DATA-RECEIVED-EVENT", "SWC-MODE-SWITCH-EVENT") and report is not None:
+                                report.add_swc_input_warning(
+                                    "DRE_INVALID_TASK",
+                                    f"SWC '{proto_name}' 事件 '{ev_obj.short_name}' ({ev_obj.event_kind}) "
+                                    f"未绑定到有效的 OsTask（当前：{tname or '(空)'}），已忽略调度触发",
+                                )
+                            continue
+                        mapped_tasks.append(tname)
                         symbol = (ev_obj.runnable_symbol if ev_obj and ev_obj.runnable_symbol else "")
                         if not symbol:
                             # Fallback strip common Event prefixes
@@ -980,6 +1000,18 @@ class RteModelExtractor:
                         imm = _as_bool(imm_p.value if imm_p else None, False)
                         ev_ref_v = sub.reference_values.get("RteUsedOsEventRef")
                         os_ev = _ar_leaf(ev_ref_v.value_ref) if ev_ref_v and ev_ref_v.value_ref else None
+                        if ev_obj is not None:
+                            trig = EventTriggerTarget(task_name=tname, os_event=os_ev or None)
+                            if ev_obj.event_kind == "DATA-RECEIVED-EVENT":
+                                p_leaf = _ar_leaf(ev_obj.port_ref)
+                                de_leaf = _ar_leaf(ev_obj.data_elem_ref)
+                                if p_leaf:
+                                    dre_targets.setdefault((proto_name, p_leaf, de_leaf), []).append(trig)
+                            elif ev_obj.event_kind == "SWC-MODE-SWITCH-EVENT":
+                                p_leaf = _ar_leaf(ev_obj.port_ref)
+                                mg_leaf = _ar_leaf(ev_obj.mode_group_ref)
+                                if p_leaf:
+                                    modesw_targets.setdefault((proto_name, p_leaf, mg_leaf), []).append(trig)
                         task_calls.setdefault(tname, []).append(
                             TaskCallEntry(
                                 owner_name=proto_name,
@@ -1124,7 +1156,43 @@ class RteModelExtractor:
         # Build SwcComponentModels and collect shared buffers & used data types
         swc_components: List[SwcComponentModel] = []
         shared_buf_map: Dict[str, SwcSharedBufferModel] = {}
+        queue_buf_map: Dict[str, SwcQueueBufferModel] = {}
+        com_cbk_map: Dict[str, List[EventTriggerTarget]] = {}
         referenced_type_names: Set[str] = set()
+
+        def _append_unique_targets(dst: List[EventTriggerTarget], items: Sequence[EventTriggerTarget]) -> None:
+            seen = {(t.task_name, t.os_event) for t in dst}
+            for item in items:
+                k = (item.task_name, item.os_event)
+                if k not in seen:
+                    seen.add(k)
+                    dst.append(item)
+
+        def _lookup_dre(comp_name: str, port_name: str, de_name: str) -> List[EventTriggerTarget]:
+            out: List[EventTriggerTarget] = []
+            _append_unique_targets(out, dre_targets.get((comp_name, port_name, de_name), []))
+            _append_unique_targets(out, dre_targets.get((comp_name, port_name, ""), []))
+            return out
+
+        def _lookup_modesw(comp_name: str, port_name: str, mg_name: str) -> List[EventTriggerTarget]:
+            out: List[EventTriggerTarget] = []
+            _append_unique_targets(out, modesw_targets.get((comp_name, port_name, mg_name), []))
+            _append_unique_targets(out, modesw_targets.get((comp_name, port_name, ""), []))
+            if not out:
+                for (tc, tp, _), targets in modesw_targets.items():
+                    if tc == comp_name and tp == port_name:
+                        _append_unique_targets(out, targets)
+            return out
+
+        def _port_qlen(p_obj: Optional[Any], de_name: str) -> Tuple[bool, Optional[int]]:
+            if p_obj is None:
+                return False, None
+            qmap = getattr(p_obj, "queue_length_by_de", {}) or {}
+            if de_name in qmap:
+                return True, qmap[de_name]
+            if "*" in qmap:
+                return True, qmap["*"]
+            return bool(getattr(p_obj, "is_queued", False)), None
 
         def _resolve_server_runnable(prov_swc: Optional[SwcTypeData], prov_port_name: str, op_name: str) -> str:
             if prov_swc is None:
@@ -1175,28 +1243,96 @@ class RteModelExtractor:
                         is_composite = underlying_cat in ("ARRAY", "STRUCTURE", "UNION")
                         init_lit = "{0}" if is_composite else cls._format_c_init_literal(port.init_values.get(de_name), c_type)
 
+                        self_queued, self_qlen = _port_qlen(port, de_name)
+                        peer_queued = False
+                        peer_qlen: Optional[int] = None
+                        if port.direction == "P":
+                            for ac in conn_by_prov.get((proto_name, port.short_name), []):
+                                r_swc = inst_swc_map.get(ac.requester_comp_name) or swc_index.swc_types_by_name.get(ac.requester_comp_name)
+                                r_port = r_swc.ports.get(ac.requester_port_name) if r_swc else None
+                                rq, rl = _port_qlen(r_port, de_name)
+                                if rq:
+                                    peer_queued = True
+                                if rl is not None and peer_qlen is None:
+                                    peer_qlen = rl
+                        else:
+                            ac_r = conn_by_req.get((proto_name, port.short_name))
+                            if ac_r is not None:
+                                p_swc = inst_swc_map.get(ac_r.provider_comp_name) or swc_index.swc_types_by_name.get(ac_r.provider_comp_name)
+                                p_port = p_swc.ports.get(ac_r.provider_port_name) if p_swc else None
+                                pq, pl = _port_qlen(p_port, de_name)
+                                if pq:
+                                    peer_queued = True
+                                if pl is not None:
+                                    peer_qlen = pl
+
+                        is_queued = bool(getattr(de, "is_queued", False) or self_queued or peer_queued)
+                        if port.direction == "R":
+                            raw_qlen = self_qlen if self_qlen is not None else peer_qlen
+                        else:
+                            raw_qlen = peer_qlen if peer_qlen is not None else self_qlen
+                        qlen = 1 if raw_qlen is None else raw_qlen
+
+                        if is_queued and qlen <= 0:
+                            if report is not None:
+                                msg = (
+                                    f"SWC '{proto_name}' 队列端口 '{port.short_name}.{de_name}' 的 "
+                                    f"QUEUE-LENGTH={qlen} 非法（必须 > 0），已跳过队列缓冲生成"
+                                )
+                                report.errors.append(msg)
+                                report.add_swc_input_warning("QUEUED_SR_INVALID_LENGTH", msg)
+                            is_queued = False
+                            qlen = 0
+
                         binding_kind = "UNCONNECTED"
                         shared_var = ""
+                        queue_var = ""
                         com_sig_name = ""
                         com_sig_macro = ""
+                        trig_targets: List[EventTriggerTarget] = []
 
                         if com_entry is not None:
                             binding_kind = "COM"
                             com_sig_name = com_entry["name"]
                             com_sig_macro = com_entry["macro"]
+                            if direction == "RX" and com_sig_name:
+                                rx_dres = _lookup_dre(proto_name, port.short_name, de_name)
+                                if rx_dres:
+                                    _append_unique_targets(com_cbk_map.setdefault(com_sig_name, []), rx_dres)
                         elif port.direction == "P" and (proto_name, port.short_name) in conn_by_prov:
                             binding_kind = "INTER_SWC"
-                            shared_var = f"Rte_{proto_name}_{port.short_name}_{de_name}"
-                            shared_buf_map.setdefault(
-                                shared_var,
-                                SwcSharedBufferModel(
-                                    var_name=shared_var,
-                                    c_type=c_type,
-                                    init_value=init_lit,
-                                    owner_os_application=app_name,
-                                    is_composite=is_composite,
-                                ),
-                            )
+                            for ac in conn_by_prov[(proto_name, port.short_name)]:
+                                _append_unique_targets(
+                                    trig_targets,
+                                    _lookup_dre(ac.requester_comp_name, ac.requester_port_name, de_name),
+                                )
+                            if is_queued:
+                                queue_var = f"Rte_Q_{proto_name}_{port.short_name}_{de_name}"
+                                q_type = f"Rte_QType_{proto_name}_{port.short_name}_{de_name}"
+                                queue_buf_map.setdefault(
+                                    queue_var,
+                                    SwcQueueBufferModel(
+                                        var_name=queue_var,
+                                        type_name=q_type,
+                                        c_type=c_type,
+                                        queue_length=qlen,
+                                        owner_os_application=app_name,
+                                        is_composite=is_composite,
+                                        is_array=is_arr,
+                                    ),
+                                )
+                            else:
+                                shared_var = f"Rte_{proto_name}_{port.short_name}_{de_name}"
+                                shared_buf_map.setdefault(
+                                    shared_var,
+                                    SwcSharedBufferModel(
+                                        var_name=shared_var,
+                                        c_type=c_type,
+                                        init_value=init_lit,
+                                        owner_os_application=app_name,
+                                        is_composite=is_composite,
+                                    ),
+                                )
                         elif port.direction == "R" and (proto_name, port.short_name) in conn_by_req:
                             ac = conn_by_req[(proto_name, port.short_name)]
                             prov_c = ac.provider_comp_name
@@ -1208,18 +1344,34 @@ class RteModelExtractor:
                                 if p_iface and prov_de not in p_iface.data_elements and p_iface.data_elements:
                                     prov_de = next(iter(p_iface.data_elements))
                             binding_kind = "INTER_SWC"
-                            shared_var = f"Rte_{prov_c}_{prov_p}_{prov_de}"
                             prov_app = swc_app_map.get(prov_c, (app_name, core_id))[0]
-                            shared_buf_map.setdefault(
-                                shared_var,
-                                SwcSharedBufferModel(
-                                    var_name=shared_var,
-                                    c_type=c_type,
-                                    init_value=init_lit,
-                                    owner_os_application=prov_app,
-                                    is_composite=is_composite,
-                                ),
-                            )
+                            if is_queued:
+                                queue_var = f"Rte_Q_{prov_c}_{prov_p}_{prov_de}"
+                                q_type = f"Rte_QType_{prov_c}_{prov_p}_{prov_de}"
+                                queue_buf_map.setdefault(
+                                    queue_var,
+                                    SwcQueueBufferModel(
+                                        var_name=queue_var,
+                                        type_name=q_type,
+                                        c_type=c_type,
+                                        queue_length=qlen,
+                                        owner_os_application=prov_app,
+                                        is_composite=is_composite,
+                                        is_array=is_arr,
+                                    ),
+                                )
+                            else:
+                                shared_var = f"Rte_{prov_c}_{prov_p}_{prov_de}"
+                                shared_buf_map.setdefault(
+                                    shared_var,
+                                    SwcSharedBufferModel(
+                                        var_name=shared_var,
+                                        c_type=c_type,
+                                        init_value=init_lit,
+                                        owner_os_application=prov_app,
+                                        is_composite=is_composite,
+                                    ),
+                                )
 
                         ep = SwcDataEndpointModel(
                             component_name=proto_name,
@@ -1234,6 +1386,11 @@ class RteModelExtractor:
                             com_signal_macro=com_sig_macro,
                             shared_var_name=shared_var,
                             is_array=is_arr,
+                            is_composite=is_composite,
+                            is_queued=is_queued,
+                            queue_length=qlen if is_queued else 0,
+                            queue_var_name=queue_var,
+                            trigger_targets=trig_targets,
                         )
                         if direction == "TX":
                             writes.append(ep)
@@ -1278,17 +1435,87 @@ class RteModelExtractor:
 
                 elif iface.kind == "MODE":
                     mg = swc_index.mode_groups_by_path.get(iface.mode_group_ref.strip().rstrip("/"))
+                    mg_name = iface.mode_group_name or port.short_name
+                    mp_kind = "SWITCH" if port.direction == "P" else "ACCESS"
+                    mp_triggers: List[EventTriggerTarget] = []
+                    if mp_kind == "SWITCH":
+                        _append_unique_targets(mp_triggers, _lookup_modesw(proto_name, port.short_name, mg_name))
+                        for ac in conn_by_prov.get((proto_name, port.short_name), []):
+                            _append_unique_targets(
+                                mp_triggers,
+                                _lookup_modesw(ac.requester_comp_name, ac.requester_port_name, mg_name),
+                            )
                     mode_points.append(
                         SwcModePointModel(
                             component_name=proto_name,
                             swc_type_name=swc_type.short_name,
                             port_name=port.short_name,
-                            mode_group_name=iface.mode_group_name or port.short_name,
-                            kind="SWITCH" if port.direction == "P" else "ACCESS",
+                            mode_group_name=mg_name,
+                            kind=mp_kind,
                             initial_mode=mg.initial_mode if mg else "",
                             modes=list(mg.modes) if mg else [],
+                            trigger_targets=mp_triggers,
                         )
                     )
+
+            # Extract Per-Instance Memory (PIM) and Inter-Runnable Variables (IRV)
+            pim_models: List[SwcPimModel] = []
+            for pm in getattr(swc_type, "pims", []) or []:
+                if pm.is_ar_typed and pm.type_ref:
+                    pm_c_type = swc_index.resolve_c_type_name(pm.type_ref, "uint8")
+                    pm_dt = swc_index.resolve_impl_type(pm.type_ref)
+                    if pm_dt is not None and pm_dt.short_name not in _STD_PRIMITIVE_TYPES:
+                        referenced_type_names.add(pm_dt.short_name)
+                    pm_cat = cls._resolve_underlying_category(swc_index, pm_dt)
+                else:
+                    pm_c_type = pm.type_decl or "uint8"
+                    pm_cat = ""
+                pm_is_arr = pm_cat == "ARRAY"
+                pm_is_comp = pm_cat in ("ARRAY", "STRUCTURE", "UNION")
+                if pm.init_value is not None:
+                    pm_init: Optional[str] = (
+                        "{0}" if pm_is_comp else cls._format_c_init_literal(pm.init_value, pm_c_type)
+                    )
+                else:
+                    pm_init = None
+                pim_models.append(
+                    SwcPimModel(
+                        short_name=pm.short_name,
+                        swc_type_name=swc_type.short_name,
+                        var_name=f"Rte_{swc_type.short_name}_{pm.short_name}",
+                        c_type=pm_c_type,
+                        init_value=pm_init,
+                        is_composite=pm_is_comp,
+                        is_array=pm_is_arr,
+                    )
+                )
+
+            irv_models: List[SwcIrvModel] = []
+            for irv in getattr(swc_type, "irvs", []) or []:
+                irv_c_type = swc_index.resolve_c_type_name(irv.type_ref, "uint8")
+                irv_dt = swc_index.resolve_impl_type(irv.type_ref)
+                if irv_dt is not None and irv_dt.short_name not in _STD_PRIMITIVE_TYPES:
+                    referenced_type_names.add(irv_dt.short_name)
+                irv_cat = cls._resolve_underlying_category(swc_index, irv_dt)
+                irv_is_arr = irv_cat == "ARRAY"
+                irv_is_comp = irv_cat in ("ARRAY", "STRUCTURE", "UNION")
+                irv_init = "{0}" if irv_is_comp else cls._format_c_init_literal(irv.init_value, irv_c_type)
+                readers = [r.short_name for r in swc_type.runnables if irv.short_name in (getattr(r, "irv_reads", None) or [])]
+                writers = [r.short_name for r in swc_type.runnables if irv.short_name in (getattr(r, "irv_writes", None) or [])]
+                irv_models.append(
+                    SwcIrvModel(
+                        short_name=irv.short_name,
+                        swc_type_name=swc_type.short_name,
+                        var_name=f"Rte_Irv_{swc_type.short_name}_{irv.short_name}",
+                        c_type=irv_c_type,
+                        init_value=irv_init,
+                        is_composite=irv_is_comp,
+                        is_array=irv_is_arr,
+                        is_implicit=irv.is_implicit,
+                        reader_runnables=readers,
+                        writer_runnables=writers,
+                    )
+                )
 
             # Map server runnable symbols -> C/S signature from OPERATION-INVOKED-EVENTs
             srv_sigs: Dict[str, Tuple[str, List[str], List[SwcClientCallArgModel]]] = {}
@@ -1337,9 +1564,15 @@ class RteModelExtractor:
                 else:
                     runnable_models.append(SchedulableEntityModel(short_name=r.short_name, entry_name=sym))
             ea_impls = swc_ea_impls.get(proto_name, {})
+            runnable_ea_refs = {
+                _ar_leaf(ref)
+                for r in swc_type.runnables
+                for ref in (getattr(r, "exclusive_area_refs", None) or [])
+                if _ar_leaf(ref)
+            }
             eas = [
                 ea_impls.get(ea_name, ExclusiveAreaModel(short_name=ea_name))
-                for ea_name in sorted(set(swc_type.exclusive_areas.values()) | set(ea_impls.keys()))
+                for ea_name in sorted(set(swc_type.exclusive_areas.values()) | runnable_ea_refs | set(ea_impls.keys()))
             ]
             mem_hdr = f"{swc_type.short_name}_MemMap.h" if (
                 swc_type.short_name in memmap_mods or proto_name in memmap_mods or not swc_type.is_service or True
@@ -1359,13 +1592,28 @@ class RteModelExtractor:
                     mode_points=mode_points,
                     runnables=runnable_models,
                     exclusive_areas=eas,
+                    pims=pim_models,
+                    irvs=irv_models,
                 )
             )
 
         rte_type_defs = cls._collect_sorted_rte_types(swc_index, referenced_type_names)
         shared_buffers = sorted(shared_buf_map.values(), key=lambda b: b.var_name)
+        queue_buffers = sorted(queue_buf_map.values(), key=lambda b: b.var_name)
+        com_rx_callbacks = [
+            ComRxCallbackModel(signal_name=sig_name, targets=com_cbk_map[sig_name])
+            for sig_name in sorted(com_cbk_map)
+        ]
         swc_components.sort(key=lambda s: (s.swc_type_name, s.instance_name))
-        return swc_components, task_schedules, os_activations, rte_type_defs, shared_buffers
+        return (
+            swc_components,
+            task_schedules,
+            os_activations,
+            rte_type_defs,
+            shared_buffers,
+            queue_buffers,
+            com_rx_callbacks,
+        )
 
     @classmethod
     def _collect_sorted_rte_types(

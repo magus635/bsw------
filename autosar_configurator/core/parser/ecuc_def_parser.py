@@ -415,6 +415,15 @@ class EcucDefParser:
                 ref_def = self._parse_reference_def(ref_elem, current_path)
                 if ref_def:
                     container_def.add_reference(ref_def)
+            # Also parse ECUC-FOREIGN-REFERENCE-DEF and ECUC-INSTANCE-REFERENCE-DEF
+            for ref_elem in self._findall_children(refs_elem, 'ECUC-FOREIGN-REFERENCE-DEF'):
+                ref_def = self._parse_foreign_reference_def(ref_elem, current_path, is_instance=False)
+                if ref_def:
+                    container_def.add_reference(ref_def)
+            for ref_elem in self._findall_children(refs_elem, 'ECUC-INSTANCE-REFERENCE-DEF'):
+                ref_def = self._parse_foreign_reference_def(ref_elem, current_path, is_instance=True)
+                if ref_def:
+                    container_def.add_reference(ref_def)
         
         # Parse SUB-CONTAINERS (recursive, only direct children)
         sub_conts_elem = self._find_child(element, 'SUB-CONTAINERS')
@@ -916,6 +925,54 @@ class EcucDefParser:
         # Set definition reference path
         ref_def.definition_ref = f"{parent_path}/{short_name}"
 
+        return ref_def
+
+    def _parse_foreign_reference_def(
+        self,
+        element: etree._Element,
+        parent_path: str = "",
+        *,
+        is_instance: bool = False,
+    ) -> Optional[EcucReferenceDef]:
+        """Parse ECUC-FOREIGN-REFERENCE-DEF or ECUC-INSTANCE-REFERENCE-DEF element."""
+        short_name = self._get_short_name(element)
+        if not short_name:
+            return None
+
+        dest_type_elem = self._find_child(element, 'DESTINATION-TYPE')
+        if dest_type_elem is None:
+            dest_type_elem = self._find_descendant(element, 'DESTINATION-TYPE')
+        meta_class = (dest_type_elem.text or "").strip() if dest_type_elem is not None else ""
+
+        context_tokens: List[str] = []
+        if is_instance:
+            dest_ctx_elem = self._find_child(element, 'DESTINATION-CONTEXT')
+            if dest_ctx_elem is None:
+                dest_ctx_elem = self._find_descendant(element, 'DESTINATION-CONTEXT')
+            if dest_ctx_elem is not None and dest_ctx_elem.text:
+                context_tokens = dest_ctx_elem.text.split()
+
+        origin_text = self._get_child_text_value(element, 'ORIGIN')
+        scope_text = self._get_child_text_value(element, 'SCOPE')
+
+        ref_def = EcucReferenceDef(
+            short_name=short_name,
+            description=self._get_description(element),
+            destination_ref="",
+            destination_type=meta_class,
+            reference_kind="INSTANCE" if is_instance else "FOREIGN",
+            destination_meta_class=meta_class,
+            destination_context=context_tokens,
+            lower_multiplicity=self._get_child_int_value(element, 'LOWER-MULTIPLICITY', 0),
+            upper_multiplicity=(
+                -1
+                if self._is_upper_multiplicity_infinite(element)
+                else self._get_child_int_value(element, 'UPPER-MULTIPLICITY', 1)
+            ),
+            scope=scope_text.strip() if scope_text else "LOCAL",
+            origin=origin_text.strip() if origin_text else "AUTOSAR_ECUC",
+            definition_ref=f"{parent_path}/{short_name}",
+        )
         return ref_def
 
     def _xdm_post_build_variant_multiplicity(self, element: etree._Element) -> Optional[bool]:

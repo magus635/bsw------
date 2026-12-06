@@ -5,6 +5,7 @@ from PySide6.QtGui import QUndoCommand
 from typing import Optional, Any
 from ..core.model.configuration_model import EcucContainerValue, EcucModuleConfiguration
 from ..core.model.definition_model import EcucContainerDef
+from ..core.model import definition_refs as defrefs
 from ..core.config_manager import ConfigurationManager, PreLockedError
 
 # The Pre lock (design §6.5 D1) is checked in the constructors below, not in redo(), on
@@ -103,34 +104,43 @@ class SetReferenceCommand(QUndoCommand):
             container_def = self.config_manager.get_container_def(self.instance.definition_ref)
             if container_def and self.ref_name in container_def.references:
                 ref_def = container_def.references[self.ref_name]
-                self.instance.set_reference_value(self.ref_name, self.new_target, ref_def.definition_ref)
+                is_container_target = getattr(ref_def, 'targets_container', True)
+                ref_kwargs = {}
+                if not is_container_target:
+                    ref_kwargs['dest_type'] = defrefs.reference_dest(ref_def)
+                    ref_kwargs['is_instance_reference'] = (getattr(ref_def, 'reference_kind', 'CONTAINER') == 'INSTANCE')
+                self.instance.set_reference_value(self.ref_name, self.new_target, ref_def.definition_ref, **ref_kwargs)
                 
-                # Immediately resolve the reference to update status to ✅
+                # Immediately resolve the reference to update status to ✅ (only for container targets)
                 ref_value = self.instance.reference_values.get(self.ref_name)
                 if ref_value:
-                    # Try to resolve via project (cross-module) or config_manager (single module)
-                    target = None
-                    if hasattr(self.config_manager, 'project_context') and self.config_manager.project_context:
-                        target = self.config_manager.project_context.get_instance_by_path(self.new_target)
-                    
-                    if target is None:
-                        # Try single-module resolution
-                        target = self.config_manager.configuration.get_instance_by_path(self.new_target)
-                    
-                    if target:
-                        ref_value.target = target
+                    if not is_container_target:
+                        ref_value.target = None
                         ref_value.resolution_error = None
-                        
-                        # UPDATE REVERSE REFERENCE
-                        if ref_value not in target.referenced_by:
-                            target.referenced_by.append(ref_value)
                     else:
-                        # Set resolution error
-                        from ..core.model.configuration_model import ResolutionError
-                        ref_value.resolution_error = ResolutionError(
-                            ResolutionError.PATH_NOT_FOUND,
-                            self.new_target
-                        )
+                        # Try to resolve via project (cross-module) or config_manager (single module)
+                        target = None
+                        if hasattr(self.config_manager, 'project_context') and self.config_manager.project_context:
+                            target = self.config_manager.project_context.get_instance_by_path(self.new_target)
+                        
+                        if target is None:
+                            # Try single-module resolution
+                            target = self.config_manager.configuration.get_instance_by_path(self.new_target)
+                        
+                        if target:
+                            ref_value.target = target
+                            ref_value.resolution_error = None
+                            
+                            # UPDATE REVERSE REFERENCE
+                            if ref_value not in target.referenced_by:
+                                target.referenced_by.append(ref_value)
+                        else:
+                            # Set resolution error
+                            from ..core.model.configuration_model import ResolutionError
+                            ref_value.resolution_error = ResolutionError(
+                                ResolutionError.PATH_NOT_FOUND,
+                                self.new_target
+                            )
                     
                     # CLEANUP OLD REVERSE REFERENCE
                     if old_target_obj and old_ref_value in old_target_obj.referenced_by:
@@ -154,22 +164,31 @@ class SetReferenceCommand(QUndoCommand):
             container_def = self.config_manager.get_container_def(self.instance.definition_ref)
             if container_def and self.ref_name in container_def.references:
                 ref_def = container_def.references[self.ref_name]
-                self.instance.set_reference_value(self.ref_name, self.old_target, ref_def.definition_ref)
+                is_container_target = getattr(ref_def, 'targets_container', True)
+                ref_kwargs = {}
+                if not is_container_target:
+                    ref_kwargs['dest_type'] = defrefs.reference_dest(ref_def)
+                    ref_kwargs['is_instance_reference'] = (getattr(ref_def, 'reference_kind', 'CONTAINER') == 'INSTANCE')
+                self.instance.set_reference_value(self.ref_name, self.old_target, ref_def.definition_ref, **ref_kwargs)
                 
-                # Re-resolve old target
+                # Re-resolve old target (skip for non-container foreign/instance references)
                 ref_value = self.instance.reference_values.get(self.ref_name)
                 if ref_value:
-                    target = None
-                    if hasattr(self.config_manager, 'project_context') and self.config_manager.project_context:
-                        target = self.config_manager.project_context.get_instance_by_path(self.old_target)
-                    if target is None:
-                        target = self.config_manager.configuration.get_instance_by_path(self.old_target)
-                    
-                    if target:
-                        ref_value.target = target
-                        # RESTORE REVERSE REFERENCE
-                        if ref_value not in target.referenced_by:
-                            target.referenced_by.append(ref_value)
+                    if not is_container_target:
+                        ref_value.target = None
+                        ref_value.resolution_error = None
+                    else:
+                        target = None
+                        if hasattr(self.config_manager, 'project_context') and self.config_manager.project_context:
+                            target = self.config_manager.project_context.get_instance_by_path(self.old_target)
+                        if target is None:
+                            target = self.config_manager.configuration.get_instance_by_path(self.old_target)
+                        
+                        if target:
+                            ref_value.target = target
+                            # RESTORE REVERSE REFERENCE
+                            if ref_value not in target.referenced_by:
+                                target.referenced_by.append(ref_value)
         else:
             # Was originally empty
             if self.ref_name in self.instance.reference_values:

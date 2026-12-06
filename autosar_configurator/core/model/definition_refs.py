@@ -17,6 +17,8 @@ CONTAINER_DEST = 'ECUC-PARAM-CONF-CONTAINER-DEF'
 CHOICE_CONTAINER_DEST = 'ECUC-CHOICE-CONTAINER-DEF'
 REFERENCE_DEST = 'ECUC-REFERENCE-DEF'
 CHOICE_REFERENCE_DEST = 'ECUC-CHOICE-REFERENCE-DEF'
+FOREIGN_REFERENCE_DEST = 'ECUC-FOREIGN-REFERENCE-DEF'
+INSTANCE_REFERENCE_DEST = 'ECUC-INSTANCE-REFERENCE-DEF'
 
 
 def module_relative(ref: Optional[str], module_name: Optional[str] = None) -> str:
@@ -133,4 +135,9 @@ def parameter_dest(param_def: Any) -> Optional[str]:
 
 
 def reference_dest(ref_def: Any) -> str:
+    kind = getattr(ref_def, 'reference_kind', 'CONTAINER')
+    if kind == 'INSTANCE':
+        return INSTANCE_REFERENCE_DEST
+    if kind == 'FOREIGN':
+        return FOREIGN_REFERENCE_DEST
     return CHOICE_REFERENCE_DEST if getattr(ref_def, 'is_choice_reference', False) else REFERENCE_DEST

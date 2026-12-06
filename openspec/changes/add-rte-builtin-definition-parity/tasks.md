@@ -13,4 +13,4 @@
 - [x] 3.2 `openspec validate add-rte-builtin-definition-parity --strict`
 
 ## 4. Follow-up (separate change)
-- [ ] 4.1 Extend `EcucDefParser` to parse `ECUC-FOREIGN-REFERENCE-DEF` and `ECUC-INSTANCE-REFERENCE-DEF`
+- [x] 4.1 Extend `EcucDefParser` to parse `ECUC-FOREIGN-REFERENCE-DEF` and `ECUC-INSTANCE-REFERENCE-DEF` — implemented in `add-ecuc-foreign-reference-definitions`

@@ -10,6 +10,7 @@ import ast
 import operator as _op
 
 from ..config_manager import PreLockedError
+from ..model import definition_refs as defrefs
 from .generic_resource import ChipDefinition, GenericResourceDef
 from .mapping_rule import (
     MappingRule, ContainerRule, ParameterMapping,
@@ -563,11 +564,14 @@ class GenericResourceMapper:
                         result.skipped += 1
                         continue
                     container_def = config_manager.get_container_def(container.definition_ref)
-                    ref_def_ref = ""
-                    if container_def and action.parameter_name in container_def.references:
-                        ref_def_ref = container_def.references[action.parameter_name].definition_ref
+                    ref_def = container_def.references.get(action.parameter_name) if container_def else None
+                    ref_def_ref = ref_def.definition_ref if ref_def else ""
+                    ref_kwargs = {}
+                    if ref_def is not None and not getattr(ref_def, 'targets_container', True):
+                        ref_kwargs['dest_type'] = defrefs.reference_dest(ref_def)
+                        ref_kwargs['is_instance_reference'] = (getattr(ref_def, 'reference_kind', 'CONTAINER') == 'INSTANCE')
                     container.set_reference_value(
-                        action.parameter_name, action.value, ref_def_ref)
+                        action.parameter_name, action.value, ref_def_ref, **ref_kwargs)
                     result.applied += 1
 
             except PreLockedError as e:      # a locked Pre value: skipped, not failed
