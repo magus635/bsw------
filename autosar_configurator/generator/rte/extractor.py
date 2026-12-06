@@ -35,7 +35,7 @@ from .model import (
     SwcSharedBufferModel,
     TaskCallEntry,
 )
-from .swc_parser import AssemblyConnectorData, SwcDataType, SwcSystemIndex, SwcTypeData
+from .swc_parser import AssemblyConnectorData, SwcDataType, SwcSystemIndex, SwcTypeData, _norm_path
 
 _STD_PRIMITIVE_TYPES = frozenset({
     "boolean",
@@ -840,6 +840,64 @@ class RteModelExtractor:
         return conns
 
     @staticmethod
+    def _resolve_raw_init_value(
+        raw_init: Optional[str],
+        de_type_ref: str,
+        dt_obj: Any,
+        swc_index: Any,
+    ) -> Optional[str]:
+        if raw_init is None:
+            return None
+        text = str(raw_init).strip()
+        if not text:
+            return raw_init
+        raw_dt = swc_index.types_by_path.get(_norm_path(de_type_ref))
+        # 1. Resolve symbolic CompuMethod / ModeDeclaration literal (e.g. TEXT-VALUE-SPECIFICATION)
+        is_num = True
+        try:
+            float(text)
+        except ValueError:
+            try:
+                int(text, 0)
+            except ValueError:
+                is_num = False
+        if not is_num:
+            for cand_dt in (dt_obj, raw_dt):
+                if cand_dt is None:
+                    continue
+                for sym, val in getattr(cand_dt, "compu_literals", []) or []:
+                    if sym == text:
+                        return str(val)
+                # Check linked ModeDeclarationGroup via mode_request_type_map
+                for dt_path, mg_path in (getattr(swc_index, "mode_request_type_map", {}) or {}).items():
+                    if dt_path == getattr(cand_dt, "ar_path", "") or _ar_leaf(dt_path) == getattr(cand_dt, "short_name", ""):
+                        mg = swc_index.mode_groups_by_path.get(mg_path)
+                        if mg is not None:
+                            for mname, mval in getattr(mg, "mode_values", []) or []:
+                                if mname == text:
+                                    return str(mval)
+            return raw_init
+
+        # 2. Convert physical init value -> internal raw value for ApplicationDataType with LINEAR CompuMethod
+        if raw_dt is not None and (
+            raw_dt.ar_path in getattr(swc_index, "app_to_impl_type", {})
+            or str(getattr(raw_dt, "category", "")).upper() == "VALUE"
+        ):
+            cm_ref = getattr(raw_dt, "compu_method_ref", "")
+            compu_linear = getattr(swc_index, "compu_linear", {}) or {}
+            coeffs = compu_linear.get(cm_ref)
+            if coeffs is None and cm_ref:
+                cm_leaf = _ar_leaf(cm_ref)
+                coeffs = next((v for k, v in compu_linear.items() if _ar_leaf(k) == cm_leaf), None)
+            if coeffs is not None:
+                num0, num1, denom = coeffs
+                if num1 != 0.0:
+                    internal = (float(text) * denom - num0) / num1
+                    if abs(internal - round(internal)) < 1e-9:
+                        return str(int(round(internal)))
+        return raw_init
+
+    @staticmethod
     def _format_c_init_literal(raw: Optional[str], c_type: str) -> str:
         text = (raw or "0").strip()
         if not text:
@@ -1402,7 +1460,10 @@ class RteModelExtractor:
                         underlying_cat = cls._resolve_underlying_category(swc_index, dt_obj)
                         is_arr = underlying_cat == "ARRAY"
                         is_composite = underlying_cat in ("ARRAY", "STRUCTURE", "UNION")
-                        init_lit = "{0}" if is_composite else cls._format_c_init_literal(port.init_values.get(de_name), c_type)
+                        resolved_raw_init = cls._resolve_raw_init_value(
+                            port.init_values.get(de_name), de.type_ref, dt_obj, swc_index
+                        )
+                        init_lit = "{0}" if is_composite else cls._format_c_init_literal(resolved_raw_init, c_type)
 
                         self_queued, self_qlen = _port_qlen(port, de_name)
                         peer_queued = False

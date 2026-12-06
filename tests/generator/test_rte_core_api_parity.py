@@ -1374,8 +1374,19 @@ def test_real_startapplication_davinci_full_parity(tmp_path):
         "SetRelAlarm(Rte_Al_TE_CanTp_CanTp_MainFunction, RTE_MSEC_SystemTimer_core0(0U) + (TickType)1U, RTE_MSEC_SystemTimer_core0(5U));",
         "SetRelAlarm(Rte_Al_TE_ASW_FSM_C0_FlipLedChannel, RTE_SEC_SystemTimer_core0(0U) + (TickType)1U, RTE_SEC_SystemTimer_core0(1U));",
         "SetRelAlarm(Rte_Al_TE_OsTask_100ms_Core0_0_100ms, RTE_MSEC_SystemTimer_core0(0U) + (TickType)1U, RTE_MSEC_SystemTimer_core0(100U));",
+        "ret = 3U;",
+        "ret = 2U;",
     ):
         assert tok in gen_rte_c, f"Missing {tok!r} in generated Rte.c"
+    mode_fn_m = re.search(
+        r"FUNC\(uint8, RTE_CODE\) Rte_GetInternalModeIndex_BswM_ESH_Mode\(BswM_ESH_Mode mode\)\s*\n\{.*?\n\}",
+        gen_rte_c,
+        re.S,
+    )
+    assert mode_fn_m is not None
+    assert re.search(r"if\s*\(mode\s*==\s*0U\)\s*\{\s*ret\s*=\s*3U;", mode_fn_m.group(0))
+    assert re.search(r"if\s*\(mode\s*==\s*2U\)\s*\{\s*ret\s*=\s*0U;", mode_fn_m.group(0))
+    assert re.search(r"if\s*\(mode\s*==\s*4U\)\s*\{\s*ret\s*=\s*2U;", mode_fn_m.group(0))
 
     # 3. Component headers & type headers exact API/mode macro parity
     for ch_name in (
@@ -1393,6 +1404,13 @@ def test_real_startapplication_davinci_full_parity(tmp_path):
             f"{ch_name} macro diff: missing={sorted(_macros(r_h, pfx) - _macros(g_h, pfx))}, "
             f"extra={sorted(_macros(g_h, pfx) - _macros(r_h, pfx))}"
         )
+
+    g_bswm_h = (out / "Rte/include/Components/Rte_BswM.h").read_text(encoding="utf-8")
+    assert "#  define Rte_InitValue_Request_ESH_RunRequest_0_requestedMode (0U)" in g_bswm_h
+    g_fsm_h = (out / "Rte/include/Components/Rte_McuFsmComponent.h").read_text(encoding="utf-8")
+    assert "#  define Rte_InitValue_SigPP_Proto_MCU_InvTemp_MEAS_Sig_VarDataProto_MCU_InvTemp_MEAS (40U)" in g_fsm_h
+    assert "#  define Rte_InitValue_SigPP_Proto_MCU_MinTrq_EST_Sig_VarDataProto_MCU_MinTrq_EST (2000U)" in g_fsm_h
+    assert "#  define Rte_InitValue_SigPP_Proto_MCU_Trq_MEAS_Sig_VarDataProto_MCU_Trq_MEAS (20000U)" in g_fsm_h
 
     g_bswm_t = (out / "Rte/include/Components/Rte_BswM_Type.h").read_text(encoding="utf-8")
     r_bswm_t = (ref_dir / "Components/Rte_BswM_Type.h").read_text(encoding="utf-8")

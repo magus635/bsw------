@@ -398,6 +398,7 @@ class SwcSystemIndex:
         self.mode_request_type_map: Dict[str, str] = {}
         self.constants_by_path: Dict[str, str] = {}
         self.compu_methods: Dict[str, List[Tuple[str, int]]] = {}
+        self.compu_linear: Dict[str, Tuple[float, float, float]] = {}
         self.mode_groups_by_path: Dict[str, ModeGroupData] = {}
         self.interfaces_by_path: Dict[str, PortInterfaceData] = {}
         self.swc_types_by_path: Dict[str, SwcTypeData] = {}
@@ -1278,6 +1279,31 @@ class SwcSystemIndex:
                         literals.append((sym, parsed_val))
         if literals:
             self.compu_methods[p] = literals
+        # Parse LINEAR rational coefficients (phys = (num0 + num1 * raw) / denom)
+        cat = (_child_text(elem, "CATEGORY") or "").upper()
+        if cat in ("LINEAR", "SCALE_LINEAR", "RAT_FUNC", ""):
+            for cs in elem.iter():
+                if _local(cs.tag) != "COMPU-SCALE":
+                    continue
+                coeffs = next((ch for ch in cs.iter() if _local(ch.tag) == "COMPU-RATIONAL-COEFFS"), None)
+                if coeffs is None:
+                    continue
+                num_el = next((ch for ch in coeffs if _local(ch.tag) == "COMPU-NUMERATOR"), None)
+                den_el = next((ch for ch in coeffs if _local(ch.tag) == "COMPU-DENOMINATOR"), None)
+                nums = [
+                    float(v.text.strip())
+                    for v in (num_el if num_el is not None else [])
+                    if _local(v.tag) == "V" and v.text and v.text.strip()
+                ]
+                dens = [
+                    float(v.text.strip())
+                    for v in (den_el if den_el is not None else [])
+                    if _local(v.tag) == "V" and v.text and v.text.strip()
+                ]
+                if len(nums) >= 2 and nums[1] != 0.0:
+                    denom = dens[0] if dens else 1.0
+                    self.compu_linear[p] = (nums[0], nums[1], denom)
+                    break
 
     def _parse_mode_group(self, elem: etree._Element) -> None:
         p = _norm_path(_ar_path(elem))

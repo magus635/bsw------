@@ -1133,23 +1133,28 @@ def render_rte_c(model: RteProjectModel) -> str:
                 "{",
                 "  uint8 ret;",
             ])
-            seen_vals: List[int] = []
-            for _mname, mval in mvals:
-                if mval not in seen_vals:
-                    seen_vals.append(mval)
-            if seen_vals:
-                for idx, mval in enumerate(seen_vals):
+            unique_modes: List[Tuple[str, int]] = []
+            seen_val_set = set()
+            for mname, mval in mvals:
+                if mval not in seen_val_set:
+                    seen_val_set.add(mval)
+                    unique_modes.append((mname, mval))
+            if unique_modes:
+                # DaVinci assigns internal mode indices in alphabetical order of mode declaration names
+                alpha_sorted = sorted(unique_modes, key=lambda item: item[0])
+                alpha_idx_by_val = {mval: idx for idx, (_mname, mval) in enumerate(alpha_sorted)}
+                for idx, (_mname, mval) in enumerate(sorted(unique_modes, key=lambda item: item[1])):
                     kw = "if" if idx == 0 else "else if"
                     lines.extend([
                         f"  {kw} (mode == {mval}U)",
                         "  {",
-                        f"    ret = {idx}U;",
+                        f"    ret = {alpha_idx_by_val[mval]}U;",
                         "  }",
                     ])
                 lines.extend([
                     "  else",
                     "  {",
-                    f"    ret = {len(seen_vals)}U;",
+                    f"    ret = {len(unique_modes)}U;",
                     "  }",
                 ])
             else:
