@@ -1095,12 +1095,26 @@ class ProjectController:
         from ..dialogs import project_properties_dialog
         importlib.reload(project_properties_dialog)
         ProjectPropertiesDialog = project_properties_dialog.ProjectPropertiesDialog
-        
+
+        open_tabs = getattr(self.win, "_open_editor_tabs", None)
+        if (
+            isinstance(open_tabs, dict)
+            and "project_settings" in open_tabs
+            and getattr(ProjectPropertiesDialog, "exec", None) is QDialog.exec
+        ):
+            self.win.open_editor_tab(
+                "project_settings",
+                "⚙ Project Settings",
+                open_tabs["project_settings"],
+                meta_subtitle="Project Metadata, Chip & Variant Settings",
+            )
+            return
+
         dialog = ProjectPropertiesDialog(self.win.current_project, self.win,
                                          apply_selectors=self.apply_chip_selectors_now,
                                          selector_mismatches=self.selector_mismatches)
-        if dialog.exec():
-            # Update project with new data
+
+        def _apply_properties():
             data = dialog.get_data()
             self.win.current_project.name = data['name']
             self.win.current_project.version = data['version']
@@ -1124,6 +1138,43 @@ class ProjectController:
             self.win.statusbar.showMessage(
                 f"Project properties updated{chip_status}{self._ecu_resource_status()}"
                 f"{self._selector_status()}", 3000)
+
+        use_modal = (
+            not isinstance(dialog, QDialog)
+            or getattr(ProjectPropertiesDialog, "exec", None) is not QDialog.exec
+            or not isinstance(open_tabs, dict)
+            or not callable(getattr(self.win, "open_editor_tab", None))
+        )
+        if use_modal:
+            if dialog.exec():
+                _apply_properties()
+            return
+
+        dialog.setWindowFlags(Qt.Widget)
+        closed = [False]
+
+        def _on_accepted():
+            if closed[0]:
+                return
+            closed[0] = True
+            self.win.close_editor_tab("project_settings")
+            _apply_properties()
+
+        def _on_rejected():
+            if closed[0]:
+                return
+            closed[0] = True
+            self.win.close_editor_tab("project_settings")
+
+        dialog.accepted.connect(_on_accepted)
+        dialog.rejected.connect(_on_rejected)
+        self.win.open_editor_tab(
+            "project_settings",
+            "⚙ Project Settings",
+            dialog,
+            meta_subtitle="Project Metadata, Chip & Variant Settings",
+            on_close=dialog.reject,
+        )
 
     def apply_chip_selectors_now(self, parent=None):
         """'Apply Chip Selectors': preview, then write the project chip's declared

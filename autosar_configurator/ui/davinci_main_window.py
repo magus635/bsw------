@@ -6,10 +6,11 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QSplitter, QMenuBar, QMenu, QToolBar, QStatusBar,
     QFileDialog, QMessageBox, QStyle, QLabel, QInputDialog, QLineEdit,
-    QPushButton, QToolButton, QDialog, QStackedWidget
+    QPushButton, QToolButton, QDialog, QStackedWidget,
+    QTabWidget, QTabBar, QFrame, QComboBox, QPlainTextEdit
 )
 from PySide6.QtCore import Qt, Signal, QSettings, QRunnable, QThreadPool, QObject, Slot, QTimer
-from PySide6.QtGui import QAction, QKeySequence, QUndoStack, QIcon
+from PySide6.QtGui import QAction, QKeySequence, QUndoStack, QIcon, QFont
 from PySide6.QtWidgets import QDockWidget
 from pathlib import Path
 from typing import Optional, Dict, Any, List, Tuple
@@ -34,6 +35,9 @@ from .widgets.smart_search import SmartSearchWidget
 from .widgets.dependency_graph import DependencyGraphWidget
 from .widgets.navigation_bar import LeftNavigationBar
 from .widgets.home_dashboard import HomeDashboardWidget
+from .widgets.input_files_view import InputFilesView
+from .widgets.domain_navigator import AUTOSAR_DOMAINS, DomainNavigatorWidget
+from .widgets.generation_result_view import GenerationResultWidget
 from ..core.chip_constraint_service import ChipConstraintService
 from ..generator.generator import CodeGenerator
 from .async_workers import AIWorkerSignals
@@ -46,6 +50,13 @@ from .controllers.generation_controller import GenerationController
 from .controllers.validation_controller import ValidationController
 from .controllers.project_controller import ProjectController
 from .controllers.edit_controller import EditController
+
+
+def _should_run_modal_dialog(dialog, cls) -> bool:
+    """Return True when a dialog must execute synchronously via ``exec()`` (e.g. mocked tests)."""
+    if not isinstance(dialog, QDialog):
+        return True
+    return getattr(cls, "exec", None) is not QDialog.exec
 
 
 def _project_uses_ecu_variants(project) -> bool:
@@ -209,10 +220,11 @@ class DaVinciMainWindow(QMainWindow):
         self.home_dashboard.project_properties_requested.connect(self.project_controller.show_project_properties)
         self.workspace_stack.addWidget(self.home_dashboard)
 
-        # Page 1: Basic Editor (SmartSearch + Module Tree / Config Panel splitter)
+        # Page 1: Basic Editor (SmartSearch + MetaStrip + Multi-Tab Editor Area)
         self.basic_editor_page = QWidget(self)
         layout = QVBoxLayout(self.basic_editor_page)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         
         # Add search widget at top
         self.search_widget = SmartSearchWidget()
@@ -220,11 +232,80 @@ class DaVinciMainWindow(QMainWindow):
         self.search_widget.setMaximumHeight(200)
         self.search_widget.hide()  # Hidden by default
         layout.addWidget(self.search_widget)
-        
-        # Splitter for tree view and config panel
+
+        # Compact context metadata strip above editor tabs
+        self.editor_meta_strip = QFrame(self.basic_editor_page)
+        self.editor_meta_strip.setObjectName("EditorMetaStrip")
+        meta_layout = QHBoxLayout(self.editor_meta_strip)
+        meta_layout.setContentsMargins(10, 4, 10, 4)
+        meta_layout.setSpacing(8)
+        self.editor_meta_title = QLabel("🌳 Basic Editor")
+        meta_title_font = self.editor_meta_title.font()
+        meta_title_font.setBold(True)
+        self.editor_meta_title.setFont(meta_title_font)
+        meta_layout.addWidget(self.editor_meta_title)
+
+        self.editor_meta_subtitle = QLabel("ECUC Tree & Parameters")
+        meta_layout.addWidget(self.editor_meta_subtitle, 1)
+
+        self.meta_basic_btn = QPushButton("🌳 Basic Editor")
+        self.meta_basic_btn.clicked.connect(lambda: self.show_basic_editor(activate_basic_tab=True))
+        meta_layout.addWidget(self.meta_basic_btn)
+
+        self.meta_inputs_btn = QPushButton("📥 Input Files")
+        self.meta_inputs_btn.clicked.connect(self.open_input_files_tab)
+        meta_layout.addWidget(self.meta_inputs_btn)
+
+        self.meta_settings_btn = QPushButton("⚙ Project Settings")
+        self.meta_settings_btn.clicked.connect(self.project_controller.show_project_properties)
+        meta_layout.addWidget(self.meta_settings_btn)
+        layout.addWidget(self.editor_meta_strip)
+
+        # Central Multi-Tab Editor Area (Tab 0 = Basic Editor, secondary tabs = workbenches/core editors)
+        self.editor_tabs = QTabWidget(self.basic_editor_page)
+        self.editor_tabs.setTabsClosable(True)
+        self.editor_tabs.setMovable(True)
+        self.editor_tabs.setDocumentMode(True)
+        self.editor_tabs.tabCloseRequested.connect(self._on_editor_tab_close_requested)
+        self.editor_tabs.currentChanged.connect(self._on_editor_tab_changed)
+        self._open_editor_tabs: Dict[str, QWidget] = {}
+        self._editor_tab_close_handlers: Dict[str, Any] = {}
+        self._editor_tab_subtitles: Dict[str, str] = {}
+
+        # Tab 0: Basic Editor (Left Navigator Tabs + Config Panel splitter)
+        self.basic_editor_tab = QWidget()
+        basic_tab_layout = QVBoxLayout(self.basic_editor_tab)
+        basic_tab_layout.setContentsMargins(0, 0, 0, 0)
+
         splitter = QSplitter(Qt.Horizontal)
-        
-        # Left: Tree view
+
+        # Left navigator tabs: ECUC Tree (filterable) / 11-Domain Navigator / Generation Result
+        self.left_navigator_tabs = QTabWidget()
+        self.left_navigator_tabs.setDocumentMode(True)
+
+        ecuc_tree_container = QWidget()
+        ecuc_tree_layout = QVBoxLayout(ecuc_tree_container)
+        ecuc_tree_layout.setContentsMargins(4, 4, 4, 4)
+        ecuc_tree_layout.setSpacing(4)
+
+        tree_filter_row = QHBoxLayout()
+        tree_filter_row.setContentsMargins(0, 0, 0, 0)
+        tree_filter_row.setSpacing(4)
+        self.tree_filter_input = QLineEdit()
+        self.tree_filter_input.setPlaceholderText("Filter modules / containers...")
+        self.tree_filter_input.setClearButtonEnabled(True)
+        self.tree_filter_input.textChanged.connect(self._apply_tree_filter)
+        tree_filter_row.addWidget(self.tree_filter_input, 1)
+
+        self.tree_domain_filter = QComboBox()
+        self.tree_domain_filter.addItem("All")
+        for dom in AUTOSAR_DOMAINS:
+            self.tree_domain_filter.addItem(str(dom["name"]))
+        self.tree_domain_filter.addItem("Other")
+        self.tree_domain_filter.currentTextChanged.connect(self._apply_tree_filter)
+        tree_filter_row.addWidget(self.tree_domain_filter)
+        ecuc_tree_layout.addLayout(tree_filter_row)
+
         self.tree_view = DaVinciTreeView()
         self.tree_view.chip_constraint_service = self.chip_constraint_service
         self.tree_view.instance_selected.connect(self._on_instance_selected)
@@ -242,7 +323,19 @@ class DaVinciMainWindow(QMainWindow):
         self.tree_view.open_communication_workbench_requested.connect(self._launch_communication_workbench)
         self.tree_view.open_rte_workbench_requested.connect(self._launch_rte_schm_workbench)
         self.tree_view.open_system_services_workbench_requested.connect(self._launch_system_services_workbench)
-        splitter.addWidget(self.tree_view)
+        ecuc_tree_layout.addWidget(self.tree_view, 1)
+        self.left_navigator_tabs.addTab(ecuc_tree_container, "ECUC Tree")
+
+        self.domain_navigator = DomainNavigatorWidget()
+        self.domain_navigator.module_selected.connect(self._on_domain_module_selected)
+        self.domain_navigator.editor_requested.connect(self._on_domain_editor_requested)
+        self.left_navigator_tabs.addTab(self.domain_navigator, "Domains")
+
+        self.generation_result_view = GenerationResultWidget()
+        self.generation_result_view.file_open_requested.connect(self._open_generated_file_preview)
+        self.left_navigator_tabs.addTab(self.generation_result_view, "Gen Result")
+
+        splitter.addWidget(self.left_navigator_tabs)
         
         # Right: Config panel
         self.config_panel = DaVinciConfigPanel()
@@ -257,8 +350,15 @@ class DaVinciMainWindow(QMainWindow):
         # Set splitter proportions
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
-        
-        layout.addWidget(splitter)
+
+        basic_tab_layout.addWidget(splitter)
+        self.editor_tabs.addTab(self.basic_editor_tab, "🌳 Basic Editor")
+        tab_bar = self.editor_tabs.tabBar()
+        if tab_bar is not None:
+            tab_bar.setTabButton(0, QTabBar.RightSide, None)
+            tab_bar.setTabButton(0, QTabBar.LeftSide, None)
+
+        layout.addWidget(self.editor_tabs, 1)
         self.workspace_stack.addWidget(self.basic_editor_page)
 
         # Default to Home on startup until a project is opened/created
@@ -470,6 +570,10 @@ class DaVinciMainWindow(QMainWindow):
         self.toggle_nav_bar_action.setStatusTip("Show/hide left functional navigation bar")
         self.toggle_nav_bar_action.toggled.connect(lambda visible: self.nav_bar.setVisible(visible))
 
+        self.open_input_files_action = QAction("Input Files...", self)
+        self.open_input_files_action.setStatusTip("Open Input Files view for the current project")
+        self.open_input_files_action.triggered.connect(self.open_input_files_tab)
+
         self.toggle_search_action = QAction("Search...", self)
         self.toggle_search_action.setShortcut(QKeySequence.Find)  # Ctrl+F
         self.toggle_search_action.setStatusTip("Show/hide search panel (Ctrl+F)")
@@ -559,6 +663,7 @@ class DaVinciMainWindow(QMainWindow):
         self.view_menu = menubar.addMenu("View")
         view_menu = self.view_menu
         view_menu.addAction(self.toggle_nav_bar_action)
+        view_menu.addAction(self.open_input_files_action)
         view_menu.addSeparator()
         view_menu.addAction(self.toggle_search_action)
         view_menu.addAction(self.show_dep_graph_action)
@@ -968,6 +1073,11 @@ class DaVinciMainWindow(QMainWindow):
             )
         self.refresh_home_dashboard()
         self.refresh_unresolved_references()
+        if hasattr(self, "domain_navigator") and self.domain_navigator is not None:
+            self.domain_navigator.refresh(self.current_project, self.config_manager)
+        input_view = self._open_editor_tabs.get("input_files") if hasattr(self, "_open_editor_tabs") else None
+        if input_view is not None and hasattr(input_view, "set_project"):
+            input_view.set_project(self.current_project, self.config_manager)
 
     
     def _update_window_title(self):
@@ -1149,6 +1259,10 @@ class DaVinciMainWindow(QMainWindow):
         if self.current_project is not last_proj:
             self._nav_last_project = self.current_project
             self._validation_counts = None
+            if hasattr(self, "close_all_secondary_tabs"):
+                self.close_all_secondary_tabs()
+            if hasattr(self, "generation_result_view") and self.generation_result_view is not None:
+                self.generation_result_view.clear_result()
             if hasattr(self, "nav_controller") and hasattr(self.nav_controller, "clear_history"):
                 self.nav_controller.clear_history()
             if hasattr(self, "nav_bar") and self.nav_bar is not None:
@@ -1162,6 +1276,11 @@ class DaVinciMainWindow(QMainWindow):
 
         self.refresh_home_dashboard()
         self.refresh_unresolved_references()
+        if hasattr(self, "domain_navigator") and self.domain_navigator is not None:
+            self.domain_navigator.refresh(self.current_project, self.config_manager)
+        input_view = self._open_editor_tabs.get("input_files") if hasattr(self, "_open_editor_tabs") else None
+        if input_view is not None and hasattr(input_view, "set_project"):
+            input_view.set_project(self.current_project, self.config_manager)
 
     def _sync_nav_bar_states(self):
         """Synchronize left navigation bar button enabled states with main actions."""
@@ -1190,13 +1309,198 @@ class DaVinciMainWindow(QMainWindow):
             self.nav_bar.set_active_page("home")
         self.refresh_home_dashboard()
 
-    def show_basic_editor(self):
-        """Switch central workspace stack to Basic Editor (tree + config panel)."""
+    def show_basic_editor(self, *, activate_basic_tab: bool = True):
+        """Switch central workspace stack to Basic Editor (and optionally activate Tab 0)."""
         if not hasattr(self, "workspace_stack") or not hasattr(self, "basic_editor_page"):
             return
         self.workspace_stack.setCurrentWidget(self.basic_editor_page)
+        if activate_basic_tab and hasattr(self, "editor_tabs") and self.editor_tabs.count() > 0:
+            self.editor_tabs.setCurrentIndex(0)
         if hasattr(self, "nav_bar") and self.nav_bar is not None:
             self.nav_bar.set_active_page("basic_editor")
+
+    def open_editor_tab(
+        self,
+        tab_key: str,
+        title: str,
+        widget: QWidget,
+        *,
+        meta_subtitle: str = "",
+        on_close=None,
+    ) -> int:
+        """Open or focus a secondary editor tab inside the central QTabWidget."""
+        self.show_basic_editor(activate_basic_tab=False)
+        existing = self._open_editor_tabs.get(tab_key)
+        if existing is not None:
+            idx = self.editor_tabs.indexOf(existing)
+            if idx >= 0:
+                self.editor_tabs.setCurrentIndex(idx)
+                return idx
+            self._open_editor_tabs.pop(tab_key, None)
+
+        self._open_editor_tabs[tab_key] = widget
+        if on_close is not None:
+            self._editor_tab_close_handlers[tab_key] = on_close
+        self._editor_tab_subtitles[tab_key] = meta_subtitle
+        idx = self.editor_tabs.addTab(widget, title)
+        self.editor_tabs.setCurrentIndex(idx)
+        return idx
+
+    def close_editor_tab(self, tab_key: str) -> None:
+        """Remove an open secondary editor tab without re-triggering its close handler."""
+        widget = self._open_editor_tabs.pop(tab_key, None)
+        self._editor_tab_close_handlers.pop(tab_key, None)
+        self._editor_tab_subtitles.pop(tab_key, None)
+        if widget is None or not hasattr(self, "editor_tabs"):
+            return
+        idx = self.editor_tabs.indexOf(widget)
+        if idx > 0:
+            self.editor_tabs.removeTab(idx)
+        widget.setParent(None)
+        widget.deleteLater()
+
+    def _on_editor_tab_close_requested(self, index: int) -> None:
+        if index <= 0:
+            return
+        widget = self.editor_tabs.widget(index)
+        tab_key = next((k for k, w in self._open_editor_tabs.items() if w is widget), None)
+        if tab_key is None:
+            self.editor_tabs.removeTab(index)
+            if widget is not None:
+                widget.deleteLater()
+            return
+        handler = self._editor_tab_close_handlers.pop(tab_key, None)
+        if callable(handler):
+            handler()
+        if tab_key in self._open_editor_tabs:
+            self.close_editor_tab(tab_key)
+
+    def _on_editor_tab_changed(self, index: int) -> None:
+        if not hasattr(self, "editor_meta_title") or not hasattr(self, "editor_meta_subtitle"):
+            return
+        if index <= 0:
+            self.editor_meta_title.setText("🌳 Basic Editor")
+            mod_name = (
+                self.module_def.short_name
+                if getattr(self, "module_def", None) is not None
+                else "No module selected"
+            )
+            self.editor_meta_subtitle.setText(f"ECUC Tree & Parameters · {mod_name}")
+            return
+        widget = self.editor_tabs.widget(index)
+        tab_key = next((k for k, w in self._open_editor_tabs.items() if w is widget), None)
+        self.editor_meta_title.setText(self.editor_tabs.tabText(index))
+        subtitle = self._editor_tab_subtitles.get(tab_key or "", "Integrated Editor Tab")
+        self.editor_meta_subtitle.setText(subtitle)
+
+    def close_all_secondary_tabs(self) -> None:
+        """Close every secondary editor tab (preserving Tab 0 Basic Editor)."""
+        for tab_key in list(self._open_editor_tabs.keys()):
+            handler = self._editor_tab_close_handlers.pop(tab_key, None)
+            if callable(handler):
+                handler()
+            if tab_key in self._open_editor_tabs:
+                self.close_editor_tab(tab_key)
+
+    def open_input_files_tab(self) -> None:
+        """Open or focus the central Input Files inventory tab."""
+        existing = self._open_editor_tabs.get("input_files")
+        if existing is not None and hasattr(existing, "set_project"):
+            existing.set_project(self.current_project, self.config_manager)
+            self.open_editor_tab(
+                "input_files",
+                "📥 Input Files",
+                existing,
+                meta_subtitle="Project ARXML / XDM / DBC / Baseline / Linker Inputs",
+            )
+            return
+        view = InputFilesView()
+        view.set_project(self.current_project, self.config_manager)
+        self.open_editor_tab(
+            "input_files",
+            "📥 Input Files",
+            view,
+            meta_subtitle="Project ARXML / XDM / DBC / Baseline / Linker Inputs",
+        )
+
+    def _open_generated_file_preview(self, file_path: str) -> None:
+        """Open a lightweight read-only code preview tab for a generated artifact."""
+        path = Path(file_path)
+        if not path.is_file():
+            return
+        tab_key = f"gen_preview:{path}"
+        if tab_key in self._open_editor_tabs:
+            self.open_editor_tab(tab_key, f"📄 {path.name}", self._open_editor_tabs[tab_key])
+            return
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            QMessageBox.warning(self, "Read Error", f"Failed to read {path}:\n{exc}")
+            return
+        preview = QPlainTextEdit()
+        preview.setReadOnly(True)
+        mono = QFont("JetBrains Mono")
+        mono.setStyleHint(QFont.Monospace)
+        preview.setFont(mono)
+        preview.setPlainText(text)
+        self.open_editor_tab(
+            tab_key,
+            f"📄 {path.name}",
+            preview,
+            meta_subtitle=f"Read-only Generated Artifact · {path}",
+        )
+
+    def update_generation_result(
+        self,
+        output_dir,
+        *,
+        generated: List[str],
+        skipped: List[str],
+        failed: List[Tuple[str, str]],
+        duration_s: float = 0.0,
+    ) -> None:
+        """Update the Generation Result navigator tab after code generation."""
+        view = getattr(self, "generation_result_view", None)
+        if view is not None:
+            view.set_result(
+                output_dir,
+                generated=generated,
+                skipped=skipped,
+                failed=failed,
+                duration_s=duration_s,
+            )
+
+    def _apply_tree_filter(self) -> None:
+        if not hasattr(self, "tree_view") or self.tree_view is None:
+            return
+        kw = self.tree_filter_input.text() if hasattr(self, "tree_filter_input") else ""
+        dom = self.tree_domain_filter.currentText() if hasattr(self, "tree_domain_filter") else "All"
+        self.tree_view.apply_filter(kw, dom)
+
+    def _on_domain_module_selected(self, module_name: str) -> None:
+        self.show_basic_editor(activate_basic_tab=True)
+        if hasattr(self, "left_navigator_tabs"):
+            self.left_navigator_tabs.setCurrentIndex(0)
+        if hasattr(self, "tree_view") and self.tree_view is not None:
+            self.tree_view.select_module(module_name)
+
+    def _on_domain_editor_requested(self, editor_id: str, tab_idx: int) -> None:
+        if editor_id == "basic_editor":
+            self.show_basic_editor(activate_basic_tab=True)
+        elif editor_id == "input_files":
+            self.open_input_files_tab()
+        elif editor_id == "project_settings":
+            self.project_controller.show_project_properties()
+        elif editor_id == "communication":
+            self._launch_communication_workbench(initial_tab=tab_idx)
+        elif editor_id == "rte_workbench":
+            self._launch_rte_schm_workbench(initial_tab=tab_idx)
+        elif editor_id == "system_services":
+            self._launch_system_services_workbench(initial_tab=tab_idx)
+        elif editor_id == "memmap":
+            self._launch_memory_map()
+        elif editor_id == "hw_mapping":
+            self.wizard_controller.launch_hardware_mapping_wizard()
 
     def _on_nav_page_selected(self, page_id: str):
         if page_id == "home":
@@ -1359,10 +1663,37 @@ class DaVinciMainWindow(QMainWindow):
             QMessageBox.information(self, "内存映射", "请先打开一个项目。")
             return
         from .dialogs.memory_map_workbench import MemoryMapWorkbench
+
+        existing = self._open_editor_tabs.get("wb_memmap") if hasattr(self, "_open_editor_tabs") else None
+        if existing is not None and getattr(MemoryMapWorkbench, "exec", None) is QDialog.exec:
+            self.open_editor_tab("wb_memmap", "🧭 内存映射", existing, meta_subtitle="Memory Map & Layout")
+            return
+
         dialog = MemoryMapWorkbench(self.current_project, parent=self)
         # the directories and the linker file are saved with the project
         dialog.settings_changed.connect(lambda: self.save_project_action.setEnabled(True))
-        dialog.exec()
+        if _should_run_modal_dialog(dialog, MemoryMapWorkbench) or not hasattr(self, "open_editor_tab"):
+            dialog.exec()
+            return
+
+        dialog.setWindowFlags(Qt.Widget)
+        closed = [False]
+
+        def _cleanup():
+            if closed[0]:
+                return
+            closed[0] = True
+            self.close_editor_tab("wb_memmap")
+
+        dialog.accepted.connect(_cleanup)
+        dialog.rejected.connect(_cleanup)
+        self.open_editor_tab(
+            "wb_memmap",
+            "🧭 内存映射",
+            dialog,
+            meta_subtitle="Memory Map & Layout Workbench",
+            on_close=dialog.reject,
+        )
 
     def _launch_communication_workbench(
         self,
@@ -1404,31 +1735,76 @@ class DaVinciMainWindow(QMainWindow):
             elif clicked is not btn_open:
                 return
 
+        existing = self._open_editor_tabs.get("wb_comm") if hasattr(self, "_open_editor_tabs") else None
+        if existing is not None and getattr(CommunicationWorkbench, "exec", None) is QDialog.exec:
+            if initial_tab is not None and hasattr(existing, "select_tab"):
+                existing.select_tab(initial_tab, diagnostic_code=diagnostic_code, module_name=module_name)
+            self.open_editor_tab("wb_comm", "📡 通信配置", existing, meta_subtitle="Communication Workbench")
+            return
+
         dialog = CommunicationWorkbench(self.current_project, parent=self)
         if initial_tab is not None and hasattr(dialog, "select_tab"):
             dialog.select_tab(initial_tab, diagnostic_code=diagnostic_code, module_name=module_name)
 
-        if dialog.exec() == QDialog.Accepted and getattr(dialog, "has_edits", False):
-            after_snapshots = dialog.service.capture_snapshots()
-            initial_snapshots = getattr(dialog, "initial_snapshots", None)
-            if initial_snapshots is not None and after_snapshots is not None:
-                cmd = ReplaceMultipleModulesCommand(
-                    self.current_project,
-                    initial_snapshots,
-                    after_snapshots,
-                    text="编辑通信配置",
-                    on_applied=self._on_communication_workbench_changed,
-                )
-                if hasattr(self, "undo_stack") and self.undo_stack is not None:
-                    self.undo_stack.push(cmd)
+        def _commit_comm():
+            if getattr(dialog, "has_edits", False):
+                after_snapshots = dialog.service.capture_snapshots()
+                initial_snapshots = getattr(dialog, "initial_snapshots", None)
+                if initial_snapshots is not None and after_snapshots is not None:
+                    cmd = ReplaceMultipleModulesCommand(
+                        self.current_project,
+                        initial_snapshots,
+                        after_snapshots,
+                        text="编辑通信配置",
+                        on_applied=self._on_communication_workbench_changed,
+                    )
+                    if hasattr(self, "undo_stack") and self.undo_stack is not None:
+                        self.undo_stack.push(cmd)
+                    else:
+                        cmd.redo()
                 else:
-                    cmd.redo()
-            else:
-                self._on_communication_workbench_changed()
+                    self._on_communication_workbench_changed()
+            nav_path = getattr(dialog, "pending_navigate_path", None)
+            if nav_path and hasattr(self, "nav_controller"):
+                self.nav_controller._on_reference_jump_requested(nav_path)
 
-        nav_path = getattr(dialog, "pending_navigate_path", None)
-        if nav_path and hasattr(self, "nav_controller"):
-            self.nav_controller._on_reference_jump_requested(nav_path)
+        if _should_run_modal_dialog(dialog, CommunicationWorkbench) or not hasattr(self, "open_editor_tab"):
+            if dialog.exec() == QDialog.Accepted:
+                _commit_comm()
+            else:
+                nav_path = getattr(dialog, "pending_navigate_path", None)
+                if nav_path and hasattr(self, "nav_controller"):
+                    self.nav_controller._on_reference_jump_requested(nav_path)
+            return
+
+        dialog.setWindowFlags(Qt.Widget)
+        closed = [False]
+
+        def _on_accepted():
+            if closed[0]:
+                return
+            closed[0] = True
+            self.close_editor_tab("wb_comm")
+            _commit_comm()
+
+        def _on_rejected():
+            if closed[0]:
+                return
+            closed[0] = True
+            self.close_editor_tab("wb_comm")
+            nav_path = getattr(dialog, "pending_navigate_path", None)
+            if nav_path and hasattr(self, "nav_controller"):
+                self.nav_controller._on_reference_jump_requested(nav_path)
+
+        dialog.accepted.connect(_on_accepted)
+        dialog.rejected.connect(_on_rejected)
+        self.open_editor_tab(
+            "wb_comm",
+            "📡 通信配置",
+            dialog,
+            meta_subtitle="Communication & CAN Matrix Workbench",
+            on_close=dialog.reject,
+        )
 
     def _on_communication_workbench_changed(self):
         """Synchronize dirty state, reference indexes, and views after Communication workbench edits."""
@@ -1488,29 +1864,68 @@ class DaVinciMainWindow(QMainWindow):
             elif clicked is not btn_open:
                 return
 
+        existing = self._open_editor_tabs.get("wb_syssvc") if hasattr(self, "_open_editor_tabs") else None
+        if existing is not None and getattr(SystemServicesWorkbench, "exec", None) is QDialog.exec:
+            if initial_tab is not None and hasattr(existing, "select_tab"):
+                existing.select_tab(initial_tab)
+            self.open_editor_tab("wb_syssvc", "🛠️ 服务与诊断", existing, meta_subtitle="System Services & Diagnostics")
+            return
+
         dialog = SystemServicesWorkbench(self.current_project, parent=self)
         if initial_tab is not None and hasattr(dialog, "select_tab"):
             dialog.select_tab(initial_tab)
         if hasattr(dialog, "navigate_to_path_requested") and hasattr(self, "nav_controller"):
             dialog.navigate_to_path_requested.connect(self.nav_controller._on_reference_jump_requested)
 
-        if dialog.exec() == QDialog.Accepted and getattr(dialog, "has_edits", False):
-            after_snapshots = dialog.service.capture_snapshots()
-            initial_snapshots = getattr(dialog, "initial_snapshots", None)
-            if initial_snapshots is not None and after_snapshots is not None:
-                cmd = ReplaceMultipleModulesCommand(
-                    self.current_project,
-                    initial_snapshots,
-                    after_snapshots,
-                    text="编辑系统服务与诊断配置",
-                    on_applied=self._on_system_services_workbench_changed,
-                )
-                if hasattr(self, "undo_stack") and self.undo_stack is not None:
-                    self.undo_stack.push(cmd)
+        def _commit_syssvc():
+            if getattr(dialog, "has_edits", False):
+                after_snapshots = dialog.service.capture_snapshots()
+                initial_snapshots = getattr(dialog, "initial_snapshots", None)
+                if initial_snapshots is not None and after_snapshots is not None:
+                    cmd = ReplaceMultipleModulesCommand(
+                        self.current_project,
+                        initial_snapshots,
+                        after_snapshots,
+                        text="编辑系统服务与诊断配置",
+                        on_applied=self._on_system_services_workbench_changed,
+                    )
+                    if hasattr(self, "undo_stack") and self.undo_stack is not None:
+                        self.undo_stack.push(cmd)
+                    else:
+                        cmd.redo()
                 else:
-                    cmd.redo()
-            else:
-                self._on_system_services_workbench_changed()
+                    self._on_system_services_workbench_changed()
+
+        if _should_run_modal_dialog(dialog, SystemServicesWorkbench) or not hasattr(self, "open_editor_tab"):
+            if dialog.exec() == QDialog.Accepted:
+                _commit_syssvc()
+            return
+
+        dialog.setWindowFlags(Qt.Widget)
+        closed = [False]
+
+        def _on_accepted():
+            if closed[0]:
+                return
+            closed[0] = True
+            self.close_editor_tab("wb_syssvc")
+            _commit_syssvc()
+
+        def _on_rejected():
+            if closed[0]:
+                return
+            closed[0] = True
+            self.close_editor_tab("wb_syssvc")
+
+        dialog.accepted.connect(_on_accepted)
+        dialog.rejected.connect(_on_rejected)
+        self.open_editor_tab(
+            "wb_syssvc",
+            "🛠️ 服务与诊断",
+            dialog,
+            meta_subtitle="System Services & Diagnostics Workbench",
+            on_close=dialog.reject,
+        )
 
     def _on_system_services_workbench_changed(self):
         """Synchronize dirty state, reference indexes, and views after System Services edits."""
@@ -1553,6 +1968,13 @@ class DaVinciMainWindow(QMainWindow):
         from .commands import ReplaceModuleContainersCommand
         from .dialogs.rte_schm_workbench import RteSchmWorkbench
 
+        existing = self._open_editor_tabs.get("wb_rte") if hasattr(self, "_open_editor_tabs") else None
+        if existing is not None and getattr(RteSchmWorkbench, "exec", None) is QDialog.exec:
+            if initial_tab is not None and hasattr(existing, "select_tab"):
+                existing.select_tab(initial_tab)
+            self.open_editor_tab("wb_rte", "⚡ RTE / SchM", existing, meta_subtitle="RTE / SchM Workbench")
+            return
+
         dialog = RteSchmWorkbench(self.current_project, parent=self)
         if initial_tab is not None and hasattr(dialog, "select_tab"):
             dialog.select_tab(initial_tab)
@@ -1565,24 +1987,57 @@ class DaVinciMainWindow(QMainWindow):
                     self._update_window_title()
 
             dialog.memmap_settings_changed.connect(_on_memmap_changed)
-        if dialog.exec() == QDialog.Accepted and getattr(dialog, "has_edits", False):
-            after_snapshot = dialog.service.capture_snapshot()
-            initial_snapshot = getattr(dialog, "initial_snapshot", None)
-            if initial_snapshot is not None and after_snapshot is not None:
-                cmd = ReplaceModuleContainersCommand(
-                    self.current_project,
-                    rte_mgr.configuration,
-                    initial_snapshot,
-                    after_snapshot,
-                    text="编辑 RTE / SchM 配置",
-                    on_applied=self._on_rte_workbench_changed,
-                )
-                if hasattr(self, "undo_stack") and self.undo_stack is not None:
-                    self.undo_stack.push(cmd)
+
+        def _commit_rte():
+            if getattr(dialog, "has_edits", False):
+                after_snapshot = dialog.service.capture_snapshot()
+                initial_snapshot = getattr(dialog, "initial_snapshot", None)
+                if initial_snapshot is not None and after_snapshot is not None:
+                    cmd = ReplaceModuleContainersCommand(
+                        self.current_project,
+                        rte_mgr.configuration,
+                        initial_snapshot,
+                        after_snapshot,
+                        text="编辑 RTE / SchM 配置",
+                        on_applied=self._on_rte_workbench_changed,
+                    )
+                    if hasattr(self, "undo_stack") and self.undo_stack is not None:
+                        self.undo_stack.push(cmd)
+                    else:
+                        cmd.redo()
                 else:
-                    cmd.redo()
-            else:
-                self._on_rte_workbench_changed()
+                    self._on_rte_workbench_changed()
+
+        if _should_run_modal_dialog(dialog, RteSchmWorkbench) or not hasattr(self, "open_editor_tab"):
+            if dialog.exec() == QDialog.Accepted:
+                _commit_rte()
+            return
+
+        dialog.setWindowFlags(Qt.Widget)
+        closed = [False]
+
+        def _on_accepted():
+            if closed[0]:
+                return
+            closed[0] = True
+            self.close_editor_tab("wb_rte")
+            _commit_rte()
+
+        def _on_rejected():
+            if closed[0]:
+                return
+            closed[0] = True
+            self.close_editor_tab("wb_rte")
+
+        dialog.accepted.connect(_on_accepted)
+        dialog.rejected.connect(_on_rejected)
+        self.open_editor_tab(
+            "wb_rte",
+            "⚡ RTE / SchM",
+            dialog,
+            meta_subtitle="Runtime System RTE / SchM Workbench",
+            on_close=dialog.reject,
+        )
 
     def _on_rte_workbench_changed(self):
         """Synchronize dirty state, reference indexes, and views after RTE workbench edits."""

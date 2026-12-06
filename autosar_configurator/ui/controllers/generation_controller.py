@@ -7,6 +7,7 @@ Holds a back-reference to the main window (``self.win``) for shared state
 thread_pool, statusbar) and Qt parenting.
 """
 import logging
+import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -171,6 +172,7 @@ class GenerationController:
             return
 
         try:
+            start_ts = time.perf_counter()
             from ...generator.generator import CodeGenerator
 
             win.statusbar.showMessage("Generating code...")
@@ -241,6 +243,9 @@ class GenerationController:
                     + (f"\n\nNote: {detail}" if detail else ""),
                 )
                 win.statusbar.showMessage("Code generation completed", 3000)
+                upd_fn = getattr(win, "update_generation_result", None)
+                if callable(upd_fn):
+                    upd_fn(Path(output_dir), generated=[mod_name], skipped=[], failed=[], duration_s=time.perf_counter() - start_ts)
                 return
 
             generator = CodeGenerator(
@@ -282,6 +287,9 @@ class GenerationController:
                             f"Code generated successfully in:\n{output_dir}",
                         )
                         win.statusbar.showMessage("Code generation completed", 3000)
+                        upd_fn = getattr(win, "update_generation_result", None)
+                        if callable(upd_fn):
+                            upd_fn(Path(output_dir), generated=[mod_name], skipped=[], failed=[], duration_s=time.perf_counter() - start_ts)
                         return
                 searched = [str(d) for d in (generator.project_template_dir,
                                              generator.package_template_dir,
@@ -294,6 +302,9 @@ class GenerationController:
                     + ("\n".join(searched) if searched else "(none configured)")
                 )
                 win.statusbar.showMessage("Code generation skipped (no templates)", 3000)
+                upd_fn = getattr(win, "update_generation_result", None)
+                if callable(upd_fn):
+                    upd_fn(Path(output_dir), generated=[], skipped=[mod_name], failed=[], duration_s=time.perf_counter() - start_ts)
                 return
 
             QMessageBox.information(
@@ -302,6 +313,9 @@ class GenerationController:
                 f"Code generated successfully in:\n{output_dir}"
             )
             win.statusbar.showMessage("Code generation completed", 3000)
+            upd_fn = getattr(win, "update_generation_result", None)
+            if callable(upd_fn):
+                upd_fn(Path(output_dir), generated=[mod_name], skipped=[], failed=[], duration_s=time.perf_counter() - start_ts)
             log_fn = getattr(win, "log_workflow", None)
             if callable(log_fn):
                 log_fn("CodeGen", f"Generated module '{mod_name}' to {output_dir}", level="SUCCESS")
@@ -500,6 +514,7 @@ class GenerationController:
         self._gen_progress.setValue(0)
 
         # Stats tracking
+        start_ts = time.perf_counter()
         self._gen_stats = {
             'generated': [],
             'skipped': [],
@@ -584,6 +599,15 @@ class GenerationController:
                 f"Generated: {len(stats['generated'])}, Skipped: {len(stats['skipped'])}, Failed: {len(stats['failed'])}",
                 5000
             )
+            upd_fn = getattr(win, "update_generation_result", None)
+            if callable(upd_fn):
+                upd_fn(
+                    output_path,
+                    generated=list(stats["generated"]),
+                    skipped=list(stats["skipped"]),
+                    failed=list(stats["failed"]),
+                    duration_s=time.perf_counter() - start_ts,
+                )
             log_fn = getattr(win, "log_workflow", None)
             if callable(log_fn):
                 level = "ERROR" if stats["failed"] else "SUCCESS"

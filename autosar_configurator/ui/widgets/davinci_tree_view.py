@@ -47,6 +47,8 @@ class DaVinciTreeView(QTreeWidget):
         self.project: Optional[WorkspaceProject] = None
         self.active_variant: Optional[str] = None
         self.chip_constraint_service = None  # Service for chip-specific constraints
+        self._filter_keyword: str = ""
+        self._filter_domain: str = "All"
         
         # Mappings
         self.def_to_item: Dict[str, QTreeWidgetItem] = {}
@@ -123,6 +125,8 @@ class DaVinciTreeView(QTreeWidget):
         
         # Restore expansion state
         self._restore_expansion_state(expanded_state)
+        if self._filter_keyword or (self._filter_domain and self._filter_domain != "All"):
+            self.apply_filter(self._filter_keyword, self._filter_domain)
             
     def _create_module_node(self, module_def: EcucModuleDef, config_manager: ConfigurationManager):
         """Create a top-level module node"""
@@ -1344,3 +1348,37 @@ class DaVinciTreeView(QTreeWidget):
         font = self.font()
         font.setItalic(True)
         return font
+
+    def apply_filter(self, keyword: str = "", domain: str = "All") -> None:
+        """Non-destructively filter top-level modules by domain and tree nodes by keyword."""
+        from .domain_navigator import domain_for_module
+
+        self._filter_keyword = (keyword or "").strip().lower()
+        self._filter_domain = domain or "All"
+        kw = self._filter_keyword
+        dom = self._filter_domain
+
+        def _filter_subtree(item: QTreeWidgetItem, force_show: bool = False) -> bool:
+            text_match = (not kw) or (kw in (item.text(0) or "").lower())
+            child_visible = False
+            for idx in range(item.childCount()):
+                if _filter_subtree(item.child(idx), force_show=(force_show or (bool(kw) and text_match))):
+                    child_visible = True
+            visible = force_show or text_match or child_visible
+            item.setHidden(not visible)
+            if kw and child_visible:
+                item.setExpanded(True)
+            return visible
+
+        for i in range(self.topLevelItemCount()):
+            top_item = self.topLevelItem(i)
+            data = top_item.data(0, Qt.UserRole) or {}
+            mod_def = data.get("def") if isinstance(data, dict) else None
+            mod_name = getattr(mod_def, "short_name", "") or top_item.text(0)
+            if dom != "All" and domain_for_module(mod_name) != dom:
+                top_item.setHidden(True)
+                continue
+            if not kw:
+                _filter_subtree(top_item, force_show=True)
+            else:
+                _filter_subtree(top_item, force_show=False)
