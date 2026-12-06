@@ -21,6 +21,9 @@ class RteMeta:
     enable_memory_protection: bool = False
     disable_rte_init_memory: bool = False
     dev_error_detect: bool = False
+    enforce_ioc: bool = False
+    enforce_queued_ioc: bool = False
+    ioc_return_value: str = "RTE_IOC"
 
 
 @dataclass
@@ -77,7 +80,7 @@ class SwcDataEndpointModel:
     direction: str  # "TX" | "RX"
     c_type: str = "uint8"
     init_value: str = "0U"
-    binding_kind: str = "UNCONNECTED"  # "COM" | "INTER_SWC" | "UNCONNECTED"
+    binding_kind: str = "UNCONNECTED"  # "COM" | "INTER_SWC" | "IOC" | "UNCONNECTED"
     com_signal_name: str = ""
     com_signal_macro: str = ""
     shared_var_name: str = ""
@@ -90,6 +93,9 @@ class SwcDataEndpointModel:
     is_accessed: bool = True
     has_init_value: bool = True
     const_init_name: str = ""
+    ioc_channel_name: str = ""
+    ioc_sender_id: Optional[int] = None
+    ioc_targets: List[Tuple[str, Optional[int]]] = field(default_factory=list)
 
 
 @dataclass
@@ -299,6 +305,31 @@ class RteTypeDefEntry:
 
 
 @dataclass
+class RteIocChannelModel:
+    """OS IOC channel synthesized or matched for cross-partition S/R communication."""
+
+    channel_name: str
+    is_queued: bool = False
+    queue_length: int = 0
+    is_n_to_1: bool = False
+    sender_endpoints: List[Tuple[str, str, str, int]] = field(default_factory=list)
+    receiver_comp: str = ""
+    receiver_port: str = ""
+    data_element_name: str = ""
+    receiver_os_app: str = ""
+    data_type_name: str = ""
+    data_type_ar_path: str = ""
+    c_type: str = "uint8"
+    is_composite: bool = False
+    is_array: bool = False
+    init_value: str = "0U"
+    receiver_pull_cb: Optional[str] = None
+    matched_os_ioc_name: Optional[str] = None
+    os_ioc_app_mismatch: bool = False
+    os_ioc_queue_mismatch: bool = False
+
+
+@dataclass
 class RteProjectModel:
     """Aggregated cross-module model for Phase 1-3 RTE/SchM generation."""
 
@@ -316,6 +347,7 @@ class RteProjectModel:
     com_rx_callbacks: List[ComRxCallbackModel] = field(default_factory=list)
     const_initializers: List[RteConstInitializerModel] = field(default_factory=list)
     counter_tick_macros: List[CounterTickMacroModel] = field(default_factory=list)
+    ioc_channels: List[RteIocChannelModel] = field(default_factory=list)
 
 
 @dataclass

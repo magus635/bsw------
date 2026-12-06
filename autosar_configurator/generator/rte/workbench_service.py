@@ -23,7 +23,7 @@ from .generator import (
     run_rte_schm_pipeline,
 )
 from .ib_parser import BswIbEventData, BswIbImplData, BswIbIndex, BswIbModuleData
-from .model import RteGenerationReport, RtePreviewFile
+from .model import RteGenerationReport, RteIocChannelModel, RtePreviewFile
 from .swc_parser import SwcSystemIndex, SwcTypeData
 
 EA_MECHANISMS: Tuple[str, ...] = (
@@ -148,6 +148,9 @@ class RteGenerationSettings:
     schm_version_info_api: bool = False
     generation_mode: str = "COMPATIBILITY_MODE"
     optimization_mode: str = "RUNTIME"
+    enforce_ioc: bool = False
+    enforce_queued_ioc: bool = False
+    ioc_return_value: str = "RTE_IOC"
 
 
 @dataclass
@@ -161,6 +164,8 @@ class RteConfigSnapshot:
     project_is_modified: Optional[bool] = None
     module_parameter_values: Dict[str, EcucParameterValue] = field(default_factory=dict)
     variant_overrides: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    os_containers: Optional[List[EcucContainerValue]] = None
+    os_is_modified: Optional[bool] = None
 
 
 def _clone_param_value(param: EcucParameterValue) -> EcucParameterValue:
@@ -229,6 +234,14 @@ def snapshot_rte_config(rte_cfg: Any, *, project: Any = None) -> RteConfigSnapsh
         if project is not None and hasattr(project, "is_modified")
         else None
     )
+    os_containers: Optional[List[EcucContainerValue]] = None
+    os_is_modified: Optional[bool] = None
+    if project is not None:
+        os_mgr = (getattr(project, "module_managers", None) or {}).get("Os")
+        os_cfg = getattr(os_mgr, "configuration", None) if os_mgr is not None else None
+        if os_cfg is not None:
+            os_containers = [_clone_container_tree(c) for c in getattr(os_cfg, "containers", []) or []]
+            os_is_modified = bool(getattr(os_cfg, "is_modified", False))
     return RteConfigSnapshot(
         containers=[_clone_container_tree(c) for c in getattr(rte_cfg, "containers", []) or []],
         is_modified=bool(getattr(rte_cfg, "is_modified", False)),
@@ -237,6 +250,8 @@ def snapshot_rte_config(rte_cfg: Any, *, project: Any = None) -> RteConfigSnapsh
         project_is_modified=proj_mod,
         module_parameter_values=mod_params,
         variant_overrides=var_overrides,
+        os_containers=os_containers,
+        os_is_modified=os_is_modified,
     )
 
 
@@ -269,6 +284,20 @@ def restore_rte_config(
             project.rte_data_mappings = [copy.deepcopy(x) for x in (getattr(snapshot, "data_mappings", []) or [])]
         if hasattr(project, "rte_service_connectors"):
             project.rte_service_connectors = [copy.deepcopy(x) for x in (getattr(snapshot, "service_connectors", []) or [])]
+        if getattr(snapshot, "os_containers", None) is not None:
+            os_mgr = (getattr(project, "module_managers", None) or {}).get("Os")
+            os_cfg = getattr(os_mgr, "configuration", None) if os_mgr is not None else None
+            if os_cfg is not None:
+                if hasattr(project, "unregister_container_references"):
+                    for existing in list(getattr(os_cfg, "containers", []) or []):
+                        project.unregister_container_references(existing)
+                os_cfg.containers.clear()
+                if hasattr(os_cfg, "_instance_registry"):
+                    os_cfg._instance_registry.clear()
+                for snap_oc in snapshot.os_containers or []:
+                    os_cfg.add_container(_clone_container_tree(snap_oc))
+                if snapshot.os_is_modified is not None:
+                    os_cfg.is_modified = snapshot.os_is_modified
         resolve_fn = getattr(project, "resolve_all_references", None)
         if callable(resolve_fn):
             resolve_fn(force=True)
@@ -3669,6 +3698,13 @@ class RteWorkbenchService:
                 suggested_fix = "检查工程 system/ 目录及 *.arxml 文件后点击「重新扫描输入」"
                 solving_action_id = "rescan_inputs"
                 solving_action_label = "⚡ 重新扫描输入文件"
+            elif code in ("RTE_IOC_CHANNEL_MISSING_IN_OS", "RTE_IOC_APP_MISMATCH", "RTE_IOC_QUEUE_LENGTH_MISMATCH"):
+                severity = "warning"
+                workbench_tab = 3
+                parameter_name = None
+                suggested_fix = "将 RTE 跨分区 IOC 通道同步至 Os/OsIoc 配置"
+                solving_action_id = "sync_ioc_to_os"
+                solving_action_label = "⚡ 同步 IOC 通道到 Os 配置"
             else:
                 severity = "warning"
                 workbench_tab = 0
@@ -3716,6 +3752,9 @@ class RteWorkbenchService:
         if action_id == "discover_swc_instances":
             added = self.sync_swc_instances_from_composition()
             return added > 0, f"已从 Composition 自动登记 {added} 个 SWC 实例"
+        if action_id == "sync_ioc_to_os":
+            synced = self.sync_ioc_channels_to_os()
+            return synced > 0, f"已同步 {synced} 个 IOC 通道到 Os 配置"
         if action_id == "rescan_inputs":
             self.reload_ib_index()
             self.reload_swc_index()
@@ -3766,6 +3805,9 @@ class RteWorkbenchService:
             schm_version_info_api=_bool_p(bsw_gen_c, "RteSchMVersionInfoApi", False),
             generation_mode=_str_p(gen_c, "RteGenerationMode", "COMPATIBILITY_MODE"),
             optimization_mode=_str_p(gen_c, "RteOptimizationMode", "RUNTIME"),
+            enforce_ioc=_bool_p(gen_c, "RteEnforceIoc", False),
+            enforce_queued_ioc=_bool_p(gen_c, "RteEnforceQueuedIoc", False),
+            ioc_return_value=_str_p(gen_c, "RteIocInteractionReturnValue", "RTE_IOC"),
         )
 
     def update_rte_generation_settings(self, settings: RteGenerationSettings) -> None:
@@ -3806,12 +3848,172 @@ class RteWorkbenchService:
             settings.optimization_mode or "RUNTIME",
             "ECUC-ENUMERATION-PARAM-DEF",
         )
+        self._set_param(gen_c, "RteEnforceIoc", bool(settings.enforce_ioc), "ECUC-BOOLEAN-PARAM-DEF")
+        self._set_param(gen_c, "RteEnforceQueuedIoc", bool(settings.enforce_queued_ioc), "ECUC-BOOLEAN-PARAM-DEF")
+        self._set_param(
+            gen_c,
+            "RteIocInteractionReturnValue",
+            (settings.ioc_return_value or "RTE_IOC").strip().upper(),
+            "ECUC-ENUMERATION-PARAM-DEF",
+        )
         self._set_param(
             bsw_gen_c,
             "RteSchMVersionInfoApi",
             bool(settings.schm_version_info_api),
             "ECUC-BOOLEAN-PARAM-DEF",
         )
+
+    def list_ioc_channels(self) -> List[RteIocChannelModel]:
+        """Return cross-partition S/R IOC channels resolved from the current project."""
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return []
+        return list(getattr(model, "ioc_channels", []) or [])
+
+    def sync_ioc_channels_to_os(self, *, update_existing: bool = True) -> int:
+        """Create or update ``Os/OsIoc/OsIocCommunication`` entries for RTE IOC channels."""
+        os_mgr = self._managers().get("Os")
+        os_cfg = getattr(os_mgr, "configuration", None) if os_mgr is not None else None
+        if os_cfg is None:
+            return 0
+
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        channels = list(getattr(model, "ioc_channels", []) or []) if model is not None else []
+        if not channels:
+            return 0
+
+        os_def = (getattr(os_cfg, "definition_ref", None) or "/MICROSAR/Os").rstrip("/")
+        os_ioc_c: Optional[EcucContainerValue] = None
+        for top in getattr(os_cfg, "containers", []) or []:
+            if _ar_leaf(getattr(top, "definition_ref", None)) == "OsIoc" or top.short_name == "OsIoc":
+                os_ioc_c = top
+                break
+        if os_ioc_c is None:
+            os_ioc_c = EcucContainerValue(
+                short_name="OsIoc",
+                definition_ref=f"{os_def}/OsIoc",
+                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            )
+            os_cfg.add_container(os_ioc_c)
+
+        def _remove_existing_comm(target_name: str) -> None:
+            def _prune(subs: List[EcucContainerValue]) -> None:
+                for item in list(subs):
+                    if _ar_leaf(getattr(item, "definition_ref", None)) == "OsIocCommunication" and item.short_name == target_name:
+                        if hasattr(self.project, "unregister_container_references"):
+                            self.project.unregister_container_references(item)
+                        if hasattr(os_cfg, "_unregister_instance"):
+                            os_cfg._unregister_instance(item)
+                        subs.remove(item)
+                    else:
+                        _prune(getattr(item, "sub_containers", []) or [])
+
+            _prune(getattr(os_cfg, "containers", []) or [])
+
+        changed = 0
+        for ch in channels:
+            needs_sync = ch.matched_os_ioc_name is None or (
+                update_existing and (ch.os_ioc_app_mismatch or ch.os_ioc_queue_mismatch)
+            )
+            if not needs_sync:
+                continue
+
+            target_name = ch.matched_os_ioc_name or ch.channel_name
+            _remove_existing_comm(target_name)
+
+            comm_def = f"{os_def}/OsIoc/OsIocCommunication"
+            comm_c = EcucContainerValue(
+                short_name=target_name,
+                definition_ref=comm_def,
+                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            )
+            if ch.is_queued:
+                comm_c.set_parameter_value("OsIocBufferLength", int(ch.queue_length), f"{comm_def}/OsIocBufferLength")
+                comm_c.parameter_values["OsIocBufferLength"].dest_type = "ECUC-INTEGER-PARAM-DEF"
+            else:
+                comm_c.set_parameter_value("OsIocBufferLength", 0, f"{comm_def}/OsIocBufferLength")
+                comm_c.parameter_values["OsIocBufferLength"].dest_type = "ECUC-INTEGER-PARAM-DEF"
+
+            data_def = f"{comm_def}/OsIocDataProperties"
+            data_c = EcucContainerValue(
+                short_name="OsIocDataProperties_0",
+                definition_ref=data_def,
+                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            )
+            data_c.set_parameter_value("OsIocDataPropertyIndex", 0, f"{data_def}/OsIocDataPropertyIndex")
+            data_c.parameter_values["OsIocDataPropertyIndex"].dest_type = "ECUC-INTEGER-PARAM-DEF"
+            data_c.set_parameter_value("OsIocDataType", ch.c_type, f"{data_def}/OsIocDataType")
+            data_c.parameter_values["OsIocDataType"].dest_type = "ECUC-STRING-PARAM-DEF"
+            data_c.set_parameter_value("OsIocInitValue", ch.init_value, f"{data_def}/OsIocInitValue")
+            data_c.parameter_values["OsIocInitValue"].dest_type = "ECUC-STRING-PARAM-DEF"
+            data_c.set_parameter_value("OsIocDataTypeIsAtomic", not ch.is_composite, f"{data_def}/OsIocDataTypeIsAtomic")
+            data_c.parameter_values["OsIocDataTypeIsAtomic"].dest_type = "ECUC-BOOLEAN-PARAM-DEF"
+            if ch.data_type_ar_path:
+                data_c.set_reference_value(
+                    "OsIocDataTypeRef",
+                    ch.data_type_ar_path,
+                    f"{data_def}/OsIocDataTypeRef",
+                    dest_type="ECUC-FOREIGN-REFERENCE-DEF",
+                    value_ref_dest="IMPLEMENTATION-DATA-TYPE",
+                )
+            comm_c.add_sub_container(data_c)
+
+            snd_def = f"{comm_def}/OsIocSenderProperties"
+            for _comp, _port, sender_app, sid in ch.sender_endpoints:
+                snd_name = f"OsIocSenderProperties_{sid}" if ch.is_n_to_1 else "OsIocSenderProperties"
+                snd_c = EcucContainerValue(
+                    short_name=snd_name,
+                    definition_ref=snd_def,
+                    def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+                )
+                snd_c.set_reference_value(
+                    "OsIocSendingOsApplicationRef",
+                    self._module_ref_prefix("Os", sender_app),
+                    f"{snd_def}/OsIocSendingOsApplicationRef",
+                    dest_type="ECUC-REFERENCE-DEF",
+                    value_ref_dest="ECUC-CONTAINER-VALUE",
+                )
+                if ch.is_n_to_1:
+                    snd_c.set_parameter_value("OsIocSenderId", int(sid), f"{snd_def}/OsIocSenderId")
+                    snd_c.parameter_values["OsIocSenderId"].dest_type = "ECUC-INTEGER-PARAM-DEF"
+                comm_c.add_sub_container(snd_c)
+
+            rcv_def = f"{comm_def}/OsIocReceiverProperties"
+            rcv_c = EcucContainerValue(
+                short_name="OsIocReceiverProperties",
+                definition_ref=rcv_def,
+                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            )
+            rcv_c.set_reference_value(
+                "OsIocReceivingOsApplicationRef",
+                self._module_ref_prefix("Os", ch.receiver_os_app),
+                f"{rcv_def}/OsIocReceivingOsApplicationRef",
+                dest_type="ECUC-REFERENCE-DEF",
+                value_ref_dest="ECUC-CONTAINER-VALUE",
+            )
+            comm_c.add_sub_container(rcv_c)
+
+            os_ioc_c.add_sub_container(comm_c)
+            if hasattr(os_cfg, "_register_instance"):
+                os_cfg._register_instance(comm_c)
+            changed += 1
+
+        if changed > 0:
+            os_cfg.is_modified = True
+            if self.project is not None and hasattr(self.project, "is_modified"):
+                self.project.is_modified = True
+            resolve_fn = getattr(self.project, "resolve_all_references", None)
+            if callable(resolve_fn):
+                resolve_fn(force=True)
+            build_fn = getattr(self.project, "build_reverse_reference_index", None)
+            if callable(build_fn):
+                build_fn()
+
+        return changed
 
     def default_output_layout(self) -> Tuple[Path, bool, Optional[Path], Optional[str]]:
         """Resolve ``(gen_dir, is_flat, overlay_root, package_dir_name)`` for this project."""

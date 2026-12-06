@@ -660,6 +660,218 @@ def _rte_partition_sections(project: Any) -> List[Tuple[str, str, str]]:
     return sections
 
 
+def _load_swc_index_optional(project: Any) -> Optional[Any]:
+    if getattr(project, "path", None) is None:
+        return None
+    try:
+        from ..core import project_paths
+        from .rte.swc_parser import SwcSystemIndex
+
+        sys_dir = project_paths.resolve(project, "system")
+        if Path(sys_dir).is_dir():
+            return SwcSystemIndex.load_directory(Path(sys_dir))
+    except Exception:
+        return None
+    return None
+
+
+def _is_scalar_c_type(c_type: str) -> bool:
+    return c_type in {
+        "boolean",
+        "uint8",
+        "uint16",
+        "uint32",
+        "uint64",
+        "sint8",
+        "sint16",
+        "sint32",
+        "sint64",
+        "float32",
+        "float64",
+        "Std_ReturnType",
+    }
+
+
+def render_ioc_h(
+    project: Any,
+    *,
+    ioc_channels: Optional[Sequence[Any]] = None,
+) -> Optional[str]:
+    """Render C99 ``Ioc.h`` declarations from ``Os/OsIoc`` and/or extracted RTE IOC channels."""
+    specs: Dict[str, Dict[str, Any]] = {}
+
+    for ch in ioc_channels or []:
+        cname = str(getattr(ch, "channel_name", "") or "").strip()
+        if not cname:
+            continue
+        sids = [int(ep[3]) for ep in (getattr(ch, "sender_endpoints", []) or [])]
+        specs[cname] = {
+            "channel_name": cname,
+            "c_type": str(getattr(ch, "c_type", "uint8") or "uint8"),
+            "is_queued": bool(getattr(ch, "is_queued", False)),
+            "is_composite": bool(getattr(ch, "is_composite", False)),
+            "is_array": bool(getattr(ch, "is_array", False)),
+            "sender_ids": sids if len(sids) > 1 else [],
+        }
+
+    os_cfg = _cfg_for(project, "Os")
+    os_iocs = _iter_by_def(os_cfg, "OsIocCommunication")
+    swc_index = _load_swc_index_optional(project) if os_iocs else None
+
+    for ioc in os_iocs:
+        cname = str(getattr(ioc, "short_name", "") or "").strip()
+        if not cname or cname in specs:
+            continue
+        buf_len = _param_int(ioc, "OsIocBufferLength", 0) or 0
+        is_queued = buf_len > 0
+        raw_sids: List[Optional[int]] = []
+        sender_count = 0
+        dt_ref = ""
+        dt_param = ""
+        is_atomic_param: Optional[bool] = None
+
+        for sub in getattr(ioc, "sub_containers", []) or []:
+            sleaf = _ar_leaf(getattr(sub, "definition_ref", None))
+            if sleaf == "OsIocSenderProperties":
+                sender_count += 1
+                raw_sids.append(_param_int(sub, "OsIocSenderId", None))
+            elif sleaf == "OsIocDataProperties":
+                rv = getattr(sub, "reference_values", {}).get("OsIocDataTypeRef")
+                if rv is not None and getattr(rv, "value_ref", None) and not dt_ref:
+                    dt_ref = str(rv.value_ref).strip().rstrip("/")
+                if not dt_param:
+                    dt_val = _param_val(sub, "OsIocDataType", None)
+                    if dt_val is not None:
+                        dt_param = str(dt_val).strip()
+                if is_atomic_param is None and "OsIocDataTypeIsAtomic" in getattr(sub, "parameter_values", {}):
+                    is_atomic_param = _param_bool(sub, "OsIocDataTypeIsAtomic", True)
+
+        c_type = dt_param or _ar_leaf(dt_ref) or "uint8"
+        is_array = False
+        is_composite = False
+        if swc_index is not None and (dt_ref or c_type):
+            dt_obj = swc_index.resolve_impl_type(dt_ref) if dt_ref else swc_index.types_by_name.get(c_type)
+            if dt_ref:
+                c_type = swc_index.resolve_c_type_name(dt_ref, c_type)
+            cur = dt_obj
+            seen_dt: set = set()
+            while cur is not None and getattr(cur, "category", "") == "TYPE_REFERENCE" and getattr(cur, "impl_type_ref", ""):
+                if cur.ar_path in seen_dt:
+                    break
+                seen_dt.add(cur.ar_path)
+                nxt = swc_index.resolve_impl_type(cur.impl_type_ref)
+                if nxt is None:
+                    break
+                cur = nxt
+            cat = getattr(cur, "category", "") if cur is not None else ""
+            is_array = cat == "ARRAY"
+            is_composite = cat in ("ARRAY", "STRUCTURE", "UNION")
+        elif is_atomic_param is False and not _is_scalar_c_type(c_type):
+            is_composite = True
+
+        sids: List[int] = []
+        if sender_count > 1:
+            sids = [
+                sid if sid is not None else idx
+                for idx, sid in enumerate(raw_sids)
+            ]
+
+        specs[cname] = {
+            "channel_name": cname,
+            "c_type": c_type,
+            "is_queued": is_queued,
+            "is_composite": is_composite,
+            "is_array": is_array,
+            "sender_ids": sids,
+        }
+
+    if not specs and ioc_channels is None and _cfg_for(project, "Rte") is not None:
+        try:
+            from .rte.extractor import RteModelExtractor
+
+            rte_model, _ = RteModelExtractor.extract(project)
+            if rte_model is not None and getattr(rte_model, "ioc_channels", None):
+                return render_ioc_h(project, ioc_channels=rte_model.ioc_channels)
+        except Exception:
+            pass
+
+    if not specs:
+        return None
+
+    lines: List[str] = [
+        "/**********************************************************************************************************************",
+        " *  FILE DESCRIPTION",
+        " *  -------------------------------------------------------------------------------------------------------------------",
+        " *              File: Ioc.h",
+        " *            Module: Os",
+        " *         Generator: AUTOSAR BSW Configurator (Platform Generator)",
+        " *********************************************************************************************************************/",
+        "#ifndef IOC_H",
+        "# define IOC_H",
+        "",
+        '# include "Std_Types.h"',
+        '# include "Rte.h"',
+        '# include "Rte_Type.h"',
+        "",
+        "# ifndef IOC_E_OK",
+        "#  define IOC_E_OK        (RTE_E_OK)",
+        "# endif",
+        "# ifndef IOC_E_NOK",
+        "#  define IOC_E_NOK       ((Std_ReturnType)1U)",
+        "# endif",
+        "# ifndef IOC_E_NO_DATA",
+        "#  define IOC_E_NO_DATA   (RTE_E_NO_DATA)",
+        "# endif",
+        "# ifndef IOC_E_LOST_DATA",
+        "#  define IOC_E_LOST_DATA (RTE_E_LOST_DATA)",
+        "# endif",
+        "# ifndef IOC_E_LIMIT",
+        "#  define IOC_E_LIMIT     (RTE_E_LIMIT)",
+        "# endif",
+        "# ifndef IOC_E_CHANNEL",
+        "#  define IOC_E_CHANNEL   (IOC_E_NOK)",
+        "# endif",
+        "",
+    ]
+
+    for cname in sorted(specs):
+        sp = specs[cname]
+        ctype = sp["c_type"]
+        if sp["is_array"]:
+            tx_param = f"const {ctype} data"
+            rx_param = f"{ctype} data"
+        elif sp["is_composite"]:
+            tx_param = f"const {ctype} *data"
+            rx_param = f"{ctype} *data"
+        else:
+            tx_param = f"{ctype} data"
+            rx_param = f"{ctype} *data"
+
+        sids = sp["sender_ids"]
+        if sp["is_queued"]:
+            lines.append(f"Std_ReturnType IocEmptyQueue_{cname}(void);")
+            lines.append(f"Std_ReturnType IocReceive_{cname}({rx_param});")
+            if len(sids) > 1:
+                for sid in sids:
+                    lines.append(f"Std_ReturnType IocSend_{cname}_{sid}({tx_param});")
+            else:
+                lines.append(f"Std_ReturnType IocSend_{cname}({tx_param});")
+        else:
+            lines.append(f"Std_ReturnType IocRead_{cname}({rx_param});")
+            if len(sids) > 1:
+                for sid in sids:
+                    lines.append(f"Std_ReturnType IocWrite_{cname}_{sid}({tx_param});")
+            else:
+                lines.append(f"Std_ReturnType IocWrite_{cname}({tx_param});")
+        lines.append("")
+
+    lines.extend([
+        "#endif /* IOC_H */",
+        "",
+    ])
+    return "\n".join(lines)
+
+
 def generate_platform_artifacts(
     project: Any,
     output_dir: Path,
@@ -668,10 +880,11 @@ def generate_platform_artifacts(
     include_memmap: bool = True,
     include_comstack: bool = True,
     include_vbrs: bool = True,
+    include_ioc: bool = False,
     compiler: str = "LlvmHighTec",
     force: bool = False,
 ) -> PlatformGenReport:
-    """Write ``ComStack_Cfg.h``, batch ``<Mod>_MemMap.h``, and ``vBRS`` outputs cleanly."""
+    """Write ``ComStack_Cfg.h``, batch ``<Mod>_MemMap.h``, ``vBRS``, and optional ``Ioc.h``."""
     report = PlatformGenReport()
     out_root = Path(output_dir)
 
@@ -718,5 +931,12 @@ def generate_platform_artifacts(
                 else:
                     dst = out_root / fname
                 _write_if_changed(dst, content, report, force=force)
+
+    if include_ioc:
+        ioc_h = render_ioc_h(project)
+        if ioc_h is not None:
+            _write_if_changed(_inc("Os") / "Ioc.h", ioc_h, report, force=force)
+        else:
+            report.skipped.append("Ioc.h (no OsIocCommunication or RTE IOC channels)")
 
     return report

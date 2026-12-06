@@ -20,6 +20,7 @@ from .model import (
     OsTaskScheduleModel,
     RteConstInitializerModel,
     RteGenerationReport,
+    RteIocChannelModel,
     RteMeta,
     RteProjectModel,
     RteTypeDefEntry,
@@ -204,6 +205,7 @@ class RteModelExtractor:
             com_rx_callbacks,
             const_initializers,
             counter_tick_macros,
+            ioc_channels,
         ) = cls._extract_phase23_entities(
             project=project,
             rte_cfg=rte_mgr.configuration,
@@ -213,6 +215,7 @@ class RteModelExtractor:
             swc_index=resolved_swc,
             os_apps=os_apps,
             memmap_mods=memmap_mods,
+            meta=meta,
             report=report,
         )
 
@@ -231,6 +234,7 @@ class RteModelExtractor:
             com_rx_callbacks=com_rx_callbacks,
             const_initializers=const_initializers,
             counter_tick_macros=counter_tick_macros,
+            ioc_channels=ioc_channels,
         )
         return model, report
 
@@ -261,6 +265,9 @@ class RteModelExtractor:
         enable_mem_prot = False
         disable_init_mem = False
         dev_error_detect = False
+        enforce_ioc = False
+        enforce_queued_ioc = False
+        ioc_return_value = "RTE_IOC"
         for c in getattr(rte_cfg, "containers", []) or []:
             if _ar_leaf(getattr(c, "definition_ref", None)) != "RteGeneration":
                 continue
@@ -273,6 +280,14 @@ class RteModelExtractor:
                 disable_init_mem = _as_bool(pvals["RteDisableRteInitMemory"].value, False)
             if "RteDevErrorDetect" in pvals:
                 dev_error_detect = _as_bool(pvals["RteDevErrorDetect"].value, False)
+            if "RteEnforceIoc" in pvals:
+                enforce_ioc = _as_bool(pvals["RteEnforceIoc"].value, False)
+            if "RteEnforceQueuedIoc" in pvals:
+                enforce_queued_ioc = _as_bool(pvals["RteEnforceQueuedIoc"].value, False)
+            if "RteIocInteractionReturnValue" in pvals and pvals["RteIocInteractionReturnValue"].value is not None:
+                raw_ret = str(pvals["RteIocInteractionReturnValue"].value).strip().upper()
+                if raw_ret in ("RTE_IOC", "RTE_COM"):
+                    ioc_return_value = raw_ret
             break
 
         return RteMeta(
@@ -288,6 +303,9 @@ class RteModelExtractor:
             enable_memory_protection=enable_mem_prot,
             disable_rte_init_memory=disable_init_mem,
             dev_error_detect=dev_error_detect,
+            enforce_ioc=enforce_ioc,
+            enforce_queued_ioc=enforce_queued_ioc,
+            ioc_return_value=ioc_return_value,
         )
 
     @staticmethod
@@ -705,6 +723,97 @@ class RteModelExtractor:
         return task_meta, task_to_app, app_to_core, alarm_to_app, schtbl_to_app, default_app
 
     @staticmethod
+    def _collect_os_app_protection(os_mgr: Any) -> Dict[str, Tuple[bool, bool]]:
+        """Return ``OsApplication -> (os_trusted, trusted_with_protection)`` mapping."""
+        app_prot: Dict[str, Tuple[bool, bool]] = {}
+        if os_mgr is None or getattr(os_mgr, "configuration", None) is None:
+            return app_prot
+
+        def _walk(c: Any) -> None:
+            if _ar_leaf(getattr(c, "definition_ref", None)) == "OsApplication":
+                tp = getattr(c, "parameter_values", {}).get("OsTrusted")
+                pp = getattr(c, "parameter_values", {}).get("OsTrustedApplicationWithProtection")
+                trusted = _as_bool(tp.value if tp else None, True)
+                with_prot = _as_bool(pp.value if pp else None, False)
+                app_prot[c.short_name] = (trusted, with_prot)
+            for sub in getattr(c, "sub_containers", []) or []:
+                _walk(sub)
+
+        for top in getattr(os_mgr.configuration, "containers", []) or []:
+            _walk(top)
+        return app_prot
+
+    @staticmethod
+    def _collect_os_ioc_channels(os_mgr: Any) -> Dict[str, Dict[str, Any]]:
+        """Collect configured ``Os/OsIoc/OsIocCommunication`` channels for matching & diagnostics."""
+        channels: Dict[str, Dict[str, Any]] = {}
+        if os_mgr is None or getattr(os_mgr, "configuration", None) is None:
+            return channels
+
+        def _walk(c: Any) -> None:
+            if _ar_leaf(getattr(c, "definition_ref", None)) == "OsIocCommunication":
+                pvals = getattr(c, "parameter_values", {})
+                rvals = getattr(c, "reference_values", {})
+                buf_p = pvals.get("OsIocBufferLength")
+                buf_len = _parse_int(buf_p.value if buf_p else None, 0)
+                sp_r = rvals.get("OsIocSpinlock")
+                spinlock = _ar_leaf(sp_r.value_ref) if sp_r and sp_r.value_ref else None
+                sender_apps: List[str] = []
+                sender_ids: List[Optional[int]] = []
+                receiver_apps: List[str] = []
+                receiver_pull_cbs: List[str] = []
+                data_type_ref = ""
+                data_type_name = ""
+
+                for sub in getattr(c, "sub_containers", []) or []:
+                    sleaf = _ar_leaf(getattr(sub, "definition_ref", None))
+                    spvals = getattr(sub, "parameter_values", {})
+                    srvals = getattr(sub, "reference_values", {})
+                    if sleaf == "OsIocSenderProperties":
+                        aref = srvals.get("OsIocSendingOsApplicationRef")
+                        app_n = _ar_leaf(aref.value_ref) if aref and aref.value_ref else ""
+                        if app_n:
+                            sender_apps.append(app_n)
+                        sid_p = spvals.get("OsIocSenderId")
+                        sender_ids.append(_parse_int(sid_p.value, None) if sid_p and sid_p.value is not None else None)
+                    elif sleaf == "OsIocReceiverProperties":
+                        aref = srvals.get("OsIocReceivingOsApplicationRef")
+                        app_n = _ar_leaf(aref.value_ref) if aref and aref.value_ref else ""
+                        if app_n:
+                            receiver_apps.append(app_n)
+                        cb_p = spvals.get("OsIocReceiverPullCB")
+                        if cb_p is not None and cb_p.value is not None:
+                            cb_txt = str(cb_p.value).strip()
+                            if cb_txt:
+                                receiver_pull_cbs.append(cb_txt)
+                    elif sleaf == "OsIocDataProperties":
+                        dt_r = srvals.get("OsIocDataTypeRef")
+                        if dt_r and dt_r.value_ref and not data_type_ref:
+                            data_type_ref = dt_r.value_ref.strip().rstrip("/")
+                        dt_p = spvals.get("OsIocDataType")
+                        dt_txt = str(dt_p.value).strip() if (dt_p is not None and dt_p.value is not None) else ""
+                        if not data_type_name:
+                            data_type_name = _ar_leaf(data_type_ref) or dt_txt
+
+                channels[c.short_name] = {
+                    "short_name": c.short_name,
+                    "buffer_length": buf_len,
+                    "spinlock": spinlock,
+                    "sender_apps": sender_apps,
+                    "sender_ids": sender_ids,
+                    "receiver_apps": receiver_apps,
+                    "receiver_pull_cbs": receiver_pull_cbs,
+                    "data_type_ref": data_type_ref,
+                    "data_type_name": data_type_name,
+                }
+            for sub in getattr(c, "sub_containers", []) or []:
+                _walk(sub)
+
+        for top in getattr(os_mgr.configuration, "containers", []) or []:
+            _walk(top)
+        return channels
+
+    @staticmethod
     def collect_com_signal_catalog(
         com_mgr: Any,
         swc_index: SwcSystemIndex,
@@ -995,6 +1104,7 @@ class RteModelExtractor:
         swc_index: SwcSystemIndex,
         os_apps: List[str],
         memmap_mods: Set[str],
+        meta: Optional[RteMeta] = None,
         report: Optional[RteGenerationReport] = None,
     ) -> Tuple[
         List[SwcComponentModel],
@@ -1006,6 +1116,7 @@ class RteModelExtractor:
         List[ComRxCallbackModel],
         List[RteConstInitializerModel],
         List[CounterTickMacroModel],
+        List[RteIocChannelModel],
     ]:
         task_meta, task_to_app, app_to_core, alarm_to_app, schtbl_to_app, default_app = (
             cls._collect_os_partition_info(managers.get("Os"), os_apps)
@@ -1360,12 +1471,20 @@ class RteModelExtractor:
 
         # Index connectors by provider & requester
         conn_by_req: Dict[Tuple[str, str], AssemblyConnectorData] = {}
+        conn_by_req_all: Dict[Tuple[str, str], List[AssemblyConnectorData]] = {}
         conn_by_prov: Dict[Tuple[str, str], List[AssemblyConnectorData]] = {}
+        seen_req_prov: Set[Tuple[str, str, str, str]] = set()
         for ac in eff_connectors:
             if ac.requester_comp_name and ac.requester_port_name:
                 conn_by_req[(ac.requester_comp_name, ac.requester_port_name)] = ac
+                rk = (ac.requester_comp_name, ac.requester_port_name, ac.provider_comp_name, ac.provider_port_name)
+                if rk not in seen_req_prov:
+                    seen_req_prov.add(rk)
+                    conn_by_req_all.setdefault((ac.requester_comp_name, ac.requester_port_name), []).append(ac)
             if ac.provider_comp_name and ac.provider_port_name:
                 conn_by_prov.setdefault((ac.provider_comp_name, ac.provider_port_name), []).append(ac)
+        for _rk, _conns in conn_by_req_all.items():
+            _conns.sort(key=lambda a: (a.provider_comp_name, a.provider_port_name))
 
         # Lookup SWC type by instance name
         inst_swc_map: Dict[str, SwcTypeData] = {
@@ -1505,6 +1624,194 @@ class RteModelExtractor:
             }
         )
 
+        # Pre-plan cross-partition S/R IOC channels
+        app_prot = cls._collect_os_app_protection(managers.get("Os"))
+        os_ioc_catalog = cls._collect_os_ioc_channels(managers.get("Os"))
+        ioc_by_rx: Dict[Tuple[str, str, str], RteIocChannelModel] = {}
+        ioc_tx_map: Dict[Tuple[str, str, str], List[Tuple[str, Optional[int], str, str, str]]] = {}
+        claimed_os_iocs: Set[str] = set()
+
+        for req_c, _ecuc, req_swc in swc_instances_ecuc:
+            if req_swc is None:
+                continue
+            req_rd_set = inst_access_sets.get(req_c, (set(), set(), set()))[0]
+            req_app = swc_app_map.get(req_c, (default_app, 0))[0]
+            for req_port in sorted(req_swc.ports.values(), key=lambda p: p.short_name):
+                if req_port.direction != "R":
+                    continue
+                iface = swc_index.interfaces_by_path.get(req_port.interface_ref.strip().rstrip("/")) if req_port.interface_ref else None
+                if iface is None or iface.kind != "SR":
+                    continue
+                if _match_com_sig(req_c, req_swc.short_name, req_port.short_name, "RX") is not None:
+                    continue
+                req_conns = conn_by_req_all.get((req_c, req_port.short_name), [])
+                if not req_conns:
+                    continue
+
+                for de_name, de in sorted(iface.data_elements.items()):
+                    rx_accessed = (not req_rd_set) or ((req_port.short_name, de_name) in req_rd_set)
+                    rx_has_dre = bool(_lookup_dre(req_c, req_port.short_name, de_name))
+                    if not rx_accessed and not rx_has_dre:
+                        continue
+
+                    senders: List[Tuple[str, str, str, str]] = []
+                    sender_queued = False
+                    sender_qlen: Optional[int] = None
+                    for ac in req_conns:
+                        prov_c = ac.provider_comp_name
+                        prov_p = ac.provider_port_name
+                        prov_swc = inst_swc_map.get(prov_c)
+                        if prov_c not in swc_app_map or prov_swc is None:
+                            continue
+                        prov_de = de_name
+                        if prov_p in prov_swc.ports:
+                            p_iface = swc_index.interfaces_by_path.get(
+                                prov_swc.ports[prov_p].interface_ref.strip().rstrip("/")
+                            )
+                            if p_iface and prov_de not in p_iface.data_elements and p_iface.data_elements:
+                                prov_de = next(iter(p_iface.data_elements))
+                            pq, pl = _port_qlen(prov_swc.ports[prov_p], prov_de)
+                            if pq:
+                                sender_queued = True
+                            if pl is not None and sender_qlen is None:
+                                sender_qlen = pl
+                        p_app = swc_app_map[prov_c][0]
+                        senders.append((prov_c, prov_p, prov_de, p_app))
+
+                    if not senders:
+                        continue
+
+                    self_queued, self_qlen = _port_qlen(req_port, de_name)
+                    is_queued = bool(getattr(de, "is_queued", False) or self_queued or sender_queued)
+                    raw_qlen = self_qlen if self_qlen is not None else sender_qlen
+                    qlen = 1 if raw_qlen is None else raw_qlen
+                    if is_queued and qlen <= 0:
+                        is_queued = False
+                        qlen = 0
+
+                    has_cross_part = any(p_app != req_app for _pc, _pp, _pde, p_app in senders)
+                    if not has_cross_part:
+                        continue
+
+                    is_n_to_1 = len(senders) > 1
+                    involved_apps = {req_app} | {p_app for _pc, _pp, _pde, p_app in senders}
+                    needs_mp_ioc = bool(
+                        meta is not None
+                        and meta.enable_memory_protection
+                        and any(
+                            (not app_prot.get(a, (True, False))[0]) or app_prot.get(a, (True, False))[1]
+                            for a in involved_apps
+                        )
+                    )
+                    if is_queued:
+                        use_ioc = bool(
+                            (meta is not None and (meta.enforce_queued_ioc or meta.enforce_ioc))
+                            or needs_mp_ioc
+                            or is_n_to_1
+                        )
+                    else:
+                        use_ioc = bool((meta is not None and meta.enforce_ioc) or needs_mp_ioc or is_n_to_1)
+                    if not use_ioc:
+                        continue
+
+                    c_type = swc_index.resolve_c_type_name(de.type_ref, "uint8")
+                    dt_obj = swc_index.resolve_impl_type(de.type_ref)
+                    dt_ar_path = (
+                        (dt_obj.ar_path if dt_obj is not None else "")
+                        or (de.type_ref.strip().rstrip("/") if de.type_ref else "")
+                    )
+                    dt_short = dt_obj.short_name if dt_obj is not None and dt_obj.short_name else c_type
+                    underlying_cat = cls._resolve_underlying_category(swc_index, dt_obj)
+                    is_arr = underlying_cat == "ARRAY"
+                    is_composite = underlying_cat in ("ARRAY", "STRUCTURE", "UNION")
+                    resolved_raw_init = cls._resolve_raw_init_value(
+                        req_port.init_values.get(de_name), de.type_ref, dt_obj, swc_index
+                    )
+                    init_lit = "{0}" if is_composite else cls._format_c_init_literal(resolved_raw_init, c_type)
+
+                    canon = re.sub(r"[^A-Za-z0-9_]", "_", f"Rte_Ioc_{req_c}_{req_port.short_name}_{de_name}")
+                    exp_sender_apps = {s_app for _pc, _pp, _pde, s_app in senders}
+                    dt_names = {c_type, dt_short}
+                    matched_name: Optional[str] = None
+                    if canon in os_ioc_catalog and canon not in claimed_os_iocs:
+                        matched_name = canon
+                    else:
+                        sem_matches = [
+                            oname
+                            for oname, oentry in os_ioc_catalog.items()
+                            if oname not in claimed_os_iocs
+                            and req_app in oentry["receiver_apps"]
+                            and set(oentry["sender_apps"]) == exp_sender_apps
+                            and (oentry["buffer_length"] > 0) == is_queued
+                            and (
+                                (oentry["data_type_name"] in dt_names)
+                                or (dt_ar_path and oentry["data_type_ref"] == dt_ar_path)
+                            )
+                        ]
+                        if len(sem_matches) == 1:
+                            matched_name = sem_matches[0]
+
+                    app_mismatch = False
+                    queue_mismatch = False
+                    pull_cb: Optional[str] = None
+                    if matched_name is not None:
+                        claimed_os_iocs.add(matched_name)
+                        os_entry = os_ioc_catalog[matched_name]
+                        app_mismatch = (req_app not in os_entry["receiver_apps"]) or (
+                            not exp_sender_apps.issubset(set(os_entry["sender_apps"]))
+                        )
+                        queue_mismatch = (is_queued and os_entry["buffer_length"] != qlen) or (
+                            not is_queued and os_entry["buffer_length"] > 0
+                        )
+                        if os_entry["receiver_pull_cbs"]:
+                            pull_cb = os_entry["receiver_pull_cbs"][0]
+
+                    channel_name = matched_name or canon
+                    sender_endpoints = [(pc, pp, p_app, idx) for idx, (pc, pp, _pde, p_app) in enumerate(senders)]
+                    ch_model = RteIocChannelModel(
+                        channel_name=channel_name,
+                        is_queued=is_queued,
+                        queue_length=qlen if is_queued else 0,
+                        is_n_to_1=is_n_to_1,
+                        sender_endpoints=sender_endpoints,
+                        receiver_comp=req_c,
+                        receiver_port=req_port.short_name,
+                        data_element_name=de_name,
+                        receiver_os_app=req_app,
+                        data_type_name=dt_short,
+                        data_type_ar_path=dt_ar_path,
+                        c_type=c_type,
+                        is_composite=is_composite,
+                        is_array=is_arr,
+                        init_value=init_lit,
+                        receiver_pull_cb=pull_cb,
+                        matched_os_ioc_name=matched_name,
+                        os_ioc_app_mismatch=app_mismatch,
+                        os_ioc_queue_mismatch=queue_mismatch,
+                    )
+                    ioc_by_rx[(req_c, req_port.short_name, de_name)] = ch_model
+                    for idx, (pc, pp, pde, _p_app) in enumerate(senders):
+                        ioc_tx_map.setdefault((pc, pp, pde), []).append(
+                            (channel_name, idx if is_n_to_1 else None, req_c, req_port.short_name, de_name)
+                        )
+
+                    if report is not None:
+                        if matched_name is None:
+                            report.add_swc_input_warning(
+                                "RTE_IOC_CHANNEL_MISSING_IN_OS",
+                                f"RTE 跨分区通信 '{req_c}.{req_port.short_name}.{de_name}' 需要 IOC 通道 '{channel_name}'，但 Os/OsIoc 中未配置",
+                            )
+                        if app_mismatch:
+                            report.add_swc_input_warning(
+                                "RTE_IOC_APP_MISMATCH",
+                                f"Os IOC 通道 '{channel_name}' 的发送/接收 OsApplication 与 RTE 连接不匹配",
+                            )
+                        if queue_mismatch:
+                            report.add_swc_input_warning(
+                                "RTE_IOC_QUEUE_LENGTH_MISMATCH",
+                                f"Os IOC 通道 '{channel_name}' 的队列长度配置与 RTE 端口不匹配（期望 {qlen if is_queued else 0}）",
+                            )
+
         for proto_name, _ecuc, swc_type in swc_instances_ecuc:
             if swc_type is None:
                 continue
@@ -1591,6 +1898,9 @@ class RteModelExtractor:
                         queue_var = ""
                         com_sig_name = ""
                         com_sig_macro = ""
+                        ioc_channel_name = ""
+                        ioc_sender_id: Optional[int] = None
+                        ioc_targets: List[Tuple[str, Optional[int]]] = []
                         trig_targets: List[EventTriggerTarget] = []
 
                         if is_accessed and com_entry is not None:
@@ -1607,39 +1917,93 @@ class RteModelExtractor:
                                     trig_targets,
                                     _lookup_dre(ac.requester_comp_name, ac.requester_port_name, de_name),
                                 )
-                            has_consumer = is_queued or bool(trig_targets) or any(
-                                _req_de_accessed(ac.requester_comp_name, ac.requester_port_name, de_name, swc_type)
-                                for ac in conn_by_prov[(proto_name, port.short_name)]
-                            )
-                            if has_consumer:
-                                binding_kind = "INTER_SWC"
-                                if is_queued:
-                                    queue_var = f"Rte_Q_{proto_name}_{port.short_name}_{de_name}"
-                                    q_type = f"Rte_QType_{proto_name}_{port.short_name}_{de_name}"
-                                    queue_buf_map.setdefault(
-                                        queue_var,
-                                        SwcQueueBufferModel(
-                                            var_name=queue_var,
-                                            type_name=q_type,
-                                            c_type=c_type,
-                                            queue_length=qlen,
-                                            owner_os_application=app_name,
-                                            is_composite=is_composite,
-                                            is_array=is_arr,
-                                        ),
+                            tx_ioc_entries = ioc_tx_map.get((proto_name, port.short_name, de_name), [])
+                            if tx_ioc_entries:
+                                ioc_rx_keys = {(rc, rp) for _cn, _sid, rc, rp, _rde in tx_ioc_entries}
+                                tx_ioc_targets = [(cn, sid) for cn, sid, _rc, _rp, _rde in tx_ioc_entries]
+                                has_local_consumer = any(
+                                    (ac.requester_comp_name, ac.requester_port_name) not in ioc_rx_keys
+                                    and (
+                                        is_queued
+                                        or bool(_lookup_dre(ac.requester_comp_name, ac.requester_port_name, de_name))
+                                        or _req_de_accessed(ac.requester_comp_name, ac.requester_port_name, de_name, swc_type)
                                     )
+                                    for ac in conn_by_prov[(proto_name, port.short_name)]
+                                )
+                                ioc_channel_name = tx_ioc_targets[0][0]
+                                ioc_sender_id = tx_ioc_targets[0][1]
+                                ioc_targets = tx_ioc_targets
+                                if has_local_consumer:
+                                    binding_kind = "INTER_SWC"
+                                    if is_queued:
+                                        queue_var = f"Rte_Q_{proto_name}_{port.short_name}_{de_name}"
+                                        q_type = f"Rte_QType_{proto_name}_{port.short_name}_{de_name}"
+                                        queue_buf_map.setdefault(
+                                            queue_var,
+                                            SwcQueueBufferModel(
+                                                var_name=queue_var,
+                                                type_name=q_type,
+                                                c_type=c_type,
+                                                queue_length=qlen,
+                                                owner_os_application=app_name,
+                                                is_composite=is_composite,
+                                                is_array=is_arr,
+                                            ),
+                                        )
+                                    else:
+                                        shared_var = f"Rte_{proto_name}_{port.short_name}_{de_name}"
+                                        shared_buf_map.setdefault(
+                                            shared_var,
+                                            SwcSharedBufferModel(
+                                                var_name=shared_var,
+                                                c_type=c_type,
+                                                init_value=init_lit,
+                                                owner_os_application=app_name,
+                                                is_composite=is_composite,
+                                            ),
+                                        )
                                 else:
-                                    shared_var = f"Rte_{proto_name}_{port.short_name}_{de_name}"
-                                    shared_buf_map.setdefault(
-                                        shared_var,
-                                        SwcSharedBufferModel(
-                                            var_name=shared_var,
-                                            c_type=c_type,
-                                            init_value=init_lit,
-                                            owner_os_application=app_name,
-                                            is_composite=is_composite,
-                                        ),
-                                    )
+                                    binding_kind = "IOC"
+                            else:
+                                has_consumer = is_queued or bool(trig_targets) or any(
+                                    _req_de_accessed(ac.requester_comp_name, ac.requester_port_name, de_name, swc_type)
+                                    for ac in conn_by_prov[(proto_name, port.short_name)]
+                                )
+                                if has_consumer:
+                                    binding_kind = "INTER_SWC"
+                                    if is_queued:
+                                        queue_var = f"Rte_Q_{proto_name}_{port.short_name}_{de_name}"
+                                        q_type = f"Rte_QType_{proto_name}_{port.short_name}_{de_name}"
+                                        queue_buf_map.setdefault(
+                                            queue_var,
+                                            SwcQueueBufferModel(
+                                                var_name=queue_var,
+                                                type_name=q_type,
+                                                c_type=c_type,
+                                                queue_length=qlen,
+                                                owner_os_application=app_name,
+                                                is_composite=is_composite,
+                                                is_array=is_arr,
+                                            ),
+                                        )
+                                    else:
+                                        shared_var = f"Rte_{proto_name}_{port.short_name}_{de_name}"
+                                        shared_buf_map.setdefault(
+                                            shared_var,
+                                            SwcSharedBufferModel(
+                                                var_name=shared_var,
+                                                c_type=c_type,
+                                                init_value=init_lit,
+                                                owner_os_application=app_name,
+                                                is_composite=is_composite,
+                                            ),
+                                        )
+                        elif is_accessed and port.direction == "R" and (proto_name, port.short_name, de_name) in ioc_by_rx:
+                            rx_ioc = ioc_by_rx[(proto_name, port.short_name, de_name)]
+                            binding_kind = "IOC"
+                            ioc_channel_name = rx_ioc.channel_name
+                            ioc_sender_id = None
+                            ioc_targets = [(rx_ioc.channel_name, None)]
                         elif is_accessed and port.direction == "R" and (proto_name, port.short_name) in conn_by_req:
                             ac = conn_by_req[(proto_name, port.short_name)]
                             prov_c = ac.provider_comp_name
@@ -1700,6 +2064,9 @@ class RteModelExtractor:
                             trigger_targets=trig_targets,
                             is_accessed=is_accessed,
                             has_init_value=(de_name in (getattr(port, "init_values", {}) or {})),
+                            ioc_channel_name=ioc_channel_name,
+                            ioc_sender_id=ioc_sender_id,
+                            ioc_targets=ioc_targets,
                         )
                         if direction == "TX":
                             writes.append(ep)
@@ -2090,6 +2457,7 @@ class RteModelExtractor:
             for sig_name in sorted(com_cbk_map)
         ]
         swc_components.sort(key=lambda s: (s.swc_type_name, s.instance_name))
+        ioc_channels = sorted(ioc_by_rx.values(), key=lambda c: c.channel_name)
         return (
             swc_components,
             task_schedules,
@@ -2100,6 +2468,7 @@ class RteModelExtractor:
             com_rx_callbacks,
             const_initializers,
             counter_tick_macros,
+            ioc_channels,
         )
 
     @classmethod

@@ -38,6 +38,8 @@ def _alarm_offset_ticks(offset_ms: float) -> int:
 def _is_fn_backed_sr(ep: SwcDataEndpointModel, swc: Optional[SwcComponentModel] = None) -> bool:
     if not getattr(ep, "is_accessed", True):
         return False
+    if ep.binding_kind == "IOC" or bool(getattr(ep, "ioc_targets", None)):
+        return True
     if ep.is_queued and ep.binding_kind != "UNCONNECTED":
         return True
     if ep.binding_kind == "COM":
@@ -1056,6 +1058,8 @@ def render_rte_c(model: RteProjectModel) -> str:
         '#include "Rte_Cbk.h"',
         '#include "Rte_Type.h"',
     ])
+    if getattr(model, "ioc_channels", None):
+        lines.append('#include "Ioc.h"')
     for bsw in model.bsw_modules:
         lines.append(f'#include "SchM_{bsw.api_name}.h"')
 
@@ -1422,6 +1426,15 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
     if uses_com and model.has_com:
         lines.append('#include "Com.h"')
 
+    app_ioc_channels = getattr(model, "ioc_channels", []) or []
+    uses_ioc = any(
+        ep.binding_kind == "IOC" or bool(getattr(ep, "ioc_targets", None))
+        for swc in app_swcs
+        for ep in (list(swc.reads) + list(swc.writes))
+    ) or any(ch.is_queued and ch.receiver_os_app == os_app for ch in app_ioc_channels)
+    if uses_ioc:
+        lines.append('#include "Ioc.h"')
+
     for bsw in model.bsw_modules:
         lines.append(f'#include "SchM_{bsw.api_name}.h"')
 
@@ -1598,12 +1611,87 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                 f"  {qb.var_name}.count = 0U;",
                 f"  {qb.var_name}.overflow = FALSE;",
             ])
+        for ch in app_ioc_channels:
+            if ch.is_queued and ch.receiver_os_app == os_app:
+                lines.append(f"  (void)IocEmptyQueue_{ch.channel_name}();")
         for irv in owned_irvs:
             if not irv.is_composite and not irv.is_array and not (irv.init_value or "").startswith("{"):
                 lines.append(f"  {irv.var_name} = {irv.init_value};")
         for mp in owned_mode_machines:
             lines.append(f"  {mp.state_var_name} = {_mode_init_macro(mp)};")
         lines.extend(["}", ""])
+
+    ioc_ret_mode = str(getattr(model.meta, "ioc_return_value", "RTE_IOC") or "RTE_IOC").strip().upper()
+    ioc_err_fallback = "RTE_E_COM_STOPPED" if ioc_ret_mode == "RTE_COM" else "E_NOT_OK"
+
+    def _ioc_tx_fn_name(ch_name: str, sid: Optional[int], is_queued: bool) -> str:
+        pfx = "IocSend" if is_queued else "IocWrite"
+        return f"{pfx}_{ch_name}_{sid}" if sid is not None else f"{pfx}_{ch_name}"
+
+    def _emit_ioc_tx_calls(
+        targets: Sequence[Tuple[str, Optional[int]]],
+        is_queued: bool,
+        *,
+        ret_var: str = "ret",
+        init_ret: bool = True,
+    ) -> List[str]:
+        out: List[str] = []
+        if init_ret:
+            out.append(f"  Std_ReturnType {ret_var} = RTE_E_OK;")
+        if len(targets) == 1 and init_ret:
+            ch_n, sid = targets[0]
+            ioc_fn = _ioc_tx_fn_name(ch_n, sid, is_queued)
+            out.extend([
+                f"  Std_ReturnType ioc_ret = {ioc_fn}(data);",
+                "  if (ioc_ret == IOC_E_OK)",
+                "  {",
+                f"    {ret_var} = RTE_E_OK;",
+                "  }",
+            ])
+            if is_queued:
+                out.extend([
+                    "  else if (ioc_ret == IOC_E_LIMIT)",
+                    "  {",
+                    f"    {ret_var} = RTE_E_LIMIT;",
+                    "  }",
+                ])
+            out.extend([
+                "  else",
+                "  {",
+                f"    {ret_var} = {ioc_err_fallback};",
+                "  }",
+            ])
+        else:
+            for ch_n, sid in targets:
+                ioc_fn = _ioc_tx_fn_name(ch_n, sid, is_queued)
+                out.extend([
+                    "  {",
+                    f"    Std_ReturnType ioc_ret = {ioc_fn}(data);",
+                    "    Std_ReturnType mapped_ret;",
+                    "    if (ioc_ret == IOC_E_OK)",
+                    "    {",
+                    "      mapped_ret = RTE_E_OK;",
+                    "    }",
+                ])
+                if is_queued:
+                    out.extend([
+                        "    else if (ioc_ret == IOC_E_LIMIT)",
+                        "    {",
+                        "      mapped_ret = RTE_E_LIMIT;",
+                        "    }",
+                    ])
+                out.extend([
+                    "    else",
+                    "    {",
+                    f"      mapped_ret = {ioc_err_fallback};",
+                    "    }",
+                    f"    if ({ret_var} == RTE_E_OK)",
+                    "    {",
+                    f"      {ret_var} = mapped_ret;",
+                    "    }",
+                    "  }",
+                ])
+        return out
 
     # Deduplicate function definitions by C symbol (in case multiple instances share SwcType)
     emitted_fns: Set[str] = set()
@@ -1620,6 +1708,10 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
             if fname in emitted_fns:
                 continue
             emitted_fns.add(fname)
+            ep_ioc_targets = list(getattr(ep, "ioc_targets", []) or [])
+            if not ep_ioc_targets and ep.binding_kind == "IOC" and getattr(ep, "ioc_channel_name", ""):
+                ep_ioc_targets = [(ep.ioc_channel_name, getattr(ep, "ioc_sender_id", None))]
+
             if ep.binding_kind == "COM":
                 if ep.is_array or (ep.is_composite):
                     arg_ref = "(const void *)(data)"
@@ -1638,6 +1730,25 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                     "}",
                     "",
                 ])
+            elif ep.binding_kind == "IOC":
+                param_decl = (
+                    f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+                    if (ep.is_composite and not ep.is_array)
+                    else f"{ep.c_type} data"
+                )
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                    "{",
+                    *_emit_ioc_tx_calls(ep_ioc_targets, ep.is_queued, ret_var="ret", init_ret=True),
+                ])
+                if ep.trigger_targets:
+                    lines.extend([
+                        "  if (ret == RTE_E_OK)",
+                        "  {",
+                        *_emit_trigger_lines(ep.trigger_targets, indent="    "),
+                        "  }",
+                    ])
+                lines.extend(["  return ret;", "}", ""])
             elif ep.is_queued and ep.queue_var_name:
                 qvar = ep.queue_var_name
                 qlen = ep.queue_length
@@ -1679,6 +1790,8 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                     "  }",
                     "  ResumeAllInterrupts();",
                 ])
+                if ep_ioc_targets:
+                    lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, True, ret_var="ret", init_ret=False))
                 if ep.trigger_targets:
                     lines.extend([
                         "  if (ret == RTE_E_OK)",
@@ -1691,6 +1804,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
                     "{",
+                    "  Std_ReturnType ret = RTE_E_OK;",
                     "  uint32 idx;",
                     "  P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
                     f"  P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT) dst = (P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT))({ep.shared_var_name});",
@@ -1698,33 +1812,62 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                     "  {",
                     "    dst[idx] = src[idx];",
                     "  }",
-                    *_emit_trigger_lines(ep.trigger_targets),
-                    "  return RTE_E_OK;",
-                    "}",
-                    "",
                 ])
+                if ep_ioc_targets:
+                    lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
+                if ep.trigger_targets:
+                    if ep_ioc_targets:
+                        lines.extend([
+                            "  if (ret == RTE_E_OK)",
+                            "  {",
+                            *_emit_trigger_lines(ep.trigger_targets, indent="    "),
+                            "  }",
+                        ])
+                    else:
+                        lines.extend(_emit_trigger_lines(ep.trigger_targets))
+                lines.extend(["  return ret;", "}", ""])
             elif ep.is_composite:
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data)",
                     "{",
+                    "  Std_ReturnType ret = RTE_E_OK;",
                     "  Rte_DisableOSInterrupts();",
                     f"  {ep.shared_var_name} = *(data);",
                     "  Rte_EnableOSInterrupts();",
-                    *_emit_trigger_lines(ep.trigger_targets),
-                    "  return RTE_E_OK;",
-                    "}",
-                    "",
                 ])
+                if ep_ioc_targets:
+                    lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
+                if ep.trigger_targets:
+                    if ep_ioc_targets:
+                        lines.extend([
+                            "  if (ret == RTE_E_OK)",
+                            "  {",
+                            *_emit_trigger_lines(ep.trigger_targets, indent="    "),
+                            "  }",
+                        ])
+                    else:
+                        lines.extend(_emit_trigger_lines(ep.trigger_targets))
+                lines.extend(["  return ret;", "}", ""])
             else:
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
                     "{",
+                    "  Std_ReturnType ret = RTE_E_OK;",
                     f"  {ep.shared_var_name} = data;",
-                    *_emit_trigger_lines(ep.trigger_targets),
-                    "  return RTE_E_OK;",
-                    "}",
-                    "",
                 ])
+                if ep_ioc_targets:
+                    lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
+                if ep.trigger_targets:
+                    if ep_ioc_targets:
+                        lines.extend([
+                            "  if (ret == RTE_E_OK)",
+                            "  {",
+                            *_emit_trigger_lines(ep.trigger_targets, indent="    "),
+                            "  }",
+                        ])
+                    else:
+                        lines.extend(_emit_trigger_lines(ep.trigger_targets))
+                lines.extend(["  return ret;", "}", ""])
 
         for ep in swc.reads:
             if not _is_fn_backed_sr(ep, swc):
@@ -1762,6 +1905,43 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                         "}",
                         "",
                     ])
+            elif ep.binding_kind == "IOC":
+                ioc_fn = f"IocReceive_{ep.ioc_channel_name}" if ep.is_queued else f"IocRead_{ep.ioc_channel_name}"
+                param_decl = (
+                    f"{ep.c_type} data"
+                    if ep.is_array
+                    else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
+                )
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                    "{",
+                    "  Std_ReturnType ret = RTE_E_OK;",
+                    f"  Std_ReturnType ioc_ret = {ioc_fn}(data);",
+                    "  if (ioc_ret == IOC_E_OK)",
+                    "  {",
+                    "    ret = RTE_E_OK;",
+                    "  }",
+                ])
+                if ep.is_queued:
+                    lines.extend([
+                        "  else if (ioc_ret == IOC_E_NO_DATA)",
+                        "  {",
+                        "    ret = RTE_E_NO_DATA;",
+                        "  }",
+                        "  else if (ioc_ret == IOC_E_LOST_DATA)",
+                        "  {",
+                        "    ret = RTE_E_LOST_DATA;",
+                        "  }",
+                    ])
+                lines.extend([
+                    "  else",
+                    "  {",
+                    f"    ret = {ioc_err_fallback};",
+                    "  }",
+                    "  return ret;",
+                    "}",
+                    "",
+                ])
             elif ep.is_queued and ep.queue_var_name:
                 qvar = ep.queue_var_name
                 qlen = ep.queue_length
