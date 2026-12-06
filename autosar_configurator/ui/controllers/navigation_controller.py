@@ -10,6 +10,8 @@ Note: ``_show_definition_info`` and ``_find_container_by_path`` were already
 dead (no callers) when this controller was extracted; they are carried over
 verbatim to keep this change purely structural.
 """
+from typing import List, Optional
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 
@@ -17,8 +19,14 @@ from PySide6.QtWidgets import QMessageBox
 class NavigationController:
     """Search-result navigation behaviour for the main window."""
 
+    MAX_HISTORY = 100
+
     def __init__(self, win):
         self.win = win
+        self._nav_history: List[str] = []
+        self._nav_index: int = -1
+        self._is_navigating_history: bool = False
+        self._last_edit_path: Optional[str] = None
 
     def toggle_search(self, checked: bool):
         """Toggle search widget visibility."""
@@ -321,3 +329,77 @@ class NavigationController:
             if callable(show_editor):
                 show_editor()
             self.win.tree_view.select_item_by_path(path)
+
+    # ----- Navigation history (Back / Forward / Last Edit) -----------------
+    def record_visit(self, path: Optional[str]) -> None:
+        """Record a visited container path for Back/Forward navigation."""
+        if not path or self._is_navigating_history:
+            return
+        if 0 <= self._nav_index < len(self._nav_history) and self._nav_history[self._nav_index] == path:
+            return
+        if self._nav_index < len(self._nav_history) - 1:
+            self._nav_history = self._nav_history[: self._nav_index + 1]
+        self._nav_history.append(path)
+        if len(self._nav_history) > self.MAX_HISTORY:
+            overflow = len(self._nav_history) - self.MAX_HISTORY
+            self._nav_history = self._nav_history[overflow:]
+        self._nav_index = len(self._nav_history) - 1
+        self._update_history_actions()
+
+    def record_edit(self, path: Optional[str]) -> None:
+        """Record the container path of the most recent parameter/reference edit."""
+        if not path:
+            return
+        self._last_edit_path = path
+        self._update_history_actions()
+
+    def navigate_back(self) -> bool:
+        """Jump to the previous visited container in history."""
+        if self._nav_index <= 0:
+            return False
+        self._nav_index -= 1
+        target = self._nav_history[self._nav_index]
+        self._navigate_history_target(target)
+        return True
+
+    def navigate_forward(self) -> bool:
+        """Jump to the next visited container in history."""
+        if self._nav_index < 0 or self._nav_index >= len(self._nav_history) - 1:
+            return False
+        self._nav_index += 1
+        target = self._nav_history[self._nav_index]
+        self._navigate_history_target(target)
+        return True
+
+    def navigate_last_edit(self) -> bool:
+        """Jump to the container where the most recent edit occurred."""
+        if not self._last_edit_path:
+            return False
+        self._navigate_history_target(self._last_edit_path)
+        return True
+
+    def clear_history(self) -> None:
+        """Reset navigation and last-edit history (e.g. on project switch)."""
+        self._nav_history.clear()
+        self._nav_index = -1
+        self._last_edit_path = None
+        self._update_history_actions()
+
+    def _navigate_history_target(self, path: str) -> None:
+        self._is_navigating_history = True
+        try:
+            self._navigate_to_path(path)
+        finally:
+            self._is_navigating_history = False
+        self._update_history_actions()
+
+    def _update_history_actions(self) -> None:
+        back_act = getattr(self.win, "nav_back_action", None)
+        if back_act is not None and hasattr(back_act, "setEnabled"):
+            back_act.setEnabled(self._nav_index > 0)
+        fwd_act = getattr(self.win, "nav_forward_action", None)
+        if fwd_act is not None and hasattr(fwd_act, "setEnabled"):
+            fwd_act.setEnabled(0 <= self._nav_index < len(self._nav_history) - 1)
+        last_edit_act = getattr(self.win, "nav_last_edit_action", None)
+        if last_edit_act is not None and hasattr(last_edit_act, "setEnabled"):
+            last_edit_act.setEnabled(bool(self._last_edit_path))

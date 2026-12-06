@@ -302,6 +302,9 @@ class GenerationController:
                 f"Code generated successfully in:\n{output_dir}"
             )
             win.statusbar.showMessage("Code generation completed", 3000)
+            log_fn = getattr(win, "log_workflow", None)
+            if callable(log_fn):
+                log_fn("CodeGen", f"Generated module '{mod_name}' to {output_dir}", level="SUCCESS")
 
         except Exception as e:
             QMessageBox.critical(
@@ -310,6 +313,9 @@ class GenerationController:
                 f"Failed to generate code:\n{str(e)}"
             )
             win.statusbar.showMessage("Code generation failed", 3000)
+            log_fn = getattr(win, "log_workflow", None)
+            if callable(log_fn):
+                log_fn("CodeGen", f"Single-module generation failed: {e}", level="ERROR")
 
     def _generate_project_code(self):
         """Generate code for all modules in project (incremental & parallel)."""
@@ -578,6 +584,15 @@ class GenerationController:
                 f"Generated: {len(stats['generated'])}, Skipped: {len(stats['skipped'])}, Failed: {len(stats['failed'])}",
                 5000
             )
+            log_fn = getattr(win, "log_workflow", None)
+            if callable(log_fn):
+                level = "ERROR" if stats["failed"] else "SUCCESS"
+                log_fn(
+                    "CodeGen",
+                    f"Project codegen finished — generated: {len(stats['generated'])}, "
+                    f"skipped: {len(stats['skipped'])}, failed: {len(stats['failed'])} ({output_dir})",
+                    level=level,
+                )
 
         # --- Start Workers ---
         # Get current variant info

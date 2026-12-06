@@ -269,6 +269,49 @@ class ImpactProblemsController:
                 action.menu().addAction(win.toggle_problems_action)
                 break
 
+    def _setup_bottom_aux_docks(self):
+        """Setup bottom auxiliary tabified docks: Unresolved References & Workflow Log."""
+        win = self.win
+        from ..widgets.unresolved_references_view import UnresolvedReferencesView
+        from ..widgets.console_log_view import ConsoleLogView
+
+        win.unresolved_refs_dock = QDockWidget("Unresolved References (0)", win)
+        win.unresolved_refs_dock.setObjectName("UnresolvedReferencesDock")
+        win.unresolved_refs_dock.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.TopDockWidgetArea)
+        win.unresolved_refs_view = UnresolvedReferencesView()
+        win.unresolved_refs_view.item_requested.connect(self._on_problems_item_requested)
+        if hasattr(win, "refresh_unresolved_references"):
+            win.unresolved_refs_view.refresh_requested.connect(win.refresh_unresolved_references)
+        win.unresolved_refs_dock.setWidget(win.unresolved_refs_view)
+        win.addDockWidget(Qt.BottomDockWidgetArea, win.unresolved_refs_dock)
+        win.unresolved_refs_dock.hide()
+
+        win.console_dock = QDockWidget("Workflow Log", win)
+        win.console_dock.setObjectName("WorkflowLogDock")
+        win.console_dock.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.TopDockWidgetArea)
+        win.console_view = ConsoleLogView()
+        win.console_dock.setWidget(win.console_view)
+        win.addDockWidget(Qt.BottomDockWidgetArea, win.console_dock)
+        win.console_dock.hide()
+
+        if hasattr(win, "problems_dock") and win.problems_dock is not None:
+            win.tabifyDockWidget(win.problems_dock, win.unresolved_refs_dock)
+            win.tabifyDockWidget(win.unresolved_refs_dock, win.console_dock)
+
+        win.toggle_unresolved_refs_action = win.unresolved_refs_dock.toggleViewAction()
+        win.toggle_unresolved_refs_action.setText("Unresolved References")
+
+        win.toggle_console_action = win.console_dock.toggleViewAction()
+        win.toggle_console_action.setText("Workflow Log")
+
+        menubar = win.menuBar()
+        for action in menubar.actions():
+            if action.text() == "View":
+                view_menu = action.menu()
+                view_menu.addAction(win.toggle_unresolved_refs_action)
+                view_menu.addAction(win.toggle_console_action)
+                break
+
     def _on_problems_item_requested(self, container_path: str, parameter_name: str):
         """Navigate to a problem source."""
         win = self.win

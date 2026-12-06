@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QComboBox, QSpinBox, QDoubleSpinBox, QCheckBox, QTextEdit, QPlainTextEdit,
     QGroupBox, QTableWidget, QTableWidgetItem, QScrollArea,
     QHeaderView, QPushButton, QListWidget, QListWidgetItem,
-    QToolButton, QMessageBox
+    QToolButton, QMessageBox, QAbstractItemView
 )
 from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtGui import QColor
@@ -87,6 +87,7 @@ class DaVinciConfigPanel(QWidget):
         self.ai_help_cache: dict = {}  # Cache AI help responses
         self.reference_variant: Optional[str] = None  # Reference variant for comparison (None = Base)
         self._origins = None      # {ValueKey: Origin} for the whole module, one per populate
+        self._radix_mode: str = "AUTO"  # AUTO | HEX | DEC
         
         self._setup_ui()
     
@@ -141,10 +142,12 @@ class DaVinciConfigPanel(QWidget):
         self._create_general_group()
         self._create_parameters_group()
         self._create_references_group()
+        self._create_incoming_references_group()
         
         self.general_group.hide()
         self.parameters_group.hide()
         self.references_group.hide()
+        self.incoming_refs_group.hide()
     
     def _create_general_group(self):
         """Create general information group"""
@@ -295,6 +298,28 @@ class DaVinciConfigPanel(QWidget):
         
         refs_layout.addWidget(self.refs_table)
         self.content_layout.addWidget(self.references_group)
+
+    def _create_incoming_references_group(self):
+        """Create inline Incoming References (reverse-reference) table group."""
+        self.incoming_refs_group = QGroupBox("⬅️ Incoming References (0)")
+        incoming_layout = QVBoxLayout(self.incoming_refs_group)
+
+        self.incoming_refs_table = QTableWidget()
+        self.incoming_refs_table.setColumnCount(3)
+        self.incoming_refs_table.setHorizontalHeaderLabels([
+            "Source Container", "Reference", "Module"
+        ])
+        self.incoming_refs_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.incoming_refs_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.incoming_refs_table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.incoming_refs_table.setAlternatingRowColors(True)
+        self.incoming_refs_table.verticalHeader().setVisible(False)
+        self.incoming_refs_table.horizontalHeader().setStretchLastSection(True)
+        self.incoming_refs_table.setMaximumHeight(160)
+        self.incoming_refs_table.cellDoubleClicked.connect(self._on_incoming_ref_double_clicked)
+
+        incoming_layout.addWidget(self.incoming_refs_table)
+        self.content_layout.addWidget(self.incoming_refs_group)
     
     def show_instance(self, instance: EcucContainerValue, container_def: EcucContainerDef, config_manager: ConfigurationManager, project=None):
         """Show container instance for editing"""
@@ -306,6 +331,7 @@ class DaVinciConfigPanel(QWidget):
             
             # Reset UI state first to prevent stale data
             self.empty_label.hide()
+            self.incoming_refs_group.hide()
             self.references_group.hide()
             self.parameters_group.hide()
             self.general_group.hide()
@@ -343,6 +369,9 @@ class DaVinciConfigPanel(QWidget):
             self._populate_references(instance, container_def)
             if len(container_def.references) > 0 or len(instance.multi_reference_values) > 0:
                 self.references_group.show()
+
+            # Populate inline incoming (reverse) references
+            self._populate_incoming_references(instance)
                 
         except Exception as e:
             print(f"Error showing instance {instance.short_name}: {e}")
@@ -449,6 +478,7 @@ class DaVinciConfigPanel(QWidget):
         self.params_table.resizeColumnsToContents()
         self.parameters_group.show()
         self.references_group.hide()  # Ensure references are hidden in definition mode
+        self.incoming_refs_group.hide()
     
     def _run_comparison(self):
         """Compare current variant with reference (Base or another variant).
@@ -1062,13 +1092,23 @@ class DaVinciConfigPanel(QWidget):
                     
                     return combo, get_combo_value, combo.currentIndexChanged
             
-            hex_shown = (param_def.display_format == 'HEX')
+            is_64bit = (min_val < -2147483648 or max_val > 2147483647)
+            if self._radix_mode == "HEX":
+                hex_shown = True if is_64bit else (min_val >= 0)
+            elif self._radix_mode == "DEC":
+                hex_shown = False
+            else:
+                hex_shown = (param_def.display_format == 'HEX')
 
             # Use QLineEdit for values exceeding 32-bit signed limits (e.g. 0..4294967295)
-            if min_val < -2147483648 or max_val > 2147483647:
+            if is_64bit:
                 lineedit = QLineEdit()
                 if hex_shown:
-                    text = f"0x{int(current_value):X}" if current_value is not None else ""
+                    if current_value is not None:
+                        int_val = int(current_value)
+                        text = f"-0x{abs(int_val):X}" if int_val < 0 else f"0x{int_val:X}"
+                    else:
+                        text = ""
                     lineedit.setPlaceholderText(
                         f"(未配置) 十六进制, 范围 0x{int(min_val):X} .. 0x{int(max_val):X}")
                 else:
@@ -1623,6 +1663,19 @@ class DaVinciConfigPanel(QWidget):
         # No variant active - emit signal for base config modification
         self.parameter_changed.emit(self.current_instance, param_name, value)
     
+    def radix_mode(self) -> str:
+        """Return current integer display radix mode ('AUTO', 'HEX', or 'DEC')."""
+        return self._radix_mode
+
+    def set_radix_mode(self, mode: str) -> None:
+        """Set integer display radix mode ('AUTO', 'HEX', 'DEC') and refresh active instance."""
+        normalized = (mode or "AUTO").strip().upper()
+        if normalized not in ("AUTO", "HEX", "DEC"):
+            normalized = "AUTO"
+        if self._radix_mode != normalized:
+            self._radix_mode = normalized
+            self.refresh()
+
     def refresh(self):
         """Refresh the panel to reflect current variant values"""
         if self.current_instance and self.current_def and self.config_manager:
@@ -1636,6 +1689,7 @@ class DaVinciConfigPanel(QWidget):
         self.general_group.hide()
         self.parameters_group.hide()
         self.references_group.hide()
+        self.incoming_refs_group.hide()
         self.ai_help_group.hide()
         self.empty_label.show()
     
@@ -2168,6 +2222,86 @@ class DaVinciConfigPanel(QWidget):
         
         # Adjust column widths
         self.refs_table.resizeColumnsToContents()
+
+    def _find_incoming_reference_sources(self, instance: EcucContainerValue) -> List[Tuple[str, str, str]]:
+        """Find deduplicated (source_container_path, ref_name, module_name) referencing instance."""
+        refs = list(getattr(instance, "referenced_by", None) or [])
+        target_path = instance.get_path() if hasattr(instance, "get_path") else ""
+        if not refs and not target_path:
+            return []
+
+        ref_ids = {id(r) for r in refs}
+        managers = []
+        if self.project is not None and getattr(self.project, "module_managers", None):
+            managers = list(self.project.module_managers.items())
+        elif self.config_manager is not None:
+            mod_name = getattr(getattr(self.config_manager, "module_def", None), "short_name", None) or ""
+            managers = [(mod_name, self.config_manager)]
+
+        results: List[Tuple[str, str, str]] = []
+        seen = set()
+
+        def _walk(mod_name: str, containers) -> None:
+            for c in containers or ():
+                src_path = c.get_path() if hasattr(c, "get_path") else getattr(c, "short_name", "")
+                for r_name, stored_ref in (getattr(c, "reference_values", None) or {}).items():
+                    if stored_ref is None:
+                        continue
+                    matched = id(stored_ref) in ref_ids or (
+                        bool(target_path) and getattr(stored_ref, "value_ref", None) == target_path
+                    )
+                    if matched:
+                        key = (src_path, r_name, mod_name)
+                        if key not in seen:
+                            seen.add(key)
+                            results.append(key)
+                for r_name, ref_list in (getattr(c, "multi_reference_values", None) or {}).items():
+                    for idx, stored_ref in enumerate(ref_list or ()):
+                        if stored_ref is None:
+                            continue
+                        matched = id(stored_ref) in ref_ids or (
+                            bool(target_path) and getattr(stored_ref, "value_ref", None) == target_path
+                        )
+                        if matched:
+                            key = (src_path, f"{r_name}[{idx}]", mod_name)
+                            if key not in seen:
+                                seen.add(key)
+                                results.append(key)
+                _walk(mod_name, getattr(c, "sub_containers", None))
+
+        for mod_name, mgr in managers:
+            cfg = getattr(mgr, "configuration", None)
+            if cfg is not None:
+                _walk(mod_name, getattr(cfg, "containers", None))
+
+        return results
+
+    def _populate_incoming_references(self, instance: EcucContainerValue) -> None:
+        """Populate the inline Incoming References table and show/hide the group."""
+        rows = self._find_incoming_reference_sources(instance)
+        self.incoming_refs_table.setRowCount(len(rows))
+        for idx, (src_path, ref_name, mod_name) in enumerate(rows):
+            src_item = QTableWidgetItem(src_path)
+            src_item.setData(Qt.UserRole, src_path)
+            src_item.setToolTip(f"Double-click to jump to {src_path}")
+            self.incoming_refs_table.setItem(idx, 0, src_item)
+            self.incoming_refs_table.setItem(idx, 1, QTableWidgetItem(ref_name))
+            self.incoming_refs_table.setItem(idx, 2, QTableWidgetItem(mod_name))
+
+        self.incoming_refs_group.setTitle(f"⬅️ Incoming References ({len(rows)})")
+        if rows:
+            self.incoming_refs_table.resizeColumnsToContents()
+            self.incoming_refs_group.show()
+        else:
+            self.incoming_refs_group.hide()
+
+    def _on_incoming_ref_double_clicked(self, row: int, _column: int) -> None:
+        """Emit reference_jump_requested when an incoming reference row is double-clicked."""
+        item = self.incoming_refs_table.item(row, 0)
+        if item is not None:
+            source_path = item.data(Qt.UserRole)
+            if source_path:
+                self.reference_jump_requested.emit(source_path)
     
     def _create_reference_selector(
         self, ref_name: str, ref_def, current_value: str, ref_val=None

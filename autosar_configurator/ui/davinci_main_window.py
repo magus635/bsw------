@@ -279,6 +279,7 @@ class DaVinciMainWindow(QMainWindow):
         
         # Problems View (Bottom Dock)
         self.impact_problems_controller._setup_problems_view()
+        self.impact_problems_controller._setup_bottom_aux_docks()
 
     def _create_actions(self):
         """Create actions"""
@@ -484,13 +485,32 @@ class DaVinciMainWindow(QMainWindow):
         self.toggle_ai_action.setText("AI Assistant")
         self.toggle_ai_action.setShortcut(QKeySequence("Ctrl+Shift+A"))
         self.toggle_ai_action.setStatusTip("Show/Hide AI Assistant")
+
+        # Navigation history actions
+        self.nav_back_action = QAction("◀", self)
+        self.nav_back_action.setShortcut(QKeySequence("Alt+Left"))
+        self.nav_back_action.setToolTip("Back to previous container (Alt+Left)")
+        self.nav_back_action.setEnabled(False)
+        self.nav_back_action.triggered.connect(self.nav_controller.navigate_back)
+
+        self.nav_forward_action = QAction("▶", self)
+        self.nav_forward_action.setShortcut(QKeySequence("Alt+Right"))
+        self.nav_forward_action.setToolTip("Forward to next container (Alt+Right)")
+        self.nav_forward_action.setEnabled(False)
+        self.nav_forward_action.triggered.connect(self.nav_controller.navigate_forward)
+
+        self.nav_last_edit_action = QAction("↶", self)
+        self.nav_last_edit_action.setToolTip("Jump to last edited container")
+        self.nav_last_edit_action.setEnabled(False)
+        self.nav_last_edit_action.triggered.connect(self.nav_controller.navigate_last_edit)
     
     def _create_menus(self):
         """Create menus"""
         menubar = self.menuBar()
         
         # File menu
-        file_menu = menubar.addMenu("File")
+        self.file_menu = menubar.addMenu("File")
+        file_menu = self.file_menu
         file_menu.addAction(self.new_project_action)
         file_menu.addAction(self.open_project_action)
         file_menu.addAction(self.save_project_action)
@@ -524,7 +544,8 @@ class DaVinciMainWindow(QMainWindow):
         file_menu.addAction(self.exit_action)
         
         # Edit menu
-        edit_menu = menubar.addMenu("Edit")
+        self.edit_menu = menubar.addMenu("Edit")
+        edit_menu = self.edit_menu
         edit_menu.addAction(self.undo_action)
         edit_menu.addAction(self.redo_action)
         edit_menu.addSeparator()
@@ -535,22 +556,34 @@ class DaVinciMainWindow(QMainWindow):
         edit_menu.addAction(self.load_rules_action)
         
         # View menu
-        view_menu = menubar.addMenu("View")
+        self.view_menu = menubar.addMenu("View")
+        view_menu = self.view_menu
         view_menu.addAction(self.toggle_nav_bar_action)
         view_menu.addSeparator()
         view_menu.addAction(self.toggle_search_action)
         view_menu.addAction(self.show_dep_graph_action)
         view_menu.addSeparator()
-        view_menu.addAction(self.toggle_ai_action)
+        for dock_action_attr in (
+            "toggle_problems_action",
+            "toggle_unresolved_refs_action",
+            "toggle_console_action",
+            "toggle_impact_action",
+            "toggle_ai_action",
+        ):
+            dock_action = getattr(self, dock_action_attr, None)
+            if dock_action is not None:
+                view_menu.addAction(dock_action)
         
         # Generate menu
-        gen_menu = menubar.addMenu("Generate")
+        self.gen_menu = menubar.addMenu("Generate")
+        gen_menu = self.gen_menu
         gen_menu.addAction(self.generate_action)
         gen_menu.addSeparator()
         gen_menu.addAction(self.rte_workbench_action)
         
         # Analysis menu (new)
-        analysis_menu = menubar.addMenu("Analysis")
+        self.analysis_menu = menubar.addMenu("Analysis")
+        analysis_menu = self.analysis_menu
         self.analyze_dependencies_action = QAction("🔍 分析跨模块依赖...", self)
         self.analyze_dependencies_action.triggered.connect(self.dep_graph_controller._analyze_cross_module_dependencies)
         analysis_menu.addAction(self.analyze_dependencies_action)
@@ -563,7 +596,8 @@ class DaVinciMainWindow(QMainWindow):
         analysis_menu.addAction(self.show_dep_graph_action)
         
         # Wizards menu
-        wizards_menu = menubar.addMenu("Wizards")
+        self.wizards_menu = menubar.addMenu("Wizards")
+        wizards_menu = self.wizards_menu
         wizards_menu.addAction(self.quick_config_action)
         wizards_menu.addSeparator()
         wizards_menu.addAction(self.batch_create_action)
@@ -573,7 +607,8 @@ class DaVinciMainWindow(QMainWindow):
         wizards_menu.addAction(self.import_config_action)
 
         # Tools menu
-        tools_menu = menubar.addMenu("Tools")
+        self.tools_menu = menubar.addMenu("Tools")
+        tools_menu = self.tools_menu
         tools_menu.addAction(self.chip_designer_action)
         tools_menu.addAction(self.chip_repair_action)
         tools_menu.addAction(self.chip_scan_action)
@@ -584,7 +619,8 @@ class DaVinciMainWindow(QMainWindow):
         tools_menu.addAction(self.hardware_mapping_action)
 
         # Help menu
-        help_menu = menubar.addMenu("Help")
+        self.help_menu = menubar.addMenu("Help")
+        help_menu = self.help_menu
         
         user_manual_action = QAction("使用手册 (User Manual)", self)
         user_manual_action.setShortcut("F1")
@@ -661,6 +697,21 @@ class DaVinciMainWindow(QMainWindow):
         toolbar.addWidget(self.ai_toggle_btn)
         
         toolbar.addSeparator()
+
+        # Find & navigation history
+        self.toggle_search_action.setText("🔍 Find")
+        toolbar.addAction(self.toggle_search_action)
+        toolbar.addAction(self.nav_back_action)
+        toolbar.addAction(self.nav_forward_action)
+        toolbar.addAction(self.nav_last_edit_action)
+
+        toolbar.addSeparator()
+
+        # Global integer radix toggle (AUTO -> HEX -> DEC)
+        self.radix_toggle_btn = QPushButton("Radix: Auto")
+        self.radix_toggle_btn.setToolTip("Toggle integer parameter radix (Auto / 0x HEX / DEC)")
+        self.radix_toggle_btn.clicked.connect(self._cycle_radix_mode)
+        toolbar.addWidget(self.radix_toggle_btn)
     
     def _create_statusbar(self):
         """Create status bar with permanent indicators"""
@@ -811,6 +862,8 @@ class DaVinciMainWindow(QMainWindow):
         # Pass chip constraint service to config panel for dynamic constraints
         self.config_panel.chip_constraint_service = self.chip_constraint_service
         self.config_panel.show_instance(instance, container_def, self.config_manager, self.current_project)
+        if hasattr(self, "nav_controller") and hasattr(instance, "get_path"):
+            self.nav_controller.record_visit(instance.get_path())
     
     def _on_def_selected(self, container_def: EcucContainerDef, manager=None):
         """Handle definition node selection in tree"""
@@ -878,6 +931,8 @@ class DaVinciMainWindow(QMainWindow):
         # The project's chip is changed only in Project Properties
         # (ProjectController.apply_project_chip); chip selector parameters are read-only
         self.edit_controller.handle_parameter_change(instance, param_name, value)
+        if hasattr(self, "nav_controller") and hasattr(instance, "get_path"):
+            self.nav_controller.record_edit(instance.get_path())
 
     def _on_chip_constraints_changed(self, chip_name: str):
         """Handle chip constraints change - refresh UI to show new constraints"""
@@ -912,6 +967,7 @@ class DaVinciMainWindow(QMainWindow):
                 self.current_project
             )
         self.refresh_home_dashboard()
+        self.refresh_unresolved_references()
 
     
     def _update_window_title(self):
@@ -1093,14 +1149,19 @@ class DaVinciMainWindow(QMainWindow):
         if self.current_project is not last_proj:
             self._nav_last_project = self.current_project
             self._validation_counts = None
+            if hasattr(self, "nav_controller") and hasattr(self.nav_controller, "clear_history"):
+                self.nav_controller.clear_history()
             if hasattr(self, "nav_bar") and self.nav_bar is not None:
                 self.nav_bar.set_item_badge("validate", "")
+            if hasattr(self, "problems_dock") and self.problems_dock is not None:
+                self.problems_dock.setWindowTitle("Problems (0)")
             if self.current_project is not None:
                 self.show_basic_editor()
             elif self.config_manager is None and last_proj is not None:
                 self.show_home()
 
         self.refresh_home_dashboard()
+        self.refresh_unresolved_references()
 
     def _sync_nav_bar_states(self):
         """Synchronize left navigation bar button enabled states with main actions."""
@@ -1196,8 +1257,13 @@ class DaVinciMainWindow(QMainWindow):
         )
 
     def update_validation_badge(self, error_count: int, warning_count: int):
-        """Update validation badge on the navigation rail and Home summary."""
+        """Update validation badge on the navigation rail, Problems dock title, and Home summary."""
         self._validation_counts = (error_count, warning_count)
+        if hasattr(self, "problems_dock") and self.problems_dock is not None:
+            if error_count > 0 or warning_count > 0:
+                self.problems_dock.setWindowTitle(f"Problems ({error_count}E / {warning_count}W)")
+            else:
+                self.problems_dock.setWindowTitle("Problems (0)")
         if hasattr(self, "nav_bar") and self.nav_bar is not None:
             if error_count > 0:
                 self.nav_bar.set_item_badge("validate", str(error_count), color="#b00020")
@@ -1206,6 +1272,38 @@ class DaVinciMainWindow(QMainWindow):
             else:
                 self.nav_bar.set_item_badge("validate", "")
         self.refresh_home_dashboard()
+
+    def refresh_unresolved_references(self) -> int:
+        """Scan loaded configurations for unresolved references and update dock badge."""
+        view = getattr(self, "unresolved_refs_view", None)
+        if view is None:
+            return 0
+        count = view.refresh_from_project(self.current_project, self.config_manager)
+        dock = getattr(self, "unresolved_refs_dock", None)
+        if dock is not None:
+            dock.setWindowTitle(f"Unresolved References ({count})")
+        return count
+
+    def log_workflow(self, source: str, message: str, level: str = "INFO") -> None:
+        """Record a message in the Workflow Log / Console dock."""
+        view = getattr(self, "console_view", None)
+        if view is not None:
+            view.append_log(level, source, message)
+
+    def _cycle_radix_mode(self) -> None:
+        """Cycle integer display radix mode: AUTO -> HEX -> DEC -> AUTO."""
+        order = ("AUTO", "HEX", "DEC")
+        current = self.config_panel.radix_mode() if hasattr(self.config_panel, "radix_mode") else "AUTO"
+        next_mode = order[(order.index(current) + 1) % len(order)] if current in order else "AUTO"
+        self._set_radix_mode(next_mode)
+
+    def _set_radix_mode(self, mode: str) -> None:
+        if hasattr(self.config_panel, "set_radix_mode"):
+            self.config_panel.set_radix_mode(mode)
+        labels = {"AUTO": "Radix: Auto", "HEX": "0x HEX", "DEC": "10 DEC"}
+        if hasattr(self, "radix_toggle_btn") and self.radix_toggle_btn is not None:
+            self.radix_toggle_btn.setText(labels.get(mode, "Radix: Auto"))
+        self.log_workflow("Editor", f"Integer display radix set to {mode}", level="INFO")
 
     def _launch_chip_definition_designer(self):
         """Open Chip Definition Designer dialog"""

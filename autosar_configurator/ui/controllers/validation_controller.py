@@ -48,6 +48,17 @@ class ValidationController:
             update_badge = getattr(win, "update_validation_badge", None)
             if callable(update_badge):
                 update_badge(all_results.error_count, all_results.warning_count)
+            refresh_unres = getattr(win, "refresh_unresolved_references", None)
+            if callable(refresh_unres):
+                refresh_unres()
+            log_fn = getattr(win, "log_workflow", None)
+            if callable(log_fn):
+                level = "SUCCESS" if all_results.is_valid else "ERROR"
+                log_fn(
+                    "Validation",
+                    f"Single-module validation finished: {all_results.error_count} errors, {all_results.warning_count} warnings",
+                    level=level,
+                )
             return
 
         # 0. Re-resolve cross-module references so added/removed modules and edited
@@ -95,6 +106,18 @@ class ValidationController:
         update_badge = getattr(win, "update_validation_badge", None)
         if callable(update_badge):
             update_badge(all_results.error_count, all_results.warning_count)
+        refresh_unres = getattr(win, "refresh_unresolved_references", None)
+        if callable(refresh_unres):
+            refresh_unres()
+        log_fn = getattr(win, "log_workflow", None)
+        if callable(log_fn):
+            level = "SUCCESS" if all_results.is_valid else "ERROR"
+            log_fn(
+                "Validation",
+                f"Project validation finished ({len(win.current_project.module_managers)} modules): "
+                f"{all_results.error_count} errors, {all_results.warning_count} warnings",
+                level=level,
+            )
 
     def load_custom_rules(self):
         """Load custom validation rules from file."""

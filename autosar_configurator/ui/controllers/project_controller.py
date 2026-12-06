@@ -997,6 +997,14 @@ class ProjectController:
             # Update window title after project load
             if self.win.current_project:
                 self.win._update_window_title()
+                log_fn = getattr(self.win, "log_workflow", None)
+                if callable(log_fn):
+                    mod_count = len(getattr(self.win.current_project, "module_managers", {}) or {})
+                    log_fn(
+                        "Project",
+                        f"Opened project '{self.win.current_project.name}' ({mod_count} modules)",
+                        level="SUCCESS",
+                    )
             
         except Exception as e:
             QMessageBox.critical(self.win, "Error", f"Failed to load project:\n{str(e)}")
@@ -1067,6 +1075,13 @@ class ProjectController:
                 self.win.statusbar.showMessage(f"Project saved: {modified_count} module(s) updated", 3000)
             else:
                 self.win.statusbar.showMessage(f"Project saved (no changes)", 3000)
+            log_fn = getattr(self.win, "log_workflow", None)
+            if callable(log_fn):
+                log_fn(
+                    "Project",
+                    f"Saved project '{self.win.current_project.name}' ({modified_count} module(s) updated)",
+                    level="SUCCESS",
+                )
 
         except Exception as e:
             QMessageBox.critical(self.win, "Save Error", f"Failed to save project:\n{str(e)}")
