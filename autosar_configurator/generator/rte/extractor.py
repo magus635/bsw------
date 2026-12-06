@@ -167,6 +167,15 @@ class RteModelExtractor:
                 report.warnings.append(msg)
                 continue
 
+            if cls._is_inactive_autoload_module(project, target_mod, container):
+                msg = (
+                    f"跳过导入补载占位模块 '{target_mod}' 的 SchM 头文件生成"
+                    f"（RteBswModuleInstance/{container.short_name} 未在活跃 ECU 配置中启用）"
+                )
+                report.skipped_modules.append((target_mod, "模块为导入补载占位，未在活跃 ECU 配置中启用"))
+                report.warnings.append(msg)
+                continue
+
             mod_model = cls._build_bsw_module_model(
                 project=project,
                 container=container,
@@ -355,6 +364,34 @@ class RteModelExtractor:
         for top in getattr(memmap_mgr.configuration, "containers", []) or []:
             _walk_container(top)
         return mods
+
+    @staticmethod
+    def _is_inactive_autoload_module(project: Any, target_mod: str, container: Any) -> bool:
+        """Return True when ``target_mod`` is an unmodified autoload placeholder with no active RTE mappings."""
+        provenance = (getattr(project, "module_provenance", None) or {}).get(target_mod)
+        if not isinstance(provenance, dict) or provenance.get("origin") != "davinci-import-autoload":
+            return False
+        mgr = (getattr(project, "module_managers", None) or {}).get(target_mod)
+        cfg = getattr(mgr, "configuration", None) if mgr is not None else None
+        if cfg is not None and getattr(cfg, "is_modified", False):
+            return False
+        if getattr(container, "sub_containers", None):
+            return False
+        return True
+
+    @staticmethod
+    def _collect_memmap_managed_swcs(memmap_mgr: Any) -> Set[str]:
+        """Return SWC type names whose MemMap headers are owned by the MemMap module."""
+        swcs: Set[str] = set()
+        if memmap_mgr is None or getattr(memmap_mgr, "configuration", None) is None:
+            return swcs
+        for c in getattr(memmap_mgr.configuration, "containers", []) or []:
+            sn = (getattr(c, "short_name", None) or "").strip()
+            if sn.startswith("SWC_") and len(sn) > 4:
+                swcs.add(sn[4:])
+            elif _ar_leaf(getattr(c, "definition_ref", None)) == "MemMapModule" and sn.endswith("_MemMap") and len(sn) > 7:
+                swcs.add(sn[:-7])
+        return swcs
 
     @classmethod
     def _resolve_ib_data(
@@ -987,6 +1024,8 @@ class RteModelExtractor:
         swc_inst_tasks: Dict[str, List[str]] = {}
         swc_ea_impls: Dict[str, Dict[str, ExclusiveAreaModel]] = {}
         swc_instances_ecuc: List[Tuple[str, Any, Optional[SwcTypeData]]] = []
+        swc_type_cfg_by_path: Dict[str, Dict[str, Any]] = {}
+        swc_type_cfg_by_name: Dict[str, Dict[str, Any]] = {}
         instance_to_type: Dict[str, str] = {}
         dre_targets: Dict[Tuple[str, str, str], List[EventTriggerTarget]] = {}
         modesw_targets: Dict[Tuple[str, str, str], List[EventTriggerTarget]] = {}
@@ -1002,6 +1041,8 @@ class RteModelExtractor:
                 cfg_ref_v = top.reference_values.get("RteBswModuleConfigurationRef")
                 mod_name = cls._resolve_target_module_name(cfg_ref_v.value_ref if cfg_ref_v else None, top.short_name)
                 if mod_name not in managers or managers[mod_name].configuration is None:
+                    continue
+                if cls._is_inactive_autoload_module(project, mod_name, top):
                     continue
                 for sub in getattr(top, "sub_containers", []) or []:
                     if _ar_leaf(getattr(sub, "definition_ref", None)) != "RteBswEventToTaskMapping":
@@ -1151,6 +1192,33 @@ class RteModelExtractor:
                             generate_function=_as_bool(gen_fn_p.value if gen_fn_p else None, False),
                         )
                 swc_inst_tasks[proto_name] = mapped_tasks
+            elif dleaf == "RteSwComponentType":
+                type_ref_v = top.reference_values.get("RteComponentTypeRef")
+                type_ref = type_ref_v.value_ref.strip().rstrip("/") if type_ref_v and type_ref_v.value_ref else ""
+                impl_ref_v = top.reference_values.get("RteImplementationRef")
+                impl_ref = impl_ref_v.value_ref.strip().rstrip("/") if impl_ref_v and impl_ref_v.value_ref else ""
+                mm_param = top.parameter_values.get("RteSwcMemMapGeneration")
+                mm_gen: Optional[bool] = (
+                    _as_bool(mm_param.value, True)
+                    if (mm_param is not None and mm_param.value is not None)
+                    else None
+                )
+                cal_enabled = False
+                for sub in getattr(top, "sub_containers", []) or []:
+                    if _ar_leaf(getattr(sub, "definition_ref", None)) == "RteComponentTypeCalibration":
+                        cal_p = sub.parameter_values.get("RteCalibrationSupportEnabled")
+                        if cal_p is not None and cal_p.value is not None:
+                            cal_enabled = _as_bool(cal_p.value, False)
+                cfg_entry: Dict[str, Any] = {
+                    "memmap_generation": mm_gen,
+                    "implementation_ref": impl_ref,
+                    "calibration_support_enabled": cal_enabled,
+                }
+                if type_ref:
+                    swc_type_cfg_by_path[type_ref] = cfg_entry
+                    swc_type_cfg_by_name[_ar_leaf(type_ref)] = cfg_entry
+                elif top.short_name:
+                    swc_type_cfg_by_name[top.short_name] = cfg_entry
 
         # Build OsTaskScheduleModel list (deduplicated per task, omitting empty tasks)
         task_schedules: List[OsTaskScheduleModel] = []
@@ -1424,6 +1492,18 @@ class RteModelExtractor:
                     only_de = next(iter(r_iface.data_elements))
                     return (req_p, only_de) in r_rd
             return False
+
+        memmap_managed_swcs = cls._collect_memmap_managed_swcs(managers.get("MemMap"))
+        bsw_owned_memmap_names = (
+            {bm.module_name for bm in bsw_modules}
+            | {bm.api_name for bm in bsw_modules}
+            | {
+                m
+                for m, mgr in managers.items()
+                if getattr(mgr, "configuration", None) is not None
+                and m not in {"MemMap", "EcuC", "vBaseEnv", "vLinkGen"}
+            }
+        )
 
         for proto_name, _ecuc, swc_type in swc_instances_ecuc:
             if swc_type is None:
@@ -1846,9 +1926,18 @@ class RteModelExtractor:
                 ea_impls.get(ea_name, ExclusiveAreaModel(short_name=ea_name))
                 for ea_name in sorted(set(swc_type.exclusive_areas.values()) | runnable_ea_refs | set(ea_impls.keys()))
             ]
-            mem_hdr = f"{swc_type.short_name}_MemMap.h" if (
-                swc_type.short_name in memmap_mods or proto_name in memmap_mods or not swc_type.is_service or True
-            ) else "MemMap.h"
+            mem_hdr = f"{swc_type.short_name}_MemMap.h"
+            swc_ar_path = (getattr(swc_type, "ar_path", "") or "").strip().rstrip("/")
+            type_cfg = swc_type_cfg_by_path.get(swc_ar_path) or swc_type_cfg_by_name.get(swc_type.short_name) or {}
+            explicit_mm_gen = type_cfg.get("memmap_generation")
+            if explicit_mm_gen is not None:
+                generate_memmap_file = bool(explicit_mm_gen)
+            else:
+                handled_by_memmap = (
+                    (swc_type.is_service and swc_type.short_name in bsw_owned_memmap_names)
+                    or (swc_type.short_name in memmap_managed_swcs)
+                )
+                generate_memmap_file = not handled_by_memmap
 
             # Collect component-scoped CompuMethod enumeration literals
             swc_lits: List[Tuple[str, int]] = []
@@ -1917,6 +2006,9 @@ class RteModelExtractor:
                     irvs=irv_models,
                     compu_literals=swc_lits,
                     extra_mode_type_groups=extra_mode_groups,
+                    generate_memmap_file=generate_memmap_file,
+                    implementation_ref=type_cfg.get("implementation_ref", ""),
+                    calibration_support_enabled=bool(type_cfg.get("calibration_support_enabled", False)),
                 )
             )
 

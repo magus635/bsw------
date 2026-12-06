@@ -321,6 +321,9 @@ def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentMod
         irvs=list(seen_irvs.values()),
         compu_literals=merged_lits,
         extra_mode_type_groups=list(merged_extra_mgs.values()),
+        generate_memmap_file=any(getattr(inst, "generate_memmap_file", True) for inst in instances),
+        implementation_ref=first.implementation_ref,
+        calibration_support_enabled=any(getattr(inst, "calibration_support_enabled", False) for inst in instances),
     )
 
 

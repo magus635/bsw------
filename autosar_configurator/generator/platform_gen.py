@@ -258,7 +258,8 @@ def render_module_memmap_h(
     extra_sections: Sequence[Tuple[str, str, str]] = (),
 ) -> str:
     """Render ``<Mod>_MemMap.h`` compatible with MICROSAR section-open guards and LlvmHighTec."""
-    mod_upper = "".join(ch if ch.isalnum() else "_" for ch in module_name).upper()
+    mod_ident = "".join(ch if ch.isalnum() else "_" for ch in module_name)
+    mod_upper = mod_ident.upper()
     use_clang_pragma = any(k in (compiler or "").lower() for k in ("llvm", "clang", "hightec"))
 
     sections: List[Tuple[str, str, str]] = list(_MEMMAP_SECTIONS)
@@ -268,16 +269,29 @@ def render_module_memmap_h(
             seen_secs.add(sec)
             sections.append((sec, kind, elf_sec))
 
+    entries: List[Tuple[str, str, str, str]] = [
+        (mod_upper, sec, kind, elf_sec) for sec, kind, elf_sec in sections
+    ]
+    if mod_ident != mod_upper:
+        for sec, kind, elf_sec in (
+            ("CODE", "text", ".MSR_CODE"),
+            ("CONST_UNSPECIFIED", "rodata", ".MSR_CONST"),
+            ("VAR_NOINIT_UNSPECIFIED", "bss", ".MSR_VAR_NOINIT"),
+            ("VAR_INIT_UNSPECIFIED", "data", ".MSR_VAR_INIT"),
+            ("VAR_ZERO_INIT_UNSPECIFIED", "bss", ".MSR_VAR_ZERO_INIT"),
+        ):
+            entries.append((mod_ident, sec, kind, elf_sec))
+
     lines: List[str] = [
         "/* AUTOSAR BSW Configurator generated Memory Mapping header (no include guard by design) */",
         "#ifndef MICROSAR_DISABLE_MEMMAP",
         "# define MEMMAP_ERROR",
     ]
-    for idx, (sec, kind, elf_sec) in enumerate(sections):
+    for idx, (prefix, sec, kind, elf_sec) in enumerate(entries):
         branch = "#if" if idx == 0 else "#elif"
-        start_sym = f"{mod_upper}_START_SEC_{sec}"
-        stop_sym = f"{mod_upper}_STOP_SEC_{sec}"
-        open_sym = f"{mod_upper}_{sec}_OPEN"
+        start_sym = f"{prefix}_START_SEC_{sec}"
+        stop_sym = f"{prefix}_STOP_SEC_{sec}"
+        open_sym = f"{prefix}_{sec}_OPEN"
 
         lines.extend([
             f"{branch} defined {start_sym}",

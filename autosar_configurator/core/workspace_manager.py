@@ -2689,6 +2689,19 @@ class WorkspaceManager:
         # configuration files are left untouched.
         project = self.current_project
         modules_out: Dict[str, Dict[str, Any]] = {}
+
+        def _attach_provenance(mod_name: str, mod_dict: Dict[str, Any]) -> None:
+            prov = project.module_provenance.get(mod_name, {})
+            if not isinstance(prov, dict):
+                return
+            origin = prov.get("origin")
+            if origin and origin != "native":
+                mod_dict["origin"] = origin
+            if prov.get("source_epc"):
+                mod_dict["source_epc"] = prov["source_epc"]
+            if prov.get("imported_at"):
+                mod_dict["imported_at"] = prov["imported_at"]
+
         for name, manager in sorted(project.module_managers.items()):
             config_path = project_paths.config_file(project, name)
             config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2718,6 +2731,7 @@ class WorkspaceManager:
 
             module_data = entry.to_dict()
             module_data["variant_overrides"] = manager.configuration.variant_overrides
+            _attach_provenance(name, module_data)
             modules_out[name] = module_data
 
         for name, entry in project.module_entries.items():
@@ -2725,6 +2739,7 @@ class WorkspaceManager:
                 module_data = entry.to_dict()
                 if name in project.unloaded_variant_overrides:
                     module_data["variant_overrides"] = project.unloaded_variant_overrides[name]
+                _attach_provenance(name, module_data)
                 modules_out[name] = module_data
 
         data["modules"] = [modules_out[name] for name in sorted(modules_out)]
@@ -3266,12 +3281,17 @@ class WorkspaceManager:
             m.get("name", ""): m["variant_overrides"]
             for m in modules_data if "variant_overrides" in m
         }
+        raw_modules_by_name = {m.get("name", ""): m for m in modules_data}
         for entry in entries:
             project.module_entries[entry.name] = entry
+            raw_m = raw_modules_by_name.get(entry.name, {})
+            source_epc = raw_m.get("source_epc")
+            if isinstance(source_epc, str):
+                source_epc = source_epc.replace("\\", "/")
             project.module_provenance[entry.name] = {
-                "origin": "native",
-                "source_epc": None,
-                "imported_at": None,
+                "origin": raw_m.get("origin", "native"),
+                "source_epc": source_epc,
+                "imported_at": raw_m.get("imported_at"),
             }
         if not entries:
             return

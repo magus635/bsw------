@@ -348,7 +348,8 @@ class RteSchMGenerator:
                 merged = _merge_swc_models(group)
                 outputs[f"Components/Rte_{swc_type_name}_Type.h"] = render_swc_type_h(merged)
                 outputs[f"Components/Rte_{swc_type_name}.h"] = render_swc_h(merged, model=model)
-                outputs[f"Components/{swc_type_name}_MemMap.h"] = render_swc_memmap_h(merged)
+                if getattr(merged, "generate_memmap_file", True):
+                    outputs[f"Components/{swc_type_name}_MemMap.h"] = render_swc_memmap_h(merged)
 
         return outputs
 

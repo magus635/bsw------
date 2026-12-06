@@ -219,6 +219,9 @@ class SwcComponentModel:
     irvs: List[SwcIrvModel] = field(default_factory=list)
     compu_literals: List[Tuple[str, int]] = field(default_factory=list)
     extra_mode_type_groups: List[SwcModePointModel] = field(default_factory=list)
+    generate_memmap_file: bool = True
+    implementation_ref: str = ""
+    calibration_support_enabled: bool = False
 
 
 @dataclass

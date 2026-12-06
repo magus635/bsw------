@@ -887,6 +887,7 @@ def test_full_e2e_clang_strict_syntax_and_runtime_behavior(tmp_path):
     stubs = tmp_path / "stubs"
     rte_mm_gcc = render_module_memmap_h("Rte", compiler="GCC", extra_sections=_rte_partition_sections(proj))
     _write_autosar_stubs(stubs, com_signals=("TrqMeas_Tx", "VcuCmd_Rx", "Speed_Rx"), rte_memmap_text=rte_mm_gcc)
+    (stubs / "ComM_MemMap.h").write_text(render_module_memmap_h("ComM", compiler="GCC"), encoding="utf-8")
 
     mc_c = tmp_path / "swc_motorctrl.c"
     mc_c.write_text(
@@ -1443,3 +1444,195 @@ def test_real_startapplication_davinci_full_parity(tmp_path):
     for p in list((out / "Rte/src").glob("*.c")) + list((out / "Rte/include").rglob("*.h")):
         used_secs |= set(re.findall(r"#\s*define\s+(RTE_(?:START|STOP)_SEC_[A-Za-z0-9_]+)", p.read_text(encoding="utf-8")))
     assert used_secs <= mm_secs, f"Unhandled Rte_MemMap sections: {sorted(used_secs - mm_secs)}"
+
+    # 6. Component MemMap ownership & inactive autoload BSW filtering match DaVinci Rte.html
+    comp_dir = out / "Rte/include/Components"
+    for bsw_mm in (
+        "BswM_MemMap.h",
+        "ComM_MemMap.h",
+        "Dcm_MemMap.h",
+        "Det_MemMap.h",
+        "EcuM_MemMap.h",
+    ):
+        assert not (comp_dir / bsw_mm).exists(), f"Unexpected BSW Service MemMap under Components/: {bsw_mm}"
+
+    for rte_mm in (
+        "Os_OsCore0_swc_MemMap.h",
+        "Os_OsCore1_swc_MemMap.h",
+        "McuComplexDrvComponent_MemMap.h",
+        "McuFaultDetectionComponent_MemMap.h",
+        "McuFsmComponent_MemMap.h",
+        "McuIocCore0Component_MemMap.h",
+        "McuIocCore1Component_MemMap.h",
+        "McuOptCapabilityComponent_MemMap.h",
+        "McuSafetyCheckComponent_MemMap.h",
+        "McuSampleProcessingComponent_MemMap.h",
+    ):
+        assert (comp_dir / rte_mm).is_file(), f"Missing RTE-owned MemMap under Components/: {rte_mm}"
+
+    assert not (out / "Rte/include/SchM_CanNm.h").exists()
+    assert not (out / "Rte/include/SchM_CanNm_Type.h").exists()
+    assert "CanNm" in [m for m, _ in rte_rep.skipped_modules]
+
+    # Reloading the saved v8 project preserves autoload provenance and still skips CanNm
+    reloaded_proj, failed = WorkspaceManager().load_project(proj.path)
+    assert not failed
+    assert reloaded_proj.module_provenance["CanNm"]["origin"] == "davinci-import-autoload"
+    reloaded_out = tmp_path / "sa_reloaded_gen_out"
+    reloaded_rep = RteSchMGenerator(reloaded_proj, include_phase2_3=True).generate(reloaded_out, flat=False)
+    assert reloaded_rep.ok
+    assert not (reloaded_out / "Rte/include/SchM_CanNm.h").exists()
+    assert not (reloaded_out / "Rte/include/SchM_CanNm_Type.h").exists()
+    assert "CanNm" in [m for m, _ in reloaded_rep.skipped_modules]
+
+
+def test_rte_sw_component_type_metadata_and_memmap_ownership(tmp_path):
+    """RteSwComponentType provides type-level metadata without instantiating uninstantiated SWCs."""
+    proj, proj_dir, _mods = build_phase23_project(tmp_path)
+    rte_cfg = proj.module_managers["Rte"].configuration
+
+    # Add an extra Os_OsCore0_swc service component without a loaded BSW module -> RTE owns its MemMap
+    sys_dir = proj_dir / "system"
+    (sys_dir / "OsSwc.arxml").write_text(
+        dedent("""\
+            <?xml version="1.0" encoding="UTF-8"?>
+            <AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+              <AR-PACKAGES>
+                <AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><AR-PACKAGES>
+                  <AR-PACKAGE><SHORT-NAME>Os_swc</SHORT-NAME><AR-PACKAGES>
+                    <AR-PACKAGE><SHORT-NAME>ComponentTypes</SHORT-NAME><ELEMENTS>
+                      <SERVICE-SW-COMPONENT-TYPE><SHORT-NAME>Os_OsCore0_swc</SHORT-NAME>
+                        <INTERNAL-BEHAVIORS><SWC-INTERNAL-BEHAVIOR><SHORT-NAME>Os_OsCore0_swc_IB</SHORT-NAME>
+                          <RUNNABLES><RUNNABLE-ENTITY><SHORT-NAME>GetCounterValue</SHORT-NAME><SYMBOL>Os_GetCounterValue</SYMBOL></RUNNABLE-ENTITY></RUNNABLES>
+                        </SWC-INTERNAL-BEHAVIOR></INTERNAL-BEHAVIORS>
+                      </SERVICE-SW-COMPONENT-TYPE>
+                    </ELEMENTS></AR-PACKAGE>
+                  </AR-PACKAGES></AR-PACKAGE>
+                </AR-PACKAGES></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>COM</SHORT-NAME><AR-PACKAGES>
+                  <AR-PACKAGE><SHORT-NAME>COMPOSITIONTYPE</SHORT-NAME><ELEMENTS>
+                    <COMPOSITION-SW-COMPONENT-TYPE><SHORT-NAME>CompOs</SHORT-NAME><COMPONENTS>
+                      <SW-COMPONENT-PROTOTYPE><SHORT-NAME>Os_OsCore0_swc</SHORT-NAME>
+                        <TYPE-TREF DEST="SERVICE-SW-COMPONENT-TYPE">/MICROSAR/Os_swc/ComponentTypes/Os_OsCore0_swc</TYPE-TREF>
+                      </SW-COMPONENT-PROTOTYPE>
+                    </COMPONENTS></COMPOSITION-SW-COMPONENT-TYPE>
+                  </ELEMENTS></AR-PACKAGE>
+                </AR-PACKAGES></AR-PACKAGE>
+                <AR-PACKAGE><SHORT-NAME>Uninstantiated</SHORT-NAME><ELEMENTS>
+                  <APPLICATION-SW-COMPONENT-TYPE><SHORT-NAME>GhostSwc</SHORT-NAME>
+                    <INTERNAL-BEHAVIORS><SWC-INTERNAL-BEHAVIOR><SHORT-NAME>GhostSwc_IB</SHORT-NAME>
+                      <RUNNABLES><RUNNABLE-ENTITY><SHORT-NAME>Ghost_Run</SHORT-NAME><SYMBOL>Ghost_Run</SYMBOL></RUNNABLE-ENTITY></RUNNABLES>
+                    </SWC-INTERNAL-BEHAVIOR></INTERNAL-BEHAVIORS>
+                  </APPLICATION-SW-COMPONENT-TYPE>
+                </ELEMENTS></AR-PACKAGE>
+              </AR-PACKAGES>
+            </AUTOSAR>
+        """),
+        encoding="utf-8",
+    )
+
+    os_swc_inst = _c(rte_cfg, "Os_OsCore0_swc_Inst", "/MICROSAR/Rte/RteSwComponentInstance")
+    _r(os_swc_inst, "RteSoftwareComponentInstanceRef", "/COM/COMPOSITIONTYPE/CompOs/Os_OsCore0_swc", dt="ECUC-FOREIGN-REFERENCE-DEF", vdest="SW-COMPONENT-PROTOTYPE")
+
+    # 1. RteSwComponentType for GhostSwc (no RteSwComponentInstance) MUST NOT instantiate GhostSwc
+    ghost_type = _c(rte_cfg, "GhostSwcType", "/MICROSAR/Rte/RteSwComponentType")
+    _r(ghost_type, "RteComponentTypeRef", "/Uninstantiated/GhostSwc", dt="ECUC-FOREIGN-REFERENCE-DEF", vdest="APPLICATION-SW-COMPONENT-TYPE")
+    _r(ghost_type, "RteImplementationRef", "/Uninstantiated/GhostSwc_Impl", dt="ECUC-FOREIGN-REFERENCE-DEF", vdest="SWC-IMPLEMENTATION")
+
+    # 2. RteSwComponentType with container short_name != type name attaches metadata and RteSwcMemMapGeneration=False
+    mc_type = _c(rte_cfg, "TestAliasContainerName", "/MICROSAR/Rte/RteSwComponentType")
+    _r(mc_type, "RteComponentTypeRef", "/ComponentTypes/MotorCtrl", dt="ECUC-FOREIGN-REFERENCE-DEF", vdest="APPLICATION-SW-COMPONENT-TYPE")
+    _r(mc_type, "RteImplementationRef", "/ComponentTypes/MotorCtrl_Implementation", dt="ECUC-FOREIGN-REFERENCE-DEF", vdest="SWC-IMPLEMENTATION")
+    _p(mc_type, "RteSwcMemMapGeneration", False, "ECUC-BOOLEAN-PARAM-DEF")
+    mc_cal = _c(mc_type, "RteComponentTypeCalibration", "/MICROSAR/Rte/RteSwComponentType/RteComponentTypeCalibration")
+    _p(mc_cal, "RteCalibrationSupportEnabled", True, "ECUC-BOOLEAN-PARAM-DEF")
+
+    # 3. MemMap module allocating SWC_Core1DiagSwc causes Core1DiagSwc_MemMap.h to be skipped by default
+    from autosar_configurator.core.config_manager import ConfigurationManager
+    from autosar_configurator.core.model.configuration_model import EcucModuleConfiguration
+    from autosar_configurator.core.model.definition_model import EcucModuleDef
+
+    mm_cfg = EcucModuleConfiguration(short_name="MemMap", definition_ref="/MICROSAR/MemMap")
+    _c(mm_cfg, "SWC_Core1DiagSwc", "/MICROSAR/MemMap/MemMapAllocation")
+    mm_mgr = ConfigurationManager(EcucModuleDef(short_name="MemMap", definition_ref="/MICROSAR/MemMap"))
+    mm_mgr.configuration = mm_cfg
+    proj.module_managers["MemMap"] = mm_mgr
+
+    # 4. RteSwcMemMapGeneration=True overrides Service+BSW ownership for ComM
+    comm_type = _c(rte_cfg, "ComM", "/MICROSAR/Rte/RteSwComponentType")
+    _r(comm_type, "RteComponentTypeRef", "/MICROSAR/ComM_swc/ComponentTypes/ComM", dt="ECUC-FOREIGN-REFERENCE-DEF", vdest="SERVICE-SW-COMPONENT-TYPE")
+    _p(comm_type, "RteSwcMemMapGeneration", True, "ECUC-BOOLEAN-PARAM-DEF")
+
+    model, rep = RteModelExtractor.extract(proj)
+    assert rep.ok
+    by_type = {s.swc_type_name: s for s in model.swc_components}
+    assert "GhostSwc" not in by_type
+    assert by_type["MotorCtrl"].implementation_ref == "/ComponentTypes/MotorCtrl_Implementation"
+    assert by_type["MotorCtrl"].calibration_support_enabled is True
+    assert by_type["MotorCtrl"].generate_memmap_file is False
+    assert by_type["Core1DiagSwc"].generate_memmap_file is False
+    assert by_type["Os_OsCore0_swc"].generate_memmap_file is True
+    assert by_type["ComM"].generate_memmap_file is True
+
+    out = tmp_path / "meta_out"
+    gen_rep = RteSchMGenerator(proj, include_phase2_3=True).generate(out, flat=False)
+    assert gen_rep.ok
+    comp_dir = out / "Rte/include/Components"
+    assert not (comp_dir / "Rte_GhostSwc.h").exists()
+    assert not (comp_dir / "GhostSwc_MemMap.h").exists()
+    assert not (comp_dir / "MotorCtrl_MemMap.h").exists()
+    assert not (comp_dir / "Core1DiagSwc_MemMap.h").exists()
+    assert (comp_dir / "Os_OsCore0_swc_MemMap.h").is_file()
+    assert (comp_dir / "ComM_MemMap.h").is_file()
+    assert '# include "MotorCtrl_MemMap.h"' in (comp_dir / "Rte_MotorCtrl.h").read_text(encoding="utf-8")
+
+    # Remove ComM RteSwComponentType override -> Service SWC with loaded BSW ComM defaults to skipped MemMap
+    rte_cfg.containers.remove(comm_type)
+    out2 = tmp_path / "meta_out_default"
+    gen_rep2 = RteSchMGenerator(proj, include_phase2_3=True).generate(out2, flat=False)
+    assert gen_rep2.ok
+    assert not (out2 / "Rte/include/Components/ComM_MemMap.h").exists()
+
+
+def test_inactive_autoload_bsw_placeholder_skipped_until_activated(tmp_path):
+    """Unmodified davinci-import-autoload BSW modules without RTE sub-containers do not emit SchM_*.h."""
+    proj, _proj_dir, _mods = build_phase23_project(tmp_path)
+    rte_cfg = proj.module_managers["Rte"].configuration
+
+    from autosar_configurator.core.config_manager import ConfigurationManager
+    from autosar_configurator.core.model.configuration_model import EcucModuleConfiguration
+    from autosar_configurator.core.model.definition_model import EcucModuleDef
+
+    cannm_cfg = EcucModuleConfiguration(short_name="CanNm", definition_ref="/MICROSAR/CanNm")
+    cannm_mgr = ConfigurationManager(EcucModuleDef(short_name="CanNm", definition_ref="/MICROSAR/CanNm"))
+    cannm_mgr.configuration = cannm_cfg
+    proj.module_managers["CanNm"] = cannm_mgr
+    proj.module_provenance = {"CanNm": {"origin": "davinci-import-autoload", "source_epc": None, "imported_at": None}}
+
+    cannm_inst = _c(rte_cfg, "CanNm", "/MICROSAR/Rte/RteBswModuleInstance")
+    _r(cannm_inst, "RteBswModuleConfigurationRef", "/ActiveEcuC/CanNm", dt="ECUC-FOREIGN-REFERENCE-DEF")
+
+    # Native empty module (ComM) must still generate SchM_ComM.h
+    out1 = tmp_path / "autoload_skip"
+    rep1 = RteSchMGenerator(proj, include_phase2_3=False).generate(out1, flat=False)
+    assert rep1.ok
+    assert (out1 / "Rte/include/SchM_ComM.h").is_file()
+    assert not (out1 / "Rte/include/SchM_CanNm.h").exists()
+    assert not (out1 / "Rte/include/SchM_CanNm_Type.h").exists()
+    assert "CanNm" in [m for m, _ in rep1.skipped_modules]
+
+    # Marking configuration modified activates SchM_CanNm.h generation
+    cannm_cfg.is_modified = True
+    out2 = tmp_path / "autoload_modified"
+    rep2 = RteSchMGenerator(proj, include_phase2_3=False).generate(out2, flat=False)
+    assert rep2.ok
+    assert (out2 / "Rte/include/SchM_CanNm.h").is_file()
+    assert (out2 / "Rte/include/SchM_CanNm_Type.h").is_file()
+
+    # Or adding an RteBswExclusiveAreaImpl sub-container activates SchM_CanNm.h generation even if unmodified
+    cannm_cfg.is_modified = False
+    _c(cannm_inst, "CANNM_EXCLUSIVE_AREA_0", "/MICROSAR/Rte/RteBswModuleInstance/RteBswExclusiveAreaImpl")
+    out3 = tmp_path / "autoload_subcontainer"
+    rep3 = RteSchMGenerator(proj, include_phase2_3=False).generate(out3, flat=False)
+    assert rep3.ok
+    assert (out3 / "Rte/include/SchM_CanNm.h").is_file()

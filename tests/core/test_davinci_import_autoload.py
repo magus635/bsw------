@@ -268,3 +268,13 @@ def test_mcal_referenced_module_skips_sip_autoload_when_eb_source_is_set(tmp_pat
         item["module"] == "Lin" and "EB MCAL" in item["reason"]
         for item in report.skipped_mcal_modules
     )
+
+
+def test_v8_save_and_reload_preserves_autoload_provenance(tmp_path):
+    project, _report = _import(tmp_path)
+    assert project.module_provenance["Nm"]["origin"] == "davinci-import-autoload"
+
+    reloaded, failed = WorkspaceManager().load_project(project.path)
+    assert not failed
+    assert reloaded.module_provenance["Nm"]["origin"] == "davinci-import-autoload"
+    assert reloaded.module_provenance["Com"]["origin"] == "davinci-import"
