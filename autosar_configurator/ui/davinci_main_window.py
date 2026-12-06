@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QTabWidget, QTabBar, QFrame, QComboBox, QPlainTextEdit
 )
 from PySide6.QtCore import Qt, Signal, QSettings, QRunnable, QThreadPool, QObject, Slot, QTimer
-from PySide6.QtGui import QAction, QKeySequence, QUndoStack, QIcon, QFont
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QUndoStack, QIcon, QFont
 from PySide6.QtWidgets import QDockWidget
 from pathlib import Path
 from typing import Optional, Dict, Any, List, Tuple
@@ -33,6 +33,7 @@ from .widgets.davinci_tree_view import DaVinciTreeView
 from .widgets.davinci_config_panel import DaVinciConfigPanel
 from .widgets.smart_search import SmartSearchWidget
 from .widgets.dependency_graph import DependencyGraphWidget
+from .theme import apply_theme, normalize_theme_name
 from .widgets.navigation_bar import LeftNavigationBar
 from .widgets.home_dashboard import HomeDashboardWidget
 from .widgets.input_files_view import InputFilesView
@@ -50,6 +51,14 @@ from .controllers.generation_controller import GenerationController
 from .controllers.validation_controller import ValidationController
 from .controllers.project_controller import ProjectController
 from .controllers.edit_controller import EditController
+
+
+CONFIGURATION_PHASES: Tuple[str, ...] = (
+    "ECU Configuration",
+    "System Extract Sync",
+    "Integration & Validation",
+    "Code Generation",
+)
 
 
 def _should_run_modal_dialog(dialog, cls) -> bool:
@@ -163,6 +172,8 @@ class DaVinciMainWindow(QMainWindow):
         # Navigation & Home dashboard tracking
         self._nav_last_project: Optional[WorkspaceProject] = None
         self._validation_counts: Optional[Tuple[int, int]] = None
+        self._theme_name: str = "light"
+        self._phase_index: int = 0
 
         self._setup_ui()
         self._create_actions()
@@ -170,6 +181,9 @@ class DaVinciMainWindow(QMainWindow):
         self._create_toolbars()
         self._create_statusbar()
         self._update_mode_actions()
+
+        saved_theme = str(self.settings.value("ui/theme", "light") or "light")
+        self.set_theme(saved_theme, persist=False)
         
         # Auto-load last project after a short delay to allow UI to show
         QTimer.singleShot(100, self.project_controller._auto_load_last_project)
@@ -574,6 +588,20 @@ class DaVinciMainWindow(QMainWindow):
         self.open_input_files_action.setStatusTip("Open Input Files view for the current project")
         self.open_input_files_action.triggered.connect(self.open_input_files_tab)
 
+        # Theme selection actions
+        self.theme_action_group = QActionGroup(self)
+        self.theme_action_group.setExclusive(True)
+        self.theme_light_action = QAction("Light (DaVinci Classic)", self)
+        self.theme_light_action.setCheckable(True)
+        self.theme_light_action.setChecked(True)
+        self.theme_light_action.triggered.connect(lambda: self.set_theme("light"))
+        self.theme_action_group.addAction(self.theme_light_action)
+
+        self.theme_dark_action = QAction("Dark (#262626)", self)
+        self.theme_dark_action.setCheckable(True)
+        self.theme_dark_action.triggered.connect(lambda: self.set_theme("dark"))
+        self.theme_action_group.addAction(self.theme_dark_action)
+
         self.toggle_search_action = QAction("Search...", self)
         self.toggle_search_action.setShortcut(QKeySequence.Find)  # Ctrl+F
         self.toggle_search_action.setStatusTip("Show/hide search panel (Ctrl+F)")
@@ -678,13 +706,16 @@ class DaVinciMainWindow(QMainWindow):
             dock_action = getattr(self, dock_action_attr, None)
             if dock_action is not None:
                 view_menu.addAction(dock_action)
+
+        view_menu.addSeparator()
+        self.theme_menu = view_menu.addMenu("Theme")
+        self.theme_menu.addAction(self.theme_light_action)
+        self.theme_menu.addAction(self.theme_dark_action)
         
         # Generate menu
         self.gen_menu = menubar.addMenu("Generate")
         gen_menu = self.gen_menu
         gen_menu.addAction(self.generate_action)
-        gen_menu.addSeparator()
-        gen_menu.addAction(self.rte_workbench_action)
         
         # Analysis menu (new)
         self.analysis_menu = menubar.addMenu("Analysis")
@@ -721,7 +752,6 @@ class DaVinciMainWindow(QMainWindow):
         tools_menu.addAction(self.communication_workbench_action)
         tools_menu.addAction(self.rte_workbench_action)
         tools_menu.addAction(self.system_services_workbench_action)
-        tools_menu.addAction(self.hardware_mapping_action)
 
         # Help menu
         self.help_menu = menubar.addMenu("Help")
@@ -817,13 +847,35 @@ class DaVinciMainWindow(QMainWindow):
         self.radix_toggle_btn.setToolTip("Toggle integer parameter radix (Auto / 0x HEX / DEC)")
         self.radix_toggle_btn.clicked.connect(self._cycle_radix_mode)
         toolbar.addWidget(self.radix_toggle_btn)
+
+        # Light / Dark theme toggle
+        self.theme_toggle_btn = QPushButton("🌙 Dark")
+        self.theme_toggle_btn.setToolTip("Switch Light / Dark DaVinci theme")
+        self.theme_toggle_btn.clicked.connect(self.toggle_theme)
+        toolbar.addWidget(self.theme_toggle_btn)
     
     def _create_statusbar(self):
-        """Create status bar with permanent indicators"""
+        """Create 3-segment TrimBar status bar preserving existing diagnostic indicators."""
         self.statusbar = QStatusBar()
         self.setStatusBar(self.statusbar)
-        
-        # Mode indicator (left side - permanent)
+
+        # Left segment: project summary + active DEF / Config file
+        self.project_summary_label = QLabel("Ready · No project")
+        self.project_summary_label.setStyleSheet("QLabel { padding: 2px 8px; font-weight: 600; }")
+        self.def_file_label = QLabel("No DEF file loaded")
+        self.value_file_label = QLabel("No configuration")
+
+        self.statusbar.addWidget(self.project_summary_label)
+        self.statusbar.addWidget(QLabel("|"))
+        self.statusbar.addWidget(self.def_file_label)
+        self.statusbar.addWidget(QLabel("|"))
+        self.statusbar.addWidget(self.value_file_label)
+
+        # Middle segment: chip + mode + validation summary
+        self.chip_status_label = QLabel("Chip: Auto")
+        self.chip_status_label.setStyleSheet("QLabel { padding: 2px 8px; }")
+        self.statusbar.addPermanentWidget(self.chip_status_label)
+
         self.mode_label = QLabel("Mode: Single Module")
         self.mode_label.setStyleSheet("QLabel { padding: 2px 10px; }")
         self.statusbar.addPermanentWidget(self.mode_label)
@@ -834,20 +886,20 @@ class DaVinciMainWindow(QMainWindow):
         self.statusbar.addPermanentWidget(self.variant_label)
         self.variant_label.setVisible(False)
         
-        # Validation status (right side - permanent)
         self.validation_status_label = QLabel("Not validated")
         self.validation_status_label.setStyleSheet("QLabel { padding: 2px 10px; }")
         self.statusbar.addPermanentWidget(self.validation_status_label)
-        
-        # Temporary message area (left side)
-        self.def_file_label = QLabel("No DEF file loaded")
-        self.value_file_label = QLabel("No configuration")
+
         self.validation_label = QLabel("")
-        
-        self.statusbar.addWidget(self.def_file_label)
-        self.statusbar.addWidget(QLabel("|"))
-        self.statusbar.addWidget(self.value_file_label)
         self.statusbar.addPermanentWidget(self.validation_label)
+
+        # Right segment: interactive Configuration Phase badge button
+        self.phase_cycle_btn = QPushButton(f"Phase: {CONFIGURATION_PHASES[0]}")
+        self.phase_cycle_btn.setObjectName("PhaseBadgeButton")
+        self.phase_cycle_btn.setCursor(Qt.PointingHandCursor)
+        self.phase_cycle_btn.setToolTip("Click to cycle Configuration Phase")
+        self.phase_cycle_btn.clicked.connect(self._cycle_configuration_phase)
+        self.statusbar.addPermanentWidget(self.phase_cycle_btn)
     
     def _on_variant_changed(self, variant_name: str):
         """Handle Variant selector change"""
@@ -1073,6 +1125,7 @@ class DaVinciMainWindow(QMainWindow):
             )
         self.refresh_home_dashboard()
         self.refresh_unresolved_references()
+        self._refresh_statusbar_summary()
         if hasattr(self, "domain_navigator") and self.domain_navigator is not None:
             self.domain_navigator.refresh(self.current_project, self.config_manager)
         input_view = self._open_editor_tabs.get("input_files") if hasattr(self, "_open_editor_tabs") else None
@@ -1099,6 +1152,7 @@ class DaVinciMainWindow(QMainWindow):
             parts.append(f"[{chip_name}]")
         
         self.setWindowTitle(" ".join(parts))
+        self._refresh_statusbar_summary()
     
     def _on_instance_variant_changed(self, instance: EcucContainerValue):
         """Handle when an instance's assigned variant changes - refresh tree to update filtering"""
@@ -1276,6 +1330,7 @@ class DaVinciMainWindow(QMainWindow):
 
         self.refresh_home_dashboard()
         self.refresh_unresolved_references()
+        self._refresh_statusbar_summary()
         if hasattr(self, "domain_navigator") and self.domain_navigator is not None:
             self.domain_navigator.refresh(self.current_project, self.config_manager)
         input_view = self._open_editor_tabs.get("input_files") if hasattr(self, "_open_editor_tabs") else None
@@ -1608,6 +1663,61 @@ class DaVinciMainWindow(QMainWindow):
         if hasattr(self, "radix_toggle_btn") and self.radix_toggle_btn is not None:
             self.radix_toggle_btn.setText(labels.get(mode, "Radix: Auto"))
         self.log_workflow("Editor", f"Integer display radix set to {mode}", level="INFO")
+
+    def set_theme(self, theme_name: str, *, persist: bool = True) -> str:
+        """Apply Light or Dark DaVinci stylesheet across main window and custom rails."""
+        normalized = apply_theme(self, theme_name)
+        self._theme_name = normalized
+        if hasattr(self, "nav_bar") and self.nav_bar is not None and hasattr(self.nav_bar, "apply_theme"):
+            self.nav_bar.apply_theme(normalized)
+        if hasattr(self, "home_dashboard") and self.home_dashboard is not None and hasattr(self.home_dashboard, "apply_theme"):
+            self.home_dashboard.apply_theme(normalized)
+        if hasattr(self, "theme_light_action") and self.theme_light_action is not None:
+            self.theme_light_action.setChecked(normalized == "light")
+        if hasattr(self, "theme_dark_action") and self.theme_dark_action is not None:
+            self.theme_dark_action.setChecked(normalized == "dark")
+        if hasattr(self, "theme_toggle_btn") and self.theme_toggle_btn is not None:
+            self.theme_toggle_btn.setText("☀ Light" if normalized == "dark" else "🌙 Dark")
+        if persist and hasattr(self, "settings") and self.settings is not None:
+            self.settings.setValue("ui/theme", normalized)
+        return normalized
+
+    def toggle_theme(self) -> str:
+        """Toggle between Light and Dark DaVinci themes."""
+        next_theme = "dark" if getattr(self, "_theme_name", "light") == "light" else "light"
+        applied = self.set_theme(next_theme, persist=True)
+        self.log_workflow("Theme", f"Switched theme to {applied}", level="INFO")
+        return applied
+
+    def _cycle_configuration_phase(self) -> str:
+        """Cycle the statusbar Configuration Phase badge."""
+        self._phase_index = (getattr(self, "_phase_index", 0) + 1) % len(CONFIGURATION_PHASES)
+        phase = CONFIGURATION_PHASES[self._phase_index]
+        if hasattr(self, "phase_cycle_btn") and self.phase_cycle_btn is not None:
+            self.phase_cycle_btn.setText(f"Phase: {phase}")
+        self.log_workflow("Phase", f"Switched Configuration Phase to '{phase}'", level="INFO")
+        return phase
+
+    def _refresh_statusbar_summary(self) -> None:
+        """Keep the 3-segment TrimBar project and chip labels synchronized."""
+        if hasattr(self, "project_summary_label") and self.project_summary_label is not None:
+            if self.current_project is not None:
+                mod_cnt = len(getattr(self.current_project, "module_managers", {}) or {})
+                proj_name = getattr(self.current_project, "name", "Project")
+                self.project_summary_label.setText(f"Project: {proj_name} · {mod_cnt} Modules")
+            elif self.config_manager is not None:
+                mod_name = getattr(getattr(self.config_manager, "module_def", None), "short_name", "Module")
+                self.project_summary_label.setText(f"Module: {mod_name}")
+            else:
+                self.project_summary_label.setText("Ready · No project")
+
+        if hasattr(self, "chip_status_label") and self.chip_status_label is not None:
+            chip = None
+            if hasattr(self, "chip_constraint_service") and self.chip_constraint_service is not None:
+                chip = self.chip_constraint_service.current_chip
+            if not chip and self.current_project is not None:
+                chip = getattr(self.current_project, "selected_chip", None)
+            self.chip_status_label.setText(f"Chip: {chip or 'Auto'}")
 
     def _launch_chip_definition_designer(self):
         """Open Chip Definition Designer dialog"""

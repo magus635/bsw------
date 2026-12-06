@@ -19,13 +19,13 @@ from PySide6.QtWidgets import (
 )
 
 
+from ..theme import get_theme_tokens, normalize_theme_name
+
+
 def _card_frame(object_name: str = "HomeCard") -> QFrame:
     card = QFrame()
     card.setObjectName(object_name)
-    card.setStyleSheet(
-        f"QFrame#{object_name} {{ "
-        "background-color: #ffffff; border: 1px solid #d0d7de; border-radius: 6px; }"
-    )
+    card.setProperty("homeCard", True)
     return card
 
 
@@ -65,10 +65,10 @@ class HomeDashboardWidget(QScrollArea):
         self.setObjectName("HomeDashboardWidget")
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
-        self.setStyleSheet("QScrollArea#HomeDashboardWidget { background-color: #f6f8fa; }")
+        self._theme_name = "light"
 
         container = QWidget()
-        container.setStyleSheet("background-color: #f6f8fa;")
+        container.setObjectName("HomeDashboardContainer")
         outer = QVBoxLayout(container)
         outer.setContentsMargins(24, 20, 24, 24)
         outer.setSpacing(16)
@@ -82,6 +82,55 @@ class HomeDashboardWidget(QScrollArea):
 
         self.module_buttons: Dict[str, QPushButton] = {}
         self.setWidget(container)
+        self.apply_theme("light")
+
+    def apply_theme(self, theme_name: str) -> None:
+        """Update Home dashboard background, cards, and labels for Light or Dark mode."""
+        self._theme_name = normalize_theme_name(theme_name)
+        t = get_theme_tokens(self._theme_name)
+        self.setStyleSheet(
+            f"""
+            QScrollArea#HomeDashboardWidget, QWidget#HomeDashboardContainer {{
+                background-color: {t['chrome_bg']};
+            }}
+            QFrame[homeCard="true"] {{
+                background-color: {t['surface']};
+                border: 1px solid {t['border']};
+                border-radius: 6px;
+            }}
+            QLabel[homeRole="title"] {{
+                font-size: 20px;
+                font-weight: bold;
+                color: {t['text']};
+                border: none;
+            }}
+            QLabel[homeRole="subtitle"] {{
+                font-size: 13px;
+                color: {t['text_muted']};
+                border: none;
+            }}
+            QLabel[homeRole="cardTitle"] {{
+                font-size: 14px;
+                font-weight: bold;
+                color: {t['text']};
+                border: none;
+            }}
+            QLabel[homeRole="muted"] {{
+                font-size: 12px;
+                color: {t['text_muted']};
+                border: none;
+            }}
+            QListWidget {{
+                border: 1px solid {t['border']};
+                border-radius: 4px;
+                background-color: {t['cell_bg']};
+                color: {t['text']};
+            }}
+            QListWidget::item {{
+                padding: 6px 8px;
+            }}
+            """
+        )
 
     def _build_empty_page(self) -> QWidget:
         page = QWidget()
@@ -90,11 +139,11 @@ class HomeDashboardWidget(QScrollArea):
         layout.setSpacing(16)
 
         title = QLabel("AUTOSAR DaVinci Configurator")
-        title.setStyleSheet("font-size: 22px; font-weight: bold; color: #1f2328;")
+        title.setProperty("homeRole", "title")
         layout.addWidget(title)
 
         subtitle = QLabel("AUTOSAR Classic BSW / MCAL / RTE / SchM 图形化配置与代码生成工作台")
-        subtitle.setStyleSheet("font-size: 13px; color: #57606a;")
+        subtitle.setProperty("homeRole", "subtitle")
         layout.addWidget(subtitle)
 
         # Quick-start card
@@ -103,7 +152,7 @@ class HomeDashboardWidget(QScrollArea):
         ql.setContentsMargins(16, 14, 16, 16)
         ql.setSpacing(10)
         q_title = QLabel("快速开始")
-        q_title.setStyleSheet("font-size: 15px; font-weight: bold; color: #1f2328; border: none;")
+        q_title.setProperty("homeRole", "cardTitle")
         ql.addWidget(q_title)
 
         btn_row = QHBoxLayout()
@@ -136,15 +185,11 @@ class HomeDashboardWidget(QScrollArea):
         rl.setContentsMargins(16, 14, 16, 16)
         rl.setSpacing(8)
         r_title = QLabel("最近打开的项目（点击快速打开）")
-        r_title.setStyleSheet("font-size: 15px; font-weight: bold; color: #1f2328; border: none;")
+        r_title.setProperty("homeRole", "cardTitle")
         rl.addWidget(r_title)
 
         self.recent_list = QListWidget()
         self.recent_list.setMinimumHeight(180)
-        self.recent_list.setStyleSheet(
-            "QListWidget { border: 1px solid #e1e4e8; border-radius: 4px; background: #ffffff; }"
-            "QListWidget::item { padding: 6px 8px; }"
-        )
         self.recent_list.itemClicked.connect(self._on_recent_item_triggered)
         self.recent_list.itemActivated.connect(self._on_recent_item_triggered)
         rl.addWidget(self.recent_list)
@@ -167,15 +212,15 @@ class HomeDashboardWidget(QScrollArea):
         info_col = QVBoxLayout()
         info_col.setSpacing(4)
         self.proj_name_label = QLabel("Project")
-        self.proj_name_label.setStyleSheet("font-size: 20px; font-weight: bold; color: #1f2328; border: none;")
+        self.proj_name_label.setProperty("homeRole", "title")
         info_col.addWidget(self.proj_name_label)
 
         self.proj_meta_label = QLabel("")
-        self.proj_meta_label.setStyleSheet("font-size: 12px; color: #57606a; border: none;")
+        self.proj_meta_label.setProperty("homeRole", "muted")
         info_col.addWidget(self.proj_meta_label)
 
         self.proj_validation_label = QLabel("校验状态：未运行")
-        self.proj_validation_label.setStyleSheet("font-size: 12px; color: #57606a; border: none;")
+        self.proj_validation_label.setProperty("homeRole", "muted")
         info_col.addWidget(self.proj_validation_label)
         sl.addLayout(info_col, 1)
 
@@ -201,7 +246,7 @@ class HomeDashboardWidget(QScrollArea):
         wl.setContentsMargins(16, 12, 16, 14)
         wl.setSpacing(10)
         w_title = QLabel("推荐配置工作流")
-        w_title.setStyleSheet("font-size: 14px; font-weight: bold; color: #1f2328; border: none;")
+        w_title.setProperty("homeRole", "cardTitle")
         wl.addWidget(w_title)
 
         wf_row = QHBoxLayout()
@@ -229,7 +274,7 @@ class HomeDashboardWidget(QScrollArea):
         ml.setContentsMargins(16, 12, 16, 16)
         ml.setSpacing(10)
         self.mods_title_label = QLabel("已加载 BSW / MCAL 模块（点击跳转到基础编辑器）")
-        self.mods_title_label.setStyleSheet("font-size: 14px; font-weight: bold; color: #1f2328; border: none;")
+        self.mods_title_label.setProperty("homeRole", "cardTitle")
         ml.addWidget(self.mods_title_label)
 
         self.modules_grid = QGridLayout()
@@ -243,7 +288,7 @@ class HomeDashboardWidget(QScrollArea):
         tl.setContentsMargins(16, 12, 16, 14)
         tl.setSpacing(10)
         t_title = QLabel("常用专用工作台与分析工具")
-        t_title.setStyleSheet("font-size: 14px; font-weight: bold; color: #1f2328; border: none;")
+        t_title.setProperty("homeRole", "cardTitle")
         tl.addWidget(t_title)
 
         tools_row = QHBoxLayout()
@@ -332,7 +377,7 @@ class HomeDashboardWidget(QScrollArea):
 
         if validation_summary is None:
             self.proj_validation_label.setText("校验状态：尚未运行（Ctrl+Shift+V）")
-            self.proj_validation_label.setStyleSheet("font-size: 12px; color: #57606a; border: none;")
+            self.proj_validation_label.setStyleSheet("")
         else:
             err_cnt, warn_cnt = validation_summary
             if err_cnt > 0:
@@ -371,7 +416,7 @@ class HomeDashboardWidget(QScrollArea):
         self.mods_title_label.setText(f"已加载 BSW / MCAL 模块 ({len(sorted_mods)}) — 点击跳转到基础编辑器")
         if not sorted_mods:
             empty_lbl = QLabel("当前工程尚未添加模块，点击上方「① 添加 / 集成模块」开始。")
-            empty_lbl.setStyleSheet("color: #57606a; border: none;")
+            empty_lbl.setProperty("homeRole", "muted")
             self.modules_grid.addWidget(empty_lbl, 0, 0)
             return
 

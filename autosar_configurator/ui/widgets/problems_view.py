@@ -29,7 +29,7 @@ class ProblemsView(QWidget):
         
         # Toolbar
         toolbar = QFrame()
-        toolbar.setStyleSheet("QFrame { background-color: #f3f3f3; border-bottom: 1px solid #dcdcdc; }")
+        toolbar.setObjectName("ProblemsToolbar")
         toolbar_layout = QHBoxLayout(toolbar)
         toolbar_layout.setContentsMargins(5, 2, 5, 2)
         

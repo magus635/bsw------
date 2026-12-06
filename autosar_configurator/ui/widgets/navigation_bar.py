@@ -15,10 +15,14 @@ from PySide6.QtWidgets import (
 )
 
 
+from ..theme import get_theme_tokens, normalize_theme_name
+
+
 def _separator() -> QFrame:
     line = QFrame()
     line.setFrameShape(QFrame.HLine)
     line.setFrameShadow(QFrame.Plain)
+    line.setProperty("navSep", True)
     line.setStyleSheet("color: #d0d7de; background-color: #d0d7de; max-height: 1px; margin: 2px 8px;")
     return line
 
@@ -41,6 +45,7 @@ class NavRailButton(QToolButton):
         self.base_label = label_text
         self._badge_text = ""
         self._badge_color = "#b00020"
+        self._theme_name = "light"
 
         self.setObjectName(f"NavRailButton_{item_id}")
         self.setCheckable(checkable)
@@ -117,38 +122,43 @@ class NavRailButton(QToolButton):
             # Preserve group exclusivity; clicks are controlled by button group / set_active_page
             super().nextCheckState()
 
+    def apply_theme(self, theme_name: str) -> None:
+        self._theme_name = normalize_theme_name(theme_name)
+        self._apply_style()
+
     def _apply_style(self) -> None:
+        t = get_theme_tokens(getattr(self, "_theme_name", "light"))
         self.setStyleSheet(
-            """
-            QToolButton {
+            f"""
+            QToolButton {{
                 background-color: transparent;
                 border: none;
                 border-left: 3px solid transparent;
                 border-radius: 4px;
-            }
-            QToolButton:hover:enabled {
-                background-color: #e2e8f0;
-            }
-            QToolButton:checked {
-                background-color: #ffffff;
-                border-left: 3px solid #1f5fbf;
-            }
-            QToolButton:disabled {
-                color: #9aa0a6;
-            }
+            }}
+            QToolButton:hover:enabled {{
+                background-color: {t['hover']};
+            }}
+            QToolButton:checked {{
+                background-color: {t['surface']};
+                border-left: 3px solid {t['accent']};
+            }}
+            QToolButton:disabled {{
+                color: {t['text_muted']};
+            }}
             """
         )
         if not self.isEnabled():
-            self._text_label.setStyleSheet("font-size: 11px; color: #9aa0a6; background: transparent;")
-            self._icon_label.setStyleSheet("font-size: 16px; color: #9aa0a6; background: transparent;")
+            self._text_label.setStyleSheet(f"font-size: 11px; color: {t['text_muted']}; background: transparent;")
+            self._icon_label.setStyleSheet(f"font-size: 16px; color: {t['text_muted']}; background: transparent;")
         elif self.isChecked():
             self._text_label.setStyleSheet(
-                "font-size: 11px; font-weight: bold; color: #1f5fbf; background: transparent;"
+                f"font-size: 11px; font-weight: bold; color: {t['accent']}; background: transparent;"
             )
-            self._icon_label.setStyleSheet("font-size: 16px; color: #1f5fbf; background: transparent;")
+            self._icon_label.setStyleSheet(f"font-size: 16px; color: {t['accent']}; background: transparent;")
         else:
-            self._text_label.setStyleSheet("font-size: 11px; color: #24292f; background: transparent;")
-            self._icon_label.setStyleSheet("font-size: 16px; color: #24292f; background: transparent;")
+            self._text_label.setStyleSheet(f"font-size: 11px; color: {t['text']}; background: transparent;")
+            self._icon_label.setStyleSheet(f"font-size: 16px; color: {t['text']}; background: transparent;")
 
     def refresh_visual_state(self) -> None:
         self._apply_style()
@@ -192,7 +202,9 @@ class LeftNavigationBar(QFrame):
         )
 
         self.buttons: Dict[str, NavRailButton] = {}
+        self._separators: List[QFrame] = []
         self._active_page = "home"
+        self._theme_name = "light"
 
         self._page_group = QButtonGroup(self)
         self._page_group.setExclusive(True)
@@ -208,7 +220,9 @@ class LeftNavigationBar(QFrame):
             self.buttons[item_id] = btn
             layout.addWidget(btn, 0, Qt.AlignHCenter)
 
-        layout.addWidget(_separator())
+        sep1 = _separator()
+        self._separators.append(sep1)
+        layout.addWidget(sep1)
 
         for item_id, icon_text, label_text, tooltip in self.WORKBENCH_ITEMS:
             btn = NavRailButton(item_id, icon_text, label_text, tooltip, checkable=False, parent=self)
@@ -216,7 +230,9 @@ class LeftNavigationBar(QFrame):
             self.buttons[item_id] = btn
             layout.addWidget(btn, 0, Qt.AlignHCenter)
 
-        layout.addWidget(_separator())
+        sep1 = _separator()
+        self._separators.append(sep1)
+        layout.addWidget(sep1)
 
         for item_id, icon_text, label_text, tooltip in self.VERIFY_GEN_ITEMS:
             btn = NavRailButton(item_id, icon_text, label_text, tooltip, checkable=False, parent=self)
@@ -225,7 +241,9 @@ class LeftNavigationBar(QFrame):
             layout.addWidget(btn, 0, Qt.AlignHCenter)
 
         layout.addStretch(1)
-        layout.addWidget(_separator())
+        sep1 = _separator()
+        self._separators.append(sep1)
+        layout.addWidget(sep1)
 
         for item_id, icon_text, label_text, tooltip in self.BOTTOM_ITEMS:
             btn = NavRailButton(item_id, icon_text, label_text, tooltip, checkable=False, parent=self)
@@ -234,6 +252,23 @@ class LeftNavigationBar(QFrame):
             layout.addWidget(btn, 0, Qt.AlignHCenter)
 
         self.set_active_page("home")
+        self.apply_theme("light")
+
+    def apply_theme(self, theme_name: str) -> None:
+        """Apply Light or Dark DaVinci palette tokens to the navigation rail."""
+        self._theme_name = normalize_theme_name(theme_name)
+        t = get_theme_tokens(self._theme_name)
+        self.setStyleSheet(
+            f"QFrame#LeftNavigationBar {{ "
+            f"background-color: {t['chrome_bg']}; border: none; border-right: 1px solid {t['border']}; }}"
+        )
+        for sep in self.findChildren(QFrame):
+            if sep.property("navSep"):
+                sep.setStyleSheet(
+                    f"color: {t['border']}; background-color: {t['border']}; max-height: 1px; margin: 2px 8px;"
+                )
+        for btn in self.buttons.values():
+            btn.apply_theme(self._theme_name)
 
     def _handle_page_click(self, page_id: str) -> None:
         self.set_active_page(page_id)
