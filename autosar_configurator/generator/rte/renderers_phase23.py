@@ -2161,16 +2161,16 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                 out.append(f"{indent}(void)ActivateTask({t_name});")
         return out
 
-    def _emit_write_triggers(ep: SwcDataEndpointModel, has_ioc_ret: bool) -> List[str]:
-        """Emit trigger lines for an S/R write endpoint, gated on a successful IOC call.
+    def _emit_write_triggers(ep: SwcDataEndpointModel, gate_on_ret: bool) -> List[str]:
+        """Emit trigger lines for an S/R write endpoint, optionally gated on ``ret == RTE_E_OK``.
 
-        Unified across IOC / queued / array / composite / scalar bindings so that a
-        failing IOC write never activates DATA-RECEIVED-EVENT consumers.
+        Applies to IOC writes and queued S/R sends where ``ret`` may be ``RTE_E_LIMIT``
+        or an error so a failing/overflowing write never activates DATA-RECEIVED-EVENT consumers.
         """
         targets = list(getattr(ep, "trigger_targets", []) or [])
         if not targets:
             return []
-        if has_ioc_ret:
+        if gate_on_ret:
             return [
                 "  if (ret == RTE_E_OK)",
                 "  {",
@@ -2776,7 +2776,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                 ])
                 if ep_ioc_targets:
                     lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, True, ret_var="ret", init_ret=False))
-                lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
+                lines.extend(_emit_write_triggers(ep, True))
                 lines.extend(["  return ret;", "}", ""])
             elif ep.is_array:
                 lines.extend([

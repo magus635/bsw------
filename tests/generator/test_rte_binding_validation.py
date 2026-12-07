@@ -248,3 +248,40 @@ def test_write_triggers_gated_on_ioc_success():
     # Trigger only fires when the IOC write succeeded
     assert "if (ret == RTE_E_OK)" in text
     assert "(void)SetEvent(TaskB, Ev_Cmd);" in text
+
+
+def test_queued_write_triggers_gated_on_ok_without_ioc():
+    from autosar_configurator.generator.rte.model import EventTriggerTarget
+
+    swc = SwcComponentModel(
+        instance_name="Bridge",
+        swc_type_name="BridgeSwc",
+        os_application="App0",
+        writes=[
+            _ep(
+                port_name="PpQCmd",
+                data_element_name="Val",
+                direction="TX",
+                binding_kind="INTER_SWC",
+                is_queued=True,
+                queue_var_name="Rte_Q_Test",
+                queue_length=3,
+                ioc_targets=[],
+                c_type="uint8",
+                trigger_targets=[EventTriggerTarget(task_name="TaskB")],
+            )
+        ],
+    )
+    model = RteProjectModel(
+        meta=RteMeta(), os_applications=["App0"], swc_components=[swc]
+    )
+    text = render_rte_osapp_c(model, "App0")
+    expected_block = (
+        "  ResumeAllInterrupts();\n"
+        "  if (ret == RTE_E_OK)\n"
+        "  {\n"
+        "    (void)ActivateTask(TaskB);\n"
+        "  }\n"
+        "  return ret;"
+    )
+    assert expected_block in text
