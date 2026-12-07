@@ -1,5 +1,7 @@
 """Cross-model synthesizer producing :class:`RteProjectModel` for Phase 1 generation."""
 
+import copy
+from dataclasses import dataclass, field
 import logging
 from pathlib import Path
 import re
@@ -8,6 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 logger = logging.getLogger(__name__)
 
 from ...core import project_paths
+from ...core.model.configuration_model import normalize_config_variant
 from ...core.model.ecuc_paths import strip_ecuc_prefixes
 from .ib_parser import BswIbImplData, BswIbIndex, BswIbModuleData
 from .model import (
@@ -24,6 +27,7 @@ from .model import (
     RteGenerationReport,
     RteIocChannelModel,
     RteMeta,
+    RtePbVariantModel,
     RteProjectModel,
     RteTransformerStepModel,
     RteTypeDefEntry,
@@ -128,6 +132,42 @@ def _c_ident(name: Optional[str]) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "_", name or "Unnamed")
 
 
+@dataclass
+class _PbVariantEvalSpec:
+    """Internal per-variant criteria and overlay context for PB-S extraction."""
+
+    name: str
+    c_name: str
+    index: int
+    ar_path: str = ""
+    source: str = "arxml"
+    criteria_by_path: Dict[str, int] = field(default_factory=dict)
+    criteria_by_name: Dict[str, int] = field(default_factory=dict)
+    disabled_components: Set[str] = field(default_factory=set)
+    disabled_runnables: Set[str] = field(default_factory=set)
+    resolved: bool = True
+
+
+def _matches_pb_conditions(
+    conditions: Sequence[Tuple[str, int]],
+    pb_spec: Optional[_PbVariantEvalSpec],
+) -> bool:
+    if not conditions or pb_spec is None:
+        return True
+    for crit_ref, req_val in conditions:
+        norm_c = _norm_path(crit_ref)
+        cleaf = _ar_leaf(norm_c) or ""
+        if norm_c in pb_spec.criteria_by_path:
+            actual = pb_spec.criteria_by_path[norm_c]
+        elif cleaf in pb_spec.criteria_by_name:
+            actual = pb_spec.criteria_by_name[cleaf]
+        else:
+            return False
+        if actual != req_val:
+            return False
+    return True
+
+
 class RteModelExtractor:
     """Synthesizes Phase 1 RTE/SchM generation IR from a :class:`WorkspaceProject`."""
 
@@ -203,31 +243,75 @@ class RteModelExtractor:
 
         bsw_modules.sort(key=lambda m: m.api_name)
 
-        (
-            swc_components,
-            task_schedules,
-            os_activations,
-            rte_type_defs,
-            shared_buffers,
-            queue_buffers,
-            com_rx_callbacks,
-            const_initializers,
-            counter_tick_macros,
-            ioc_channels,
-            ldcom_channels,
-            has_transformers,
-        ) = cls._extract_phase23_entities(
+        is_pb_active, pb_specs = cls._resolve_pb_variants(
             project=project,
             rte_cfg=rte_mgr.configuration,
             managers=managers,
-            bsw_modules=bsw_modules,
-            ib_index=resolved_ib,
             swc_index=resolved_swc,
-            os_apps=os_apps,
-            memmap_mods=memmap_mods,
-            meta=meta,
             report=report,
         )
+
+        if is_pb_active and pb_specs:
+            per_variant_results: List[Tuple[_PbVariantEvalSpec, Tuple[Any, ...]]] = []
+            for spec in pb_specs:
+                v_report = RteGenerationReport()
+                v_meta = copy.copy(meta)
+                res = cls._extract_phase23_entities(
+                    project=project,
+                    rte_cfg=rte_mgr.configuration,
+                    managers=managers,
+                    bsw_modules=bsw_modules,
+                    ib_index=resolved_ib,
+                    swc_index=resolved_swc,
+                    os_apps=os_apps,
+                    memmap_mods=memmap_mods,
+                    meta=v_meta,
+                    report=v_report,
+                    pb_spec=spec,
+                )
+                per_variant_results.append((spec, (res, v_report)))
+            (
+                swc_components,
+                task_schedules,
+                os_activations,
+                rte_type_defs,
+                shared_buffers,
+                queue_buffers,
+                com_rx_callbacks,
+                const_initializers,
+                counter_tick_macros,
+                ioc_channels,
+                ldcom_channels,
+                has_transformers,
+                pb_variant_models,
+            ) = cls._merge_pb_variant_models(per_variant_results, report=report)
+        else:
+            pb_variant_models = []
+            (
+                swc_components,
+                task_schedules,
+                os_activations,
+                rte_type_defs,
+                shared_buffers,
+                queue_buffers,
+                com_rx_callbacks,
+                const_initializers,
+                counter_tick_macros,
+                ioc_channels,
+                ldcom_channels,
+                has_transformers,
+            ) = cls._extract_phase23_entities(
+                project=project,
+                rte_cfg=rte_mgr.configuration,
+                managers=managers,
+                bsw_modules=bsw_modules,
+                ib_index=resolved_ib,
+                swc_index=resolved_swc,
+                os_apps=os_apps,
+                memmap_mods=memmap_mods,
+                meta=meta,
+                report=report,
+            )
 
         model = RteProjectModel(
             meta=meta,
@@ -248,6 +332,8 @@ class RteModelExtractor:
             has_ldcom=("LdCom" in managers and managers["LdCom"].configuration is not None) or bool(ldcom_channels),
             has_transformers=has_transformers,
             ldcom_channels=ldcom_channels,
+            is_postbuild_selectable=bool(is_pb_active and pb_variant_models),
+            pb_variants=pb_variant_models,
         )
         return model, report
 
@@ -1198,12 +1284,24 @@ class RteModelExtractor:
         return 1
 
     @staticmethod
-    def resolve_effective_instance_params(project: Any) -> Dict[Tuple[str, str], str]:
+    def resolve_effective_instance_params(
+        project: Any,
+        pb_variant_name: str = "",
+    ) -> Dict[Tuple[str, str], str]:
         """Return ``{(component_name, param_name): value_str}`` from ``project.rte_instance_params``."""
         resolved: Dict[Tuple[str, str], str] = {}
+        pb_v = str(pb_variant_name or "").strip()
+        base_ovs: List[Dict[str, Any]] = []
+        var_ovs: List[Dict[str, Any]] = []
         for ov in getattr(project, "rte_instance_params", []) or []:
             if not isinstance(ov, dict):
                 continue
+            ov_var = str(ov.get("variant", "") or "").strip()
+            if not ov_var:
+                base_ovs.append(ov)
+            elif pb_v and ov_var == pb_v:
+                var_ovs.append(ov)
+        for ov in base_ovs + var_ovs:
             comp = str(ov.get("component", "")).strip()
             param = str(ov.get("parameter", "")).strip()
             action = str(ov.get("action", "set")).strip().lower()
@@ -1220,9 +1318,12 @@ class RteModelExtractor:
         project: Any,
         swc_index: SwcSystemIndex,
         instance_to_type: Optional[Dict[str, str]] = None,
+        pb_variant_name: str = "",
+        pb_spec: Optional[_PbVariantEvalSpec] = None,
     ) -> Dict[Tuple[str, str], Dict[str, Any]]:
         """Merge read-only FlatExtract SR signal mappings with ``project.rte_data_mappings`` overlays."""
         effective: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        pb_v = str(pb_variant_name or (pb_spec.name if pb_spec is not None else "") or "").strip()
         type_map = instance_to_type or {}
         type_counts: Dict[str, int] = {}
         for _inst_n, _type_n in type_map.items():
@@ -1230,23 +1331,56 @@ class RteModelExtractor:
                 type_counts[_type_n] = type_counts.get(_type_n, 0) + 1
         multi_types = {t for t, cnt in type_counts.items() if cnt > 1}
 
-        for (comp, port), sr in swc_index.sr_mapping_by_comp_port.items():
-            effective[(comp, port)] = {
-                "component": comp,
-                "port": port,
-                "data_element": sr.resolved_data_element_name,
-                "system_signal_ref": sr.system_signal_ref,
-                "system_signal_name": sr.system_signal_name,
-                "com_signal": "",
-                "source": "arxml",
-                "is_signal_group": bool(getattr(sr, "is_signal_group", False)),
-                "element_signal_map": dict(getattr(sr, "element_signal_map", {}) or {}),
-                "data_transformation_ref": getattr(sr, "data_transformation_ref", ""),
-            }
+        if pb_spec is not None:
+            # Prefer conditional mappings matching pb_spec over unconditional mappings for the same (comp, port).
+            matched_srs = [
+                sr
+                for sr in swc_index.sr_mappings
+                if _matches_pb_conditions(getattr(sr, "pb_conditions", []), pb_spec)
+                and sr.resolved_comp_name
+                and sr.resolved_port_name
+            ]
+            matched_srs.sort(key=lambda s: (1 if getattr(s, "pb_conditions", []) else 0))
+            for sr in matched_srs:
+                effective[(sr.resolved_comp_name, sr.resolved_port_name)] = {
+                    "component": sr.resolved_comp_name,
+                    "port": sr.resolved_port_name,
+                    "data_element": sr.resolved_data_element_name,
+                    "system_signal_ref": sr.system_signal_ref,
+                    "system_signal_name": sr.system_signal_name,
+                    "com_signal": "",
+                    "source": "arxml",
+                    "is_signal_group": bool(getattr(sr, "is_signal_group", False)),
+                    "element_signal_map": dict(getattr(sr, "element_signal_map", {}) or {}),
+                    "data_transformation_ref": getattr(sr, "data_transformation_ref", ""),
+                }
+        else:
+            for (comp, port), sr in swc_index.sr_mapping_by_comp_port.items():
+                effective[(comp, port)] = {
+                    "component": comp,
+                    "port": port,
+                    "data_element": sr.resolved_data_element_name,
+                    "system_signal_ref": sr.system_signal_ref,
+                    "system_signal_name": sr.system_signal_name,
+                    "com_signal": "",
+                    "source": "arxml",
+                    "is_signal_group": bool(getattr(sr, "is_signal_group", False)),
+                    "element_signal_map": dict(getattr(sr, "element_signal_map", {}) or {}),
+                    "data_transformation_ref": getattr(sr, "data_transformation_ref", ""),
+                }
 
+        base_ovs: List[Dict[str, Any]] = []
+        var_ovs: List[Dict[str, Any]] = []
         for ov in getattr(project, "rte_data_mappings", []) or []:
             if not isinstance(ov, dict):
                 continue
+            ov_var = str(ov.get("variant", "") or "").strip()
+            if not ov_var:
+                base_ovs.append(ov)
+            elif pb_v and ov_var == pb_v:
+                var_ovs.append(ov)
+
+        for ov in base_ovs + var_ovs:
             comp = str(ov.get("component", "")).strip()
             port = str(ov.get("port", "")).strip()
             action = str(ov.get("action", "map")).strip().lower()
@@ -1283,8 +1417,19 @@ class RteModelExtractor:
     def resolve_effective_connectors(
         project: Any,
         swc_index: SwcSystemIndex,
+        pb_variant_name: str = "",
+        pb_spec: Optional[_PbVariantEvalSpec] = None,
     ) -> List[AssemblyConnectorData]:
         """Merge read-only ARXML assembly connectors with ``project.rte_service_connectors`` overlays."""
+        pb_v = str(pb_variant_name or (pb_spec.name if pb_spec is not None else "") or "").strip()
+        raw_arxml = [
+            c
+            for c in swc_index.assembly_connectors
+            if (pb_spec is None and not getattr(c, "pb_conditions", []))
+            or _matches_pb_conditions(getattr(c, "pb_conditions", []), pb_spec)
+        ]
+        # Place unconditional connectors before conditional matches so conditional takes precedence in conn_by_req
+        raw_arxml.sort(key=lambda c: (1 if getattr(c, "pb_conditions", []) else 0))
         conns = [
             AssemblyConnectorData(
                 short_name=c.short_name,
@@ -1296,13 +1441,23 @@ class RteModelExtractor:
                 provider_port_name=c.provider_port_name,
                 requester_comp_name=c.requester_comp_name,
                 requester_port_name=c.requester_port_name,
+                pb_conditions=list(getattr(c, "pb_conditions", []) or []),
             )
-            for c in swc_index.assembly_connectors
+            for c in raw_arxml
         ]
 
+        base_ovs: List[Dict[str, Any]] = []
+        var_ovs: List[Dict[str, Any]] = []
         for ov in getattr(project, "rte_service_connectors", []) or []:
             if not isinstance(ov, dict):
                 continue
+            ov_var = str(ov.get("variant", "") or "").strip()
+            if not ov_var:
+                base_ovs.append(ov)
+            elif pb_v and ov_var == pb_v:
+                var_ovs.append(ov)
+
+        for ov in base_ovs + var_ovs:
             req_c = str(ov.get("requester_component", "")).strip()
             req_p = str(ov.get("requester_port", "")).strip()
             prov_c = str(ov.get("provider_component", "")).strip()
@@ -1438,6 +1593,205 @@ class RteModelExtractor:
             cur = nxt
         return cur.category if cur is not None else ""
 
+    @staticmethod
+    def _ecuc_var_matches(c_obj: Any, pb_spec: Optional[_PbVariantEvalSpec]) -> bool:
+        if pb_spec is None:
+            return True
+        cv = str(getattr(c_obj, "variant", None) or "").strip()
+        return (not cv) or (cv == pb_spec.name)
+
+    @classmethod
+    def _resolve_pb_variants(
+        cls,
+        *,
+        project: Any,
+        rte_cfg: Any,
+        managers: Dict[str, Any],
+        swc_index: SwcSystemIndex,
+        report: Optional[RteGenerationReport] = None,
+    ) -> Tuple[bool, List[_PbVariantEvalSpec]]:
+        """Detect PB-S activation and resolve ordered selectable variant specs."""
+        ecuc_refs: List[str] = []
+        for top in getattr(rte_cfg, "containers", []) or []:
+            if _ar_leaf(getattr(top, "definition_ref", None)) != "RtePostBuildVariantConfiguration":
+                continue
+            for rv in (getattr(top, "multi_reference_values", None) or {}).get(
+                "RtePostBuildUsedPredefinedVariant", []
+            ) or []:
+                vr = _norm_path(getattr(rv, "value_ref", None))
+                if vr and vr not in ecuc_refs:
+                    ecuc_refs.append(vr)
+            rv_single = (getattr(top, "reference_values", None) or {}).get("RtePostBuildUsedPredefinedVariant")
+            if rv_single is not None and getattr(rv_single, "value_ref", None):
+                vr = _norm_path(rv_single.value_ref)
+                if vr and vr not in ecuc_refs:
+                    ecuc_refs.append(vr)
+
+        icv = normalize_config_variant(getattr(rte_cfg, "implementation_config_variant", ""))
+        is_pb_icv = icv in ("VARIANT-POST-BUILD", "VARIANT-POST-BUILD-SELECTABLE")
+        overlay_vars = [
+            dict(x)
+            for x in (getattr(project, "rte_pb_variants", []) or [])
+            if isinstance(x, dict) and str(x.get("name", "")).strip()
+        ]
+
+        if not ecuc_refs and not is_pb_icv and not overlay_vars:
+            return False, []
+
+        overlay_by_name: Dict[str, Dict[str, Any]] = {}
+        overlay_by_path: Dict[str, Dict[str, Any]] = {}
+        for ov in overlay_vars:
+            oname = str(ov.get("name", "")).strip()
+            opath = _norm_path(ov.get("ar_path", ""))
+            overlay_by_name[oname] = ov
+            if opath:
+                overlay_by_path[opath] = ov
+
+        # Candidate list: (name, ar_path, source, overlay_dict)
+        candidates: List[Tuple[str, str, str, Optional[Dict[str, Any]]]] = []
+        seen_names: Set[str] = set()
+
+        def _add_candidate(cname: str, cpath: str, src: str, ov_rec: Optional[Dict[str, Any]] = None) -> None:
+            nm = cname.strip() or (_ar_leaf(cpath) or "")
+            if not nm or nm in seen_names:
+                return
+            seen_names.add(nm)
+            matched_ov = ov_rec or overlay_by_path.get(_norm_path(cpath)) or overlay_by_name.get(nm)
+            candidates.append((nm, _norm_path(cpath), src, matched_ov))
+
+        if ecuc_refs:
+            for ref in ecuc_refs:
+                pv = swc_index.predefined_variants_by_path.get(ref) or swc_index.predefined_variants_by_name.get(_ar_leaf(ref) or "")
+                _add_candidate(pv.short_name if pv is not None else (_ar_leaf(ref) or ""), ref, "ecuc")
+        else:
+            ecuc_mgr = managers.get("EcuC")
+            ecuc_cfg = getattr(ecuc_mgr, "configuration", None) if ecuc_mgr is not None else None
+            ecuc_pb_refs: List[str] = []
+            if ecuc_cfg is not None:
+                for top in getattr(ecuc_cfg, "containers", []) or []:
+                    if _ar_leaf(getattr(top, "definition_ref", None)) == "EcucPostBuildVariants":
+                        for rv in (getattr(top, "multi_reference_values", None) or {}).get("EcucPostBuildVariantRef", []) or []:
+                            vr = _norm_path(getattr(rv, "value_ref", None))
+                            if vr and vr not in ecuc_pb_refs:
+                                ecuc_pb_refs.append(vr)
+                        rv1 = (getattr(top, "reference_values", None) or {}).get("EcucPostBuildVariantRef")
+                        if rv1 is not None and getattr(rv1, "value_ref", None):
+                            vr = _norm_path(rv1.value_ref)
+                            if vr and vr not in ecuc_pb_refs:
+                                ecuc_pb_refs.append(vr)
+            if ecuc_pb_refs:
+                for ref in ecuc_pb_refs:
+                    pv = swc_index.predefined_variants_by_path.get(ref) or swc_index.predefined_variants_by_name.get(_ar_leaf(ref) or "")
+                    _add_candidate(pv.short_name if pv is not None else (_ar_leaf(ref) or ""), ref, "ecuc")
+            elif overlay_vars:
+                for ov in overlay_vars:
+                    _add_candidate(str(ov["name"]).strip(), str(ov.get("ar_path", "")).strip(), "overlay", ov)
+            elif is_pb_icv and swc_index.predefined_variants_by_path:
+                for pv in sorted(swc_index.predefined_variants_by_path.values(), key=lambda p: (p.short_name, p.ar_path)):
+                    _add_candidate(pv.short_name, pv.ar_path, "arxml")
+            elif is_pb_icv:
+                for vname in getattr(project, "variants", []) or []:
+                    vs = str(vname or "").strip()
+                    if vs and vs != "Default":
+                        _add_candidate(vs, "", "project")
+
+        # Include any additional overlay variants not yet listed
+        for ov in overlay_vars:
+            oname = str(ov.get("name", "")).strip()
+            opath = str(ov.get("ar_path", "")).strip()
+            if oname and oname not in seen_names:
+                _add_candidate(oname, opath, "overlay", ov)
+
+        if not candidates:
+            if report is not None:
+                report.add_swc_input_warning(
+                    "RTE_PB_NO_VARIANTS_CONFIGURED",
+                    "已启用 Post-Build Selectable 变体模式，但未配置任何 PredefinedVariant 或变体覆盖层",
+                )
+            return False, []
+
+        specs: List[_PbVariantEvalSpec] = []
+        used_cnames: Set[str] = set()
+        for idx, (vname, vpath, src, ov) in enumerate(candidates):
+            pv = (
+                swc_index.predefined_variants_by_path.get(vpath)
+                if vpath
+                else None
+            ) or swc_index.predefined_variants_by_name.get(vname)
+            crit_path: Dict[str, int] = {}
+            crit_name: Dict[str, int] = {}
+            resolved = False
+            if pv is not None:
+                crit_path.update(pv.resolved_criteria)
+                crit_name.update(pv.resolved_criteria_by_name)
+                if not vpath:
+                    vpath = pv.ar_path
+                resolved = True
+            elif ov is not None or src == "project":
+                resolved = True
+
+            if ov is not None:
+                raw_crit = ov.get("criteria") or {}
+                if isinstance(raw_crit, dict):
+                    for ck, cv in raw_crit.items():
+                        try:
+                            cval = int(cv, 0) if isinstance(cv, str) else int(cv)
+                        except (TypeError, ValueError):
+                            continue
+                        nck = _norm_path(str(ck))
+                        cleaf = _ar_leaf(nck) or nck
+                        if "/" in nck:
+                            crit_path[nck] = cval
+                        if cleaf:
+                            crit_name[cleaf] = cval
+
+            if not resolved and src == "ecuc" and report is not None:
+                report.add_swc_input_warning(
+                    "RTE_PB_VARIANT_UNRESOLVED",
+                    f"RtePostBuildUsedPredefinedVariant 引用 '{vpath or vname}' 未在 system/ PREDEFINED-VARIANT 中找到",
+                )
+
+            dis_comps = {
+                str(c).strip()
+                for c in (ov.get("disabled_components", []) if isinstance(ov, dict) else [])
+                if str(c).strip()
+            }
+            dis_runs = {
+                str(r).strip()
+                for r in (ov.get("disabled_runnables", []) if isinstance(ov, dict) else [])
+                if str(r).strip()
+            }
+
+            base_cn = _c_ident(vname)
+            if not base_cn or base_cn[0].isdigit():
+                base_cn = f"V_{base_cn}"
+            cn = base_cn
+            if cn in used_cnames:
+                cn = f"{base_cn}_{idx}"
+            used_cnames.add(cn)
+
+            specs.append(
+                _PbVariantEvalSpec(
+                    name=vname,
+                    c_name=cn,
+                    index=idx,
+                    ar_path=vpath,
+                    source=src,
+                    criteria_by_path=crit_path,
+                    criteria_by_name=crit_name,
+                    disabled_components=dis_comps,
+                    disabled_runnables=dis_runs,
+                    resolved=resolved,
+                )
+            )
+
+        if len(specs) == 1 and report is not None:
+            report.add_swc_input_warning(
+                "RTE_PB_SINGLE_VARIANT_WARN",
+                f"Post-Build Selectable 仅配置了 1 个变体 '{specs[0].name}'，建议配置至少 2 个可选变体以发挥可选择能力",
+            )
+        return True, specs
+
     @classmethod
     def _extract_phase23_entities(
         cls,
@@ -1452,6 +1806,7 @@ class RteModelExtractor:
         memmap_mods: Set[str],
         meta: Optional[RteMeta] = None,
         report: Optional[RteGenerationReport] = None,
+        pb_spec: Optional[_PbVariantEvalSpec] = None,
     ) -> Tuple[
         List[SwcComponentModel],
         List[OsTaskScheduleModel],
@@ -1492,6 +1847,7 @@ class RteModelExtractor:
         instance_to_type: Dict[str, str] = {}
         dre_targets: Dict[Tuple[str, str, str], List[EventTriggerTarget]] = {}
         modesw_targets: Dict[Tuple[str, str, str], List[EventTriggerTarget]] = {}
+        inactive_components: Set[str] = set()
         missing_system_warned = False
 
         bsw_api_by_inst: Dict[str, str] = {}
@@ -1530,6 +1886,8 @@ class RteModelExtractor:
                 )
 
         for top in getattr(rte_cfg, "containers", []) or []:
+            if not cls._ecuc_var_matches(top, pb_spec):
+                continue
             dleaf = _ar_leaf(getattr(top, "definition_ref", None))
             if dleaf == "RteBswModuleInstance":
                 cfg_ref_v = top.reference_values.get("RteBswModuleConfigurationRef")
@@ -1541,6 +1899,8 @@ class RteModelExtractor:
                 if cls._is_inactive_autoload_module(project, mod_name, top):
                     continue
                 for sub in getattr(top, "sub_containers", []) or []:
+                    if not cls._ecuc_var_matches(sub, pb_spec):
+                        continue
                     if _ar_leaf(getattr(sub, "definition_ref", None)) != "RteBswEventToTaskMapping":
                         continue
                     tref = sub.reference_values.get("RteBswMappedToTaskRef")
@@ -1604,16 +1964,44 @@ class RteModelExtractor:
                 if swc_type is not None:
                     instance_to_type[proto_name] = swc_type.short_name
 
+                proto_obj = swc_index.prototypes_by_path.get(inst_ref) or swc_index.prototypes_by_name.get(proto_name)
+                comp_active = True
+                if pb_spec is not None:
+                    if proto_name in pb_spec.disabled_components:
+                        comp_active = False
+                    elif proto_obj is not None and not _matches_pb_conditions(getattr(proto_obj, "pb_conditions", []), pb_spec):
+                        comp_active = False
+                if not comp_active:
+                    inactive_components.add(proto_name)
+
                 mapped_tasks: List[str] = []
                 for sub in getattr(top, "sub_containers", []) or []:
+                    if not cls._ecuc_var_matches(sub, pb_spec):
+                        continue
                     sleaf = _ar_leaf(getattr(sub, "definition_ref", None))
                     if sleaf == "RteEventToTaskMapping":
                         tref = sub.reference_values.get("RteMappedToTaskRef")
                         tname = _ar_leaf(tref.value_ref if tref else None)
+                        if not comp_active:
+                            if tname and (not os_loaded or tname in task_meta):
+                                mapped_tasks.append(tname)
+                            continue
                         eref = sub.reference_values.get("RteEventRef")
                         epath = eref.value_ref.strip().rstrip("/") if eref and eref.value_ref else ""
                         eref_dest = getattr(eref, "value_ref_dest", None) if eref else None
                         ev_obj = swc_index.event_by_path.get(epath)
+                        if pb_spec is not None and ev_obj is not None:
+                            if not _matches_pb_conditions(getattr(ev_obj, "pb_conditions", []), pb_spec):
+                                continue
+                            ev_rsym = ev_obj.runnable_symbol or ""
+                            ev_rleaf = _ar_leaf(ev_obj.runnable_ref) or ""
+                            if (
+                                f"{proto_name}.{ev_rsym}" in pb_spec.disabled_runnables
+                                or (ev_rleaf and f"{proto_name}.{ev_rleaf}" in pb_spec.disabled_runnables)
+                                or (ev_rsym and ev_rsym in pb_spec.disabled_runnables)
+                                or (ev_obj.short_name in pb_spec.disabled_runnables)
+                            ):
+                                continue
                         if not tname or (os_loaded and tname not in task_meta):
                             if ev_obj is not None and ev_obj.event_kind in ("DATA-RECEIVED-EVENT", "SWC-MODE-SWITCH-EVENT") and report is not None:
                                 report.add_swc_input_warning(
@@ -1632,6 +2020,11 @@ class RteModelExtractor:
                             # Fallback strip common Event prefixes
                             ev_leaf = _ar_leaf(epath) or sub.short_name
                             symbol = re.sub(r"^(?:Timer|OIE|DRE|InitEvent|ModeSw)_", "", ev_leaf)
+                        if pb_spec is not None and (
+                            f"{proto_name}.{symbol}" in pb_spec.disabled_runnables
+                            or symbol in pb_spec.disabled_runnables
+                        ):
+                            continue
                         pos_p = sub.parameter_values.get("RtePositionInTask")
                         pos = _parse_int(pos_p.value if pos_p else None, None) if pos_p and pos_p.value is not None else None
                         imm_p = sub.parameter_values.get("RteImmediateRestart")
@@ -1857,8 +2250,24 @@ class RteModelExtractor:
         ]
 
         # Effective data mappings & assembly connectors
-        eff_data_maps = cls.resolve_effective_data_mappings(project, swc_index, instance_to_type)
-        eff_connectors = cls.resolve_effective_connectors(project, swc_index)
+        eff_data_maps = cls.resolve_effective_data_mappings(
+            project,
+            swc_index,
+            instance_to_type,
+            pb_variant_name=(pb_spec.name if pb_spec is not None else ""),
+            pb_spec=pb_spec,
+        )
+        eff_connectors = [
+            ac
+            for ac in cls.resolve_effective_connectors(
+                project,
+                swc_index,
+                pb_variant_name=(pb_spec.name if pb_spec is not None else ""),
+                pb_spec=pb_spec,
+            )
+            if ac.provider_comp_name not in inactive_components
+            and ac.requester_comp_name not in inactive_components
+        ]
 
         # Index connectors by provider & requester
         conn_by_req: Dict[Tuple[str, str], AssemblyConnectorData] = {}
@@ -2257,7 +2666,7 @@ class RteModelExtractor:
         claimed_os_iocs: Set[str] = set()
 
         for req_c, _ecuc, req_swc in swc_instances_ecuc:
-            if req_swc is None:
+            if req_swc is None or req_c in inactive_components:
                 continue
             req_rd_set = inst_access_sets.get(req_c, (set(), set(), set()))[0]
             req_app = swc_app_map.get(req_c, (default_app, 0))[0]
@@ -2454,7 +2863,12 @@ class RteModelExtractor:
 
                 if iface.kind == "SR":
                     direction = "TX" if port.direction == "P" else "RX"
-                    com_rec, com_entry = _match_comm_target(proto_name, swc_type.short_name, port.short_name, direction)
+                    is_comp_active = proto_name not in inactive_components
+                    com_rec, com_entry = (
+                        _match_comm_target(proto_name, swc_type.short_name, port.short_name, direction)
+                        if is_comp_active
+                        else (None, None)
+                    )
 
                     for de_name, de in sorted(iface.data_elements.items()):
                         is_accessed = (
@@ -2532,7 +2946,7 @@ class RteModelExtractor:
                         ioc_targets: List[Tuple[str, Optional[int]]] = []
                         trig_targets: List[EventTriggerTarget] = []
 
-                        if is_accessed and com_entry is not None:
+                        if is_accessed and is_comp_active and com_entry is not None:
                             xfrm_chain, xfrm_buf_size, exec_despite_unavail = _resolve_transformer_chain(
                                 com_rec, com_entry, direction, dt_obj, port.short_name
                             )
@@ -2731,7 +3145,7 @@ class RteModelExtractor:
                                     rx_dres = _lookup_dre(proto_name, port.short_name, de_name)
                                     if rx_dres:
                                         _append_unique_targets(com_cbk_map.setdefault(com_sig_name, []), rx_dres)
-                        elif is_accessed and port.direction == "P" and (proto_name, port.short_name) in conn_by_prov:
+                        elif is_accessed and is_comp_active and port.direction == "P" and (proto_name, port.short_name) in conn_by_prov:
                             for ac in conn_by_prov[(proto_name, port.short_name)]:
                                 _append_unique_targets(
                                     trig_targets,
@@ -2818,13 +3232,13 @@ class RteModelExtractor:
                                                 is_composite=is_composite,
                                             ),
                                         )
-                        elif is_accessed and port.direction == "R" and (proto_name, port.short_name, de_name) in ioc_by_rx:
+                        elif is_accessed and is_comp_active and port.direction == "R" and (proto_name, port.short_name, de_name) in ioc_by_rx:
                             rx_ioc = ioc_by_rx[(proto_name, port.short_name, de_name)]
                             binding_kind = "IOC"
                             ioc_channel_name = rx_ioc.channel_name
                             ioc_sender_id = None
                             ioc_targets = [(rx_ioc.channel_name, None)]
-                        elif is_accessed and port.direction == "R" and (proto_name, port.short_name) in conn_by_req:
+                        elif is_accessed and is_comp_active and port.direction == "R" and (proto_name, port.short_name) in conn_by_req:
                             ac = conn_by_req[(proto_name, port.short_name)]
                             prov_c = ac.provider_comp_name
                             prov_p = ac.provider_port_name
@@ -2902,7 +3316,7 @@ class RteModelExtractor:
                             reads.append(ep)
 
                 elif iface.kind == "CS" and port.direction == "R":
-                    ac = conn_by_req.get((proto_name, port.short_name))
+                    ac = None if proto_name in inactive_components else conn_by_req.get((proto_name, port.short_name))
                     prov_c = ac.provider_comp_name if ac else ""
                     prov_p = ac.provider_port_name if ac else ""
                     prov_swc = (inst_swc_map.get(prov_c) or swc_index.swc_types_by_name.get(prov_c)) if prov_c else None
@@ -2972,7 +3386,7 @@ class RteModelExtractor:
                     )
                     mp_kind = "SWITCH" if port.direction == "P" else "ACCESS"
                     mp_triggers: List[EventTriggerTarget] = []
-                    if mp_kind == "SWITCH":
+                    if mp_kind == "SWITCH" and proto_name not in inactive_components:
                         _append_unique_targets(mp_triggers, _lookup_modesw(proto_name, port.short_name, mg_proto_name))
                         _append_unique_targets(mp_triggers, _lookup_modesw(proto_name, port.short_name, mg_decl_name))
                         for ac in conn_by_prov.get((proto_name, port.short_name), []):
@@ -3003,7 +3417,10 @@ class RteModelExtractor:
 
             # Extract Per-Instance Memory (PIM), Inter-Runnable Variables (IRV), and Calibration Params
             is_multi = swc_type.short_name in multi_inst_types
-            eff_inst_params = cls.resolve_effective_instance_params(project)
+            eff_inst_params = cls.resolve_effective_instance_params(
+                project,
+                pb_variant_name=(pb_spec.name if pb_spec is not None else ""),
+            )
             inst_ident = _c_ident(proto_name)
             pim_models: List[SwcPimModel] = []
             for pm in getattr(swc_type, "pims", []) or []:
@@ -3070,7 +3487,18 @@ class RteModelExtractor:
                 )
 
             cal_param_models: List[SwcCalParamModel] = []
+            cp_by_name: Dict[str, Any] = {}
+            cp_order: List[str] = []
             for cp in getattr(swc_type, "cal_params", []) or []:
+                if pb_spec is not None and not _matches_pb_conditions(getattr(cp, "pb_conditions", []), pb_spec):
+                    continue
+                if cp.short_name not in cp_by_name:
+                    cp_order.append(cp.short_name)
+                    cp_by_name[cp.short_name] = cp
+                elif getattr(cp, "pb_conditions", []):
+                    cp_by_name[cp.short_name] = cp
+            for cp_name in cp_order:
+                cp = cp_by_name[cp_name]
                 cp_c_type = swc_index.resolve_c_type_name(cp.type_ref, "uint8")
                 cp_dt = swc_index.resolve_impl_type(cp.type_ref)
                 if cp_dt is not None:
@@ -3080,7 +3508,21 @@ class RteModelExtractor:
                 cp_cat = cls._resolve_underlying_category(swc_index, cp_dt)
                 cp_is_arr = cp_cat == "ARRAY"
                 cp_is_comp = cp_cat in ("ARRAY", "STRUCTURE", "UNION")
-                raw_cp_val = eff_inst_params.get((proto_name, cp.short_name), cp.init_value) if not cp.is_shared else cp.init_value
+                raw_cp_val = cp.init_value
+                if pb_spec is not None:
+                    for v_conds, v_val in getattr(cp, "variant_init_values", []) or []:
+                        if _matches_pb_conditions(v_conds, pb_spec):
+                            raw_cp_val = v_val
+                if not cp.is_shared:
+                    if (proto_name, cp.short_name) in eff_inst_params:
+                        raw_cp_val = eff_inst_params[(proto_name, cp.short_name)]
+                    elif not is_multi and (swc_type.short_name, cp.short_name) in eff_inst_params:
+                        raw_cp_val = eff_inst_params[(swc_type.short_name, cp.short_name)]
+                else:
+                    if (swc_type.short_name, cp.short_name) in eff_inst_params:
+                        raw_cp_val = eff_inst_params[(swc_type.short_name, cp.short_name)]
+                    elif not is_multi and (proto_name, cp.short_name) in eff_inst_params:
+                        raw_cp_val = eff_inst_params[(proto_name, cp.short_name)]
                 if cp_is_comp:
                     cp_init = (
                         str(raw_cp_val).strip()
@@ -3412,6 +3854,488 @@ class RteModelExtractor:
             ioc_channels,
             ldcom_channels,
             has_transformers,
+        )
+
+    @classmethod
+    def _merge_pb_variant_models(
+        cls,
+        per_variant_results: List[Tuple[_PbVariantEvalSpec, Tuple[Tuple[Any, ...], RteGenerationReport]]],
+        *,
+        report: Optional[RteGenerationReport] = None,
+    ) -> Tuple[
+        List[SwcComponentModel],
+        List[OsTaskScheduleModel],
+        List[OsActivationScheduleModel],
+        List[RteTypeDefEntry],
+        List[SwcSharedBufferModel],
+        List[SwcQueueBufferModel],
+        List[ComRxCallbackModel],
+        List[RteConstInitializerModel],
+        List[CounterTickMacroModel],
+        List[RteIocChannelModel],
+        List[LdComChannelModel],
+        bool,
+        List[RtePbVariantModel],
+    ]:
+        """Merge independently extracted per-variant models into a unified PB-S model."""
+        if report is not None:
+            seen_errs: Set[str] = set()
+            seen_warns: Set[str] = set()
+            seen_swc_warns: Set[Tuple[str, str]] = set()
+            for _spec, (_res, vrep) in per_variant_results:
+                for e in vrep.errors:
+                    if e not in seen_errs:
+                        seen_errs.add(e)
+                        report.errors.append(e)
+                for code, msg in vrep.swc_input_warnings:
+                    if (code, msg) not in seen_swc_warns:
+                        seen_swc_warns.add((code, msg))
+                        report.add_swc_input_warning(code, msg)
+                        seen_warns.add(msg)
+                for w in vrep.warnings:
+                    if w not in seen_warns:
+                        seen_warns.add(w)
+                        report.warnings.append(w)
+
+        specs = [s for s, _ in per_variant_results]
+        results = [r for _s, (r, _vr) in per_variant_results]
+        num_vars = len(specs)
+
+        def _sr_sig(ep: SwcDataEndpointModel) -> Tuple[Any, ...]:
+            return (
+                ep.binding_kind,
+                ep.com_signal_name,
+                ep.com_signal_macro,
+                ep.com_sg_array_access,
+                tuple(
+                    (gs.group_signal_name, gs.group_signal_macro, gs.field_name, gs.array_index, gs.is_array_field)
+                    for gs in (getattr(ep, "com_group_signals", []) or [])
+                ),
+                ep.ldcom_pdu_name,
+                ep.ldcom_pdu_macro,
+                ep.ldcom_api_type,
+                tuple(
+                    (st.short_name, st.tx_function, st.rx_function, st.in_place, st.is_serializer)
+                    for st in (getattr(ep, "transformer_chain", []) or [])
+                ),
+                ep.transformer_buffer_size,
+                ep.execute_despite_data_unavailability,
+                ep.shared_var_name,
+                ep.is_array,
+                ep.is_composite,
+                ep.is_queued,
+                ep.queue_length,
+                ep.queue_var_name,
+                ep.ioc_channel_name,
+                ep.ioc_sender_id,
+                tuple(getattr(ep, "ioc_targets", []) or []),
+                tuple((t.task_name, t.os_event) for t in (getattr(ep, "trigger_targets", []) or [])),
+                ep.init_value,
+            )
+
+        def _cs_sig(c: SwcClientCallModel) -> Tuple[Any, ...]:
+            return (
+                c.connected,
+                c.server_component_name,
+                c.server_port_name,
+                c.server_symbol,
+                getattr(c, "server_instance_handle", ""),
+                tuple(getattr(c, "port_defined_args", []) or []),
+                c.has_errors,
+            )
+
+        def _mode_sig(mp: SwcModePointModel) -> Tuple[Any, ...]:
+            return (
+                mp.has_state_machine,
+                mp.state_var_name,
+                tuple((t.task_name, t.os_event) for t in (getattr(mp, "trigger_targets", []) or [])),
+                mp.initial_mode,
+                mp.mode_c_type,
+            )
+
+        # Union of non-SWC tables
+        rte_type_defs: List[RteTypeDefEntry] = []
+        seen_td: Set[str] = set()
+        shared_buf_map: Dict[str, SwcSharedBufferModel] = {}
+        queue_buf_map: Dict[str, SwcQueueBufferModel] = {}
+        const_init_map: Dict[str, RteConstInitializerModel] = {}
+        tick_map: Dict[str, Tuple[Set[int], Set[int], Set[int]]] = {}
+        act_map: Dict[Tuple[str, str], OsActivationScheduleModel] = {}
+        ioc_map: Dict[str, RteIocChannelModel] = {}
+        ldcom_map: Dict[str, LdComChannelModel] = {}
+        cbk_targets: Dict[str, Dict[Tuple[str, Optional[str]], Tuple[EventTriggerTarget, Set[int]]]] = {}
+        cbk_names: Dict[str, str] = {}
+        has_transformers = False
+
+        # Track tasks across variants
+        task_info: Dict[str, OsTaskScheduleModel] = {}
+        task_events: Dict[str, List[str]] = {}
+        task_call_map: Dict[str, Dict[Tuple[str, str, Optional[str], str], Tuple[TaskCallEntry, Set[int]]]] = {}
+
+        for v_idx, res in enumerate(results):
+            (
+                _swcs,
+                t_scheds,
+                os_acts,
+                tds,
+                sbufs,
+                qbufs,
+                cbks,
+                cinits,
+                ticks,
+                iocs,
+                ldcoms,
+                h_xfrm,
+            ) = res
+            has_transformers = has_transformers or bool(h_xfrm)
+            for td in tds:
+                if td.name not in seen_td:
+                    seen_td.add(td.name)
+                    rte_type_defs.append(td)
+            for sb in sbufs:
+                shared_buf_map.setdefault(sb.var_name, sb)
+            for qb in qbufs:
+                prev_qb = queue_buf_map.get(qb.var_name)
+                if prev_qb is None or qb.queue_length > prev_qb.queue_length:
+                    queue_buf_map[qb.var_name] = copy.copy(qb)
+            for ci in cinits:
+                const_init_map.setdefault(ci.name, ci)
+            for tm in ticks:
+                ms_s, s_s, us_s = tick_map.setdefault(tm.counter_name, (set(), set(), set()))
+                ms_s.update(tm.msec_values)
+                s_s.update(tm.sec_values)
+                us_s.update(tm.usec_values)
+            for act in os_acts:
+                act_map.setdefault((act.name, act.task_name), act)
+            for ch in iocs:
+                ioc_map.setdefault(ch.channel_name, ch)
+            for lch in ldcoms:
+                ldcom_map.setdefault(lch.pdu_name, lch)
+            for cbk in cbks:
+                if cbk.callback_name and cbk.signal_name not in cbk_names:
+                    cbk_names[cbk.signal_name] = cbk.callback_name
+                tmap = cbk_targets.setdefault(cbk.signal_name, {})
+                for tgt in cbk.targets:
+                    tk = (tgt.task_name, tgt.os_event)
+                    if tk not in tmap:
+                        tmap[tk] = (copy.copy(tgt), {v_idx})
+                    else:
+                        tmap[tk][1].add(v_idx)
+            for t in t_scheds:
+                task_info.setdefault(t.task_name, t)
+                ev_l = task_events.setdefault(t.task_name, [])
+                for ev in t.os_events:
+                    if ev not in ev_l:
+                        ev_l.append(ev)
+                cmap = task_call_map.setdefault(t.task_name, {})
+                for c in t.calls:
+                    ck = (c.owner_name, c.symbol, c.os_event, getattr(c, "instance_handle", ""))
+                    if ck not in cmap:
+                        cmap[ck] = (copy.copy(c), {v_idx})
+                    else:
+                        existing_c, vset = cmap[ck]
+                        vset.add(v_idx)
+                        if c.is_service:
+                            existing_c.is_service = True
+                        if not c.is_swc:
+                            existing_c.is_swc = False
+
+        com_rx_callbacks: List[ComRxCallbackModel] = []
+        for sig_name in sorted(cbk_targets):
+            cbk_sym = cbk_names.get(sig_name, "") or f"Rte_COMCbk_{sig_name}"
+            cbk_id = _c_ident(cbk_sym)
+            targets_out: List[EventTriggerTarget] = []
+            for t_idx, (_tk, (tgt, vset)) in enumerate(cbk_targets[sig_name].items()):
+                tgt.pb_active_variants = sorted(vset)
+                tgt.pb_enable_field = f"EnableComCbk_{cbk_id}_{t_idx}" if len(vset) < num_vars else ""
+                targets_out.append(tgt)
+            com_rx_callbacks.append(
+                ComRxCallbackModel(
+                    signal_name=sig_name,
+                    targets=targets_out,
+                    callback_name=cbk_names.get(sig_name, ""),
+                )
+            )
+
+        task_schedules: List[OsTaskScheduleModel] = []
+        for tname in sorted(task_call_map):
+            tmeta = task_info[tname]
+            entries = list(task_call_map[tname].values())
+            entries.sort(
+                key=lambda item: (
+                    item[0].position is None,
+                    item[0].position or 0,
+                    item[0].is_swc,
+                    item[0].owner_name,
+                    item[0].symbol,
+                    getattr(item[0], "instance_handle", ""),
+                )
+            )
+            tid = _c_ident(tname)
+            calls_out: List[TaskCallEntry] = []
+            for c_idx, (c, vset) in enumerate(entries):
+                c.pb_active_variants = sorted(vset)
+                c.pb_enable_field = f"EnableTaskCall_{tid}_{c_idx}" if len(vset) < num_vars else ""
+                calls_out.append(c)
+            task_schedules.append(
+                OsTaskScheduleModel(
+                    task_name=tname,
+                    os_application=tmeta.os_application,
+                    core_id=tmeta.core_id,
+                    priority=tmeta.priority,
+                    task_type=tmeta.task_type,
+                    is_init_task=tmeta.is_init_task,
+                    os_events=list(task_events.get(tname, [])),
+                    calls=calls_out,
+                )
+            )
+
+        # Merge SWC components across variants
+        swc_by_inst_per_var: List[Dict[str, SwcComponentModel]] = [
+            {s.instance_name: s for s in res[0]} for res in results
+        ]
+        inst_order: List[str] = []
+        seen_insts: Set[str] = set()
+        for swc_map in swc_by_inst_per_var:
+            for iname in swc_map:
+                if iname not in seen_insts:
+                    seen_insts.add(iname)
+                    inst_order.append(iname)
+
+        merged_swcs: List[SwcComponentModel] = []
+        for iname in inst_order:
+            var_swcs: List[Tuple[_PbVariantEvalSpec, Optional[SwcComponentModel]]] = [
+                (spec, smap.get(iname)) for spec, smap in zip(specs, swc_by_inst_per_var)
+            ]
+            first_swc = next(s for _sp, s in var_swcs if s is not None)
+            base_swc = copy.deepcopy(first_swc)
+            is_multi = bool(base_swc.is_multi_instantiated)
+            fn_owner = _c_ident(base_swc.instance_name) if is_multi else base_swc.swc_type_name
+
+            def _merge_sr_list(attr: str) -> None:
+                base_list = getattr(base_swc, attr)
+                by_key_per_var: List[Dict[Tuple[str, str], SwcDataEndpointModel]] = [
+                    {(e.port_name, e.data_element_name): e for e in getattr(vs, attr)} if vs is not None else {}
+                    for _sp, vs in var_swcs
+                ]
+                for ep in base_list:
+                    ek = (ep.port_name, ep.data_element_name)
+                    v_eps: List[Tuple[str, SwcDataEndpointModel]] = []
+                    queued_vals: Set[bool] = set()
+                    sigs: Set[Tuple[Any, ...]] = set()
+                    for spec, emap in zip(specs, by_key_per_var):
+                        cand = emap.get(ek)
+                        if cand is None:
+                            cand = SwcDataEndpointModel(
+                                component_name=ep.component_name,
+                                swc_type_name=ep.swc_type_name,
+                                port_name=ep.port_name,
+                                data_element_name=ep.data_element_name,
+                                direction=ep.direction,
+                                c_type=ep.c_type,
+                                init_value=ep.init_value,
+                                binding_kind="UNCONNECTED",
+                                is_array=ep.is_array,
+                                is_composite=ep.is_composite,
+                                is_queued=ep.is_queued,
+                                queue_length=ep.queue_length,
+                                is_accessed=ep.is_accessed,
+                                has_init_value=ep.has_init_value,
+                            )
+                        else:
+                            cand = copy.deepcopy(cand)
+                        queued_vals.add(bool(cand.is_queued))
+                        v_eps.append((spec.c_name, cand))
+                    if len(queued_vals) > 1 and report is not None:
+                        report.add_swc_input_warning(
+                            "RTE_PB_QUEUED_MISMATCH",
+                            f"SWC '{ep.component_name}' 端口 '{ep.port_name}.{ep.data_element_name}' 在不同 PB 变体中队列属性不一致，已统一为 queued",
+                        )
+                        ep.is_queued = True
+                        for _vn, vc in v_eps:
+                            vc.is_queued = True
+                    for _vn, vc in v_eps:
+                        sigs.add(_sr_sig(vc))
+                    if len(sigs) > 1:
+                        ep.is_pb_variant = True
+                        if ep.direction == "TX":
+                            pfx = "Send" if ep.is_queued else "Write"
+                        else:
+                            pfx = "Receive" if ep.is_queued else "Read"
+                        ep.pb_slot_name = f"{pfx}_{fn_owner}_{ep.port_name}_{ep.data_element_name}"
+                        ep.pb_variant_endpoints = v_eps
+
+            _merge_sr_list("reads")
+            _merge_sr_list("writes")
+
+            # Client-Server calls
+            calls_per_var: List[Dict[Tuple[str, str], SwcClientCallModel]] = [
+                {(c.port_name, c.operation_name): c for c in vs.calls} if vs is not None else {}
+                for _sp, vs in var_swcs
+            ]
+            for call in base_swc.calls:
+                ck = (call.port_name, call.operation_name)
+                v_calls: List[Tuple[str, SwcClientCallModel]] = []
+                sigs_c: Set[Tuple[Any, ...]] = set()
+                for spec, cmap in zip(specs, calls_per_var):
+                    cand = cmap.get(ck)
+                    if cand is None:
+                        cand = SwcClientCallModel(
+                            component_name=call.component_name,
+                            swc_type_name=call.swc_type_name,
+                            port_name=call.port_name,
+                            operation_name=call.operation_name,
+                            connected=False,
+                            arguments=list(call.arguments),
+                            has_errors=call.has_errors,
+                        )
+                    else:
+                        cand = copy.deepcopy(cand)
+                    sigs_c.add(_cs_sig(cand))
+                    v_calls.append((spec.c_name, cand))
+                if len(sigs_c) > 1:
+                    call.is_pb_variant = True
+                    call.pb_slot_name = f"Call_{fn_owner}_{call.port_name}_{call.operation_name}"
+                    call.pb_variant_calls = v_calls
+
+            # Mode points
+            modes_per_var: List[Dict[Tuple[str, str, str], SwcModePointModel]] = [
+                {(mp.port_name, mp.mode_group_name, mp.kind): mp for mp in vs.mode_points} if vs is not None else {}
+                for _sp, vs in var_swcs
+            ]
+            for mp in base_swc.mode_points:
+                mk = (mp.port_name, mp.mode_group_name, mp.kind)
+                v_modes: List[Tuple[str, SwcModePointModel]] = []
+                sigs_m: Set[Tuple[Any, ...]] = set()
+                for spec, mmap in zip(specs, modes_per_var):
+                    cand = mmap.get(mk)
+                    if cand is None:
+                        cand = SwcModePointModel(
+                            component_name=mp.component_name,
+                            swc_type_name=mp.swc_type_name,
+                            port_name=mp.port_name,
+                            mode_group_name=mp.mode_group_name,
+                            kind=mp.kind,
+                            initial_mode=mp.initial_mode,
+                            modes=list(mp.modes),
+                            mode_decl_group_name=mp.mode_decl_group_name,
+                            mode_c_type=mp.mode_c_type,
+                            mode_values=list(mp.mode_values),
+                            on_transition_value=mp.on_transition_value,
+                        )
+                    else:
+                        cand = copy.deepcopy(cand)
+                    sigs_m.add(_mode_sig(cand))
+                    v_modes.append((spec.c_name, cand))
+                if len(sigs_m) > 1:
+                    mp.is_pb_variant = True
+                    mp_pfx = "Switch" if mp.kind == "SWITCH" else "Mode"
+                    mp.pb_slot_name = f"{mp_pfx}_{fn_owner}_{mp.port_name}_{mp.mode_group_name}"
+                    mp.pb_variant_modes = v_modes
+
+            # Calibration parameters (CData)
+            cals_per_var: List[Dict[str, SwcCalParamModel]] = [
+                {cp.short_name: cp for cp in vs.cal_params} if vs is not None else {}
+                for _sp, vs in var_swcs
+            ]
+            seen_cp_names = {cp.short_name for cp in base_swc.cal_params}
+            for _sp, vs in var_swcs:
+                if vs is None:
+                    continue
+                for cp in vs.cal_params:
+                    if cp.short_name not in seen_cp_names:
+                        seen_cp_names.add(cp.short_name)
+                        base_swc.cal_params.append(copy.deepcopy(cp))
+            for cp in base_swc.cal_params:
+                v_vals: List[Tuple[str, str]] = []
+                val_set: Set[str] = set()
+                for spec, cpmap in zip(specs, cals_per_var):
+                    cand = cpmap.get(cp.short_name)
+                    ival = cand.init_value if cand is not None else cp.init_value
+                    val_set.add(ival)
+                    v_vals.append((spec.c_name, ival))
+                if len(val_set) > 1:
+                    cp.is_pb_variant = True
+                    cp_owner = (
+                        _c_ident(base_swc.swc_type_name)
+                        if (cp.is_shared or not is_multi)
+                        else _c_ident(base_swc.instance_name)
+                    )
+                    cp.pb_slot_name = f"CData_{cp_owner}_{cp.short_name}"
+                    cp.pb_variant_values = v_vals
+
+            merged_swcs.append(base_swc)
+
+        # Ensure uniform struct Rte_CDS_<SwcType> layout for multi-instantiated SWCs
+        multi_by_type: Dict[str, List[SwcComponentModel]] = {}
+        for swc_m in merged_swcs:
+            if swc_m.is_multi_instantiated:
+                multi_by_type.setdefault(swc_m.swc_type_name, []).append(swc_m)
+        for _tname, grp in sorted(multi_by_type.items()):
+            varying_nonshared = {
+                cp.short_name
+                for inst in grp
+                for cp in inst.cal_params
+                if not cp.is_shared and cp.is_pb_variant
+            }
+            if not varying_nonshared:
+                continue
+            for inst in grp:
+                inst_id = _c_ident(inst.instance_name)
+                for cp in inst.cal_params:
+                    if not cp.is_shared and cp.short_name in varying_nonshared and not cp.is_pb_variant:
+                        cp.is_pb_variant = True
+                        cp.pb_slot_name = f"CData_{inst_id}_{cp.short_name}"
+                        cp.pb_variant_values = [(spec.c_name, cp.init_value) for spec in specs]
+
+        merged_swcs.sort(key=lambda s: (s.swc_type_name, s.instance_name))
+        shared_buffers = sorted(shared_buf_map.values(), key=lambda b: b.var_name)
+        queue_buffers = sorted(queue_buf_map.values(), key=lambda b: b.var_name)
+        const_initializers = sorted(const_init_map.values(), key=lambda c: c.name)
+        counter_tick_macros = [
+            CounterTickMacroModel(
+                counter_name=cn,
+                msec_values=sorted(ms_s),
+                sec_values=sorted(s_s),
+                usec_values=sorted(us_s),
+            )
+            for cn, (ms_s, s_s, us_s) in sorted(tick_map.items())
+        ]
+        os_activations = list(act_map.values())
+        ioc_channels = sorted(ioc_map.values(), key=lambda c: c.channel_name)
+        ldcom_channels = sorted(ldcom_map.values(), key=lambda c: c.pdu_name)
+
+        pb_variant_models: List[RtePbVariantModel] = []
+        for spec in specs:
+            merged_crit = dict(spec.criteria_by_name)
+            for k, v in spec.criteria_by_path.items():
+                merged_crit.setdefault(k, v)
+            pb_variant_models.append(
+                RtePbVariantModel(
+                    name=spec.name,
+                    c_name=spec.c_name,
+                    index=spec.index,
+                    ar_path=spec.ar_path,
+                    source=spec.source,
+                    criteria=merged_crit,
+                    resolved=spec.resolved,
+                )
+            )
+
+        return (
+            merged_swcs,
+            task_schedules,
+            os_activations,
+            rte_type_defs,
+            shared_buffers,
+            queue_buffers,
+            com_rx_callbacks,
+            const_initializers,
+            counter_tick_macros,
+            ioc_channels,
+            ldcom_channels,
+            has_transformers,
+            pb_variant_models,
         )
 
     @classmethod

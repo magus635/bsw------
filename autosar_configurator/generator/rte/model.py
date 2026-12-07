@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 @dataclass
@@ -67,6 +67,8 @@ class EventTriggerTarget:
 
     task_name: str
     os_event: Optional[str] = None
+    pb_enable_field: str = ""
+    pb_active_variants: List[int] = field(default_factory=list)
 
 
 @dataclass
@@ -160,6 +162,9 @@ class SwcDataEndpointModel:
     ioc_channel_name: str = ""
     ioc_sender_id: Optional[int] = None
     ioc_targets: List[Tuple[str, Optional[int]]] = field(default_factory=list)
+    is_pb_variant: bool = False
+    pb_slot_name: str = ""
+    pb_variant_endpoints: List[Tuple[str, "SwcDataEndpointModel"]] = field(default_factory=list)
 
 
 @dataclass
@@ -187,6 +192,9 @@ class SwcClientCallModel:
     port_defined_args: List[str] = field(default_factory=list)
     arguments: List[SwcClientCallArgModel] = field(default_factory=list)
     has_errors: bool = True
+    is_pb_variant: bool = False
+    pb_slot_name: str = ""
+    pb_variant_calls: List[Tuple[str, "SwcClientCallModel"]] = field(default_factory=list)
 
 
 @dataclass
@@ -207,6 +215,9 @@ class SwcModePointModel:
     on_transition_value: Optional[int] = None
     has_state_machine: bool = False
     state_var_name: str = ""
+    is_pb_variant: bool = False
+    pb_slot_name: str = ""
+    pb_variant_modes: List[Tuple[str, "SwcModePointModel"]] = field(default_factory=list)
 
 
 @dataclass
@@ -250,6 +261,9 @@ class SwcCalParamModel:
     is_shared: bool = False
     is_composite: bool = False
     is_array: bool = False
+    is_pb_variant: bool = False
+    pb_slot_name: str = ""
+    pb_variant_values: List[Tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -327,6 +341,8 @@ class TaskCallEntry:
     immediate_restart: bool = False
     os_event: Optional[str] = None
     instance_handle: str = ""
+    pb_enable_field: str = ""
+    pb_active_variants: List[int] = field(default_factory=list)
 
 
 @dataclass
@@ -416,6 +432,19 @@ class RteIocChannelModel:
 
 
 @dataclass
+class RtePbVariantModel:
+    """Resolved Post-Build Selectable variant descriptor."""
+
+    name: str
+    c_name: str
+    index: int
+    ar_path: str = ""
+    source: str = "arxml"  # "arxml" | "ecuc" | "overlay" | "project"
+    criteria: Dict[str, int] = field(default_factory=dict)
+    resolved: bool = True
+
+
+@dataclass
 class RteProjectModel:
     """Aggregated cross-module model for Phase 1-3 RTE/SchM generation."""
 
@@ -437,6 +466,9 @@ class RteProjectModel:
     has_ldcom: bool = False
     has_transformers: bool = False
     ldcom_channels: List[LdComChannelModel] = field(default_factory=list)
+    is_postbuild_selectable: bool = False
+    pb_variants: List[RtePbVariantModel] = field(default_factory=list)
+    pb_config_magic: int = 0x52544550
 
 
 @dataclass

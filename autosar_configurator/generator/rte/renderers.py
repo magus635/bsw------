@@ -207,6 +207,7 @@ def render_rte_h(model: RteProjectModel) -> str:
 def render_rte_main_h(model: RteProjectModel) -> str:
     """Render ``Rte_Main.h`` declaring SchM and RTE lifecycle APIs."""
     lines = _header_banner("Rte_Main.h", "Lifecycle Header File")
+    is_pb = bool(getattr(model, "is_postbuild_selectable", False))
     lines.extend([
         "",
         "/* double include prevention */",
@@ -214,6 +215,7 @@ def render_rte_main_h(model: RteProjectModel) -> str:
         "# define RTE_MAIN_H",
         "",
         '# include "Rte.h"',
+        *(['# include "Rte_PBcfg.h"'] if is_pb else []),
         "",
         "# ifdef __cplusplus",
         'extern "C" {',
@@ -223,7 +225,11 @@ def render_rte_main_h(model: RteProjectModel) -> str:
         '# include "Rte_MemMap.h"',
         "",
         "/* BSW Scheduler Life-Cycle API */",
-        "FUNC(void, RTE_CODE) SchM_Init(void);",
+        (
+            "FUNC(void, RTE_CODE) SchM_Init(P2CONST(SchM_ConfigType, AUTOMATIC, RTE_PBCFG) ConfigPtr);"
+            if is_pb
+            else "FUNC(void, RTE_CODE) SchM_Init(void);"
+        ),
         "FUNC(void, RTE_CODE) SchM_Start(void);",
         "FUNC(void, RTE_CODE) SchM_StartTiming(void);",
     ])
@@ -236,6 +242,11 @@ def render_rte_main_h(model: RteProjectModel) -> str:
         "FUNC(void, RTE_CODE) SchM_Deinit(void);",
         "",
         "/* RTE Life-Cycle API */",
+        *(
+            ["FUNC(Std_ReturnType, RTE_CODE) Rte_Init(P2CONST(Rte_ConfigType, AUTOMATIC, RTE_PBCFG) ConfigPtr);"]
+            if is_pb
+            else []
+        ),
         "FUNC(Std_ReturnType, RTE_CODE) Rte_Start(void);",
         "FUNC(Std_ReturnType, RTE_CODE) Rte_Stop(void);",
     ])
@@ -274,6 +285,15 @@ def render_rte_cfg_h(_model: RteProjectModel) -> str:
         "# define RTE_CFG_H",
         "",
         '# include "Std_Types.h"',
+    ])
+    if getattr(_model, "is_postbuild_selectable", False):
+        n_vars = len(getattr(_model, "pb_variants", []) or [])
+        lines.extend([
+            "",
+            "# define RTE_POSTBUILD_VARIANT_SUPPORT (STD_ON)",
+            f"# define RTE_NUM_POSTBUILD_VARIANTS ({n_vars}U)",
+        ])
+    lines.extend([
         "",
         "#endif /* RTE_CFG_H */",
         "",

@@ -170,6 +170,8 @@ def _validate_binding_combination(ep: SwcDataEndpointModel) -> List[str]:
 def _is_fn_backed_sr(ep: SwcDataEndpointModel, swc: Optional[SwcComponentModel] = None) -> bool:
     if not getattr(ep, "is_accessed", True):
         return False
+    if getattr(ep, "is_pb_variant", False):
+        return True
     if swc is not None and getattr(swc, "is_multi_instantiated", False):
         return True
     if ep.binding_kind == "IOC" or bool(getattr(ep, "ioc_targets", None)):
@@ -247,6 +249,8 @@ def _emit_ldcom_externs(channels: Sequence[object]) -> List[str]:
 
 
 def _is_fn_backed_mode_point(mp: SwcModePointModel) -> bool:
+    if getattr(mp, "is_pb_variant", False):
+        return True
     if mp.kind == "SWITCH":
         return True
     if mp.kind == "ACCESS" and getattr(mp, "has_state_machine", False) and bool(getattr(mp, "state_var_name", "")):
@@ -489,8 +493,10 @@ def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentMod
             cur = seen_reads.get(k)
             if cur is None:
                 seen_reads[k] = r
-            elif (getattr(r, "is_accessed", True) and not getattr(cur, "is_accessed", True)) or (
-                r.is_queued and not cur.is_queued
+            elif (
+                (getattr(r, "is_pb_variant", False) and not getattr(cur, "is_pb_variant", False))
+                or (getattr(r, "is_accessed", True) and not getattr(cur, "is_accessed", True))
+                or (r.is_queued and not cur.is_queued)
             ):
                 seen_reads[k] = r
         for w in inst.writes:
@@ -498,19 +504,29 @@ def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentMod
             cur = seen_writes.get(k)
             if cur is None:
                 seen_writes[k] = w
-            elif (getattr(w, "is_accessed", True) and not getattr(cur, "is_accessed", True)) or (
-                w.is_queued and not cur.is_queued
+            elif (
+                (getattr(w, "is_pb_variant", False) and not getattr(cur, "is_pb_variant", False))
+                or (getattr(w, "is_accessed", True) and not getattr(cur, "is_accessed", True))
+                or (w.is_queued and not cur.is_queued)
             ):
                 seen_writes[k] = w
         for c in inst.calls:
             k = (c.port_name, c.operation_name)
             cur = seen_calls.get(k)
-            if cur is None or (c.connected and not cur.connected):
+            if (
+                cur is None
+                or (getattr(c, "is_pb_variant", False) and not getattr(cur, "is_pb_variant", False))
+                or (c.connected and not cur.connected)
+            ):
                 seen_calls[k] = c
         for m in inst.mode_points:
             k = (m.port_name, m.mode_group_name, m.kind)
             cur = seen_modes.get(k)
-            if cur is None or (getattr(m, "has_state_machine", False) and not getattr(cur, "has_state_machine", False)):
+            if (
+                cur is None
+                or (getattr(m, "is_pb_variant", False) and not getattr(cur, "is_pb_variant", False))
+                or (getattr(m, "has_state_machine", False) and not getattr(cur, "has_state_machine", False))
+            ):
                 seen_modes[k] = m
         for rn in inst.runnables:
             seen_runs.setdefault(rn.entry_name, rn)
@@ -521,7 +537,9 @@ def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentMod
         for irv in getattr(inst, "irvs", []) or []:
             seen_irvs.setdefault(irv.short_name, irv)
         for cp in getattr(inst, "cal_params", []) or []:
-            seen_cal_params.setdefault(cp.short_name, cp)
+            cur_cp = seen_cal_params.get(cp.short_name)
+            if cur_cp is None or (getattr(cp, "is_pb_variant", False) and not getattr(cur_cp, "is_pb_variant", False)):
+                seen_cal_params[cp.short_name] = cp
         for sym, val in getattr(inst, "compu_literals", []) or []:
             if sym not in seen_lit_syms:
                 seen_lit_syms.add(sym)
@@ -675,16 +693,18 @@ def render_rte_type_h_full(model: RteProjectModel) -> str:
     unmapped_mode_types: List[str] = []
     seen_umt: Set[str] = set()
     for swc in model.swc_components:
-        for mp in swc.mode_points:
-            mc = _mode_c_type(mp)
-            decl = getattr(mp, "mode_decl_group_name", "") or mp.mode_group_name
-            if mc == f"Rte_ModeType_{decl}" and decl not in seen_umt:
-                seen_umt.add(decl)
-                unmapped_mode_types.append(decl)
-            if mp.kind == "SWITCH" and getattr(mp, "has_state_machine", False) and mp.state_var_name:
-                if mp.state_var_name not in seen_mm:
-                    seen_mm.add(mp.state_var_name)
-                    mode_machines.append((swc.os_application, mp))
+        for base_mp in swc.mode_points:
+            mp_cands = [base_mp] + [vmp for _, vmp in (getattr(base_mp, "pb_variant_modes", []) or [])]
+            for mp in mp_cands:
+                mc = _mode_c_type(mp)
+                decl = getattr(mp, "mode_decl_group_name", "") or mp.mode_group_name
+                if mc == f"Rte_ModeType_{decl}" and decl not in seen_umt:
+                    seen_umt.add(decl)
+                    unmapped_mode_types.append(decl)
+                if mp.kind == "SWITCH" and getattr(mp, "has_state_machine", False) and mp.state_var_name:
+                    if mp.state_var_name not in seen_mm:
+                        seen_mm.add(mp.state_var_name)
+                        mode_machines.append((swc.os_application, mp))
 
     if queue_buffers or shared_buffers or mode_machines or unmapped_mode_types:
         lines.append("# ifdef RTE_CORE")
@@ -881,13 +901,27 @@ def _build_cds_layout(merged_swc: SwcComponentModel) -> List[Dict[str, Any]]:
     for cp in sorted(getattr(merged_swc, "cal_params", []) or [], key=lambda c: c.short_name):
         if cp.is_shared:
             continue
-        field = f"CData_{cp.short_name}"
-        slots.append({
-            "kind": "CDATA",
-            "field": field,
-            "decl": f"P2CONST({cp.c_type}, TYPEDEF, RTE_CONST) {field};",
-            "key": cp.short_name,
-        })
+        if getattr(cp, "is_pb_variant", False):
+            ret_decl = (
+                f"P2CONST({cp.c_type}, TYPEDEF, RTE_CONST)"
+                if (cp.is_composite or cp.is_array)
+                else cp.c_type
+            )
+            field = f"CDataFn_{cp.short_name}"
+            slots.append({
+                "kind": "CDATA_FN",
+                "field": field,
+                "decl": f"P2FUNC({ret_decl}, RTE_CODE, {field})(void);",
+                "key": cp.short_name,
+            })
+        else:
+            field = f"CData_{cp.short_name}"
+            slots.append({
+                "kind": "CDATA",
+                "field": field,
+                "decl": f"P2CONST({cp.c_type}, TYPEDEF, RTE_CONST) {field};",
+                "key": cp.short_name,
+            })
 
     acc_reads: Dict[Tuple[str, str], SwcDataEndpointModel] = {}
     for ep in merged_swc.reads:
@@ -1074,7 +1108,11 @@ def render_swc_h(
             "",
         ])
 
-    extern_cals = [cp for cp in cal_params if (not is_multi) or cp.is_shared]
+    extern_cals = [
+        cp
+        for cp in cal_params
+        if ((not is_multi) or cp.is_shared) and not getattr(cp, "is_pb_variant", False)
+    ]
     if extern_cals:
         lines.extend([
             "# define RTE_START_SEC_CONST_UNSPECIFIED",
@@ -1182,10 +1220,12 @@ def render_swc_h(
         lines.extend(["# endif", ""])
 
     fn_irvs = [irv for irv in irvs if irv.is_composite or irv.is_array]
+    pb_cals = [cp for cp in cal_params if getattr(cp, "is_pb_variant", False)]
     if is_multi:
-        if fn_irvs:
+        if fn_irvs or pb_cals:
             s_code, e_code = _sec_app_code(swc.os_application)
             inst_param = f"Rte_Instance_{swc.swc_type_name} self"
+            inst_names = list(getattr(swc, "instance_names", []) or []) or [swc.instance_name]
             lines.extend([
                 f"# define {s_code}",
                 '# include "Rte_MemMap.h"',
@@ -1206,6 +1246,17 @@ def render_swc_h(
                         lines.append(
                             f"FUNC(void, RTE_CODE) {full_fn}({inst_param}, P2CONST({irv.c_type}, AUTOMATIC, {appl_data}) data);"
                         )
+            for cp in pb_cals:
+                ret_decl = (
+                    f"P2CONST({cp.c_type}, TYPEDEF, RTE_CONST)"
+                    if (cp.is_composite or cp.is_array)
+                    else cp.c_type
+                )
+                if cp.is_shared:
+                    lines.append(f"FUNC({ret_decl}, RTE_CODE) Rte_CData_{swc.swc_type_name}_{cp.short_name}(void);")
+                else:
+                    for iname in inst_names:
+                        lines.append(f"FUNC({ret_decl}, RTE_CODE) Rte_CData_{_c_ident(iname)}_{cp.short_name}(void);")
             lines.extend([
                 "",
                 f"# define {e_code}",
@@ -1312,10 +1363,17 @@ def render_swc_h(
             lines.extend(["", "/* Rte_CData */"])
             for cp in cal_params:
                 if cp.is_shared:
-                    expr = f"&{cp.var_name}" if (cp.is_composite or cp.is_array) else cp.var_name
-                    lines.append(f"#  define Rte_CData_{cp.short_name}(self) ((void)(self), {expr})")
+                    if getattr(cp, "is_pb_variant", False):
+                        lines.append(
+                            f"#  define Rte_CData_{cp.short_name}(self) ((void)(self), Rte_CData_{swc.swc_type_name}_{cp.short_name}())"
+                        )
+                    else:
+                        expr = f"&{cp.var_name}" if (cp.is_composite or cp.is_array) else cp.var_name
+                        lines.append(f"#  define Rte_CData_{cp.short_name}(self) ((void)(self), {expr})")
                 else:
-                    if cp.is_composite or cp.is_array:
+                    if getattr(cp, "is_pb_variant", False):
+                        lines.append(f"#  define Rte_CData_{cp.short_name}(self) ((self)->CDataFn_{cp.short_name}())")
+                    elif cp.is_composite or cp.is_array:
                         lines.append(f"#  define Rte_CData_{cp.short_name}(self) ((self)->CData_{cp.short_name})")
                     else:
                         lines.append(f"#  define Rte_CData_{cp.short_name}(self) (*((self)->CData_{cp.short_name}))")
@@ -1335,10 +1393,10 @@ def render_swc_h(
         # Function prototypes for COM, queued, triggered/composite INTER_SWC, composite IRV, mode, and connected C/S
         fn_reads = [ep for ep in acc_reads if _is_fn_backed_sr(ep, swc)]
         fn_writes = [ep for ep in acc_writes if _is_fn_backed_sr(ep, swc)]
-        connected_calls = [c for c in swc.calls if c.connected]
-        unconnected_calls = [c for c in swc.calls if not c.connected]
+        connected_calls = [c for c in swc.calls if c.connected or getattr(c, "is_pb_variant", False)]
+        unconnected_calls = [c for c in swc.calls if not c.connected and not getattr(c, "is_pb_variant", False)]
         fn_modes = [mp for mp in swc.mode_points if _is_fn_backed_mode_point(mp)]
-        if fn_reads or fn_writes or connected_calls or fn_irvs or fn_modes:
+        if fn_reads or fn_writes or connected_calls or fn_irvs or fn_modes or pb_cals:
             s_code, e_code = _sec_app_code(swc.os_application)
             lines.extend([
                 f"# define {s_code}",
@@ -1384,6 +1442,13 @@ def render_swc_h(
                 else:
                     full_fn = f"Rte_Mode_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
                     lines.append(f"FUNC({mc}, RTE_CODE) {full_fn}(void);")
+            for cp in pb_cals:
+                ret_decl = (
+                    f"P2CONST({cp.c_type}, TYPEDEF, RTE_CONST)"
+                    if (cp.is_composite or cp.is_array)
+                    else cp.c_type
+                )
+                lines.append(f"FUNC({ret_decl}, RTE_CODE) Rte_CData_{swc.swc_type_name}_{cp.short_name}(void);")
             lines.extend([
                 "",
                 f"# define {e_code}",
@@ -1421,6 +1486,8 @@ def render_swc_h(
                 short_m = f"Rte_Receive_{ep.port_name}_{ep.data_element_name}"
                 full_m = f"Rte_Receive_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
                 lines.append(f"#  define {short_m} {full_m}")
+                if _is_fn_backed_sr(ep, swc):
+                    continue
                 if ep.binding_kind == "UNCONNECTED":
                     if ep.is_array or (ep.init_value or "").startswith("{"):
                         lines.append(f"#  define {full_m}(data) ((void)(data), (Std_ReturnType)RTE_E_UNCONNECTED)")
@@ -1447,6 +1514,8 @@ def render_swc_h(
                 short_m = f"Rte_Send_{ep.port_name}_{ep.data_element_name}"
                 full_m = f"Rte_Send_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
                 lines.append(f"#  define {short_m} {full_m}")
+                if _is_fn_backed_sr(ep, swc):
+                    continue
                 if ep.binding_kind == "UNCONNECTED":
                     lines.append(f"#  define {full_m}(data) ((void)(data), (Std_ReturnType)RTE_E_OK)")
 
@@ -1509,8 +1578,11 @@ def render_swc_h(
             lines.append("")
             lines.append("/* Rte_CData */")
             for cp in cal_params:
-                expr = f"(&{cp.var_name})" if (cp.is_composite or cp.is_array) else cp.var_name
-                lines.append(f"#  define Rte_CData_{cp.short_name}() {expr}")
+                if getattr(cp, "is_pb_variant", False):
+                    lines.append(f"#  define Rte_CData_{cp.short_name}() Rte_CData_{swc.swc_type_name}_{cp.short_name}()")
+                else:
+                    expr = f"(&{cp.var_name})" if (cp.is_composite or cp.is_array) else cp.var_name
+                    lines.append(f"#  define Rte_CData_{cp.short_name}() {expr}")
 
         if swc.exclusive_areas:
             lines.append("")
@@ -1566,10 +1638,379 @@ def render_swc_h(
     return "\n".join(lines)
 
 
+def _build_pb_config_layout(model: RteProjectModel) -> List[Dict[str, Any]]:
+    """Build canonical deterministic ``Rte_ConfigType`` layout shared by ``Rte_PBcfg.h`` & ``Rte_PBcfg.c``."""
+    slots: List[Dict[str, Any]] = [
+        {"kind": "VARIANT_INDEX", "field": "VariantIndex", "decl": "uint8 VariantIndex;"},
+        {"kind": "CONFIG_MAGIC", "field": "ConfigMagic", "decl": "uint32 ConfigMagic;"},
+    ]
+    seen_fields: Set[str] = {"VariantIndex", "ConfigMagic"}
+
+    def _add_slot(slot: Dict[str, Any]) -> None:
+        fld = slot["field"]
+        if fld in seen_fields:
+            return
+        seen_fields.add(fld)
+        slots.append(slot)
+
+    # 1. Varying CData slots
+    for swc in model.swc_components:
+        is_multi = getattr(swc, "is_multi_instantiated", False)
+        for cp in getattr(swc, "cal_params", []) or []:
+            if not getattr(cp, "is_pb_variant", False) or not getattr(cp, "pb_slot_name", ""):
+                continue
+            owner_ident = (
+                _c_ident(swc.swc_type_name)
+                if (cp.is_shared or not is_multi)
+                else _c_ident(swc.instance_name)
+            )
+            _add_slot({
+                "kind": "CDATA",
+                "field": cp.pb_slot_name,
+                "decl": f"P2CONST({cp.c_type}, TYPEDEF, RTE_CONST) {cp.pb_slot_name};",
+                "c_type": cp.c_type,
+                "owner_ident": owner_ident,
+                "param_name": cp.short_name,
+                "val_by_vc": dict(getattr(cp, "pb_variant_values", []) or []),
+                "default_init": cp.init_value,
+            })
+
+    # 2. Varying S/R read/receive slots
+    for swc in model.swc_components:
+        is_multi = getattr(swc, "is_multi_instantiated", False)
+        fn_owner = _c_ident(swc.instance_name) if is_multi else swc.swc_type_name
+        appl_var = f"RTE_{_guard_ident(swc.swc_type_name)}_APPL_VAR"
+        for ep in swc.reads:
+            if not getattr(ep, "is_pb_variant", False) or not getattr(ep, "pb_slot_name", ""):
+                continue
+            if not _is_fn_backed_sr(ep, swc):
+                continue
+            prefix = "Rte_Receive" if ep.is_queued else "Rte_Read"
+            fn_base = f"{prefix}_{fn_owner}_{ep.port_name}_{ep.data_element_name}"
+            param_decl = (
+                f"{ep.c_type} data"
+                if ep.is_array
+                else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
+            )
+            _add_slot({
+                "kind": "FN_PTR",
+                "field": ep.pb_slot_name,
+                "decl": f"P2FUNC(Std_ReturnType, RTE_CODE, {ep.pb_slot_name})({param_decl});",
+                "fn_base": fn_base,
+                "ret_type": "Std_ReturnType",
+                "param_decl": param_decl,
+                "unmapped_mode_decl": None,
+            })
+
+    # 3. Varying S/R write/send slots
+    for swc in model.swc_components:
+        is_multi = getattr(swc, "is_multi_instantiated", False)
+        fn_owner = _c_ident(swc.instance_name) if is_multi else swc.swc_type_name
+        appl_data = f"RTE_{_guard_ident(swc.swc_type_name)}_APPL_DATA"
+        for ep in swc.writes:
+            if not getattr(ep, "is_pb_variant", False) or not getattr(ep, "pb_slot_name", ""):
+                continue
+            if not _is_fn_backed_sr(ep, swc):
+                continue
+            prefix = "Rte_Send" if ep.is_queued else "Rte_Write"
+            fn_base = f"{prefix}_{fn_owner}_{ep.port_name}_{ep.data_element_name}"
+            param_decl = (
+                f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+                if (ep.is_composite and not ep.is_array)
+                else f"{ep.c_type} data"
+            )
+            _add_slot({
+                "kind": "FN_PTR",
+                "field": ep.pb_slot_name,
+                "decl": f"P2FUNC(Std_ReturnType, RTE_CODE, {ep.pb_slot_name})({param_decl});",
+                "fn_base": fn_base,
+                "ret_type": "Std_ReturnType",
+                "param_decl": param_decl,
+                "unmapped_mode_decl": None,
+            })
+
+    # 4. Varying C/S call slots
+    for swc in model.swc_components:
+        is_multi = getattr(swc, "is_multi_instantiated", False)
+        fn_owner = _c_ident(swc.instance_name) if is_multi else swc.swc_type_name
+        appl_var = f"RTE_{_guard_ident(swc.swc_type_name)}_APPL_VAR"
+        for call in swc.calls:
+            if not getattr(call, "is_pb_variant", False) or not getattr(call, "pb_slot_name", ""):
+                continue
+            fn_base = f"Rte_Call_{fn_owner}_{call.port_name}_{call.operation_name}"
+            params_s = _cs_param_list_str(call, appl_var)
+            _add_slot({
+                "kind": "FN_PTR",
+                "field": call.pb_slot_name,
+                "decl": f"P2FUNC(Std_ReturnType, RTE_CODE, {call.pb_slot_name})({params_s});",
+                "fn_base": fn_base,
+                "ret_type": "Std_ReturnType",
+                "param_decl": params_s,
+                "unmapped_mode_decl": None,
+            })
+
+    # 5. Varying ModeSwitch / ModeAccess slots
+    for swc in model.swc_components:
+        is_multi = getattr(swc, "is_multi_instantiated", False)
+        fn_owner = _c_ident(swc.instance_name) if is_multi else swc.swc_type_name
+        for mp in swc.mode_points:
+            if not getattr(mp, "is_pb_variant", False) or not getattr(mp, "pb_slot_name", ""):
+                continue
+            mc = _mode_c_type(mp)
+            decl_mg = getattr(mp, "mode_decl_group_name", "") or mp.mode_group_name
+            unmapped_decl = decl_mg if mc == f"Rte_ModeType_{decl_mg}" else None
+            if mp.kind == "SWITCH":
+                ret_type = "Std_ReturnType"
+                param_decl = f"{mc} nextMode"
+                fn_base = f"Rte_Switch_{fn_owner}_{mp.port_name}_{mp.mode_group_name}"
+            else:
+                ret_type = mc
+                param_decl = "void"
+                fn_base = f"Rte_Mode_{fn_owner}_{mp.port_name}_{mp.mode_group_name}"
+            _add_slot({
+                "kind": "FN_PTR",
+                "field": mp.pb_slot_name,
+                "decl": f"P2FUNC({ret_type}, RTE_CODE, {mp.pb_slot_name})({param_decl});",
+                "fn_base": fn_base,
+                "ret_type": ret_type,
+                "param_decl": param_decl,
+                "unmapped_mode_decl": unmapped_decl,
+            })
+
+    # 6. Conditional Task calls
+    for task in model.task_schedules:
+        for call in task.calls:
+            fld = getattr(call, "pb_enable_field", "")
+            if not fld:
+                continue
+            _add_slot({
+                "kind": "ENABLE_FLAG",
+                "field": fld,
+                "decl": f"uint8 {fld};",
+                "active_variants": set(getattr(call, "pb_active_variants", []) or []),
+            })
+
+    # 7. Conditional COM Rx callback triggers
+    for cbk in getattr(model, "com_rx_callbacks", []) or []:
+        for tgt in cbk.targets:
+            fld = getattr(tgt, "pb_enable_field", "")
+            if not fld:
+                continue
+            _add_slot({
+                "kind": "ENABLE_FLAG",
+                "field": fld,
+                "decl": f"uint8 {fld};",
+                "active_variants": set(getattr(tgt, "pb_active_variants", []) or []),
+            })
+
+    return slots
+
+
+def render_rte_pbcfg_h(model: RteProjectModel) -> str:
+    """Render ``Rte_PBcfg.h`` defining ``Rte_ConfigType``, ``Rte_ConfigPtr``, and variant tables."""
+    variants = list(getattr(model, "pb_variants", []) or [])
+    slots = _build_pb_config_layout(model)
+    magic = int(getattr(model, "pb_config_magic", 0x52544550) or 0x52544550)
+
+    lines = _header_banner("Rte_PBcfg.h", "Post-Build Selectable RTE Configuration Header")
+    lines.extend([
+        "",
+        "#ifndef RTE_PBCFG_H",
+        "# define RTE_PBCFG_H",
+        "",
+        '# include "Rte.h"',
+        '# include "Rte_Type.h"',
+        '# include "Rte_Compiler_Cfg.h"',
+        "",
+        "# ifndef P2FUNC",
+        "#  define P2FUNC(rettype, ptrclass, fctname) rettype (* fctname)",
+        "# endif",
+        "# ifndef RTE_PBCFG",
+        "#  define RTE_PBCFG",
+        "# endif",
+        "# ifndef RTE_CONST_PBCFG",
+        "#  define RTE_CONST_PBCFG",
+        "# endif",
+        "",
+        "# ifndef RTE_POSTBUILD_VARIANT_SUPPORT",
+        "#  define RTE_POSTBUILD_VARIANT_SUPPORT (STD_ON)",
+        "# endif",
+        "# ifndef RTE_NUM_POSTBUILD_VARIANTS",
+        f"#  define RTE_NUM_POSTBUILD_VARIANTS ({len(variants)}U)",
+        "# endif",
+        f"# define RTE_PB_CONFIG_MAGIC (0x{magic:08X}UL)",
+        "",
+    ])
+
+    for v in variants:
+        lines.append(f"# define RTE_PB_VARIANT_IDX_{v.c_name} ({v.index}U)")
+    if variants:
+        lines.append("")
+
+    unmapped_decls: List[str] = []
+    seen_um: Set[str] = set()
+    for sl in slots:
+        ud = sl.get("unmapped_mode_decl")
+        if ud and ud not in seen_um:
+            seen_um.add(ud)
+            unmapped_decls.append(ud)
+    for decl in unmapped_decls:
+        lines.extend([
+            f"# ifndef RTE_MODETYPE_{decl}",
+            f"#  define RTE_MODETYPE_{decl}",
+            f"typedef uint8 Rte_ModeType_{decl};",
+            "# endif",
+        ])
+    if unmapped_decls:
+        lines.append("")
+
+    lines.extend([
+        "typedef struct Rte_ConfigType_Tag",
+        "{",
+        *[f"  {sl['decl']}" for sl in slots],
+        "} Rte_ConfigType;",
+        "typedef Rte_ConfigType SchM_ConfigType;",
+        "",
+    ])
+
+    if variants:
+        lines.extend([
+            "# define RTE_START_SEC_PBCFG_ROOT",
+            '# include "Rte_MemMap.h"',
+            "",
+            *[f"extern CONST(Rte_ConfigType, RTE_PBCFG) Rte_Config_{v.c_name};" for v in variants],
+            "",
+            "# define RTE_STOP_SEC_PBCFG_ROOT",
+            '# include "Rte_MemMap.h"',
+            "",
+        ])
+
+    lines.extend([
+        "# define RTE_START_SEC_VAR_ZERO_INIT_UNSPECIFIED",
+        '# include "Rte_MemMap.h"',
+        "",
+        "extern P2CONST(Rte_ConfigType, RTE_VAR_ZERO_INIT, RTE_PBCFG) Rte_ConfigPtr;",
+        "",
+        "# define RTE_STOP_SEC_VAR_ZERO_INIT_UNSPECIFIED",
+        '# include "Rte_MemMap.h"',
+        "",
+    ])
+
+    fn_slots = [sl for sl in slots if sl["kind"] == "FN_PTR"]
+    if fn_slots and variants:
+        lines.extend([
+            "# ifdef RTE_CORE",
+            "#  define RTE_START_SEC_CODE",
+            '#  include "Rte_MemMap.h"',
+            "",
+        ])
+        for v in variants:
+            for sl in fn_slots:
+                lines.append(
+                    f"extern FUNC({sl['ret_type']}, RTE_CODE) {sl['fn_base']}_{v.c_name}({sl['param_decl']});"
+                )
+        lines.extend([
+            "",
+            "#  define RTE_STOP_SEC_CODE",
+            '#  include "Rte_MemMap.h"',
+            "# endif /* RTE_CORE */",
+            "",
+        ])
+
+    lines.extend([
+        "#endif /* RTE_PBCFG_H */",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def render_rte_pbcfg_c(model: RteProjectModel) -> str:
+    """Render ``Rte_PBcfg.c`` containing per-variant constant calibration items and ``Rte_Config_<Variant>`` tables."""
+    variants = list(getattr(model, "pb_variants", []) or [])
+    slots = _build_pb_config_layout(model)
+    magic = int(getattr(model, "pb_config_magic", 0x52544550) or 0x52544550)
+
+    lines = _header_banner("Rte_PBcfg.c", "Post-Build Selectable RTE Configuration Tables")
+    lines.extend([
+        "",
+        "#define RTE_CORE",
+        "",
+        '#include "Rte.h"',
+        '#include "Rte_Type.h"',
+        '#include "Rte_PBcfg.h"',
+        "",
+    ])
+
+    cdata_slots = [sl for sl in slots if sl["kind"] == "CDATA"]
+    if cdata_slots and variants:
+        lines.extend([
+            "#define RTE_START_SEC_CONST_PBCFG",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
+        for v in variants:
+            for sl in cdata_slots:
+                val = sl["val_by_vc"].get(v.c_name, sl["default_init"])
+                cname = f"Rte_Calprm_{v.c_name}_{sl['owner_ident']}_{sl['param_name']}"
+                lines.append(f"STATIC CONST({sl['c_type']}, RTE_CONST_PBCFG) {cname} = {val};")
+        lines.extend([
+            "",
+            "#define RTE_STOP_SEC_CONST_PBCFG",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
+
+    if variants:
+        lines.extend([
+            "#define RTE_START_SEC_PBCFG_ROOT",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
+        for v in variants:
+            lines.append(f"CONST(Rte_ConfigType, RTE_PBCFG) Rte_Config_{v.c_name} = {{")
+            init_exprs: List[str] = []
+            for sl in slots:
+                sk = sl["kind"]
+                if sk == "VARIANT_INDEX":
+                    init_exprs.append(f"{v.index}U")
+                elif sk == "CONFIG_MAGIC":
+                    init_exprs.append(f"0x{magic:08X}UL")
+                elif sk == "CDATA":
+                    cname = f"Rte_Calprm_{v.c_name}_{sl['owner_ident']}_{sl['param_name']}"
+                    init_exprs.append(f"&{cname}")
+                elif sk == "FN_PTR":
+                    init_exprs.append(f"{sl['fn_base']}_{v.c_name}")
+                elif sk == "ENABLE_FLAG":
+                    init_exprs.append("1U" if v.index in sl["active_variants"] else "0U")
+            for idx_e, expr in enumerate(init_exprs):
+                comma = "," if idx_e < len(init_exprs) - 1 else ""
+                lines.append(f"  {expr}{comma}")
+            lines.extend(["};", ""])
+        lines.extend([
+            "#define RTE_STOP_SEC_PBCFG_ROOT",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
+
+    return "\n".join(lines)
+
+
 def _render_task_function(task: OsTaskScheduleModel) -> List[str]:
     def _call_expr(call: TaskCallEntry) -> str:
         ih = getattr(call, "instance_handle", "")
         return f"{call.symbol}({ih});" if ih else f"{call.symbol}();"
+
+    def _emit_task_call(call: TaskCallEntry, indent: str) -> List[str]:
+        expr = _call_expr(call)
+        pb_fld = getattr(call, "pb_enable_field", "")
+        if pb_fld:
+            return [
+                f"{indent}if ((Rte_ConfigPtr != NULL_PTR) && (Rte_ConfigPtr->{pb_fld} != 0U))",
+                f"{indent}{{",
+                f"{indent}  {expr}",
+                f"{indent}}}",
+            ]
+        return [f"{indent}{expr}"]
 
     s_tsec, e_tsec = _sec_task_code(task.task_name)
     lines = [
@@ -1599,11 +2040,11 @@ def _render_task_function(task: OsTaskScheduleModel) -> List[str]:
                 lines.extend([
                     f"    if ((ev & {call.os_event}) != 0U)",
                     "    {",
-                    f"      {_call_expr(call)}",
+                    *_emit_task_call(call, "      "),
                     "    }",
                 ])
             else:
-                lines.append(f"    {_call_expr(call)}")
+                lines.extend(_emit_task_call(call, "    "))
         lines.extend([
             "  }",
             "}",
@@ -1617,7 +2058,7 @@ def _render_task_function(task: OsTaskScheduleModel) -> List[str]:
         is_mixed = (not task.is_init_task) and has_srv and has_app
         if not is_mixed:
             for call in task.calls:
-                lines.append(f"  {_call_expr(call)}")
+                lines.extend(_emit_task_call(call, "  "))
         else:
             in_gate = False
             for call in task.calls:
@@ -1629,7 +2070,7 @@ def _render_task_function(task: OsTaskScheduleModel) -> List[str]:
                     lines.append("  }")
                     in_gate = False
                 indent = "    " if in_gate else "  "
-                lines.append(f"{indent}{_call_expr(call)}")
+                lines.extend(_emit_task_call(call, indent))
             if in_gate:
                 lines.append("  }")
         lines.extend([
@@ -1663,6 +2104,8 @@ def render_rte_c(model: RteProjectModel, report: Optional[Any] = None) -> str:
             f"# define OS_CORE_ID_{cid} ((uint32){cid}U)",
             "#endif",
         ])
+    is_pb = bool(getattr(model, "is_postbuild_selectable", False))
+    use_det = bool(getattr(model.meta, "dev_error_detect", False))
     lines.extend([
         '#include "Rte.h"',
         '#include "Rte_Main.h"',
@@ -1670,6 +2113,8 @@ def render_rte_c(model: RteProjectModel, report: Optional[Any] = None) -> str:
         '#include "Rte_Cbk.h"',
         '#include "Rte_Type.h"',
     ])
+    if is_pb and use_det:
+        lines.append('#include "Det.h"')
     if getattr(model, "ioc_channels", None):
         lines.append('#include "Ioc.h"')
     ldcom_channels = getattr(model, "ldcom_channels", []) or []
@@ -1778,17 +2223,30 @@ def render_rte_c(model: RteProjectModel, report: Optional[Any] = None) -> str:
             "",
         ])
 
+    if is_pb:
+        lines.extend([
+            "#define RTE_START_SEC_VAR_ZERO_INIT_UNSPECIFIED",
+            '#include "Rte_MemMap.h"',
+            "",
+            "P2CONST(Rte_ConfigType, RTE_VAR_ZERO_INIT, RTE_PBCFG) Rte_ConfigPtr = NULL_PTR;",
+            "",
+            "#define RTE_STOP_SEC_VAR_ZERO_INIT_UNSPECIFIED",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
+
     # Helper mode index lookup functions for active mode machines
     mode_index_fns: Dict[str, List[Tuple[str, int]]] = {}
     for swc in model.swc_components:
-        for mp in swc.mode_points:
-            if mp.kind == "SWITCH" and getattr(mp, "has_state_machine", False):
-                mc = _mode_c_type(mp)
-                if mc not in mode_index_fns:
-                    mvals = list(getattr(mp, "mode_values", []) or [])
-                    if not mvals:
-                        mvals = [(m, idx) for idx, m in enumerate(mp.modes)]
-                    mode_index_fns[mc] = mvals
+        for base_mp in swc.mode_points:
+            for mp in [base_mp] + [vmp for _, vmp in (getattr(base_mp, "pb_variant_modes", []) or [])]:
+                if mp.kind == "SWITCH" and getattr(mp, "has_state_machine", False):
+                    mc = _mode_c_type(mp)
+                    if mc not in mode_index_fns:
+                        mvals = list(getattr(mp, "mode_values", []) or [])
+                        if not mvals:
+                            mvals = [(m, idx) for idx, m in enumerate(mp.modes)]
+                        mode_index_fns[mc] = mvals
 
     if mode_index_fns:
         lines.extend([
@@ -1870,12 +2328,30 @@ def render_rte_c(model: RteProjectModel, report: Optional[Any] = None) -> str:
         _emit_core_guard(cid, [f"  {_rte_init_state_var(cid)} = RTE_STATE_SCHM_START;"])
     lines.extend(["}", ""])
 
-    lines.extend(["FUNC(void, RTE_CODE) SchM_Init(void)", "{"])
-    if len(core_ids) > 1:
-        lines.append("  uint32 id = (uint32)GetCoreID();")
-    for cid in core_ids:
-        _emit_core_guard(cid, [f"  {_rte_init_state_var(cid)} = RTE_STATE_SCHM_INIT;"])
-    lines.extend(["}", ""])
+    if is_pb:
+        lines.extend([
+            "FUNC(void, RTE_CODE) SchM_Init(P2CONST(SchM_ConfigType, AUTOMATIC, RTE_PBCFG) ConfigPtr)",
+            "{",
+            *(["  uint32 id;"] if len(core_ids) > 1 else []),
+            "  if ((ConfigPtr == NULL_PTR) || (ConfigPtr->ConfigMagic != RTE_PB_CONFIG_MAGIC) || (ConfigPtr->VariantIndex >= RTE_NUM_POSTBUILD_VARIANTS))",
+            "  {",
+            *(["    (void)Det_ReportError(RTE_MODULE_ID, 0U, SCHM_INIT_SERVICE_ID, RTE_E_DET_ILLEGAL_VARIANT_CRITERION_VALUE);"] if use_det else []),
+            "    return;",
+            "  }",
+            "  Rte_ConfigPtr = ConfigPtr;",
+        ])
+        if len(core_ids) > 1:
+            lines.append("  id = (uint32)GetCoreID();")
+        for cid in core_ids:
+            _emit_core_guard(cid, [f"  {_rte_init_state_var(cid)} = RTE_STATE_SCHM_INIT;"])
+        lines.extend(["}", ""])
+    else:
+        lines.extend(["FUNC(void, RTE_CODE) SchM_Init(void)", "{"])
+        if len(core_ids) > 1:
+            lines.append("  uint32 id = (uint32)GetCoreID();")
+        for cid in core_ids:
+            _emit_core_guard(cid, [f"  {_rte_init_state_var(cid)} = RTE_STATE_SCHM_INIT;"])
+        lines.extend(["}", ""])
 
     # Per-core SchM_StartTiming helpers
     if model.meta.enable_multi_core and len(core_entries) > 1:
@@ -1921,8 +2397,31 @@ def render_rte_c(model: RteProjectModel, report: Optional[Any] = None) -> str:
                 lines.append(f"  (void)StartScheduleTableRel({a.schedule_table_name}, (TickType){off_ticks}U);")
         lines.extend(["}", ""])
 
+    if is_pb:
+        lines.extend([
+            "FUNC(Std_ReturnType, RTE_CODE) Rte_Init(P2CONST(Rte_ConfigType, AUTOMATIC, RTE_PBCFG) ConfigPtr)",
+            "{",
+            "  if ((ConfigPtr == NULL_PTR) || (ConfigPtr->ConfigMagic != RTE_PB_CONFIG_MAGIC) || (ConfigPtr->VariantIndex >= RTE_NUM_POSTBUILD_VARIANTS))",
+            "  {",
+            *(["    (void)Det_ReportError(RTE_MODULE_ID, 0U, RTE_INIT_SERVICE_ID, RTE_E_DET_ILLEGAL_VARIANT_CRITERION_VALUE);"] if use_det else []),
+            "    return RTE_E_INVALID;",
+            "  }",
+            "  Rte_ConfigPtr = ConfigPtr;",
+            "  return RTE_E_OK;",
+            "}",
+            "",
+        ])
+
     # Rte_Start
     lines.extend(["FUNC(Std_ReturnType, RTE_CODE) Rte_Start(void)", "{"])
+    if is_pb:
+        lines.extend([
+            "  if ((Rte_ConfigPtr == NULL_PTR) || (Rte_ConfigPtr->ConfigMagic != RTE_PB_CONFIG_MAGIC) || (Rte_ConfigPtr->VariantIndex >= RTE_NUM_POSTBUILD_VARIANTS))",
+            "  {",
+            *(["    (void)Det_ReportError(RTE_MODULE_ID, 0U, RTE_START_SERVICE_ID, RTE_E_DET_ILLEGAL_VARIANT_CRITERION_VALUE);"] if use_det else []),
+            "    return RTE_E_INVALID;",
+            "  }",
+        ])
     if len(core_ids) > 1:
         lines.append("  uint32 id = (uint32)GetCoreID();")
     for cid in core_ids:
@@ -1999,6 +2498,8 @@ def render_rte_c(model: RteProjectModel, report: Optional[Any] = None) -> str:
             body = [f"  {_rte_init_state_var(cid)} = RTE_STATE_UNINIT;"]
             if cid == 0:
                 body.append("  Rte_StartTiming_InitState = RTE_STATE_UNINIT;")
+                if is_pb:
+                    body.append("  Rte_ConfigPtr = NULL_PTR;")
             for app_name in _apps_for_core(model, cid):
                 body.append(f"  Rte_InitMemory_{app_name}();")
             _emit_core_guard(cid, body)
@@ -2012,10 +2513,21 @@ def render_rte_c(model: RteProjectModel, report: Optional[Any] = None) -> str:
             "{",
         ])
         for tgt in cbk.targets:
-            if tgt.os_event:
-                lines.append(f"  (void)SetEvent({tgt.task_name}, {tgt.os_event});")
+            act_line = (
+                f"SetEvent({tgt.task_name}, {tgt.os_event});"
+                if tgt.os_event
+                else f"ActivateTask({tgt.task_name});"
+            )
+            pb_fld = getattr(tgt, "pb_enable_field", "")
+            if pb_fld:
+                lines.extend([
+                    f"  if ((Rte_ConfigPtr != NULL_PTR) && (Rte_ConfigPtr->{pb_fld} != 0U))",
+                    "  {",
+                    f"    (void){act_line}",
+                    "  }",
+                ])
             else:
-                lines.append(f"  (void)ActivateTask({tgt.task_name});")
+                lines.append(f"  (void){act_line}")
         lines.extend(["}", ""])
 
     # LdCom IF & TP Callbacks
@@ -2347,6 +2859,8 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
         is_multi = getattr(swc, "is_multi_instantiated", False)
         is_first_app = first_app_for_type.get(swc.swc_type_name) == os_app
         for cp in getattr(swc, "cal_params", []) or []:
+            if getattr(cp, "is_pb_variant", False):
+                continue
             if (cp.is_shared and is_first_app) or ((not cp.is_shared) and (is_multi or is_first_app)):
                 if cp.var_name not in seen_cal_vars:
                     seen_cal_vars.add(cp.var_name)
@@ -2362,10 +2876,18 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                 seen_irv_vars.add(irv.var_name)
                 owned_irvs.append(irv)
 
+    def _all_sr_variants(sr_eps: Sequence[SwcDataEndpointModel]) -> List[SwcDataEndpointModel]:
+        out_eps: List[SwcDataEndpointModel] = []
+        for ep in sr_eps:
+            out_eps.append(ep)
+            for _vn, vep in getattr(ep, "pb_variant_endpoints", []) or []:
+                out_eps.append(vep)
+        return out_eps
+
     uses_com = any(
         ep.binding_kind in ("COM", "COM_SIGNAL_GROUP")
         for swc in app_swcs
-        for ep in (list(swc.reads) + list(swc.writes))
+        for ep in _all_sr_variants(list(swc.reads) + list(swc.writes))
     )
     if uses_com and model.has_com:
         lines.append('#include "Com.h"')
@@ -2374,7 +2896,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
     used_ldcom_pdus: Set[str] = {
         ep.ldcom_pdu_name
         for swc in app_swcs
-        for ep in (list(swc.reads) + list(swc.writes))
+        for ep in _all_sr_variants(list(swc.reads) + list(swc.writes))
         if ep.binding_kind == "LDCOM" and getattr(ep, "ldcom_pdu_name", "")
     }
     app_ldcom_channels = [
@@ -2387,7 +2909,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
 
     xfrm_headers: Set[str] = set()
     for swc in app_swcs:
-        for ep in (list(swc.reads) + list(swc.writes)):
+        for ep in _all_sr_variants(list(swc.reads) + list(swc.writes)):
             for st in getattr(ep, "transformer_chain", []) or []:
                 if getattr(st, "header_name", ""):
                     xfrm_headers.add(st.header_name)
@@ -2398,7 +2920,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
     uses_ioc = any(
         ep.binding_kind == "IOC" or bool(getattr(ep, "ioc_targets", None))
         for swc in app_swcs
-        for ep in (list(swc.reads) + list(swc.writes))
+        for ep in _all_sr_variants(list(swc.reads) + list(swc.writes))
     ) or any(ch.is_queued and ch.receiver_os_app == os_app for ch in app_ioc_channels)
     if uses_ioc:
         lines.append('#include "Ioc.h"')
@@ -2430,9 +2952,10 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
     # Mode index helper prototypes needed across partitions
     mode_index_types: Set[str] = set()
     for swc in model.swc_components:
-        for mp in swc.mode_points:
-            if mp.kind == "SWITCH" and getattr(mp, "has_state_machine", False):
-                mode_index_types.add(_mode_c_type(mp))
+        for base_mp in swc.mode_points:
+            for mp in [base_mp] + [vmp for _, vmp in (getattr(base_mp, "pb_variant_modes", []) or [])]:
+                if mp.kind == "SWITCH" and getattr(mp, "has_state_machine", False):
+                    mode_index_types.add(_mode_c_type(mp))
     if mode_index_types:
         lines.extend([
             "#define RTE_START_SEC_CODE",
@@ -2484,11 +3007,12 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
         is_multi = getattr(swc, "is_multi_instantiated", False)
         if not is_multi and first_app_for_type.get(swc.swc_type_name) != os_app:
             continue
-        for mp in swc.mode_points:
-            if mp.kind == "SWITCH" and getattr(mp, "has_state_machine", False) and mp.state_var_name:
-                if mp.state_var_name not in seen_mm_vars:
-                    seen_mm_vars.add(mp.state_var_name)
-                    owned_mode_machines.append(mp)
+        for base_mp in swc.mode_points:
+            for mp in [base_mp] + [vmp for _, vmp in (getattr(base_mp, "pb_variant_modes", []) or [])]:
+                if mp.kind == "SWITCH" and getattr(mp, "has_state_machine", False) and mp.state_var_name:
+                    if mp.state_var_name not in seen_mm_vars:
+                        seen_mm_vars.add(mp.state_var_name)
+                        owned_mode_machines.append(mp)
 
     if owned_mode_machines:
         s_mm, e_mm = _sec_var_init(os_app)
@@ -2924,180 +3448,198 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
             out.append("  *(data) = local_val;")
         return out, buf_sz
 
-    # Deduplicate function definitions by C symbol (in case multiple instances share SwcType)
-    emitted_fns: Set[str] = set()
-    for swc in app_swcs:
-        is_multi = getattr(swc, "is_multi_instantiated", False)
-        fn_owner = _c_ident(swc.instance_name) if is_multi else swc.swc_type_name
-        swc_upper = _guard_ident(swc.swc_type_name)
-        appl_var = f"RTE_{swc_upper}_APPL_VAR"
-        appl_data = f"RTE_{swc_upper}_APPL_DATA"
+    def _emit_sr_write_fn(
+        fname: str,
+        swc: SwcComponentModel,
+        ep: SwcDataEndpointModel,
+        appl_data: str,
+    ) -> None:
+        if fname in emitted_fns:
+            return
+        validation_errors = _validate_binding_combination(ep)
+        if validation_errors:
+            for err in validation_errors:
+                if hasattr(report, "warnings"):
+                    report.warnings.append(f"VALIDATION: {err}")
+        emitted_fns.add(fname)
+        ep_ioc_targets = list(getattr(ep, "ioc_targets", []) or [])
+        if not ep_ioc_targets and ep.binding_kind == "IOC" and getattr(ep, "ioc_channel_name", ""):
+            ep_ioc_targets = [(ep.ioc_channel_name, getattr(ep, "ioc_sender_id", None))]
 
-        for ep in swc.writes:
-            if not _is_fn_backed_sr(ep, swc):
-                continue
-            prefix = "Rte_Send" if ep.is_queued else "Rte_Write"
-            fname = f"{prefix}_{fn_owner}_{ep.port_name}_{ep.data_element_name}"
-            if fname in emitted_fns:
-                continue
-
-            # Validate binding combination before rendering
-            validation_errors = _validate_binding_combination(ep)
-            if validation_errors:
-                for err in validation_errors:
-                    # Add warning to report if available
-                    if hasattr(report, 'warnings'):
-                        report.warnings.append(f"VALIDATION: {err}")
-
-            emitted_fns.add(fname)
-            ep_ioc_targets = list(getattr(ep, "ioc_targets", []) or [])
-            if not ep_ioc_targets and ep.binding_kind == "IOC" and getattr(ep, "ioc_channel_name", ""):
-                ep_ioc_targets = [(ep.ioc_channel_name, getattr(ep, "ioc_sender_id", None))]
-
-            ep_xfrm = list(getattr(ep, "transformer_chain", []) or [])
-            if ep.binding_kind in ("COM", "COM_SIGNAL_GROUP"):
-                param_decl = (
-                    f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
-                    if (ep.is_composite and not ep.is_array)
-                    else f"{ep.c_type} data"
+        ep_xfrm = list(getattr(ep, "transformer_chain", []) or [])
+        if ep.binding_kind in ("COM", "COM_SIGNAL_GROUP"):
+            param_decl = (
+                f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+                if (ep.is_composite and not ep.is_array)
+                else f"{ep.c_type} data"
+            )
+            if ep.binding_kind == "COM" and not ep_xfrm:
+                arg_ref = "(const void *)(data)" if (ep.is_array or ep.is_composite) else "(const void *)(&data)"
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                    "{",
+                    f"  Std_ReturnType ret = Com_SendSignal({ep.com_signal_macro}, {arg_ref});",
+                    "  return ret;",
+                    "}",
+                    "",
+                ])
+            elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep.com_sg_array_access and not ep_xfrm:
+                gsigs = list(getattr(ep, "com_group_signals", []) or [])
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                    "{",
+                    "  Std_ReturnType ret;",
+                ])
+                if not gsigs:
+                    lines.append("  (void)data;")
+                lines.append("  SuspendAllInterrupts();")
+                for gs in gsigs:
+                    if gs.array_index is not None:
+                        lines.append(f"  (void)Com_SendSignal({gs.group_signal_macro}, (const void *)(&data[{gs.array_index}]));")
+                    elif gs.is_array_field:
+                        lines.append(f"  (void)Com_SendSignal({gs.group_signal_macro}, (const void *)(data->{gs.field_name}));")
+                    else:
+                        lines.append(f"  (void)Com_SendSignal({gs.group_signal_macro}, (const void *)(&(data->{gs.field_name})));")
+                lines.extend([
+                    f"  ret = Com_SendSignalGroup({ep.com_signal_macro});",
+                    "  ResumeAllInterrupts();",
+                    "  return ret;",
+                    "}",
+                    "",
+                ])
+            elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep_xfrm:
+                arg_ptr = (
+                    f"(P2CONST(uint8, AUTOMATIC, COM_APPL_DATA))({'data' if (ep.is_array or ep.is_composite) else '&data'})"
                 )
-                if ep.binding_kind == "COM" and not ep_xfrm:
-                    arg_ref = "(const void *)(data)" if (ep.is_array or ep.is_composite) else "(const void *)(&data)"
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                        "{",
-                        f"  Std_ReturnType ret = Com_SendSignal({ep.com_signal_macro}, {arg_ref});",
-                        "  return ret;",
-                        "}",
-                        "",
-                    ])
-                elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep.com_sg_array_access and not ep_xfrm:
-                    gsigs = list(getattr(ep, "com_group_signals", []) or [])
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                        "{",
-                        "  Std_ReturnType ret;",
-                    ])
-                    if not gsigs:
-                        lines.append("  (void)data;")
-                    lines.append("  SuspendAllInterrupts();")
-                    for gs in gsigs:
-                        if gs.array_index is not None:
-                            lines.append(f"  (void)Com_SendSignal({gs.group_signal_macro}, (const void *)(&data[{gs.array_index}]));")
-                        elif gs.is_array_field:
-                            lines.append(f"  (void)Com_SendSignal({gs.group_signal_macro}, (const void *)(data->{gs.field_name}));")
-                        else:
-                            lines.append(f"  (void)Com_SendSignal({gs.group_signal_macro}, (const void *)(&(data->{gs.field_name})));")
-                    lines.extend([
-                        f"  ret = Com_SendSignalGroup({ep.com_signal_macro});",
-                        "  ResumeAllInterrupts();",
-                        "  return ret;",
-                        "}",
-                        "",
-                    ])
-                elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep_xfrm:
-                    arg_ptr = (
-                        f"(P2CONST(uint8, AUTOMATIC, COM_APPL_DATA))({'data' if (ep.is_array or ep.is_composite) else '&data'})"
-                    )
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                        "{",
-                        f"  Std_ReturnType drv_ret = Com_SendSignalGroupArray({ep.com_signal_macro}, {arg_ptr});",
-                        "# if defined(COM_BUSY)",
-                        "  if (drv_ret == COM_BUSY)",
-                        "  {",
-                        "    return RTE_E_COM_BUSY;",
-                        "  }",
-                        "# endif",
-                        "  return drv_ret;",
-                        "}",
-                        "",
-                    ])
-                else:
-                    xfrm_lines, final_buf, _buf_sz = _emit_xfrm_tx_chain(ep)
-                    send_call = (
-                        f"Com_SendSignalGroupArray({ep.com_signal_macro}, (P2CONST(uint8, AUTOMATIC, COM_APPL_DATA)){final_buf})"
-                        if ep.binding_kind == "COM_SIGNAL_GROUP"
-                        else f"Com_SendSignal({ep.com_signal_macro}, (const void *){final_buf})"
-                    )
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                        "{",
-                        "  Std_ReturnType ret = RTE_E_OK;",
-                        "  Std_ReturnType drv_ret;",
-                        *xfrm_lines,
-                        f"  drv_ret = {send_call};",
-                        "  if (drv_ret == E_OK)",
-                        "  {",
-                        "    return ret;",
-                        "  }",
-                        "# if defined(COM_BUSY)",
-                        "  if (drv_ret == COM_BUSY)",
-                        "  {",
-                        "    return RTE_E_COM_BUSY;",
-                        "  }",
-                        "# endif",
-                        "  return drv_ret;",
-                        "}",
-                        "",
-                    ])
-            elif ep.binding_kind == "LDCOM":
-                param_decl = (
-                    f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
-                    if (ep.is_composite and not ep.is_array)
-                    else f"{ep.c_type} data"
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                    "{",
+                    f"  Std_ReturnType drv_ret = Com_SendSignalGroupArray({ep.com_signal_macro}, {arg_ptr});",
+                    "# if defined(COM_BUSY)",
+                    "  if (drv_ret == COM_BUSY)",
+                    "  {",
+                    "    return RTE_E_COM_BUSY;",
+                    "  }",
+                    "# endif",
+                    "  return drv_ret;",
+                    "}",
+                    "",
+                ])
+            else:
+                xfrm_lines, final_buf, _buf_sz = _emit_xfrm_tx_chain(ep)
+                send_call = (
+                    f"Com_SendSignalGroupArray({ep.com_signal_macro}, (P2CONST(uint8, AUTOMATIC, COM_APPL_DATA)){final_buf})"
+                    if ep.binding_kind == "COM_SIGNAL_GROUP"
+                    else f"Com_SendSignal({ep.com_signal_macro}, (const void *){final_buf})"
                 )
-                ld_ch = ldcom_ch_by_name.get(ep.ldcom_pdu_name)
-                buf_sz = max(
-                    int(getattr(ld_ch, "buffer_size", 0) or 0),
-                    int(getattr(ep, "transformer_buffer_size", 0) or 0),
-                    8,
-                )
-                ident = _ldcom_ident(ep.ldcom_pdu_name)
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
                     "{",
                     "  Std_ReturnType ret = RTE_E_OK;",
                     "  Std_ReturnType drv_ret;",
-                    "  PduInfoType pdu_info;",
+                    *xfrm_lines,
+                    f"  drv_ret = {send_call};",
+                    "  if (drv_ret == E_OK)",
+                    "  {",
+                    "    return ret;",
+                    "  }",
+                    "# if defined(COM_BUSY)",
+                    "  if (drv_ret == COM_BUSY)",
+                    "  {",
+                    "    return RTE_E_COM_BUSY;",
+                    "  }",
+                    "# endif",
+                    "  return drv_ret;",
+                    "}",
+                    "",
                 ])
-                if ep_xfrm:
-                    xfrm_lines, final_buf, _ = _emit_xfrm_tx_chain(ep)
-                    lines.extend(xfrm_lines)
-                    tx_ptr = final_buf
-                    tx_len_expr = "xfrm_len"
-                else:
-                    src_ptr = "data" if (ep.is_composite or ep.is_array) else "&data"
-                    lines.extend([
-                        f"  uint8 ldcom_buf[{buf_sz}U];",
-                        f"  uint32 ldcom_len = (uint32)sizeof({ep.c_type});",
-                        "  {",
-                        "    uint32 ld_idx;",
-                        f"    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) ld_src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))({src_ptr});",
-                        f"    if (ldcom_len > {buf_sz}U)",
-                        "    {",
-                        f"      ldcom_len = {buf_sz}U;",
-                        "    }",
-                        "    for (ld_idx = 0U; ld_idx < ldcom_len; ld_idx++)",
-                        "    {",
-                        "      ldcom_buf[ld_idx] = ld_src[ld_idx];",
-                        "    }",
-                        "  }",
-                    ])
-                    tx_ptr = "ldcom_buf"
-                    tx_len_expr = "ldcom_len"
+        elif ep.binding_kind == "LDCOM":
+            param_decl = (
+                f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+                if (ep.is_composite and not ep.is_array)
+                else f"{ep.c_type} data"
+            )
+            ld_ch = ldcom_ch_by_name.get(ep.ldcom_pdu_name)
+            buf_sz = max(
+                int(getattr(ld_ch, "buffer_size", 0) or 0),
+                int(getattr(ep, "transformer_buffer_size", 0) or 0),
+                8,
+            )
+            ident = _ldcom_ident(ep.ldcom_pdu_name)
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                "{",
+                "  Std_ReturnType ret = RTE_E_OK;",
+                "  Std_ReturnType drv_ret;",
+                "  PduInfoType pdu_info;",
+            ])
+            if ep_xfrm:
+                xfrm_lines, final_buf, _ = _emit_xfrm_tx_chain(ep)
+                lines.extend(xfrm_lines)
+                tx_ptr = final_buf
+                tx_len_expr = "xfrm_len"
+            else:
+                src_ptr = "data" if (ep.is_composite or ep.is_array) else "&data"
+                lines.extend([
+                    f"  uint8 ldcom_buf[{buf_sz}U];",
+                    f"  uint32 ldcom_len = (uint32)sizeof({ep.c_type});",
+                    "  {",
+                    "    uint32 ld_idx;",
+                    f"    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) ld_src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))({src_ptr});",
+                    f"    if (ldcom_len > {buf_sz}U)",
+                    "    {",
+                    f"      ldcom_len = {buf_sz}U;",
+                    "    }",
+                    "    for (ld_idx = 0U; ld_idx < ldcom_len; ld_idx++)",
+                    "    {",
+                    "      ldcom_buf[ld_idx] = ld_src[ld_idx];",
+                    "    }",
+                    "  }",
+                ])
+                tx_ptr = "ldcom_buf"
+                tx_len_expr = "ldcom_len"
 
-                use_shared_tx_buf = bool(
-                    ld_ch is not None and (ld_ch.api_type == "LDCOM_TP" or ld_ch.tx_confirmation_cbk or ld_ch.trigger_transmit_cbk)
-                )
-                if ep.ldcom_api_type == "LDCOM_TP":
+            use_shared_tx_buf = bool(
+                ld_ch is not None and (ld_ch.api_type == "LDCOM_TP" or ld_ch.tx_confirmation_cbk or ld_ch.trigger_transmit_cbk)
+            )
+            if ep.ldcom_api_type == "LDCOM_TP":
+                lines.extend([
+                    "  SuspendAllInterrupts();",
+                    f"  if (Rte_LdComTpTxBusy_{ident} != FALSE)",
+                    "  {",
+                    "    ResumeAllInterrupts();",
+                    "    return RTE_E_LIMIT;",
+                    "  }",
+                    "  {",
+                    "    uint32 tx_idx;",
+                    f"    uint32 tx_cp = ({tx_len_expr} < {buf_sz}U) ? {tx_len_expr} : {buf_sz}U;",
+                    "    for (tx_idx = 0U; tx_idx < tx_cp; tx_idx++)",
+                    "    {",
+                    f"      Rte_LdComTxBuf_{ident}[tx_idx] = {tx_ptr}[tx_idx];",
+                    "    }",
+                    f"    Rte_LdComTxLen_{ident} = tx_cp;",
+                    f"    Rte_LdComTpTxOffset_{ident} = 0U;",
+                    f"    Rte_LdComTpTxBusy_{ident} = TRUE;",
+                    "  }",
+                    "  ResumeAllInterrupts();",
+                    f"  pdu_info.SduDataPtr = Rte_LdComTxBuf_{ident};",
+                    f"  pdu_info.SduLength = (PduLengthType)Rte_LdComTxLen_{ident};",
+                    f"  drv_ret = LdCom_Transmit({ep.ldcom_pdu_macro}, &pdu_info);",
+                    "  if (drv_ret != E_OK)",
+                    "  {",
+                    "    SuspendAllInterrupts();",
+                    f"    Rte_LdComTpTxBusy_{ident} = FALSE;",
+                    "    ResumeAllInterrupts();",
+                    "    return RTE_E_COM_STOPPED;",
+                    "  }",
+                    "  return ret;",
+                    "}",
+                    "",
+                ])
+            else:
+                if use_shared_tx_buf:
                     lines.extend([
                         "  SuspendAllInterrupts();",
-                        f"  if (Rte_LdComTpTxBusy_{ident} != FALSE)",
-                        "  {",
-                        "    ResumeAllInterrupts();",
-                        "    return RTE_E_LIMIT;",
-                        "  }",
                         "  {",
                         "    uint32 tx_idx;",
                         f"    uint32 tx_cp = ({tx_len_expr} < {buf_sz}U) ? {tx_len_expr} : {buf_sz}U;",
@@ -3106,606 +3648,783 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                         f"      Rte_LdComTxBuf_{ident}[tx_idx] = {tx_ptr}[tx_idx];",
                         "    }",
                         f"    Rte_LdComTxLen_{ident} = tx_cp;",
-                        f"    Rte_LdComTpTxOffset_{ident} = 0U;",
-                        f"    Rte_LdComTpTxBusy_{ident} = TRUE;",
                         "  }",
                         "  ResumeAllInterrupts();",
-                        f"  pdu_info.SduDataPtr = Rte_LdComTxBuf_{ident};",
-                        f"  pdu_info.SduLength = (PduLengthType)Rte_LdComTxLen_{ident};",
-                        f"  drv_ret = LdCom_Transmit({ep.ldcom_pdu_macro}, &pdu_info);",
-                        "  if (drv_ret != E_OK)",
-                        "  {",
-                        "    SuspendAllInterrupts();",
-                        f"    Rte_LdComTpTxBusy_{ident} = FALSE;",
-                        "    ResumeAllInterrupts();",
-                        "    return RTE_E_COM_STOPPED;",
-                        "  }",
-                        "  return ret;",
+                    ])
+                lines.extend([
+                    f"  pdu_info.SduDataPtr = {tx_ptr};",
+                    f"  pdu_info.SduLength = (PduLengthType){tx_len_expr};",
+                    f"  drv_ret = LdCom_Transmit({ep.ldcom_pdu_macro}, &pdu_info);",
+                    "  if (drv_ret != E_OK)",
+                    "  {",
+                    "    return RTE_E_COM_STOPPED;",
+                    "  }",
+                    "  return ret;",
+                    "}",
+                    "",
+                ])
+        elif ep.binding_kind == "IOC":
+            param_decl = (
+                f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+                if (ep.is_composite and not ep.is_array)
+                else f"{ep.c_type} data"
+            )
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                "{",
+                *_emit_ioc_tx_calls(ep_ioc_targets, ep.is_queued, ret_var="ret", init_ret=True),
+            ])
+            lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
+            lines.extend(["  return ret;", "}", ""])
+        elif ep.binding_kind == "UNCONNECTED" or (not ep.shared_var_name and not ep.queue_var_name):
+            param_decl = (
+                f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+                if (ep.is_composite and not ep.is_array)
+                else f"{ep.c_type} data"
+            )
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                "{",
+                "  (void)data;",
+                "  return RTE_E_OK;",
+                "}",
+                "",
+            ])
+        elif ep.is_queued and ep.queue_var_name:
+            qvar = ep.queue_var_name
+            qlen = ep.queue_length
+            param_decl = (
+                f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+                if (ep.is_composite and not ep.is_array)
+                else f"{ep.c_type} data"
+            )
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                "{",
+                "  Std_ReturnType ret = RTE_E_OK;",
+                "  SuspendAllInterrupts();",
+                f"  if ({qvar}.count >= (uint16){qlen}U)",
+                "  {",
+                f"    {qvar}.overflow = TRUE;",
+                "    ret = RTE_E_LIMIT;",
+                "  }",
+                "  else",
+                "  {",
+            ])
+            if ep.is_array:
+                lines.extend([
+                    "    uint32 idx;",
+                    "    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
+                    f"    P2VAR(uint8, AUTOMATIC, RTE_VAR_ZERO_INIT) dst = (P2VAR(uint8, AUTOMATIC, RTE_VAR_ZERO_INIT))({qvar}.buf[{qvar}.tail]);",
+                    f"    for (idx = 0U; idx < (uint32)sizeof({qvar}.buf[0]); idx++)",
+                    "    {",
+                    "      dst[idx] = src[idx];",
+                    "    }",
+                ])
+            elif ep.is_composite:
+                lines.append(f"    {qvar}.buf[{qvar}.tail] = *(data);")
+            else:
+                lines.append(f"    {qvar}.buf[{qvar}.tail] = data;")
+            lines.extend([
+                f"    {qvar}.tail = (uint16)(({qvar}.tail + 1U) % (uint16){qlen}U);",
+                f"    {qvar}.count++;",
+                "  }",
+                "  ResumeAllInterrupts();",
+            ])
+            if ep_ioc_targets:
+                lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, True, ret_var="ret", init_ret=False))
+            lines.extend(_emit_write_triggers(ep, True))
+            lines.extend(["  return ret;", "}", ""])
+        elif ep.is_array:
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
+                "{",
+                "  Std_ReturnType ret = RTE_E_OK;",
+                "  uint32 idx;",
+                "  P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
+                f"  P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT) dst = (P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT))({ep.shared_var_name});",
+                f"  for (idx = 0U; idx < (uint32)sizeof({ep.shared_var_name}); idx++)",
+                "  {",
+                "    dst[idx] = src[idx];",
+                "  }",
+            ])
+            if ep_ioc_targets:
+                lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
+            lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
+            lines.extend(["  return ret;", "}", ""])
+        elif ep.is_composite:
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data)",
+                "{",
+                "  Std_ReturnType ret = RTE_E_OK;",
+                "  Rte_DisableOSInterrupts();",
+                f"  {ep.shared_var_name} = *(data);",
+                "  Rte_EnableOSInterrupts();",
+            ])
+            if ep_ioc_targets:
+                lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
+            lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
+            lines.extend(["  return ret;", "}", ""])
+        else:
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
+                "{",
+                "  Std_ReturnType ret = RTE_E_OK;",
+                f"  {ep.shared_var_name} = data;",
+            ])
+            if ep_ioc_targets:
+                lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
+            lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
+            lines.extend(["  return ret;", "}", ""])
+
+    def _emit_sr_read_fn(
+        fname: str,
+        swc: SwcComponentModel,
+        ep: SwcDataEndpointModel,
+        appl_var: str,
+    ) -> None:
+        if fname in emitted_fns:
+            return
+        read_validation_errors = _validate_binding_combination(ep)
+        if read_validation_errors and hasattr(report, "warnings"):
+            for err in read_validation_errors:
+                report.warnings.append(f"VALIDATION: {err}")
+        emitted_fns.add(fname)
+        ep_xfrm = list(getattr(ep, "transformer_chain", []) or [])
+        if ep.binding_kind in ("COM", "COM_SIGNAL_GROUP"):
+            param_decl = (
+                f"{ep.c_type} data"
+                if ep.is_array
+                else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
+            )
+            if ep.binding_kind == "COM" and not ep_xfrm:
+                if ep.is_array or ep.is_composite:
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                        "{",
+                        f"  return Com_ReceiveSignal({ep.com_signal_macro}, (void *)(data));",
                         "}",
                         "",
                     ])
                 else:
-                    if use_shared_tx_buf:
-                        lines.extend([
-                            "  SuspendAllInterrupts();",
-                            "  {",
-                            "    uint32 tx_idx;",
-                            f"    uint32 tx_cp = ({tx_len_expr} < {buf_sz}U) ? {tx_len_expr} : {buf_sz}U;",
-                            "    for (tx_idx = 0U; tx_idx < tx_cp; tx_idx++)",
-                            "    {",
-                            f"      Rte_LdComTxBuf_{ident}[tx_idx] = {tx_ptr}[tx_idx];",
-                            "    }",
-                            f"    Rte_LdComTxLen_{ident} = tx_cp;",
-                            "  }",
-                            "  ResumeAllInterrupts();",
-                        ])
                     lines.extend([
-                        f"  pdu_info.SduDataPtr = {tx_ptr};",
-                        f"  pdu_info.SduLength = (PduLengthType){tx_len_expr};",
-                        f"  drv_ret = LdCom_Transmit({ep.ldcom_pdu_macro}, &pdu_info);",
-                        "  if (drv_ret != E_OK)",
-                        "  {",
-                        "    return RTE_E_COM_STOPPED;",
-                        "  }",
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                        "{",
+                        f"  {ep.c_type} local_val = {ep.init_value};",
+                        f"  Std_ReturnType ret = Com_ReceiveSignal({ep.com_signal_macro}, (void *)(&local_val));",
+                        "  *(data) = local_val;",
                         "  return ret;",
                         "}",
                         "",
                     ])
-            elif ep.binding_kind == "IOC":
-                param_decl = (
-                    f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
-                    if (ep.is_composite and not ep.is_array)
-                    else f"{ep.c_type} data"
-                )
+            elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep.com_sg_array_access and not ep_xfrm:
+                gsigs = list(getattr(ep, "com_group_signals", []) or [])
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
                     "{",
-                    *_emit_ioc_tx_calls(ep_ioc_targets, ep.is_queued, ret_var="ret", init_ret=True),
+                    "  Std_ReturnType ret;",
                 ])
-                lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
-                lines.extend(["  return ret;", "}", ""])
-            elif ep.binding_kind == "UNCONNECTED" or (not ep.shared_var_name and not ep.queue_var_name):
-                param_decl = (
-                    f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
-                    if (ep.is_composite and not ep.is_array)
-                    else f"{ep.c_type} data"
+                if not gsigs:
+                    lines.append("  (void)data;")
+                lines.extend([
+                    "  SuspendAllInterrupts();",
+                    f"  ret = Com_ReceiveSignalGroup({ep.com_signal_macro});",
+                ])
+                for gs in gsigs:
+                    if gs.array_index is not None:
+                        lines.append(f"  (void)Com_ReceiveSignal({gs.group_signal_macro}, (void *)(&data[{gs.array_index}]));")
+                    elif gs.is_array_field:
+                        lines.append(f"  (void)Com_ReceiveSignal({gs.group_signal_macro}, (void *)(data->{gs.field_name}));")
+                    else:
+                        lines.append(f"  (void)Com_ReceiveSignal({gs.group_signal_macro}, (void *)(&(data->{gs.field_name})));")
+                lines.extend([
+                    "  ResumeAllInterrupts();",
+                    "  return ret;",
+                    "}",
+                    "",
+                ])
+            elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep_xfrm:
+                if ep.is_array or ep.is_composite:
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                        "{",
+                        f"  return Com_ReceiveSignalGroupArray({ep.com_signal_macro}, (P2VAR(uint8, AUTOMATIC, COM_APPL_VAR))(data));",
+                        "}",
+                        "",
+                    ])
+                else:
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                        "{",
+                        f"  {ep.c_type} local_val = {ep.init_value};",
+                        f"  Std_ReturnType ret = Com_ReceiveSignalGroupArray({ep.com_signal_macro}, (P2VAR(uint8, AUTOMATIC, COM_APPL_VAR))(&local_val));",
+                        "  *(data) = local_val;",
+                        "  return ret;",
+                        "}",
+                        "",
+                    ])
+            else:
+                buf_sz = max(int(getattr(ep, "transformer_buffer_size", 0) or 0), 8)
+                recv_call = (
+                    f"Com_ReceiveSignalGroupArray({ep.com_signal_macro}, (P2VAR(uint8, AUTOMATIC, COM_APPL_VAR))xfrm_buf_a)"
+                    if ep.binding_kind == "COM_SIGNAL_GROUP"
+                    else f"Com_ReceiveSignal({ep.com_signal_macro}, (void *)xfrm_buf_a)"
                 )
+                rx_body = [
+                    f"  drv_ret = {recv_call};",
+                    "  if (drv_ret == E_OK)",
+                    "  {",
+                    "    data_available = TRUE;",
+                    f"    xfrm_len = {buf_sz}U;",
+                    "  }",
+                    "# if defined(COM_BUSY)",
+                    "  else if (drv_ret == COM_BUSY)",
+                    "  {",
+                    "    return RTE_E_COM_BUSY;",
+                    "  }",
+                    "# endif",
+                ]
+                rx_lines, _ = _emit_xfrm_rx_chain(ep, ["  Std_ReturnType drv_ret;"], rx_body)
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
                     "{",
-                    "  (void)data;",
+                    *rx_lines,
+                    "  if (ret != RTE_E_OK)",
+                    "  {",
+                    "    return ret;",
+                    "  }",
+                    "  return drv_ret;",
+                    "}",
+                    "",
+                ])
+        elif ep.binding_kind == "LDCOM":
+            param_decl = (
+                f"{ep.c_type} data"
+                if ep.is_array
+                else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
+            )
+            ld_ch = ldcom_ch_by_name.get(ep.ldcom_pdu_name)
+            buf_sz = max(
+                int(getattr(ld_ch, "buffer_size", 0) or 0),
+                int(getattr(ep, "transformer_buffer_size", 0) or 0),
+                8,
+            )
+            ident = _ldcom_ident(ep.ldcom_pdu_name)
+            if ep_xfrm:
+                pre_decls = ["  boolean lost_data = FALSE;"]
+                rx_body = ["  SuspendAllInterrupts();"]
+                if ep.is_queued:
+                    qlen = max(1, int(ep.queue_length or 1))
+                    rx_body.extend([
+                        f"  if (Rte_LdComRxQLost_{ident} != FALSE)",
+                        "  {",
+                        "    lost_data = TRUE;",
+                        f"    Rte_LdComRxQLost_{ident} = FALSE;",
+                        "  }",
+                        f"  if (Rte_LdComRxQCount_{ident} > 0U)",
+                        "  {",
+                        "    uint32 rx_idx;",
+                        f"    xfrm_len = Rte_LdComRxQLen_{ident}[Rte_LdComRxQHead_{ident}];",
+                        f"    if (xfrm_len > {buf_sz}U) {{ xfrm_len = {buf_sz}U; }}",
+                        "    for (rx_idx = 0U; rx_idx < xfrm_len; rx_idx++)",
+                        "    {",
+                        f"      xfrm_buf_a[rx_idx] = Rte_LdComRxQBuf_{ident}[Rte_LdComRxQHead_{ident}][rx_idx];",
+                        "    }",
+                        f"    Rte_LdComRxQHead_{ident} = (uint16)((Rte_LdComRxQHead_{ident} + 1U) % (uint16){qlen}U);",
+                        f"    Rte_LdComRxQCount_{ident}--;",
+                        "    data_available = TRUE;",
+                        "  }",
+                    ])
+                else:
+                    rx_body.extend([
+                        f"  if (Rte_LdComRxAvail_{ident} != FALSE)",
+                        "  {",
+                        "    uint32 rx_idx;",
+                        f"    xfrm_len = Rte_LdComRxLen_{ident};",
+                        f"    if (xfrm_len > {buf_sz}U) {{ xfrm_len = {buf_sz}U; }}",
+                        "    for (rx_idx = 0U; rx_idx < xfrm_len; rx_idx++)",
+                        "    {",
+                        f"      xfrm_buf_a[rx_idx] = Rte_LdComRxBuf_{ident}[rx_idx];",
+                        "    }",
+                        "    data_available = TRUE;",
+                        *(
+                            [f"    Rte_LdComRxAvail_{ident} = FALSE;"]
+                            if getattr(ep, "execute_despite_data_unavailability", False)
+                            else []
+                        ),
+                        "  }",
+                    ])
+                rx_body.append("  ResumeAllInterrupts();")
+                rx_lines, _ = _emit_xfrm_rx_chain(ep, pre_decls, rx_body)
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                    "{",
+                    *rx_lines,
+                    "  if (ret != RTE_E_OK)",
+                    "  {",
+                    "    return ret;",
+                    "  }",
+                    "  if (lost_data != FALSE)",
+                    "  {",
+                    "    return RTE_E_LOST_DATA;",
+                    "  }",
+                    "  if (data_available == FALSE)",
+                    "  {",
+                    "    return RTE_E_NO_DATA;",
+                    "  }",
                     "  return RTE_E_OK;",
                     "}",
                     "",
                 ])
-            elif ep.is_queued and ep.queue_var_name:
-                qvar = ep.queue_var_name
-                qlen = ep.queue_length
-                param_decl = (
-                    f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
-                    if (ep.is_composite and not ep.is_array)
-                    else f"{ep.c_type} data"
-                )
+            else:
+                local_init = "{0}" if (ep.is_composite or ep.is_array) else ep.init_value
+                local_ptr = "local_val" if ep.is_array else "&local_val"
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
                     "{",
-                    "  Std_ReturnType ret = RTE_E_OK;",
+                    f"  uint8 ldcom_buf[{buf_sz}U];",
+                    "  uint32 rx_len = 0U;",
+                    "  boolean data_available = FALSE;",
+                    "  boolean lost_data = FALSE;",
+                    f"  {ep.c_type} local_val = {local_init};",
                     "  SuspendAllInterrupts();",
-                    f"  if ({qvar}.count >= (uint16){qlen}U)",
+                ])
+                if ep.is_queued:
+                    qlen = max(1, int(ep.queue_length or 1))
+                    lines.extend([
+                        f"  if (Rte_LdComRxQLost_{ident} != FALSE)",
+                        "  {",
+                        "    lost_data = TRUE;",
+                        f"    Rte_LdComRxQLost_{ident} = FALSE;",
+                        "  }",
+                        f"  if (Rte_LdComRxQCount_{ident} > 0U)",
+                        "  {",
+                        "    uint32 rx_idx;",
+                        f"    rx_len = Rte_LdComRxQLen_{ident}[Rte_LdComRxQHead_{ident}];",
+                        f"    if (rx_len > {buf_sz}U) {{ rx_len = {buf_sz}U; }}",
+                        "    for (rx_idx = 0U; rx_idx < rx_len; rx_idx++)",
+                        "    {",
+                        f"      ldcom_buf[rx_idx] = Rte_LdComRxQBuf_{ident}[Rte_LdComRxQHead_{ident}][rx_idx];",
+                        "    }",
+                        f"    Rte_LdComRxQHead_{ident} = (uint16)((Rte_LdComRxQHead_{ident} + 1U) % (uint16){qlen}U);",
+                        f"    Rte_LdComRxQCount_{ident}--;",
+                        "    data_available = TRUE;",
+                        "  }",
+                    ])
+                else:
+                    lines.extend([
+                        f"  if (Rte_LdComRxAvail_{ident} != FALSE)",
+                        "  {",
+                        "    uint32 rx_idx;",
+                        f"    rx_len = Rte_LdComRxLen_{ident};",
+                        f"    if (rx_len > {buf_sz}U) {{ rx_len = {buf_sz}U; }}",
+                        "    for (rx_idx = 0U; rx_idx < rx_len; rx_idx++)",
+                        "    {",
+                        f"      ldcom_buf[rx_idx] = Rte_LdComRxBuf_{ident}[rx_idx];",
+                        "    }",
+                        "    data_available = TRUE;",
+                        "  }",
+                    ])
+                lines.extend([
+                    "  ResumeAllInterrupts();",
+                    "  if ((data_available != FALSE) && (rx_len > 0U))",
                     "  {",
-                    f"    {qvar}.overflow = TRUE;",
+                    "    uint32 cp_idx;",
+                    f"    uint32 cp_len = (rx_len < (uint32)sizeof({ep.c_type})) ? rx_len : (uint32)sizeof({ep.c_type});",
+                    f"    P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) cp_dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))({local_ptr});",
+                    "    for (cp_idx = 0U; cp_idx < cp_len; cp_idx++)",
+                    "    {",
+                    "      cp_dst[cp_idx] = ldcom_buf[cp_idx];",
+                    "    }",
+                    "  }",
+                ])
+                if ep.is_array:
+                    lines.extend([
+                        "  {",
+                        "    uint32 out_idx;",
+                        "    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) out_src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(local_val);",
+                        "    P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) out_dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))(data);",
+                        f"    for (out_idx = 0U; out_idx < (uint32)sizeof({ep.c_type}); out_idx++)",
+                        "    {",
+                        "      out_dst[out_idx] = out_src[out_idx];",
+                        "    }",
+                        "  }",
+                    ])
+                else:
+                    lines.append("  *(data) = local_val;")
+                lines.extend([
+                    "  if (lost_data != FALSE)",
+                    "  {",
+                    "    return RTE_E_LOST_DATA;",
+                    "  }",
+                    "  if (data_available == FALSE)",
+                    "  {",
+                    "    return RTE_E_NO_DATA;",
+                    "  }",
+                    "  return RTE_E_OK;",
+                    "}",
+                    "",
+                ])
+        elif ep.binding_kind == "IOC":
+            ioc_fn = f"IocReceive_{ep.ioc_channel_name}" if ep.is_queued else f"IocRead_{ep.ioc_channel_name}"
+            param_decl = (
+                f"{ep.c_type} data"
+                if ep.is_array
+                else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
+            )
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                "{",
+                "  Std_ReturnType ret = RTE_E_OK;",
+                f"  Std_ReturnType ioc_ret = {ioc_fn}(data);",
+                "  if (ioc_ret == IOC_E_OK)",
+                "  {",
+                "    ret = RTE_E_OK;",
+                "  }",
+            ])
+            if ep.is_queued:
+                lines.extend([
+                    "  else if (ioc_ret == IOC_E_NO_DATA)",
+                    "  {",
+                    "    ret = RTE_E_NO_DATA;",
+                    "  }",
+                    "  else if (ioc_ret == IOC_E_LOST_DATA)",
+                    "  {",
+                    "    ret = RTE_E_LOST_DATA;",
+                    "  }",
+                ])
+            lines.extend([
+                "  else",
+                "  {",
+                f"    ret = {ioc_err_fallback};",
+                "  }",
+                "  return ret;",
+                "}",
+                "",
+            ])
+        elif ep.is_queued and ep.queue_var_name:
+            qvar = ep.queue_var_name
+            qlen = ep.queue_length
+            param_decl = (
+                f"{ep.c_type} data"
+                if ep.is_array
+                else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
+            )
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                "{",
+                "  Std_ReturnType ret = RTE_E_OK;",
+                "  SuspendAllInterrupts();",
+                f"  if ({qvar}.count == 0U)",
+                "  {",
+                "    ret = RTE_E_NO_DATA;",
+                "  }",
+                "  else",
+                "  {",
+            ])
+            if ep.is_array:
+                lines.extend([
+                    "    uint32 idx;",
+                    f"    P2CONST(uint8, AUTOMATIC, RTE_VAR_ZERO_INIT) src = (P2CONST(uint8, AUTOMATIC, RTE_VAR_ZERO_INIT))({qvar}.buf[{qvar}.head]);",
+                    "    P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA) dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
+                    f"    for (idx = 0U; idx < (uint32)sizeof({qvar}.buf[0]); idx++)",
+                    "    {",
+                    "      dst[idx] = src[idx];",
+                    "    }",
+                ])
+            else:
+                lines.append(f"    *(data) = {qvar}.buf[{qvar}.head];")
+            lines.extend([
+                f"    {qvar}.head = (uint16)(({qvar}.head + 1U) % (uint16){qlen}U);",
+                f"    {qvar}.count--;",
+                f"    if ({qvar}.overflow != FALSE)",
+                "    {",
+                f"      {qvar}.overflow = FALSE;",
+                "      ret = RTE_E_LOST_DATA;",
+                "    }",
+                "  }",
+                "  ResumeAllInterrupts();",
+                "  return ret;",
+                "}",
+                "",
+            ])
+        elif ep.binding_kind == "UNCONNECTED" or (not ep.shared_var_name and not ep.queue_var_name):
+            if ep.is_array:
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
+                    "{",
+                    "  uint32 idx;",
+                    "  P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))(data);",
+                    f"  for (idx = 0U; idx < (uint32)sizeof({ep.c_type}); idx++)",
+                    "  {",
+                    "    dst[idx] = 0U;",
+                    "  }",
+                    "  return RTE_E_UNCONNECTED;",
+                    "}",
+                    "",
+                ])
+            elif ep.is_composite:
+                init = ep.init_value if (ep.init_value or "").startswith("{") else "{0}"
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                    "{",
+                    f"  *(data) = ({ep.c_type}){init};",
+                    "  return RTE_E_UNCONNECTED;",
+                    "}",
+                    "",
+                ])
+            else:
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                    "{",
+                    f"  *(data) = {ep.init_value};",
+                    "  return RTE_E_UNCONNECTED;",
+                    "}",
+                    "",
+                ])
+        elif ep.is_composite and not ep.is_array:
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                "{",
+                "  Rte_DisableOSInterrupts();",
+                f"  *(data) = {ep.shared_var_name};",
+                "  Rte_EnableOSInterrupts();",
+                "  return RTE_E_OK;",
+                "}",
+                "",
+            ])
+        elif ep.is_array:
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
+                "{",
+                "  uint32 idx;",
+                f"  P2CONST(uint8, AUTOMATIC, RTE_VAR_INIT) src = (P2CONST(uint8, AUTOMATIC, RTE_VAR_INIT))({ep.shared_var_name});",
+                "  P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA) dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
+                f"  for (idx = 0U; idx < (uint32)sizeof({ep.shared_var_name}); idx++)",
+                "  {",
+                "    dst[idx] = src[idx];",
+                "  }",
+                "  return RTE_E_OK;",
+                "}",
+                "",
+            ])
+        else:
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                "{",
+                f"  *(data) = {ep.shared_var_name};",
+                "  return RTE_E_OK;",
+                "}",
+                "",
+            ])
+
+    def _emit_mode_point_fn(fname: str, mp: SwcModePointModel) -> None:
+        if fname in emitted_fns:
+            return
+        emitted_fns.add(fname)
+        mc = _mode_c_type(mp)
+        if mp.kind == "SWITCH":
+            if getattr(mp, "has_state_machine", False) and mp.state_var_name:
+                mvals = list(getattr(mp, "mode_values", []) or [])
+                num_modes = len({v for _, v in mvals}) if mvals else len(mp.modes)
+                num_modes = max(1, num_modes)
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({mc} nextMode)",
+                    "{",
+                    "  Std_ReturnType ret = RTE_E_OK;",
+                    f"  uint8 internalIndexNextMode = Rte_GetInternalModeIndex_{mc}(nextMode);",
+                    "  uint8 internalIndexCurrentMode;",
+                    f"  {mc} currentMode;",
+                    "  SuspendOSInterrupts();",
+                    f"  currentMode = {mp.state_var_name};",
+                    f"  internalIndexCurrentMode = Rte_GetInternalModeIndex_{mc}(currentMode);",
+                    f"  if (internalIndexNextMode >= {num_modes}U)",
+                    "  {",
+                    "    ResumeOSInterrupts();",
+                    "    ret = RTE_E_LIMIT;",
+                    "  }",
+                    f"  else if (internalIndexCurrentMode >= {num_modes}U)",
+                    "  {",
+                    "    ResumeOSInterrupts();",
                     "    ret = RTE_E_LIMIT;",
                     "  }",
                     "  else",
                     "  {",
-                ])
-                if ep.is_array:
-                    lines.extend([
-                        "    uint32 idx;",
-                        "    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
-                        f"    P2VAR(uint8, AUTOMATIC, RTE_VAR_ZERO_INIT) dst = (P2VAR(uint8, AUTOMATIC, RTE_VAR_ZERO_INIT))({qvar}.buf[{qvar}.tail]);",
-                        f"    for (idx = 0U; idx < (uint32)sizeof({qvar}.buf[0]); idx++)",
-                        "    {",
-                        "      dst[idx] = src[idx];",
-                        "    }",
-                    ])
-                elif ep.is_composite:
-                    lines.append(f"    {qvar}.buf[{qvar}.tail] = *(data);")
-                else:
-                    lines.append(f"    {qvar}.buf[{qvar}.tail] = data;")
-                lines.extend([
-                    f"    {qvar}.tail = (uint16)(({qvar}.tail + 1U) % (uint16){qlen}U);",
-                    f"    {qvar}.count++;",
+                    f"    {mp.state_var_name} = nextMode;",
+                    "    ResumeOSInterrupts();",
+                    *_emit_trigger_lines(mp.trigger_targets, indent="    "),
                     "  }",
-                    "  ResumeAllInterrupts();",
+                    "  return ret;",
+                    "}",
+                    "",
                 ])
-                if ep_ioc_targets:
-                    lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, True, ret_var="ret", init_ret=False))
-                lines.extend(_emit_write_triggers(ep, True))
-                lines.extend(["  return ret;", "}", ""])
-            elif ep.is_array:
-                lines.extend([
-                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
-                    "{",
-                    "  Std_ReturnType ret = RTE_E_OK;",
-                    "  uint32 idx;",
-                    "  P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
-                    f"  P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT) dst = (P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT))({ep.shared_var_name});",
-                    f"  for (idx = 0U; idx < (uint32)sizeof({ep.shared_var_name}); idx++)",
-                    "  {",
-                    "    dst[idx] = src[idx];",
-                    "  }",
-                ])
-                if ep_ioc_targets:
-                    lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
-                lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
-                lines.extend(["  return ret;", "}", ""])
-            elif ep.is_composite:
-                lines.extend([
-                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data)",
-                    "{",
-                    "  Std_ReturnType ret = RTE_E_OK;",
-                    "  Rte_DisableOSInterrupts();",
-                    f"  {ep.shared_var_name} = *(data);",
-                    "  Rte_EnableOSInterrupts();",
-                ])
-                if ep_ioc_targets:
-                    lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
-                lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
-                lines.extend(["  return ret;", "}", ""])
             else:
                 lines.extend([
-                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({mc} nextMode)",
                     "{",
                     "  Std_ReturnType ret = RTE_E_OK;",
-                    f"  {ep.shared_var_name} = data;",
+                    "  (void)nextMode;",
+                    *_emit_trigger_lines(mp.trigger_targets),
+                    "  return ret;",
+                    "}",
+                    "",
                 ])
-                if ep_ioc_targets:
-                    lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
-                lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
-                lines.extend(["  return ret;", "}", ""])
+        else:
+            if getattr(mp, "has_state_machine", False) and mp.state_var_name:
+                lines.extend([
+                    f"FUNC({mc}, RTE_CODE) {fname}(void)",
+                    "{",
+                    f"  {mc} curMode;",
+                    f"  curMode = {mp.state_var_name};",
+                    "  return curMode;",
+                    "}",
+                    "",
+                ])
+            else:
+                lines.extend([
+                    f"FUNC({mc}, RTE_CODE) {fname}(void)",
+                    "{",
+                    f"  return {_mode_init_macro(mp)};",
+                    "}",
+                    "",
+                ])
+
+    def _emit_cs_call_fn(fname: str, call: SwcClientCallModel, appl_var: str) -> None:
+        if fname in emitted_fns:
+            return
+        emitted_fns.add(fname)
+        params_s = _cs_param_list_str(call, appl_var)
+        lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {fname}({params_s})")
+        lines.append("{")
+        if call.connected and call.server_symbol:
+            srv_handle = getattr(call, "server_instance_handle", "")
+            call_args = (
+                ([srv_handle] if srv_handle else [])
+                + list(call.port_defined_args)
+                + [a.name for a in call.arguments]
+            )
+            arg_str = ", ".join(call_args)
+            if call.has_errors:
+                lines.append(f"  return {call.server_symbol}({arg_str});")
+            else:
+                lines.append(f"  {call.server_symbol}({arg_str});")
+                lines.append("  return RTE_E_OK;")
+        else:
+            for a in call.arguments:
+                lines.append(f"  (void){a.name};")
+            lines.append("  return RTE_E_UNCONNECTED;")
+        lines.extend(["}", ""])
+
+    # Deduplicate function definitions by C symbol (in case multiple instances share SwcType)
+    emitted_fns: Set[str] = set()
+    for swc in app_swcs:
+        is_multi = getattr(swc, "is_multi_instantiated", False)
+        is_first_app = first_app_for_type.get(swc.swc_type_name) == os_app
+        fn_owner = _c_ident(swc.instance_name) if is_multi else swc.swc_type_name
+        swc_upper = _guard_ident(swc.swc_type_name)
+        appl_var = f"RTE_{swc_upper}_APPL_VAR"
+        appl_data = f"RTE_{swc_upper}_APPL_DATA"
+
+        for cp in getattr(swc, "cal_params", []) or []:
+            if not getattr(cp, "is_pb_variant", False) or not getattr(cp, "pb_slot_name", ""):
+                continue
+            if (cp.is_shared or not is_multi) and not is_first_app:
+                continue
+            cp_owner = (
+                _c_ident(swc.swc_type_name)
+                if (cp.is_shared or not is_multi)
+                else _c_ident(swc.instance_name)
+            )
+            cp_fn = f"Rte_CData_{cp_owner}_{cp.short_name}"
+            if cp_fn in emitted_fns:
+                continue
+            emitted_fns.add(cp_fn)
+            if cp.is_composite or cp.is_array:
+                ret_decl = f"P2CONST({cp.c_type}, TYPEDEF, RTE_CONST)"
+                lines.extend([
+                    f"FUNC({ret_decl}, RTE_CODE) {cp_fn}(void)",
+                    "{",
+                    f"  static CONST({cp.c_type}, RTE_CONST) fallback_val = {cp.init_value};",
+                    f"  if ((Rte_ConfigPtr != NULL_PTR) && (Rte_ConfigPtr->{cp.pb_slot_name} != NULL_PTR))",
+                    "  {",
+                    f"    return Rte_ConfigPtr->{cp.pb_slot_name};",
+                    "  }",
+                    "  return &fallback_val;",
+                    "}",
+                    "",
+                ])
+            else:
+                lines.extend([
+                    f"FUNC({cp.c_type}, RTE_CODE) {cp_fn}(void)",
+                    "{",
+                    f"  if ((Rte_ConfigPtr != NULL_PTR) && (Rte_ConfigPtr->{cp.pb_slot_name} != NULL_PTR))",
+                    "  {",
+                    f"    return *(Rte_ConfigPtr->{cp.pb_slot_name});",
+                    "  }",
+                    f"  return {cp.init_value};",
+                    "}",
+                    "",
+                ])
+
+        for ep in swc.writes:
+            if not _is_fn_backed_sr(ep, swc):
+                continue
+            prefix = "Rte_Send" if ep.is_queued else "Rte_Write"
+            fname = f"{prefix}_{fn_owner}_{ep.port_name}_{ep.data_element_name}"
+            if getattr(ep, "is_pb_variant", False) and getattr(ep, "pb_variant_endpoints", None):
+                for v_cname, v_ep in ep.pb_variant_endpoints:
+                    _emit_sr_write_fn(f"{fname}_{v_cname}", swc, v_ep, appl_data)
+                if fname not in emitted_fns:
+                    emitted_fns.add(fname)
+                    param_decl = (
+                        f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+                        if (ep.is_composite and not ep.is_array)
+                        else f"{ep.c_type} data"
+                    )
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                        "{",
+                        f"  if ((Rte_ConfigPtr != NULL_PTR) && (Rte_ConfigPtr->{ep.pb_slot_name} != NULL_PTR))",
+                        "  {",
+                        f"    return Rte_ConfigPtr->{ep.pb_slot_name}(data);",
+                        "  }",
+                        "  (void)data;",
+                        "  return RTE_E_UNCONNECTED;",
+                        "}",
+                        "",
+                    ])
+            else:
+                _emit_sr_write_fn(fname, swc, ep, appl_data)
 
         for ep in swc.reads:
             if not _is_fn_backed_sr(ep, swc):
                 continue
             prefix = "Rte_Receive" if ep.is_queued else "Rte_Read"
             fname = f"{prefix}_{fn_owner}_{ep.port_name}_{ep.data_element_name}"
-            if fname in emitted_fns:
-                continue
-            read_validation_errors = _validate_binding_combination(ep)
-            if read_validation_errors and hasattr(report, "warnings"):
-                for err in read_validation_errors:
-                    report.warnings.append(f"VALIDATION: {err}")
-            emitted_fns.add(fname)
-            ep_xfrm = list(getattr(ep, "transformer_chain", []) or [])
-            if ep.binding_kind in ("COM", "COM_SIGNAL_GROUP"):
-                param_decl = (
-                    f"{ep.c_type} data"
-                    if ep.is_array
-                    else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
-                )
-                if ep.binding_kind == "COM" and not ep_xfrm:
-                    if ep.is_array or ep.is_composite:
-                        lines.extend([
-                            f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                            "{",
-                            f"  return Com_ReceiveSignal({ep.com_signal_macro}, (void *)(data));",
-                            "}",
-                            "",
-                        ])
-                    else:
-                        lines.extend([
-                            f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                            "{",
-                            f"  {ep.c_type} local_val = {ep.init_value};",
-                            f"  Std_ReturnType ret = Com_ReceiveSignal({ep.com_signal_macro}, (void *)(&local_val));",
-                            "  *(data) = local_val;",
-                            "  return ret;",
-                            "}",
-                            "",
-                        ])
-                elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep.com_sg_array_access and not ep_xfrm:
-                    gsigs = list(getattr(ep, "com_group_signals", []) or [])
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                        "{",
-                        "  Std_ReturnType ret;",
-                    ])
-                    if not gsigs:
-                        lines.append("  (void)data;")
-                    lines.extend([
-                        "  SuspendAllInterrupts();",
-                        f"  ret = Com_ReceiveSignalGroup({ep.com_signal_macro});",
-                    ])
-                    for gs in gsigs:
-                        if gs.array_index is not None:
-                            lines.append(f"  (void)Com_ReceiveSignal({gs.group_signal_macro}, (void *)(&data[{gs.array_index}]));")
-                        elif gs.is_array_field:
-                            lines.append(f"  (void)Com_ReceiveSignal({gs.group_signal_macro}, (void *)(data->{gs.field_name}));")
-                        else:
-                            lines.append(f"  (void)Com_ReceiveSignal({gs.group_signal_macro}, (void *)(&(data->{gs.field_name})));")
-                    lines.extend([
-                        "  ResumeAllInterrupts();",
-                        "  return ret;",
-                        "}",
-                        "",
-                    ])
-                elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep_xfrm:
-                    if ep.is_array or ep.is_composite:
-                        lines.extend([
-                            f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                            "{",
-                            f"  return Com_ReceiveSignalGroupArray({ep.com_signal_macro}, (P2VAR(uint8, AUTOMATIC, COM_APPL_VAR))(data));",
-                            "}",
-                            "",
-                        ])
-                    else:
-                        lines.extend([
-                            f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                            "{",
-                            f"  {ep.c_type} local_val = {ep.init_value};",
-                            f"  Std_ReturnType ret = Com_ReceiveSignalGroupArray({ep.com_signal_macro}, (P2VAR(uint8, AUTOMATIC, COM_APPL_VAR))(&local_val));",
-                            "  *(data) = local_val;",
-                            "  return ret;",
-                            "}",
-                            "",
-                        ])
-                else:
-                    buf_sz = max(int(getattr(ep, "transformer_buffer_size", 0) or 0), 8)
-                    recv_call = (
-                        f"Com_ReceiveSignalGroupArray({ep.com_signal_macro}, (P2VAR(uint8, AUTOMATIC, COM_APPL_VAR))xfrm_buf_a)"
-                        if ep.binding_kind == "COM_SIGNAL_GROUP"
-                        else f"Com_ReceiveSignal({ep.com_signal_macro}, (void *)xfrm_buf_a)"
+            if getattr(ep, "is_pb_variant", False) and getattr(ep, "pb_variant_endpoints", None):
+                for v_cname, v_ep in ep.pb_variant_endpoints:
+                    _emit_sr_read_fn(f"{fname}_{v_cname}", swc, v_ep, appl_var)
+                if fname not in emitted_fns:
+                    emitted_fns.add(fname)
+                    param_decl = (
+                        f"{ep.c_type} data"
+                        if ep.is_array
+                        else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
                     )
-                    rx_body = [
-                        f"  drv_ret = {recv_call};",
-                        "  if (drv_ret == E_OK)",
-                        "  {",
-                        "    data_available = TRUE;",
-                        f"    xfrm_len = {buf_sz}U;",
-                        "  }",
-                        "# if defined(COM_BUSY)",
-                        "  else if (drv_ret == COM_BUSY)",
-                        "  {",
-                        "    return RTE_E_COM_BUSY;",
-                        "  }",
-                        "# endif",
-                    ]
-                    rx_lines, _ = _emit_xfrm_rx_chain(ep, ["  Std_ReturnType drv_ret;"], rx_body)
                     lines.extend([
                         f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
                         "{",
-                        *rx_lines,
-                        "  if (ret != RTE_E_OK)",
+                        f"  if ((Rte_ConfigPtr != NULL_PTR) && (Rte_ConfigPtr->{ep.pb_slot_name} != NULL_PTR))",
                         "  {",
-                        "    return ret;",
+                        f"    return Rte_ConfigPtr->{ep.pb_slot_name}(data);",
                         "  }",
-                        "  return drv_ret;",
-                        "}",
-                        "",
-                    ])
-            elif ep.binding_kind == "LDCOM":
-                param_decl = (
-                    f"{ep.c_type} data"
-                    if ep.is_array
-                    else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
-                )
-                ld_ch = ldcom_ch_by_name.get(ep.ldcom_pdu_name)
-                buf_sz = max(
-                    int(getattr(ld_ch, "buffer_size", 0) or 0),
-                    int(getattr(ep, "transformer_buffer_size", 0) or 0),
-                    8,
-                )
-                ident = _ldcom_ident(ep.ldcom_pdu_name)
-                if ep_xfrm:
-                    pre_decls = ["  boolean lost_data = FALSE;"]
-                    rx_body = ["  SuspendAllInterrupts();"]
-                    if ep.is_queued:
-                        qlen = max(1, int(ep.queue_length or 1))
-                        rx_body.extend([
-                            f"  if (Rte_LdComRxQLost_{ident} != FALSE)",
-                            "  {",
-                            "    lost_data = TRUE;",
-                            f"    Rte_LdComRxQLost_{ident} = FALSE;",
-                            "  }",
-                            f"  if (Rte_LdComRxQCount_{ident} > 0U)",
-                            "  {",
-                            "    uint32 rx_idx;",
-                            f"    xfrm_len = Rte_LdComRxQLen_{ident}[Rte_LdComRxQHead_{ident}];",
-                            f"    if (xfrm_len > {buf_sz}U) {{ xfrm_len = {buf_sz}U; }}",
-                            "    for (rx_idx = 0U; rx_idx < xfrm_len; rx_idx++)",
-                            "    {",
-                            f"      xfrm_buf_a[rx_idx] = Rte_LdComRxQBuf_{ident}[Rte_LdComRxQHead_{ident}][rx_idx];",
-                            "    }",
-                            f"    Rte_LdComRxQHead_{ident} = (uint16)((Rte_LdComRxQHead_{ident} + 1U) % (uint16){qlen}U);",
-                            f"    Rte_LdComRxQCount_{ident}--;",
-                            "    data_available = TRUE;",
-                            "  }",
-                        ])
-                    else:
-                        rx_body.extend([
-                            f"  if (Rte_LdComRxAvail_{ident} != FALSE)",
-                            "  {",
-                            "    uint32 rx_idx;",
-                            f"    xfrm_len = Rte_LdComRxLen_{ident};",
-                            f"    if (xfrm_len > {buf_sz}U) {{ xfrm_len = {buf_sz}U; }}",
-                            "    for (rx_idx = 0U; rx_idx < xfrm_len; rx_idx++)",
-                            "    {",
-                            f"      xfrm_buf_a[rx_idx] = Rte_LdComRxBuf_{ident}[rx_idx];",
-                            "    }",
-                            "    data_available = TRUE;",
-                            *(
-                                [f"    Rte_LdComRxAvail_{ident} = FALSE;"]
-                                if getattr(ep, "execute_despite_data_unavailability", False)
-                                else []
-                            ),
-                            "  }",
-                        ])
-                    rx_body.append("  ResumeAllInterrupts();")
-                    rx_lines, _ = _emit_xfrm_rx_chain(ep, pre_decls, rx_body)
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                        "{",
-                        *rx_lines,
-                        "  if (ret != RTE_E_OK)",
-                        "  {",
-                        "    return ret;",
-                        "  }",
-                        "  if (lost_data != FALSE)",
-                        "  {",
-                        "    return RTE_E_LOST_DATA;",
-                        "  }",
-                        "  if (data_available == FALSE)",
-                        "  {",
-                        "    return RTE_E_NO_DATA;",
-                        "  }",
-                        "  return RTE_E_OK;",
-                        "}",
-                        "",
-                    ])
-                else:
-                    local_init = "{0}" if (ep.is_composite or ep.is_array) else ep.init_value
-                    local_ptr = "local_val" if ep.is_array else "&local_val"
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                        "{",
-                        f"  uint8 ldcom_buf[{buf_sz}U];",
-                        "  uint32 rx_len = 0U;",
-                        "  boolean data_available = FALSE;",
-                        "  boolean lost_data = FALSE;",
-                        f"  {ep.c_type} local_val = {local_init};",
-                        "  SuspendAllInterrupts();",
-                    ])
-                    if ep.is_queued:
-                        qlen = max(1, int(ep.queue_length or 1))
-                        lines.extend([
-                            f"  if (Rte_LdComRxQLost_{ident} != FALSE)",
-                            "  {",
-                            "    lost_data = TRUE;",
-                            f"    Rte_LdComRxQLost_{ident} = FALSE;",
-                            "  }",
-                            f"  if (Rte_LdComRxQCount_{ident} > 0U)",
-                            "  {",
-                            "    uint32 rx_idx;",
-                            f"    rx_len = Rte_LdComRxQLen_{ident}[Rte_LdComRxQHead_{ident}];",
-                            f"    if (rx_len > {buf_sz}U) {{ rx_len = {buf_sz}U; }}",
-                            "    for (rx_idx = 0U; rx_idx < rx_len; rx_idx++)",
-                            "    {",
-                            f"      ldcom_buf[rx_idx] = Rte_LdComRxQBuf_{ident}[Rte_LdComRxQHead_{ident}][rx_idx];",
-                            "    }",
-                            f"    Rte_LdComRxQHead_{ident} = (uint16)((Rte_LdComRxQHead_{ident} + 1U) % (uint16){qlen}U);",
-                            f"    Rte_LdComRxQCount_{ident}--;",
-                            "    data_available = TRUE;",
-                            "  }",
-                        ])
-                    else:
-                        lines.extend([
-                            f"  if (Rte_LdComRxAvail_{ident} != FALSE)",
-                            "  {",
-                            "    uint32 rx_idx;",
-                            f"    rx_len = Rte_LdComRxLen_{ident};",
-                            f"    if (rx_len > {buf_sz}U) {{ rx_len = {buf_sz}U; }}",
-                            "    for (rx_idx = 0U; rx_idx < rx_len; rx_idx++)",
-                            "    {",
-                            f"      ldcom_buf[rx_idx] = Rte_LdComRxBuf_{ident}[rx_idx];",
-                            "    }",
-                            "    data_available = TRUE;",
-                            "  }",
-                        ])
-                    lines.extend([
-                        "  ResumeAllInterrupts();",
-                        "  if ((data_available != FALSE) && (rx_len > 0U))",
-                        "  {",
-                        "    uint32 cp_idx;",
-                        f"    uint32 cp_len = (rx_len < (uint32)sizeof({ep.c_type})) ? rx_len : (uint32)sizeof({ep.c_type});",
-                        f"    P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) cp_dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))({local_ptr});",
-                        "    for (cp_idx = 0U; cp_idx < cp_len; cp_idx++)",
-                        "    {",
-                        "      cp_dst[cp_idx] = ldcom_buf[cp_idx];",
-                        "    }",
-                        "  }",
-                    ])
-                    if ep.is_array:
-                        lines.extend([
-                            "  {",
-                            "    uint32 out_idx;",
-                            "    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) out_src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(local_val);",
-                            "    P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) out_dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))(data);",
-                            f"    for (out_idx = 0U; out_idx < (uint32)sizeof({ep.c_type}); out_idx++)",
-                            "    {",
-                            "      out_dst[out_idx] = out_src[out_idx];",
-                            "    }",
-                            "  }",
-                        ])
-                    else:
-                        lines.append("  *(data) = local_val;")
-                    lines.extend([
-                        "  if (lost_data != FALSE)",
-                        "  {",
-                        "    return RTE_E_LOST_DATA;",
-                        "  }",
-                        "  if (data_available == FALSE)",
-                        "  {",
-                        "    return RTE_E_NO_DATA;",
-                        "  }",
-                        "  return RTE_E_OK;",
-                        "}",
-                        "",
-                    ])
-            elif ep.binding_kind == "IOC":
-                ioc_fn = f"IocReceive_{ep.ioc_channel_name}" if ep.is_queued else f"IocRead_{ep.ioc_channel_name}"
-                param_decl = (
-                    f"{ep.c_type} data"
-                    if ep.is_array
-                    else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
-                )
-                lines.extend([
-                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                    "{",
-                    "  Std_ReturnType ret = RTE_E_OK;",
-                    f"  Std_ReturnType ioc_ret = {ioc_fn}(data);",
-                    "  if (ioc_ret == IOC_E_OK)",
-                    "  {",
-                    "    ret = RTE_E_OK;",
-                    "  }",
-                ])
-                if ep.is_queued:
-                    lines.extend([
-                        "  else if (ioc_ret == IOC_E_NO_DATA)",
-                        "  {",
-                        "    ret = RTE_E_NO_DATA;",
-                        "  }",
-                        "  else if (ioc_ret == IOC_E_LOST_DATA)",
-                        "  {",
-                        "    ret = RTE_E_LOST_DATA;",
-                        "  }",
-                    ])
-                lines.extend([
-                    "  else",
-                    "  {",
-                    f"    ret = {ioc_err_fallback};",
-                    "  }",
-                    "  return ret;",
-                    "}",
-                    "",
-                ])
-            elif ep.is_queued and ep.queue_var_name:
-                qvar = ep.queue_var_name
-                qlen = ep.queue_length
-                param_decl = (
-                    f"{ep.c_type} data"
-                    if ep.is_array
-                    else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
-                )
-                lines.extend([
-                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
-                    "{",
-                    "  Std_ReturnType ret = RTE_E_OK;",
-                    "  SuspendAllInterrupts();",
-                    f"  if ({qvar}.count == 0U)",
-                    "  {",
-                    "    ret = RTE_E_NO_DATA;",
-                    "  }",
-                    "  else",
-                    "  {",
-                ])
-                if ep.is_array:
-                    lines.extend([
-                        "    uint32 idx;",
-                        f"    P2CONST(uint8, AUTOMATIC, RTE_VAR_ZERO_INIT) src = (P2CONST(uint8, AUTOMATIC, RTE_VAR_ZERO_INIT))({qvar}.buf[{qvar}.head]);",
-                        "    P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA) dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
-                        f"    for (idx = 0U; idx < (uint32)sizeof({qvar}.buf[0]); idx++)",
-                        "    {",
-                        "      dst[idx] = src[idx];",
-                        "    }",
-                    ])
-                else:
-                    lines.append(f"    *(data) = {qvar}.buf[{qvar}.head];")
-                lines.extend([
-                    f"    {qvar}.head = (uint16)(({qvar}.head + 1U) % (uint16){qlen}U);",
-                    f"    {qvar}.count--;",
-                    f"    if ({qvar}.overflow != FALSE)",
-                    "    {",
-                    f"      {qvar}.overflow = FALSE;",
-                    "      ret = RTE_E_LOST_DATA;",
-                    "    }",
-                    "  }",
-                    "  ResumeAllInterrupts();",
-                    "  return ret;",
-                    "}",
-                    "",
-                ])
-            elif ep.binding_kind == "UNCONNECTED" or (not ep.shared_var_name and not ep.queue_var_name):
-                if ep.is_array:
-                    # Array parameter decays to an element pointer: zero-fill the buffer.
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
-                        "{",
-                        "  uint32 idx;",
-                        "  P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))(data);",
-                        f"  for (idx = 0U; idx < (uint32)sizeof({ep.c_type}); idx++)",
-                        "  {",
-                        "    dst[idx] = 0U;",
-                        "  }",
+                        "  (void)data;",
                         "  return RTE_E_UNCONNECTED;",
                         "}",
                         "",
                     ])
-                elif ep.is_composite:
-                    # Composite needs a compound literal; a bare brace list is not an expression.
-                    init = ep.init_value if (ep.init_value or "").startswith("{") else "{0}"
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
-                        "{",
-                        f"  *(data) = ({ep.c_type}){init};",
-                        "  return RTE_E_UNCONNECTED;",
-                        "}",
-                        "",
-                    ])
-                else:
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
-                        "{",
-                        f"  *(data) = {ep.init_value};",
-                        "  return RTE_E_UNCONNECTED;",
-                        "}",
-                        "",
-                    ])
-            elif ep.is_composite and not ep.is_array:
-                lines.extend([
-                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
-                    "{",
-                    "  Rte_DisableOSInterrupts();",
-                    f"  *(data) = {ep.shared_var_name};",
-                    "  Rte_EnableOSInterrupts();",
-                    "  return RTE_E_OK;",
-                    "}",
-                    "",
-                ])
-            elif ep.is_array:
-                lines.extend([
-                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
-                    "{",
-                    "  uint32 idx;",
-                    f"  P2CONST(uint8, AUTOMATIC, RTE_VAR_INIT) src = (P2CONST(uint8, AUTOMATIC, RTE_VAR_INIT))({ep.shared_var_name});",
-                    "  P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA) dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
-                    f"  for (idx = 0U; idx < (uint32)sizeof({ep.shared_var_name}); idx++)",
-                    "  {",
-                    "    dst[idx] = src[idx];",
-                    "  }",
-                    "  return RTE_E_OK;",
-                    "}",
-                    "",
-                ])
             else:
-                lines.extend([
-                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
-                    "{",
-                    f"  *(data) = {ep.shared_var_name};",
-                    "  return RTE_E_OK;",
-                    "}",
-                    "",
-                ])
+                _emit_sr_read_fn(fname, swc, ep, appl_var)
 
         emit_shared_irv_fns = (not is_multi) or (first_app_for_type.get(swc.swc_type_name) == os_app)
         for irv in (getattr(swc, "irvs", []) or []) if emit_shared_irv_fns else []:
@@ -3790,108 +4509,69 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
             if not is_multi and not _is_fn_backed_mode_point(mp):
                 continue
             mc = _mode_c_type(mp)
-            if mp.kind == "SWITCH":
-                fname = f"Rte_Switch_{fn_owner}_{mp.port_name}_{mp.mode_group_name}"
-                if fname in emitted_fns:
-                    continue
-                emitted_fns.add(fname)
-                if getattr(mp, "has_state_machine", False) and mp.state_var_name:
-                    mvals = list(getattr(mp, "mode_values", []) or [])
-                    num_modes = len({v for _, v in mvals}) if mvals else len(mp.modes)
-                    num_modes = max(1, num_modes)
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({mc} nextMode)",
-                        "{",
-                        "  Std_ReturnType ret = RTE_E_OK;",
-                        f"  uint8 internalIndexNextMode = Rte_GetInternalModeIndex_{mc}(nextMode);",
-                        "  uint8 internalIndexCurrentMode;",
-                        f"  {mc} currentMode;",
-                        "  SuspendOSInterrupts();",
-                        f"  currentMode = {mp.state_var_name};",
-                        f"  internalIndexCurrentMode = Rte_GetInternalModeIndex_{mc}(currentMode);",
-                        f"  if (internalIndexNextMode >= {num_modes}U)",
-                        "  {",
-                        "    ResumeOSInterrupts();",
-                        "    ret = RTE_E_LIMIT;",
-                        "  }",
-                        f"  else if (internalIndexCurrentMode >= {num_modes}U)",
-                        "  {",
-                        "    ResumeOSInterrupts();",
-                        "    ret = RTE_E_LIMIT;",
-                        "  }",
-                        "  else",
-                        "  {",
-                        f"    {mp.state_var_name} = nextMode;",
-                        "    ResumeOSInterrupts();",
-                        *_emit_trigger_lines(mp.trigger_targets, indent="    "),
-                        "  }",
-                        "  return ret;",
-                        "}",
-                        "",
-                    ])
-                else:
-                    lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({mc} nextMode)",
-                        "{",
-                        "  Std_ReturnType ret = RTE_E_OK;",
-                        "  (void)nextMode;",
-                        *_emit_trigger_lines(mp.trigger_targets),
-                        "  return ret;",
-                        "}",
-                        "",
-                    ])
+            fname = (
+                f"Rte_Switch_{fn_owner}_{mp.port_name}_{mp.mode_group_name}"
+                if mp.kind == "SWITCH"
+                else f"Rte_Mode_{fn_owner}_{mp.port_name}_{mp.mode_group_name}"
+            )
+            if getattr(mp, "is_pb_variant", False) and getattr(mp, "pb_variant_modes", None):
+                for v_cname, v_mp in mp.pb_variant_modes:
+                    _emit_mode_point_fn(f"{fname}_{v_cname}", v_mp)
+                if fname not in emitted_fns:
+                    emitted_fns.add(fname)
+                    if mp.kind == "SWITCH":
+                        lines.extend([
+                            f"FUNC(Std_ReturnType, RTE_CODE) {fname}({mc} nextMode)",
+                            "{",
+                            f"  if ((Rte_ConfigPtr != NULL_PTR) && (Rte_ConfigPtr->{mp.pb_slot_name} != NULL_PTR))",
+                            "  {",
+                            f"    return Rte_ConfigPtr->{mp.pb_slot_name}(nextMode);",
+                            "  }",
+                            "  (void)nextMode;",
+                            "  return RTE_E_UNCONNECTED;",
+                            "}",
+                            "",
+                        ])
+                    else:
+                        lines.extend([
+                            f"FUNC({mc}, RTE_CODE) {fname}(void)",
+                            "{",
+                            f"  if ((Rte_ConfigPtr != NULL_PTR) && (Rte_ConfigPtr->{mp.pb_slot_name} != NULL_PTR))",
+                            "  {",
+                            f"    return Rte_ConfigPtr->{mp.pb_slot_name}();",
+                            "  }",
+                            f"  return {_mode_init_macro(mp)};",
+                            "}",
+                            "",
+                        ])
             else:
-                fname = f"Rte_Mode_{fn_owner}_{mp.port_name}_{mp.mode_group_name}"
-                if fname in emitted_fns:
-                    continue
-                emitted_fns.add(fname)
-                if getattr(mp, "has_state_machine", False) and mp.state_var_name:
-                    lines.extend([
-                        f"FUNC({mc}, RTE_CODE) {fname}(void)",
-                        "{",
-                        f"  {mc} curMode;",
-                        f"  curMode = {mp.state_var_name};",
-                        "  return curMode;",
-                        "}",
-                        "",
-                    ])
-                else:
-                    lines.extend([
-                        f"FUNC({mc}, RTE_CODE) {fname}(void)",
-                        "{",
-                        f"  return {_mode_init_macro(mp)};",
-                        "}",
-                        "",
-                    ])
+                _emit_mode_point_fn(fname, mp)
 
         for call in swc.calls:
-            if not call.connected and not is_multi:
+            if not call.connected and not is_multi and not getattr(call, "is_pb_variant", False):
                 continue
             fname = f"Rte_Call_{fn_owner}_{call.port_name}_{call.operation_name}"
-            if fname in emitted_fns:
-                continue
-            emitted_fns.add(fname)
-            params_s = _cs_param_list_str(call, appl_var)
-            lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {fname}({params_s})")
-            lines.append("{")
-            if call.connected and call.server_symbol:
-                srv_handle = getattr(call, "server_instance_handle", "")
-                call_args = (
-                    ([srv_handle] if srv_handle else [])
-                    + list(call.port_defined_args)
-                    + [a.name for a in call.arguments]
-                )
-                arg_str = ", ".join(call_args)
-                if call.has_errors:
-                    lines.append(f"  return {call.server_symbol}({arg_str});")
-                else:
-                    lines.append(f"  {call.server_symbol}({arg_str});")
-                    lines.append("  return RTE_E_OK;")
+            if getattr(call, "is_pb_variant", False) and getattr(call, "pb_variant_calls", None):
+                for v_cname, v_call in call.pb_variant_calls:
+                    _emit_cs_call_fn(f"{fname}_{v_cname}", v_call, appl_var)
+                if fname not in emitted_fns:
+                    emitted_fns.add(fname)
+                    params_s = _cs_param_list_str(call, appl_var)
+                    args_fwd = ", ".join(a.name for a in call.arguments)
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({params_s})",
+                        "{",
+                        f"  if ((Rte_ConfigPtr != NULL_PTR) && (Rte_ConfigPtr->{call.pb_slot_name} != NULL_PTR))",
+                        "  {",
+                        f"    return Rte_ConfigPtr->{call.pb_slot_name}({args_fwd});",
+                        "  }",
+                        *[f"  (void){a.name};" for a in call.arguments],
+                        "  return RTE_E_UNCONNECTED;",
+                        "}",
+                        "",
+                    ])
             else:
-                for a in call.arguments:
-                    lines.append(f"  (void){a.name};")
-                lines.append("  return RTE_E_UNCONNECTED;")
-            lines.extend(["}", ""])
+                _emit_cs_call_fn(fname, call, appl_var)
 
         if is_multi:
             het_set = set(getattr(swc, "heterogeneous_eas", []) or [])
@@ -3950,6 +4630,8 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                     init_vals.append(f"&{irv_by_name[skey]}")
                 elif skind == "CDATA":
                     init_vals.append(f"&{cal_by_name[skey]}")
+                elif skind == "CDATA_FN":
+                    init_vals.append(f"Rte_CData_{fn_owner}_{skey}")
                 elif skind == "SR_READ":
                     p_n, de_n = skey
                     init_vals.append(f"Rte_{slot['prefix']}_{fn_owner}_{p_n}_{de_n}")
@@ -4003,6 +4685,11 @@ def render_rte_compiler_cfg_h(model: RteProjectModel) -> str:
         "# define RTE_VAR_INIT",
         "# define RTE_VAR_DEFAULT_RTE_PIM_GROUP",
         "# define RTE_CONST",
+        *(
+            ["# define RTE_PBCFG", "# define RTE_CONST_PBCFG"]
+            if getattr(model, "is_postbuild_selectable", False)
+            else []
+        ),
         "# define RTE_APPL_DATA",
         "# define RTE_APPL_VAR",
         "# define RTE_APPL_CODE",

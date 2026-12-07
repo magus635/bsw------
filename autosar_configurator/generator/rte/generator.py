@@ -24,6 +24,8 @@ from .renderers_phase23 import (
     render_rte_data_handle_type_h,
     render_rte_hook_h,
     render_rte_osapp_c,
+    render_rte_pbcfg_c,
+    render_rte_pbcfg_h,
     render_rte_type_h_full,
     render_swc_h,
     render_swc_memmap_h,
@@ -328,6 +330,8 @@ class RteSchMGenerator:
             outputs["Rte_Main.h"] = render_rte_main_h(model)
             outputs["Rte_Cfg.h"] = render_rte_cfg_h(model)
             outputs["Rte_Cbk.h"] = render_rte_cbk_h(model)
+            if getattr(model, "is_postbuild_selectable", False):
+                outputs["Rte_PBcfg.h"] = render_rte_pbcfg_h(model)
             for bsw_mod in model.bsw_modules:
                 outputs[f"SchM_{bsw_mod.api_name}.h"] = render_schm_h(bsw_mod)
                 outputs[f"SchM_{bsw_mod.api_name}_Type.h"] = render_schm_type_h(bsw_mod)
@@ -369,9 +373,12 @@ class RteSchMGenerator:
 
     @staticmethod
     def _build_c_sources(model: RteProjectModel, report: Optional[Any] = None) -> Dict[str, str]:
-        if not model.swc_components and not model.task_schedules:
+        is_pb = bool(getattr(model, "is_postbuild_selectable", False))
+        if not model.swc_components and not model.task_schedules and not is_pb:
             return {}
         sources: Dict[str, str] = {"Rte.c": render_rte_c(model, report=report)}
+        if is_pb:
+            sources["Rte_PBcfg.c"] = render_rte_pbcfg_c(model)
         apps = sorted(
             {t.os_application for t in model.task_schedules if t.os_application}
             | {s.os_application for s in model.swc_components if s.os_application}

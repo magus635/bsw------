@@ -439,6 +439,7 @@ class WorkspaceProject:
         self.rte_data_mappings: List[Dict[str, Any]] = []
         self.rte_service_connectors: List[Dict[str, Any]] = []
         self.rte_instance_params: List[Dict[str, Any]] = []
+        self.rte_pb_variants: List[Dict[str, Any]] = []
 
         # EB project import: original source root (kept read-only, separate from save location)
         self.eb_source_root: Optional[Path] = None
@@ -2613,6 +2614,7 @@ class WorkspaceManager:
             "rte_data_mappings": [dict(x) for x in getattr(self.current_project, "rte_data_mappings", [])],
             "rte_service_connectors": [dict(x) for x in getattr(self.current_project, "rte_service_connectors", [])],
             "rte_instance_params": [dict(x) for x in getattr(self.current_project, "rte_instance_params", [])],
+            "rte_pb_variants": [dict(x) for x in getattr(self.current_project, "rte_pb_variants", [])],
             "modules": []
         }
 
@@ -2680,6 +2682,7 @@ class WorkspaceManager:
             "rte_data_mappings": [dict(x) for x in getattr(self.current_project, "rte_data_mappings", [])],
             "rte_service_connectors": [dict(x) for x in getattr(self.current_project, "rte_service_connectors", [])],
             "rte_instance_params": [dict(x) for x in getattr(self.current_project, "rte_instance_params", [])],
+            "rte_pb_variants": [dict(x) for x in getattr(self.current_project, "rte_pb_variants", [])],
             # Format 8 fields
             "directories": self.current_project.directories.to_dict(),
             "module_libraries": [lib.to_dict() for lib in self.current_project.module_libraries],
@@ -3101,6 +3104,7 @@ class WorkspaceManager:
         project.rte_data_mappings = [dict(x) for x in (data.get("rte_data_mappings") or []) if isinstance(x, dict)]
         project.rte_service_connectors = [dict(x) for x in (data.get("rte_service_connectors") or []) if isinstance(x, dict)]
         project.rte_instance_params = [dict(x) for x in (data.get("rte_instance_params") or []) if isinstance(x, dict)]
+        project.rte_pb_variants = [dict(x) for x in (data.get("rte_pb_variants") or []) if isinstance(x, dict)]
 
         # Load EB source root (for imported EB projects).
         # Saved relative to the project root when inside it (v7); older

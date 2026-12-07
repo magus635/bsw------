@@ -113,6 +113,48 @@ def _normalize_byte_order(raw: Optional[str]) -> str:
     return ""
 
 
+def _descendant_text_skip_vp(elem: Optional[etree._Element], tag_name: str) -> Optional[str]:
+    """Read the first descendant ``<tag_name>`` skipping any ``<VARIATION-POINT>`` subtree."""
+    if elem is None:
+        return None
+    for ch in elem:
+        ct = _local(ch.tag)
+        if ct == "VARIATION-POINT":
+            continue
+        if ct == tag_name and ch.text:
+            text = ch.text.strip()
+            if text:
+                return text
+        nested = _descendant_text_skip_vp(ch, tag_name)
+        if nested is not None:
+            return nested
+    return None
+
+
+def _extract_pb_conditions(elem: Optional[etree._Element]) -> List[Tuple[str, int]]:
+    """Extract direct-child ``<VARIATION-POINT>/<POST-BUILD-VARIANT-CONDITIONS>`` pairs."""
+    if elem is None:
+        return []
+    conds: List[Tuple[str, int]] = []
+    for ch in elem:
+        if _local(ch.tag) != "VARIATION-POINT":
+            continue
+        for sub in ch:
+            if _local(sub.tag) != "POST-BUILD-VARIANT-CONDITIONS":
+                continue
+            for cond_el in sub:
+                if _local(cond_el.tag) != "POST-BUILD-VARIANT-CONDITION":
+                    continue
+                cref = _norm_path(_child_text(cond_el, "MATCHING-CRITERION-REF"))
+                vtxt = _child_text(cond_el, "VALUE")
+                if cref and vtxt is not None:
+                    try:
+                        conds.append((cref, int(vtxt, 0)))
+                    except ValueError:
+                        continue
+    return conds
+
+
 def _ancestor_ecu_name(elem: Optional[etree._Element]) -> str:
     """Walk up parents from a comm port to find the owning ECU-INSTANCE short-name."""
     cur = elem.getparent() if elem is not None else None
@@ -210,6 +252,8 @@ class SwcCalParamData:
     type_ref: str = ""
     init_value: Optional[str] = None
     is_shared: bool = False
+    pb_conditions: List[Tuple[str, int]] = field(default_factory=list)
+    variant_init_values: List[Tuple[List[Tuple[str, int]], str]] = field(default_factory=list)
 
 
 @dataclass
@@ -270,6 +314,7 @@ class SwcEventData:
     data_elem_ref: str = ""
     mode_group_ref: str = ""
     mode_decl_ref: str = ""
+    pb_conditions: List[Tuple[str, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -299,6 +344,7 @@ class SwcPrototypeData:
     ar_path: str
     type_ref: str = ""
     composition_path: str = ""
+    pb_conditions: List[Tuple[str, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -312,6 +358,32 @@ class AssemblyConnectorData:
     provider_port_name: str = ""
     requester_comp_name: str = ""
     requester_port_name: str = ""
+    pb_conditions: List[Tuple[str, int]] = field(default_factory=list)
+
+
+@dataclass
+class PostBuildCriterionData:
+    short_name: str
+    ar_path: str
+    compu_method_ref: str = ""
+
+
+@dataclass
+class PostBuildCriterionValueSetData:
+    short_name: str
+    ar_path: str
+    values: Dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class PredefinedVariantData:
+    short_name: str
+    ar_path: str
+    value_set_refs: List[str] = field(default_factory=list)
+    included_variant_refs: List[str] = field(default_factory=list)
+    inline_criteria: Dict[str, int] = field(default_factory=dict)
+    resolved_criteria: Dict[str, int] = field(default_factory=dict)
+    resolved_criteria_by_name: Dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -375,6 +447,7 @@ class SrSignalMappingData:
     is_signal_group: bool = False
     element_signal_map: Dict[str, str] = field(default_factory=dict)
     data_transformation_ref: str = ""
+    pb_conditions: List[Tuple[str, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -491,6 +564,10 @@ class SwcSystemIndex:
         self.data_xfrm_by_path: Dict[str, DataTransformationData] = {}
         self.isig_data_xfrm_refs: Dict[str, List[str]] = {}
         self.isig_xfrm_props: Dict[str, List[TransformationISignalPropsData]] = {}
+        self.pb_criteria_by_path: Dict[str, PostBuildCriterionData] = {}
+        self.pb_value_sets_by_path: Dict[str, PostBuildCriterionValueSetData] = {}
+        self.predefined_variants_by_path: Dict[str, PredefinedVariantData] = {}
+        self.predefined_variants_by_name: Dict[str, PredefinedVariantData] = {}
 
     def __bool__(self) -> bool:
         return bool(
@@ -502,6 +579,8 @@ class SwcSystemIndex:
             or self.isig_group_by_path
             or self.sys_sig_group_members
             or self.ecu_instances
+            or self.predefined_variants_by_path
+            or self.pb_criteria_by_path
         )
 
     @classmethod
@@ -750,6 +829,12 @@ class SwcSystemIndex:
                         )
             elif tag == "CAN-FRAME-TRIGGERING":
                 self._parse_can_frame_triggering(elem)
+            elif tag == "POST-BUILD-VARIANT-CRITERION":
+                self._parse_pb_criterion(elem)
+            elif tag == "POST-BUILD-VARIANT-CRITERION-VALUE-SET":
+                self._parse_pb_value_set(elem)
+            elif tag == "PREDEFINED-VARIANT":
+                self._parse_predefined_variant(elem)
 
     def finalize(self) -> None:
         # Link COMPU-METHOD literals onto data types regardless of file parse order
@@ -964,7 +1049,48 @@ class SwcSystemIndex:
             m.resolved_data_element_name = _ar_leaf(m.target_data_ref)
             m.system_signal_name = _ar_leaf(m.system_signal_ref)
             if m.resolved_comp_name and m.resolved_port_name:
-                self.sr_mapping_by_comp_port[(m.resolved_comp_name, m.resolved_port_name)] = m
+                key = (m.resolved_comp_name, m.resolved_port_name)
+                if key not in self.sr_mapping_by_comp_port or not m.pb_conditions:
+                    self.sr_mapping_by_comp_port[key] = m
+
+        # Resolve PredefinedVariant criterion values (recursive INCLUDED-VARIANT-REF + VALUE-SET overrides)
+        vs_by_name: Dict[str, PostBuildCriterionValueSetData] = {}
+        for _vsp, _vso in self.pb_value_sets_by_path.items():
+            if _vso.short_name:
+                vs_by_name.setdefault(_vso.short_name, _vso)
+
+        def _resolve_pv_criteria(pv: PredefinedVariantData, visiting: Set[str]) -> Tuple[Dict[str, int], Dict[str, int]]:
+            if pv.ar_path in visiting:
+                return {}, {}
+            visiting.add(pv.ar_path)
+            by_path: Dict[str, int] = {}
+            by_name: Dict[str, int] = {}
+            for inc_ref in pv.included_variant_refs:
+                inc = self.predefined_variants_by_path.get(_norm_path(inc_ref)) or self.predefined_variants_by_name.get(_ar_leaf(inc_ref))
+                if inc is not None:
+                    sub_p, sub_n = _resolve_pv_criteria(inc, visiting)
+                    by_path.update(sub_p)
+                    by_name.update(sub_n)
+            for vs_ref in pv.value_set_refs:
+                vs = self.pb_value_sets_by_path.get(_norm_path(vs_ref)) or vs_by_name.get(_ar_leaf(vs_ref))
+                if vs is not None:
+                    for cpath, cval in vs.values.items():
+                        by_path[cpath] = cval
+                        cleaf = _ar_leaf(cpath)
+                        if cleaf:
+                            by_name[cleaf] = cval
+            for cpath, cval in pv.inline_criteria.items():
+                by_path[cpath] = cval
+                cleaf = _ar_leaf(cpath)
+                if cleaf:
+                    by_name[cleaf] = cval
+            visiting.discard(pv.ar_path)
+            return by_path, by_name
+
+        for pv in self.predefined_variants_by_path.values():
+            rp, rn = _resolve_pv_criteria(pv, set())
+            pv.resolved_criteria = rp
+            pv.resolved_criteria_by_name = rn
 
         # Populate assembly connector leaf names & resolve interface kinds/mode group names on SWC ports
         for ac in self.assembly_connectors:
@@ -1491,15 +1617,43 @@ class SwcSystemIndex:
             mode_group_prototype_name=proto_sn,
         )
 
-    def _extract_init_value(self, com_spec: etree._Element) -> Optional[str]:
-        init_el = next((ch for ch in com_spec if _local(ch.tag) == "INIT-VALUE"), None)
-        if init_el is None:
-            return None
-        cref = _descendant_text(init_el, "CONSTANT-REF")
+    def _extract_init_value_from_elem(self, init_el: etree._Element) -> Optional[str]:
+        cref = _descendant_text_skip_vp(init_el, "CONSTANT-REF")
         if cref and _norm_path(cref) in self.constants_by_path:
             return self.constants_by_path[_norm_path(cref)]
-        val = _descendant_text(init_el, "VALUE")
-        return val
+        return _descendant_text_skip_vp(init_el, "VALUE")
+
+    def _init_elem_pb_conditions(self, init_el: etree._Element) -> List[Tuple[str, int]]:
+        conds = _extract_pb_conditions(init_el)
+        if conds:
+            return conds
+        for ch in init_el:
+            sub_conds = _extract_pb_conditions(ch)
+            if sub_conds:
+                return sub_conds
+        return []
+
+    def _extract_init_value(self, com_spec: etree._Element) -> Optional[str]:
+        init_els = [ch for ch in com_spec if _local(ch.tag) == "INIT-VALUE"]
+        if not init_els:
+            return None
+        for init_el in init_els:
+            if not self._init_elem_pb_conditions(init_el):
+                return self._extract_init_value_from_elem(init_el)
+        return self._extract_init_value_from_elem(init_els[0])
+
+    def _extract_variant_init_values(self, com_spec: etree._Element) -> List[Tuple[List[Tuple[str, int]], str]]:
+        out: List[Tuple[List[Tuple[str, int]], str]] = []
+        for ch in com_spec:
+            if _local(ch.tag) != "INIT-VALUE":
+                continue
+            conds = self._init_elem_pb_conditions(ch)
+            if not conds:
+                continue
+            val = self._extract_init_value_from_elem(ch)
+            if val is not None:
+                out.append((conds, val))
+        return out
 
     def _parse_swc_type(self, elem: etree._Element, category_tag: str, source_file: str) -> None:
         p = _norm_path(_ar_path(elem))
@@ -1657,6 +1811,8 @@ class SwcSystemIndex:
                                     type_ref=_norm_path(_child_text(pdp, "TYPE-TREF")),
                                     init_value=self._extract_init_value(pdp),
                                     is_shared=is_shared_cp,
+                                    pb_conditions=_extract_pb_conditions(pdp),
+                                    variant_init_values=self._extract_variant_init_values(pdp),
                                 )
                             )
 
@@ -1818,6 +1974,7 @@ class SwcSystemIndex:
                         data_elem_ref=data_ref,
                         mode_group_ref=mg_ref,
                         mode_decl_ref=md_ref,
+                        pb_conditions=_extract_pb_conditions(ev),
                     )
                     events.append(ev_obj)
                     self.event_by_path[ev_p] = ev_obj
@@ -1854,7 +2011,11 @@ class SwcSystemIndex:
                 tref = _norm_path(_child_text(ch, "TYPE-TREF"))
                 if psn and pp:
                     proto = SwcPrototypeData(
-                        short_name=psn, ar_path=pp, type_ref=tref, composition_path=comp_path
+                        short_name=psn,
+                        ar_path=pp,
+                        type_ref=tref,
+                        composition_path=comp_path,
+                        pb_conditions=_extract_pb_conditions(ch),
                     )
                     self.prototypes_by_path[pp] = proto
                     self.prototypes_by_name.setdefault(psn, proto)
@@ -1880,6 +2041,7 @@ class SwcSystemIndex:
                             provider_port_ref=p_port,
                             requester_comp_ref=r_comp,
                             requester_port_ref=r_port,
+                            pb_conditions=_extract_pb_conditions(ch),
                         )
                     )
             elif ctag == "DELEGATION-SW-CONNECTOR":
@@ -2033,6 +2195,7 @@ class SwcSystemIndex:
                     is_signal_group=is_sg,
                     element_signal_map=elem_sig_map,
                     data_transformation_ref=xfrm_ref,
+                    pb_conditions=_extract_pb_conditions(elem),
                 )
             )
 
@@ -2084,3 +2247,71 @@ class SwcSystemIndex:
                 "frame_port_refs": frame_port_refs,
             }
         )
+
+    def _parse_pb_criterion(self, elem: etree._Element) -> None:
+        p = _norm_path(_ar_path(elem))
+        sn = _child_text(elem, "SHORT-NAME")
+        if p and sn:
+            self.pb_criteria_by_path[p] = PostBuildCriterionData(
+                short_name=sn,
+                ar_path=p,
+                compu_method_ref=_norm_path(_descendant_text(elem, "COMPU-METHOD-REF")),
+            )
+
+    def _parse_pb_value_set(self, elem: etree._Element) -> None:
+        p = _norm_path(_ar_path(elem))
+        sn = _child_text(elem, "SHORT-NAME")
+        if not p or not sn:
+            return
+        values: Dict[str, int] = {}
+        for sub in elem.iter():
+            if _local(sub.tag) != "POST-BUILD-VARIANT-CRITERION-VALUE":
+                continue
+            cref = _norm_path(_child_text(sub, "VARIANT-CRITERION-REF") or _child_text(sub, "CRITERION-REF"))
+            vtxt = _child_text(sub, "VALUE")
+            if cref and vtxt is not None:
+                try:
+                    values[cref] = int(vtxt, 0)
+                except ValueError:
+                    continue
+        self.pb_value_sets_by_path[p] = PostBuildCriterionValueSetData(
+            short_name=sn,
+            ar_path=p,
+            values=values,
+        )
+
+    def _parse_predefined_variant(self, elem: etree._Element) -> None:
+        p = _norm_path(_ar_path(elem))
+        sn = _child_text(elem, "SHORT-NAME")
+        if not p or not sn:
+            return
+        vs_refs: List[str] = []
+        inc_refs: List[str] = []
+        inline_criteria: Dict[str, int] = {}
+        for sub in elem.iter():
+            stag = _local(sub.tag)
+            if stag == "POST-BUILD-VARIANT-CRITERION-VALUE-SET-REF" and sub.text:
+                vr = _norm_path(sub.text)
+                if vr and vr not in vs_refs:
+                    vs_refs.append(vr)
+            elif stag == "INCLUDED-VARIANT-REF" and sub.text:
+                ir = _norm_path(sub.text)
+                if ir and ir not in inc_refs:
+                    inc_refs.append(ir)
+            elif stag == "POST-BUILD-VARIANT-CRITERION-VALUE":
+                cref = _norm_path(_child_text(sub, "VARIANT-CRITERION-REF") or _child_text(sub, "CRITERION-REF"))
+                vtxt = _child_text(sub, "VALUE")
+                if cref and vtxt is not None:
+                    try:
+                        inline_criteria[cref] = int(vtxt, 0)
+                    except ValueError:
+                        pass
+        pv = PredefinedVariantData(
+            short_name=sn,
+            ar_path=p,
+            value_set_refs=vs_refs,
+            included_variant_refs=inc_refs,
+            inline_criteria=inline_criteria,
+        )
+        self.predefined_variants_by_path[p] = pv
+        self.predefined_variants_by_name.setdefault(sn, pv)

@@ -6,7 +6,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from ...core import project_paths
 from ...core.config_manager import PreLockedError
@@ -177,6 +177,8 @@ class RteConfigSnapshot:
     os_is_modified: Optional[bool] = None
     com_containers: Optional[List[EcucContainerValue]] = None
     com_is_modified: Optional[bool] = None
+    pb_variants: List[Dict[str, Any]] = field(default_factory=list)
+    implementation_config_variant: Optional[str] = None
 
 
 def _clone_param_value(param: EcucParameterValue) -> EcucParameterValue:
@@ -285,6 +287,8 @@ def snapshot_rte_config(rte_cfg: Any, *, project: Any = None) -> RteConfigSnapsh
     )
     os_containers, os_is_modified = _snapshot_module_cfg(project, "Os")
     com_containers, com_is_modified = _snapshot_module_cfg(project, "Com")
+    pb_variants = [copy.deepcopy(x) for x in (getattr(project, "rte_pb_variants", []) or [])] if project is not None else []
+    icv = getattr(rte_cfg, "implementation_config_variant", None)
     return RteConfigSnapshot(
         containers=[_clone_container_tree(c) for c in getattr(rte_cfg, "containers", []) or []],
         is_modified=bool(getattr(rte_cfg, "is_modified", False)),
@@ -298,6 +302,8 @@ def snapshot_rte_config(rte_cfg: Any, *, project: Any = None) -> RteConfigSnapsh
         os_is_modified=os_is_modified,
         com_containers=com_containers,
         com_is_modified=com_is_modified,
+        pb_variants=pb_variants,
+        implementation_config_variant=icv,
     )
 
 
@@ -322,6 +328,8 @@ def restore_rte_config(
             rte_cfg.parameter_values[k] = _clone_param_value(v)
     if hasattr(rte_cfg, "variant_overrides"):
         rte_cfg.variant_overrides = copy.deepcopy(getattr(snapshot, "variant_overrides", {}) or {})
+    if hasattr(rte_cfg, "implementation_config_variant"):
+        rte_cfg.implementation_config_variant = getattr(snapshot, "implementation_config_variant", None)
     rte_cfg.is_modified = snapshot.is_modified
     if project is not None:
         if snapshot.project_is_modified is not None and hasattr(project, "is_modified"):
@@ -332,6 +340,8 @@ def restore_rte_config(
             project.rte_service_connectors = [copy.deepcopy(x) for x in (getattr(snapshot, "service_connectors", []) or [])]
         if hasattr(project, "rte_instance_params"):
             project.rte_instance_params = [copy.deepcopy(x) for x in (getattr(snapshot, "instance_params", []) or [])]
+        if hasattr(project, "rte_pb_variants"):
+            project.rte_pb_variants = [copy.deepcopy(x) for x in (getattr(snapshot, "pb_variants", []) or [])]
         _restore_module_cfg(project, "Os", getattr(snapshot, "os_containers", None), getattr(snapshot, "os_is_modified", None))
         _restore_module_cfg(project, "Com", getattr(snapshot, "com_containers", None), getattr(snapshot, "com_is_modified", None))
         resolve_fn = getattr(project, "resolve_all_references", None)
@@ -2169,6 +2179,7 @@ class RteWorkbenchService:
         data_element: str = "",
         direction: str = "",
         system_signal_ref: str = "",
+        variant: str = "",
     ) -> None:
         """Persist a Data Mapping binding in ``project.rte_data_mappings``."""
         if not hasattr(self.project, "rte_data_mappings"):
@@ -2183,25 +2194,36 @@ class RteWorkbenchService:
         if tname and type_counts.get(tname, 0) <= 1:
             aliases.add(tname)
 
+        norm_v = str(variant or "").strip()
         self.project.rte_data_mappings = [
             x
             for x in self.project.rte_data_mappings
-            if not (x.get("component") in aliases and x.get("port") == port_name)
+            if not (
+                x.get("component") in aliases
+                and x.get("port") == port_name
+                and str(x.get("variant", "") or "").strip() == norm_v
+            )
         ]
-        self.project.rte_data_mappings.append(
-            {
-                "component": component_name,
-                "port": port_name,
-                "data_element": data_element,
-                "direction": direction,
-                "com_signal": com_signal,
-                "system_signal_ref": system_signal_ref,
-                "action": "map",
-            }
-        )
+        rec: Dict[str, Any] = {
+            "component": component_name,
+            "port": port_name,
+            "data_element": data_element,
+            "direction": direction,
+            "com_signal": com_signal,
+            "system_signal_ref": system_signal_ref,
+            "action": "map",
+        }
+        if norm_v:
+            rec["variant"] = norm_v
+        self.project.rte_data_mappings.append(rec)
         self._mark_rte_modified()
 
-    def clear_data_mapping(self, component_name: str, port_name: str) -> bool:
+    def clear_data_mapping(
+        self,
+        component_name: str,
+        port_name: str,
+        variant: str = "",
+    ) -> bool:
         """Unbind an SWC port's Data Mapping (overriding ARXML mapping if inherited)."""
         if not hasattr(self.project, "rte_data_mappings"):
             self.project.rte_data_mappings = []
@@ -2216,17 +2238,30 @@ class RteWorkbenchService:
         if tname and type_counts.get(tname, 0) <= 1:
             aliases.add(tname)
 
+        norm_v = str(variant or "").strip()
+        has_base_map = bool(norm_v) and any(
+            x.get("component") in aliases
+            and x.get("port") == port_name
+            and not str(x.get("variant", "") or "").strip()
+            and str(x.get("action", "map")).strip().lower() == "map"
+            for x in self.project.rte_data_mappings
+        )
         prev_len = len(self.project.rte_data_mappings)
         self.project.rte_data_mappings = [
             x
             for x in self.project.rte_data_mappings
-            if not (x.get("component") in aliases and x.get("port") == port_name)
+            if not (
+                x.get("component") in aliases
+                and x.get("port") == port_name
+                and str(x.get("variant", "") or "").strip() == norm_v
+            )
         ]
         has_arxml = any((a, port_name) in swc_index.sr_mapping_by_comp_port for a in aliases)
-        if has_arxml:
-            self.project.rte_data_mappings.append(
-                {"component": component_name, "port": port_name, "action": "unmap"}
-            )
+        if has_arxml or has_base_map:
+            tomb: Dict[str, Any] = {"component": component_name, "port": port_name, "action": "unmap"}
+            if norm_v:
+                tomb["variant"] = norm_v
+            self.project.rte_data_mappings.append(tomb)
             self._mark_rte_modified()
             return True
         if len(self.project.rte_data_mappings) != prev_len:
@@ -3105,49 +3140,74 @@ class RteWorkbenchService:
         requester_port: str,
         provider_component: str,
         provider_port: str,
+        variant: str = "",
     ) -> None:
         """Persist an assembly/service port connection in ``project.rte_service_connectors``."""
         if not hasattr(self.project, "rte_service_connectors"):
             self.project.rte_service_connectors = []
+        norm_v = str(variant or "").strip()
         self.project.rte_service_connectors = [
             x
             for x in self.project.rte_service_connectors
-            if not (x.get("requester_component") == requester_component and x.get("requester_port") == requester_port)
+            if not (
+                x.get("requester_component") == requester_component
+                and x.get("requester_port") == requester_port
+                and str(x.get("variant", "") or "").strip() == norm_v
+            )
         ]
-        self.project.rte_service_connectors.append(
-            {
-                "requester_component": requester_component,
-                "requester_port": requester_port,
-                "provider_component": provider_component,
-                "provider_port": provider_port,
-                "action": "map",
-            }
-        )
+        rec: Dict[str, Any] = {
+            "requester_component": requester_component,
+            "requester_port": requester_port,
+            "provider_component": provider_component,
+            "provider_port": provider_port,
+            "action": "map",
+        }
+        if norm_v:
+            rec["variant"] = norm_v
+        self.project.rte_service_connectors.append(rec)
         self._mark_rte_modified()
 
-    def disconnect_port(self, requester_component: str, requester_port: str) -> bool:
+    def disconnect_port(
+        self,
+        requester_component: str,
+        requester_port: str,
+        variant: str = "",
+    ) -> bool:
         """Disconnect an assembly/service R-Port via ``project.rte_service_connectors``."""
         if not hasattr(self.project, "rte_service_connectors"):
             self.project.rte_service_connectors = []
         swc_index = self._swc_index()
+        norm_v = str(variant or "").strip()
+        has_base_map = bool(norm_v) and any(
+            x.get("requester_component") == requester_component
+            and x.get("requester_port") == requester_port
+            and not str(x.get("variant", "") or "").strip()
+            and str(x.get("action", "map")).strip().lower() == "map"
+            for x in self.project.rte_service_connectors
+        )
         prev_len = len(self.project.rte_service_connectors)
         self.project.rte_service_connectors = [
             x
             for x in self.project.rte_service_connectors
-            if not (x.get("requester_component") == requester_component and x.get("requester_port") == requester_port)
+            if not (
+                x.get("requester_component") == requester_component
+                and x.get("requester_port") == requester_port
+                and str(x.get("variant", "") or "").strip() == norm_v
+            )
         ]
         has_arxml = any(
             ac.requester_comp_name == requester_component and ac.requester_port_name == requester_port
             for ac in swc_index.assembly_connectors
         )
-        if has_arxml:
-            self.project.rte_service_connectors.append(
-                {
-                    "requester_component": requester_component,
-                    "requester_port": requester_port,
-                    "action": "unmap",
-                }
-            )
+        if has_arxml or has_base_map:
+            tomb: Dict[str, Any] = {
+                "requester_component": requester_component,
+                "requester_port": requester_port,
+                "action": "unmap",
+            }
+            if norm_v:
+                tomb["variant"] = norm_v
+            self.project.rte_service_connectors.append(tomb)
             self._mark_rte_modified()
             return True
         if len(self.project.rte_service_connectors) != prev_len:
@@ -3985,6 +4045,34 @@ class RteWorkbenchService:
                 suggested_fix = "确认跨核/多任务执行的可重入性，并在 SWC 描述中启用 CAN-BE-INVOKED-CONCURRENTLY"
                 solving_action_id = "goto_tab"
                 solving_action_label = "⚡ 检查 Task 调度与并发"
+            elif code == "RTE_PB_NO_VARIANTS_CONFIGURED":
+                severity = "error"
+                workbench_tab = 4
+                parameter_name = "RtePostBuildUsedPredefinedVariant"
+                suggested_fix = "在 RtePostBuildVariantConfiguration 中选择至少 2 个 PredefinedVariant 或添加 PB 变体覆盖层"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 配置 Post-Build 变体"
+            elif code == "RTE_PB_VARIANT_UNRESOLVED":
+                severity = "warning"
+                workbench_tab = 4
+                parameter_name = "RtePostBuildUsedPredefinedVariant"
+                suggested_fix = "确认 RtePostBuildUsedPredefinedVariant 指向 system/ 中存在的 PREDEFINED-VARIANT 路径"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 检查 PredefinedVariant 引用"
+            elif code == "RTE_PB_SINGLE_VARIANT_WARN":
+                severity = "warning"
+                workbench_tab = 4
+                parameter_name = "RtePostBuildUsedPredefinedVariant"
+                suggested_fix = "建议配置至少 2 个可选 PredefinedVariant 以发挥 Post-Build Selectable 切换能力"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 管理 Post-Build 变体"
+            elif code == "RTE_PB_QUEUED_MISMATCH":
+                severity = "warning"
+                workbench_tab = 3
+                parameter_name = None
+                suggested_fix = "统一同一 SWC 端口在各 PB 变体中的 QUEUED / NONQUEUED 通信语义"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 检查变体端口队列配置"
             else:
                 severity = "warning"
                 workbench_tab = 0
@@ -4345,10 +4433,17 @@ class RteWorkbenchService:
             return []
         return list(getattr(model, "ldcom_channels", []) or [])
 
-    def set_instance_param_value(self, component_name: str, param_name: str, value: str) -> None:
+    def set_instance_param_value(
+        self,
+        component_name: str,
+        param_name: str,
+        value: str,
+        variant: str = "",
+    ) -> None:
         """Persist a per-instance ``PER-INSTANCE-PARAMETERS`` override in ``project.rte_instance_params``."""
         comp = str(component_name or "").strip()
         prm = str(param_name or "").strip()
+        norm_v = str(variant or "").strip()
         if not comp or not prm:
             return
         if not hasattr(self.project, "rte_instance_params"):
@@ -4356,34 +4451,411 @@ class RteWorkbenchService:
         self.project.rte_instance_params = [
             x
             for x in self.project.rte_instance_params
-            if not (x.get("component") == comp and x.get("parameter") == prm)
+            if not (
+                x.get("component") == comp
+                and x.get("parameter") == prm
+                and str(x.get("variant", "") or "").strip() == norm_v
+            )
         ]
-        self.project.rte_instance_params.append(
-            {
-                "component": comp,
-                "parameter": prm,
-                "value": str(value).strip(),
-                "action": "set",
-            }
-        )
+        rec: Dict[str, Any] = {
+            "component": comp,
+            "parameter": prm,
+            "value": str(value).strip(),
+            "action": "set",
+        }
+        if norm_v:
+            rec["variant"] = norm_v
+        self.project.rte_instance_params.append(rec)
         self._mark_rte_modified()
 
-    def clear_instance_param_value(self, component_name: str, param_name: str) -> bool:
+    def clear_instance_param_value(
+        self,
+        component_name: str,
+        param_name: str,
+        variant: str = "",
+    ) -> bool:
         """Clear a per-instance parameter override so ARXML default applies."""
         comp = str(component_name or "").strip()
         prm = str(param_name or "").strip()
+        norm_v = str(variant or "").strip()
         if not hasattr(self.project, "rte_instance_params"):
             self.project.rte_instance_params = []
         prev_len = len(self.project.rte_instance_params)
         self.project.rte_instance_params = [
             x
             for x in self.project.rte_instance_params
-            if not (x.get("component") == comp and x.get("parameter") == prm)
+            if not (
+                x.get("component") == comp
+                and x.get("parameter") == prm
+                and str(x.get("variant", "") or "").strip() == norm_v
+            )
         ]
         if len(self.project.rte_instance_params) != prev_len:
             self._mark_rte_modified()
             return True
         return False
+
+    def _find_pb_config_container(self) -> Optional[EcucContainerValue]:
+        rte_cfg = self._rte_cfg()
+        if rte_cfg is None:
+            return None
+        for c in getattr(rte_cfg, "containers", []) or []:
+            if _ar_leaf(getattr(c, "definition_ref", None)) == "RtePostBuildVariantConfiguration":
+                return c
+        return None
+
+    def _get_pb_used_variant_refs(self) -> List[str]:
+        pb_c = self._find_pb_config_container()
+        if pb_c is None:
+            return []
+        refs: List[str] = []
+        for rv in pb_c.multi_reference_values.get("RtePostBuildUsedPredefinedVariant", []) or []:
+            vr = str(getattr(rv, "value_ref", "") or "").strip()
+            if vr and vr not in refs:
+                refs.append(vr)
+        rv1 = pb_c.reference_values.get("RtePostBuildUsedPredefinedVariant")
+        if rv1 is not None and getattr(rv1, "value_ref", None):
+            vr = str(rv1.value_ref).strip()
+            if vr and vr not in refs:
+                refs.append(vr)
+        return refs
+
+    def _set_pb_used_variant_refs(self, container: EcucContainerValue, refs: Sequence[str]) -> None:
+        clean_refs: List[str] = []
+        seen: Set[str] = set()
+        for raw in refs:
+            r = str(raw or "").strip()
+            if r and r not in seen:
+                seen.add(r)
+                clean_refs.append(r)
+        self._check_editable(container, "RtePostBuildUsedPredefinedVariant")
+        container.reference_values.pop("RtePostBuildUsedPredefinedVariant", None)
+        container.multi_reference_values.pop("RtePostBuildUsedPredefinedVariant", None)
+        base = (container.definition_ref or f"{self._base_def()}/RtePostBuildVariantConfiguration").rstrip("/")
+        if len(clean_refs) == 1:
+            self._set_ref(
+                container,
+                "RtePostBuildUsedPredefinedVariant",
+                clean_refs[0],
+                dest_type="ECUC-FOREIGN-REFERENCE-DEF",
+                value_ref_dest="PREDEFINED-VARIANT",
+            )
+        elif len(clean_refs) >= 2:
+            container.multi_reference_values["RtePostBuildUsedPredefinedVariant"] = [
+                EcucReferenceValue(
+                    definition_ref=f"{base}/RtePostBuildUsedPredefinedVariant",
+                    value_ref=ref,
+                    dest_type="ECUC-FOREIGN-REFERENCE-DEF",
+                    value_ref_dest="PREDEFINED-VARIANT",
+                    index=idx,
+                    is_modified=True,
+                )
+                for idx, ref in enumerate(clean_refs)
+            ]
+            container.mark_modified()
+            self._mark_rte_modified()
+        else:
+            container.mark_modified()
+            self._mark_rte_modified()
+
+    def set_postbuild_selectable(
+        self,
+        enabled: bool,
+        variant_names: Optional[Sequence[str]] = None,
+    ) -> None:
+        """Enable or disable Post-Build Selectable mode and optionally configure ``RtePostBuildUsedPredefinedVariant``."""
+        rte_cfg = self._rte_cfg()
+        if rte_cfg is None:
+            raise ValueError("当前工程未加载 Rte 模块或其配置为空")
+
+        if enabled:
+            self._check_editable(rte_cfg, None)
+            rte_cfg.implementation_config_variant = "VARIANT-POST-BUILD-SELECTABLE"
+            pb_c = self._find_or_create_top_container(
+                "RtePostBuildVariantConfiguration",
+                "RtePostBuildVariantConfiguration",
+            )
+            if variant_names is not None:
+                swc_index = self._swc_index()
+                refs: List[str] = []
+                for vn in variant_names:
+                    s = str(vn or "").strip()
+                    if not s:
+                        continue
+                    norm_s = s.rstrip("/")
+                    if norm_s in swc_index.predefined_variants_by_path:
+                        refs.append(swc_index.predefined_variants_by_path[norm_s].ar_path)
+                    elif s in swc_index.predefined_variants_by_name:
+                        refs.append(swc_index.predefined_variants_by_name[s].ar_path)
+                    elif s.startswith("/"):
+                        refs.append(norm_s)
+                    else:
+                        refs.append(f"/PredefinedVariants/{s}")
+                self._set_pb_used_variant_refs(pb_c, refs)
+            else:
+                self._mark_rte_modified()
+        else:
+            self._check_editable(rte_cfg, None)
+            rte_cfg.implementation_config_variant = "VARIANT-PRE-COMPILE"
+            pb_c = self._find_pb_config_container()
+            if pb_c is not None:
+                self._set_pb_used_variant_refs(pb_c, [])
+            if self.project is not None:
+                self.project.rte_pb_variants = []
+            self._mark_rte_modified()
+
+    def add_pb_variant(
+        self,
+        name: str,
+        *,
+        ar_path: str = "",
+        criteria: Optional[Dict[str, int]] = None,
+        disabled_components: Optional[Sequence[str]] = None,
+        disabled_runnables: Optional[Sequence[str]] = None,
+    ) -> None:
+        """Register or update a PB-S variant record in ``project.rte_pb_variants``."""
+        vname = str(name or "").strip()
+        if not vname:
+            raise ValueError("变体名称不能为空")
+        if not hasattr(self.project, "rte_pb_variants") or self.project.rte_pb_variants is None:
+            self.project.rte_pb_variants = []
+
+        resolved_path = str(ar_path or "").strip()
+        if not resolved_path:
+            pv = self._swc_index().predefined_variants_by_name.get(vname)
+            if pv is not None:
+                resolved_path = pv.ar_path
+
+        entry: Dict[str, Any] = {
+            "name": vname,
+            "ar_path": resolved_path,
+            "criteria": {str(k).strip(): int(v) for k, v in (criteria or {}).items() if str(k).strip()},
+            "disabled_components": [str(x).strip() for x in (disabled_components or []) if str(x).strip()],
+            "disabled_runnables": [str(x).strip() for x in (disabled_runnables or []) if str(x).strip()],
+        }
+        self.project.rte_pb_variants = [
+            x for x in self.project.rte_pb_variants if str(x.get("name", "")).strip() != vname
+        ]
+        self.project.rte_pb_variants.append(entry)
+
+        pb_c = self._find_pb_config_container()
+        rte_cfg = self._rte_cfg()
+        icv = str(getattr(rte_cfg, "implementation_config_variant", "") or "").strip()
+        if resolved_path and (pb_c is not None or icv in ("VARIANT-POST-BUILD", "VARIANT-POST-BUILD-SELECTABLE")):
+            if pb_c is None:
+                pb_c = self._find_or_create_top_container(
+                    "RtePostBuildVariantConfiguration",
+                    "RtePostBuildVariantConfiguration",
+                )
+            cur_refs = self._get_pb_used_variant_refs()
+            if resolved_path not in cur_refs:
+                self._set_pb_used_variant_refs(pb_c, cur_refs + [resolved_path])
+                return
+
+        self._mark_rte_modified()
+
+    def remove_pb_variant(self, name: str) -> bool:
+        """Remove a PB-S variant from ``rte_pb_variants``, ECUC refs, and variant-scoped overlays."""
+        vname = str(name or "").strip()
+        if not vname:
+            return False
+        changed = False
+
+        if hasattr(self.project, "rte_pb_variants") and self.project.rte_pb_variants is not None:
+            prev = len(self.project.rte_pb_variants)
+            self.project.rte_pb_variants = [
+                x for x in self.project.rte_pb_variants if str(x.get("name", "")).strip() != vname
+            ]
+            if len(self.project.rte_pb_variants) != prev:
+                changed = True
+
+        pb_c = self._find_pb_config_container()
+        if pb_c is not None:
+            cur_refs = self._get_pb_used_variant_refs()
+            kept_refs = [r for r in cur_refs if r != vname and _ar_leaf(r) != vname]
+            if len(kept_refs) != len(cur_refs):
+                self._set_pb_used_variant_refs(pb_c, kept_refs)
+                changed = True
+
+        for attr in ("rte_data_mappings", "rte_service_connectors", "rte_instance_params"):
+            lst = getattr(self.project, attr, None)
+            if isinstance(lst, list):
+                prev_l = len(lst)
+                filtered = [x for x in lst if str(x.get("variant", "") or "").strip() != vname]
+                if len(filtered) != prev_l:
+                    setattr(self.project, attr, filtered)
+                    changed = True
+
+        if changed:
+            self._mark_rte_modified()
+        return changed
+
+    def list_pb_variants(self) -> List[Dict[str, Any]]:
+        """List active Post-Build Selectable variants extracted from the current project."""
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None or not getattr(model, "is_postbuild_selectable", False):
+            return []
+        return [
+            {
+                "name": v.name,
+                "c_name": v.c_name,
+                "index": v.index,
+                "ar_path": v.ar_path,
+                "source": v.source,
+                "criteria": dict(v.criteria),
+                "resolved": bool(v.resolved),
+            }
+            for v in (getattr(model, "pb_variants", []) or [])
+        ]
+
+    def get_pb_variant_diff(self) -> Dict[str, Any]:
+        """Return a structured comparison of variant-dependent RTE endpoints, calls, modes, CData, tasks, and COM callbacks."""
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return {
+                "is_postbuild_selectable": False,
+                "variants": [],
+                "endpoints": [],
+                "calls": [],
+                "mode_points": [],
+                "cal_params": [],
+                "task_calls": [],
+                "com_callbacks": [],
+            }
+        variants = list(getattr(model, "pb_variants", []) or [])
+        vname_by_idx = {v.index: v.name for v in variants}
+
+        def _ep_target(ep: Any) -> str:
+            bk = getattr(ep, "binding_kind", "")
+            if bk in ("COM", "COM_SIGNAL_GROUP"):
+                return getattr(ep, "com_signal_name", "") or ""
+            if bk == "LDCOM":
+                return getattr(ep, "ldcom_pdu_name", "") or ""
+            if bk == "IOC":
+                return getattr(ep, "ioc_channel_name", "") or ""
+            if bk == "INTER_SWC":
+                return getattr(ep, "shared_var_name", "") or getattr(ep, "queue_var_name", "") or ""
+            return ""
+
+        endpoints: List[Dict[str, Any]] = []
+        calls: List[Dict[str, Any]] = []
+        mode_points: List[Dict[str, Any]] = []
+        cal_params: List[Dict[str, Any]] = []
+        for swc in model.swc_components:
+            for ep in list(swc.reads) + list(swc.writes):
+                if not getattr(ep, "is_pb_variant", False):
+                    continue
+                per_var: Dict[str, Any] = {}
+                for v_cn, vep in getattr(ep, "pb_variant_endpoints", []) or []:
+                    per_var[v_cn] = {
+                        "binding_kind": vep.binding_kind,
+                        "target": _ep_target(vep),
+                        "init_value": vep.init_value,
+                        "is_queued": bool(vep.is_queued),
+                    }
+                endpoints.append({
+                    "component": swc.instance_name,
+                    "port": ep.port_name,
+                    "data_element": ep.data_element_name,
+                    "direction": ep.direction,
+                    "slot": ep.pb_slot_name,
+                    "per_variant": per_var,
+                })
+            for call in swc.calls:
+                if not getattr(call, "is_pb_variant", False):
+                    continue
+                per_var_c: Dict[str, Any] = {}
+                for v_cn, vc in getattr(call, "pb_variant_calls", []) or []:
+                    per_var_c[v_cn] = {
+                        "connected": bool(vc.connected),
+                        "server_component": vc.server_component_name,
+                        "server_port": vc.server_port_name,
+                        "server_symbol": vc.server_symbol,
+                    }
+                calls.append({
+                    "component": swc.instance_name,
+                    "port": call.port_name,
+                    "operation": call.operation_name,
+                    "slot": call.pb_slot_name,
+                    "per_variant": per_var_c,
+                })
+            for mp in swc.mode_points:
+                if not getattr(mp, "is_pb_variant", False):
+                    continue
+                per_var_m: Dict[str, Any] = {}
+                for v_cn, vmp in getattr(mp, "pb_variant_modes", []) or []:
+                    per_var_m[v_cn] = {
+                        "has_state_machine": bool(vmp.has_state_machine),
+                        "initial_mode": vmp.initial_mode,
+                        "triggers": [(t.task_name, t.os_event) for t in (vmp.trigger_targets or [])],
+                    }
+                mode_points.append({
+                    "component": swc.instance_name,
+                    "port": mp.port_name,
+                    "mode_group": mp.mode_group_name,
+                    "kind": mp.kind,
+                    "slot": mp.pb_slot_name,
+                    "per_variant": per_var_m,
+                })
+            for cp in getattr(swc, "cal_params", []) or []:
+                if not getattr(cp, "is_pb_variant", False):
+                    continue
+                cal_params.append({
+                    "component": swc.swc_type_name if cp.is_shared else swc.instance_name,
+                    "parameter": cp.short_name,
+                    "is_shared": bool(cp.is_shared),
+                    "slot": cp.pb_slot_name,
+                    "per_variant": dict(getattr(cp, "pb_variant_values", []) or []),
+                })
+
+        task_calls: List[Dict[str, Any]] = []
+        for task in model.task_schedules:
+            for tc in task.calls:
+                fld = getattr(tc, "pb_enable_field", "")
+                if not fld:
+                    continue
+                active_names = [
+                    vname_by_idx[i] for i in (getattr(tc, "pb_active_variants", []) or []) if i in vname_by_idx
+                ]
+                task_calls.append({
+                    "pb_enable_field": fld,
+                    "task": task.task_name,
+                    "owner": tc.owner_name,
+                    "symbol": tc.symbol,
+                    "active_variants": active_names,
+                })
+
+        com_callbacks: List[Dict[str, Any]] = []
+        for cbk in getattr(model, "com_rx_callbacks", []) or []:
+            for tgt in cbk.targets:
+                fld = getattr(tgt, "pb_enable_field", "")
+                if not fld:
+                    continue
+                active_names = [
+                    vname_by_idx[i] for i in (getattr(tgt, "pb_active_variants", []) or []) if i in vname_by_idx
+                ]
+                com_callbacks.append({
+                    "pb_enable_field": fld,
+                    "signal": cbk.signal_name,
+                    "task": tgt.task_name,
+                    "os_event": tgt.os_event,
+                    "active_variants": active_names,
+                })
+
+        return {
+            "is_postbuild_selectable": bool(getattr(model, "is_postbuild_selectable", False)),
+            "variants": [v.name for v in variants],
+            "endpoints": endpoints,
+            "calls": calls,
+            "mode_points": mode_points,
+            "cal_params": cal_params,
+            "task_calls": task_calls,
+            "com_callbacks": com_callbacks,
+        }
 
     def list_multi_instance_groups(self) -> List[Dict[str, Any]]:
         """Summarize SWC types with multiple instances or ``supports_multiple_instantiation=True``."""
