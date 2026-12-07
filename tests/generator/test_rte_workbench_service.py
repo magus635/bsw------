@@ -1133,4 +1133,106 @@ def test_rte_self_instance_init_task_and_os_activation_reverse_lookup(tmp_path):
     )
 
 
+def test_sync_com_signal_group_array_access_and_com_pre_lock(tmp_path, monkeypatch):
+    """Verify sync_com_signal_group_array_access checks Com Pre-locks, updates Com only, and is idempotent."""
+    from autosar_configurator.core.config_manager import PreLockedError
+    from autosar_configurator.generator.rte.extractor import RteModelExtractor
+    from autosar_configurator.generator.rte.model import RteGenerationReport
+
+    project, _, rte_cfg = _build_synthetic_project(tmp_path)
+    com_mgr = project.module_managers["Com"]
+    com_cfg = com_mgr.configuration
+    com_config = EcucContainerValue(short_name="ComConfig", definition_ref="/MICROSAR/Com/ComConfig")
+    sg_test = EcucContainerValue(short_name="SG_Test", definition_ref="/MICROSAR/Com/ComConfig/ComSignalGroup")
+    sg_test.set_parameter_value(
+        "ComSignalGroupArrayAccess",
+        False,
+        "/MICROSAR/Com/ComConfig/ComSignalGroup/ComSignalGroupArrayAccess",
+    )
+    com_config.add_sub_container(sg_test)
+    com_cfg.add_container(com_config)
+
+    fake_model = SimpleNamespace(
+        swc_components=[
+            SimpleNamespace(
+                reads=[],
+                writes=[
+                    SimpleNamespace(
+                        binding_kind="COM_SIGNAL_GROUP",
+                        com_sg_array_access=True,
+                        com_signal_name="SG_Test",
+                    )
+                ],
+            )
+        ]
+    )
+    monkeypatch.setattr(
+        RteModelExtractor,
+        "extract",
+        classmethod(lambda cls, *_a, **_kw: (fake_model, RteGenerationReport())),
+    )
+
+    def _forbid_rte_lock(*_a, **_kw):
+        raise AssertionError("must not check Rte lock when editing Com")
+
+    project.module_managers["Rte"].check_editable = _forbid_rte_lock
+
+    rte_cfg.is_modified = False
+    com_cfg.is_modified = False
+    project.is_modified = False
+
+    svc = RteWorkbenchService(project)
+
+    # 1. ComGeneral creation pre-lock enforcement
+    sg_test.parameter_values["ComSignalGroupArrayAccess"].value = True
+
+    def _lock_com_general(inst, pname=None):
+        if inst is com_cfg and pname is None:
+            raise PreLockedError("P:/Com/Com/ComGeneral")
+
+    com_mgr.check_editable = _lock_com_general
+    with pytest.raises(PreLockedError):
+        svc.sync_com_signal_group_array_access()
+    assert not any(c.short_name == "ComGeneral" for c in com_cfg.containers)
+
+    # 2. ComSignalGroup param pre-lock enforcement
+    sg_test.parameter_values["ComSignalGroupArrayAccess"].value = False
+
+    def _lock_sg_param(inst, pname=None):
+        if getattr(inst, "short_name", None) == "SG_Test" and pname == "ComSignalGroupArrayAccess":
+            raise PreLockedError("P:/Com/Com/ComConfig/SG_Test/ComSignalGroupArrayAccess")
+
+    com_mgr.check_editable = _lock_sg_param
+    with pytest.raises(PreLockedError):
+        svc.sync_com_signal_group_array_access()
+    assert sg_test.parameter_values["ComSignalGroupArrayAccess"].value is False
+
+    # 3. Normal sync updates Com only, leaves Rte untouched, and is idempotent
+    checked_calls = []
+
+    def _record_com_check(inst, pname=None):
+        checked_calls.append((getattr(inst, "short_name", None), pname))
+
+    com_mgr.check_editable = _record_com_check
+    changed = svc.sync_com_signal_group_array_access()
+    assert changed == 2
+    assert ("SG_Test", "ComSignalGroupArrayAccess") in checked_calls
+    assert ("Com", None) in checked_calls
+    assert sg_test.parameter_values["ComSignalGroupArrayAccess"].value is True
+
+    com_general = next((c for c in com_cfg.containers if c.short_name == "ComGeneral"), None)
+    assert com_general is not None
+    gen_param = com_general.parameter_values.get("ComEnableSignalGroupArrayApi")
+    assert gen_param is not None
+    assert gen_param.value is True
+    assert gen_param.dest_type == "ECUC-BOOLEAN-PARAM-DEF"
+    assert com_cfg.is_modified is True
+    assert project.is_modified is True
+    assert rte_cfg.is_modified is False
+
+    # Idempotent on second invocation
+    assert svc.sync_com_signal_group_array_access() == 0
+
+
+
 

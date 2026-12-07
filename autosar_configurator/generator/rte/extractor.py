@@ -2109,6 +2109,18 @@ class RteModelExtractor:
                 return True, qmap["*"]
             return bool(getattr(p_obj, "is_queued", False)), None
 
+        def _normalize_queued_length(
+            queued_flag: bool,
+            primary_qlen: Optional[int],
+            fallback_qlen: Optional[int],
+        ) -> Tuple[bool, int, Optional[int]]:
+            """Resolve ``(is_queued, effective_qlen, invalid_raw_qlen)`` for a queued S/R link."""
+            raw_qlen = primary_qlen if primary_qlen is not None else fallback_qlen
+            qlen = 1 if raw_qlen is None else raw_qlen
+            if queued_flag and qlen <= 0:
+                return False, 0, qlen
+            return queued_flag, qlen, None
+
         def _resolve_server_runnable(prov_swc: Optional[SwcTypeData], prov_port_name: str, op_name: str) -> str:
             if prov_swc is None:
                 return op_name
@@ -2227,12 +2239,11 @@ class RteModelExtractor:
                         continue
 
                     self_queued, self_qlen = _port_qlen(req_port, de_name)
-                    is_queued = bool(getattr(de, "is_queued", False) or self_queued or sender_queued)
-                    raw_qlen = self_qlen if self_qlen is not None else sender_qlen
-                    qlen = 1 if raw_qlen is None else raw_qlen
-                    if is_queued and qlen <= 0:
-                        is_queued = False
-                        qlen = 0
+                    is_queued, qlen, _ = _normalize_queued_length(
+                        bool(getattr(de, "is_queued", False) or self_queued or sender_queued),
+                        self_qlen,
+                        sender_qlen,
+                    )
 
                     has_cross_part = any(p_app != req_app for _pc, _pp, _pde, p_app in senders)
                     if not has_cross_part:
@@ -2420,23 +2431,20 @@ class RteModelExtractor:
                                 if pl is not None:
                                     peer_qlen = pl
 
-                        is_queued = bool(getattr(de, "is_queued", False) or self_queued or peer_queued)
-                        if port.direction == "R":
-                            raw_qlen = self_qlen if self_qlen is not None else peer_qlen
-                        else:
-                            raw_qlen = peer_qlen if peer_qlen is not None else self_qlen
-                        qlen = 1 if raw_qlen is None else raw_qlen
-
-                        if is_queued and qlen <= 0:
-                            if is_accessed and report is not None:
-                                msg = (
-                                    f"SWC '{proto_name}' 队列端口 '{port.short_name}.{de_name}' 的 "
-                                    f"QUEUE-LENGTH={qlen} 非法（必须 > 0），已跳过队列缓冲生成"
-                                )
-                                report.errors.append(msg)
-                                report.add_swc_input_warning("QUEUED_SR_INVALID_LENGTH", msg)
-                            is_queued = False
-                            qlen = 0
+                        is_queued_raw = bool(getattr(de, "is_queued", False) or self_queued or peer_queued)
+                        primary_qlen, fallback_qlen = (
+                            (self_qlen, peer_qlen) if port.direction == "R" else (peer_qlen, self_qlen)
+                        )
+                        is_queued, qlen, invalid_qlen = _normalize_queued_length(
+                            is_queued_raw, primary_qlen, fallback_qlen
+                        )
+                        if invalid_qlen is not None and is_accessed and report is not None:
+                            msg = (
+                                f"SWC '{proto_name}' 队列端口 '{port.short_name}.{de_name}' 的 "
+                                f"QUEUE-LENGTH={invalid_qlen} 非法（必须 > 0），已跳过队列缓冲生成"
+                            )
+                            report.errors.append(msg)
+                            report.add_swc_input_warning("QUEUED_SR_INVALID_LENGTH", msg)
 
                         binding_kind = "UNCONNECTED"
                         shared_var = ""

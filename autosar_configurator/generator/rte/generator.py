@@ -201,7 +201,7 @@ class RteSchMGenerator:
                 report.generated_files.append(dst)
 
         if self.include_phase2_3 and not contract_only:
-            c_sources = self._build_c_sources(model)
+            c_sources = self._build_c_sources(model, report)
             if c_sources:
                 src_dir.mkdir(parents=True, exist_ok=True)
                 for rel_name, content in sorted(c_sources.items()):
@@ -368,10 +368,10 @@ class RteSchMGenerator:
         return stubs
 
     @staticmethod
-    def _build_c_sources(model: RteProjectModel) -> Dict[str, str]:
+    def _build_c_sources(model: RteProjectModel, report: Optional[Any] = None) -> Dict[str, str]:
         if not model.swc_components and not model.task_schedules:
             return {}
-        sources: Dict[str, str] = {"Rte.c": render_rte_c(model)}
+        sources: Dict[str, str] = {"Rte.c": render_rte_c(model, report=report)}
         apps = sorted(
             {t.os_application for t in model.task_schedules if t.os_application}
             | {s.os_application for s in model.swc_components if s.os_application}
@@ -380,7 +380,7 @@ class RteSchMGenerator:
         if not apps:
             apps = ["SystemApplication_OsCore0"]
         for app_name in apps:
-            sources[f"Rte_{app_name}.c"] = render_rte_osapp_c(model, app_name)
+            sources[f"Rte_{app_name}.c"] = render_rte_osapp_c(model, app_name, report=report)
         return sources
 
     @staticmethod

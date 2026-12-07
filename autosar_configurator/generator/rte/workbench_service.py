@@ -1789,119 +1789,6 @@ class RteWorkbenchService:
             self._mark_rte_modified()
         return changed
 
-    def list_transformer_chains(self) -> List[Dict[str, Any]]:
-        """Return extracted endpoints that configure AUTOSAR DATA-TRANSFORMATION / Xfrm chains."""
-        model, _ = RteModelExtractor.extract(
-            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
-        )
-        if model is None:
-            return []
-        rows: List[Dict[str, Any]] = []
-        for swc in model.swc_components:
-            for ep in list(swc.writes) + list(swc.reads):
-                chain = list(getattr(ep, "transformer_chain", []) or [])
-                if not chain:
-                    continue
-                target_name = ep.com_signal_name or ep.ldcom_pdu_name
-                rows.append({
-                    "component": ep.component_name,
-                    "port": ep.port_name,
-                    "data_element": ep.data_element_name,
-                    "direction": ep.direction,
-                    "binding_kind": ep.binding_kind,
-                    "target_name": target_name,
-                    "buffer_size": ep.transformer_buffer_size,
-                    "execute_despite_data_unavailability": ep.execute_despite_data_unavailability,
-                    "steps": [
-                        {
-                            "short_name": st.short_name,
-                            "module_prefix": st.module_prefix,
-                            "transformer_class": st.transformer_class,
-                            "in_place": st.in_place,
-                            "tx_function": st.tx_function,
-                            "rx_function": st.rx_function,
-                            "ecuc_mapped": st.ecuc_mapped,
-                        }
-                        for st in chain
-                    ],
-                })
-        return rows
-
-    def list_ldcom_channels(self) -> List[LdComChannelModel]:
-        """Return resolved LdCom IF/TP channels from the current project."""
-        model, _ = RteModelExtractor.extract(
-            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
-        )
-        if model is None:
-            return []
-        return list(getattr(model, "ldcom_channels", []) or [])
-
-    def sync_com_signal_group_array_access(self) -> int:
-        """Enable ``ComEnableSignalGroupArrayApi`` and ``ComSignalGroupArrayAccess`` for array-accessed SignalGroups."""
-        com_mgr = self._managers().get("Com")
-        com_cfg = getattr(com_mgr, "configuration", None) if com_mgr is not None else None
-        if com_cfg is None:
-            return 0
-
-        model, _ = RteModelExtractor.extract(
-            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
-        )
-        if model is None:
-            return 0
-
-        needed_sgs: Set[str] = {
-            ep.com_signal_name
-            for swc in model.swc_components
-            for ep in list(swc.reads) + list(swc.writes)
-            if ep.binding_kind == "COM_SIGNAL_GROUP" and ep.com_sg_array_access and ep.com_signal_name
-        }
-        if not needed_sgs:
-            return 0
-
-        com_def = (getattr(com_cfg, "definition_ref", None) or "/MICROSAR/Com").rstrip("/")
-        changed = 0
-
-        def _walk_update(c: EcucContainerValue) -> None:
-            nonlocal changed
-            leaf = _ar_leaf(getattr(c, "definition_ref", None))
-            if leaf == "ComGeneral":
-                cur_p = c.parameter_values.get("ComEnableSignalGroupArrayApi")
-                if cur_p is None or not _as_bool(cur_p.value, False):
-                    self._set_param(c, "ComEnableSignalGroupArrayApi", True, "ECUC-BOOLEAN-PARAM-DEF")
-                    changed += 1
-            elif leaf == "ComSignalGroup" and c.short_name in needed_sgs:
-                cur_p = c.parameter_values.get("ComSignalGroupArrayAccess")
-                if cur_p is None or not _as_bool(cur_p.value, False):
-                    self._set_param(c, "ComSignalGroupArrayAccess", True, "ECUC-BOOLEAN-PARAM-DEF")
-                    changed += 1
-            for sub in getattr(c, "sub_containers", []) or []:
-                _walk_update(sub)
-
-        has_general = False
-        for top in getattr(com_cfg, "containers", []) or []:
-            if _ar_leaf(getattr(top, "definition_ref", None)) == "ComGeneral":
-                has_general = True
-            _walk_update(top)
-
-        if not has_general:
-            gen_c = EcucContainerValue(
-                short_name="ComGeneral",
-                definition_ref=f"{com_def}/ComGeneral",
-                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
-            )
-            gen_c.set_parameter_value(
-                "ComEnableSignalGroupArrayApi", True, f"{com_def}/ComGeneral/ComEnableSignalGroupArrayApi"
-            )
-            gen_c.parameter_values["ComEnableSignalGroupArrayApi"].dest_type = "ECUC-BOOLEAN-PARAM-DEF"
-            com_cfg.add_container(gen_c)
-            changed += 1
-
-        if changed > 0:
-            com_cfg.is_modified = True
-            if self.project is not None and hasattr(self.project, "is_modified"):
-                self.project.is_modified = True
-        return changed
-
     def set_event_position(self, instance_name: str, mapping_name: str, position: int) -> bool:
         """Update ``RteBswPositionInTask`` on a BSW event mapping."""
         inst = self._find_bsw_instance(instance_name)
@@ -2022,119 +1909,6 @@ class RteWorkbenchService:
         if sub.remove_parameter_value("RtePositionInTask"):
             changed = True
             self._mark_rte_modified()
-        return changed
-
-    def list_transformer_chains(self) -> List[Dict[str, Any]]:
-        """Return extracted endpoints that configure AUTOSAR DATA-TRANSFORMATION / Xfrm chains."""
-        model, _ = RteModelExtractor.extract(
-            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
-        )
-        if model is None:
-            return []
-        rows: List[Dict[str, Any]] = []
-        for swc in model.swc_components:
-            for ep in list(swc.writes) + list(swc.reads):
-                chain = list(getattr(ep, "transformer_chain", []) or [])
-                if not chain:
-                    continue
-                target_name = ep.com_signal_name or ep.ldcom_pdu_name
-                rows.append({
-                    "component": ep.component_name,
-                    "port": ep.port_name,
-                    "data_element": ep.data_element_name,
-                    "direction": ep.direction,
-                    "binding_kind": ep.binding_kind,
-                    "target_name": target_name,
-                    "buffer_size": ep.transformer_buffer_size,
-                    "execute_despite_data_unavailability": ep.execute_despite_data_unavailability,
-                    "steps": [
-                        {
-                            "short_name": st.short_name,
-                            "module_prefix": st.module_prefix,
-                            "transformer_class": st.transformer_class,
-                            "in_place": st.in_place,
-                            "tx_function": st.tx_function,
-                            "rx_function": st.rx_function,
-                            "ecuc_mapped": st.ecuc_mapped,
-                        }
-                        for st in chain
-                    ],
-                })
-        return rows
-
-    def list_ldcom_channels(self) -> List[LdComChannelModel]:
-        """Return resolved LdCom IF/TP channels from the current project."""
-        model, _ = RteModelExtractor.extract(
-            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
-        )
-        if model is None:
-            return []
-        return list(getattr(model, "ldcom_channels", []) or [])
-
-    def sync_com_signal_group_array_access(self) -> int:
-        """Enable ``ComEnableSignalGroupArrayApi`` and ``ComSignalGroupArrayAccess`` for array-accessed SignalGroups."""
-        com_mgr = self._managers().get("Com")
-        com_cfg = getattr(com_mgr, "configuration", None) if com_mgr is not None else None
-        if com_cfg is None:
-            return 0
-
-        model, _ = RteModelExtractor.extract(
-            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
-        )
-        if model is None:
-            return 0
-
-        needed_sgs: Set[str] = {
-            ep.com_signal_name
-            for swc in model.swc_components
-            for ep in list(swc.reads) + list(swc.writes)
-            if ep.binding_kind == "COM_SIGNAL_GROUP" and ep.com_sg_array_access and ep.com_signal_name
-        }
-        if not needed_sgs:
-            return 0
-
-        com_def = (getattr(com_cfg, "definition_ref", None) or "/MICROSAR/Com").rstrip("/")
-        changed = 0
-
-        def _walk_update(c: EcucContainerValue) -> None:
-            nonlocal changed
-            leaf = _ar_leaf(getattr(c, "definition_ref", None))
-            if leaf == "ComGeneral":
-                cur_p = c.parameter_values.get("ComEnableSignalGroupArrayApi")
-                if cur_p is None or not _as_bool(cur_p.value, False):
-                    self._set_param(c, "ComEnableSignalGroupArrayApi", True, "ECUC-BOOLEAN-PARAM-DEF")
-                    changed += 1
-            elif leaf == "ComSignalGroup" and c.short_name in needed_sgs:
-                cur_p = c.parameter_values.get("ComSignalGroupArrayAccess")
-                if cur_p is None or not _as_bool(cur_p.value, False):
-                    self._set_param(c, "ComSignalGroupArrayAccess", True, "ECUC-BOOLEAN-PARAM-DEF")
-                    changed += 1
-            for sub in getattr(c, "sub_containers", []) or []:
-                _walk_update(sub)
-
-        has_general = False
-        for top in getattr(com_cfg, "containers", []) or []:
-            if _ar_leaf(getattr(top, "definition_ref", None)) == "ComGeneral":
-                has_general = True
-            _walk_update(top)
-
-        if not has_general:
-            gen_c = EcucContainerValue(
-                short_name="ComGeneral",
-                definition_ref=f"{com_def}/ComGeneral",
-                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
-            )
-            gen_c.set_parameter_value(
-                "ComEnableSignalGroupArrayApi", True, f"{com_def}/ComGeneral/ComEnableSignalGroupArrayApi"
-            )
-            gen_c.parameter_values["ComEnableSignalGroupArrayApi"].dest_type = "ECUC-BOOLEAN-PARAM-DEF"
-            com_cfg.add_container(gen_c)
-            changed += 1
-
-        if changed > 0:
-            com_cfg.is_modified = True
-            if self.project is not None and hasattr(self.project, "is_modified"):
-                self.project.is_modified = True
         return changed
 
     def move_swc_event_in_task(
@@ -4528,7 +4302,15 @@ class RteWorkbenchService:
             return 0
 
         com_def = (getattr(com_cfg, "definition_ref", None) or "/MICROSAR/Com").rstrip("/")
+        com_checker = getattr(com_mgr, "check_editable", None)
         changed = 0
+
+        def _set_com_bool(c: EcucContainerValue, param_name: str) -> None:
+            if callable(com_checker):
+                com_checker(c, param_name)
+            base = (c.definition_ref or com_def).rstrip("/")
+            c.set_parameter_value(param_name, True, f"{base}/{param_name}")
+            c.parameter_values[param_name].dest_type = "ECUC-BOOLEAN-PARAM-DEF"
 
         def _walk_update(c: EcucContainerValue) -> None:
             nonlocal changed
@@ -4536,12 +4318,12 @@ class RteWorkbenchService:
             if leaf == "ComGeneral":
                 cur_p = c.parameter_values.get("ComEnableSignalGroupArrayApi")
                 if cur_p is None or not _as_bool(cur_p.value, False):
-                    self._set_param(c, "ComEnableSignalGroupArrayApi", True, "ECUC-BOOLEAN-PARAM-DEF")
+                    _set_com_bool(c, "ComEnableSignalGroupArrayApi")
                     changed += 1
             elif leaf == "ComSignalGroup" and c.short_name in needed_sgs:
                 cur_p = c.parameter_values.get("ComSignalGroupArrayAccess")
                 if cur_p is None or not _as_bool(cur_p.value, False):
-                    self._set_param(c, "ComSignalGroupArrayAccess", True, "ECUC-BOOLEAN-PARAM-DEF")
+                    _set_com_bool(c, "ComSignalGroupArrayAccess")
                     changed += 1
             for sub in getattr(c, "sub_containers", []) or []:
                 _walk_update(sub)
@@ -4553,6 +4335,8 @@ class RteWorkbenchService:
             _walk_update(top)
 
         if not has_general:
+            if callable(com_checker):
+                com_checker(com_cfg, None)
             gen_c = EcucContainerValue(
                 short_name="ComGeneral",
                 definition_ref=f"{com_def}/ComGeneral",

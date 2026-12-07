@@ -1,7 +1,7 @@
 """Deterministic ANSI/C99 renderers for Phase 2 SWC headers and Phase 3 multi-core Rte.c."""
 
 import re
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from .model import (
     CounterTickMacroModel,
@@ -33,6 +33,132 @@ def _alarm_offset_ticks(offset_ms: float) -> int:
     if offset_ms and offset_ms > 0:
         return max(1, int(round(offset_ms)))
     return 1
+
+
+# Error priority constants (lower value = higher priority)
+RTE_ERROR_PRIORITY = {
+    "RTE_E_HARD_TRANSFORMER_ERROR": 1,  # Highest priority
+    "RTE_E_COM_BUSY": 2,
+    "RTE_E_SOFT_TRANSFORMER_ERROR": 3,
+    "RTE_E_LIMIT": 4,
+    "RTE_E_NO_DATA": 5,
+    "RTE_E_LOST_DATA": 6,
+    "E_NOT_OK": 7,
+    "RTE_E_COM_STOPPED": 8,
+    "RTE_E_UNCONNECTED": 9,
+    "E_OK": 10,  # Lowest priority (success)
+}
+
+
+def _get_error_priority(err_code: str) -> int:
+    """Get priority for error code. Lower = higher priority."""
+    return RTE_ERROR_PRIORITY.get(err_code, 50)  # Default: medium priority
+
+
+def _worse_or_equal_error(current: str, new: str) -> bool:
+    """Return True if new error is worse or equal to current error.
+
+    Error priority (worst to best):
+    1. RTE_E_HARD_TRANSFORMER_ERROR (hard error, must abort)
+    2. COM_BUSY (driver busy)
+    3. RTE_E_SOFT_TRANSFORMER_ERROR (transformer warning, continue)
+    4. RTE_E_LIMIT (limit exceeded)
+    5. RTE_E_NO_DATA (no data available)
+    6. RTE_E_LOST_DATA (data lost)
+    7. E_NOT_OK / RTE_E_COM_STOPPED (general error)
+    8. RTE_E_UNCONNECTED (unconnected)
+    9. E_OK (success)
+    """
+    return _get_error_priority(new) <= _get_error_priority(current)
+
+
+def _validate_binding_combination(ep: SwcDataEndpointModel) -> List[str]:
+    """Validate binding_kind + is_queued + is_composite + is_array combination.
+
+    Returns list of error messages (empty if valid).
+    """
+    errors = []
+    bk = ep.binding_kind
+    is_queued = ep.is_queued
+    is_composite = ep.is_composite
+    is_array = ep.is_array
+
+    # INVALID COMBINATIONS
+
+    # 1. UNCONNECTED with queue (queue makes no sense if not connected)
+    if bk == "UNCONNECTED" and is_queued:
+        errors.append(
+            f"UNCONNECTED binding with is_queued=True is invalid: "
+            f"{ep.component_name}.{ep.port_name}.{ep.data_element_name}"
+        )
+
+    # 2. IOC with COM/LDCOM transformer chain (IOC doesn't use Com driver)
+    if bk == "IOC" and getattr(ep, "transformer_chain", None):
+        errors.append(
+            f"IOC binding with transformer_chain is invalid: "
+            f"{ep.component_name}.{ep.port_name}.{ep.data_element_name}"
+        )
+
+    # 3. LDCOM with COM_SIGNAL_GROUP features (mutually exclusive)
+    if bk == "LDCOM":
+        if getattr(ep, "com_sg_array_access", False):
+            errors.append(
+                f"LDCOM binding with com_sg_array_access=True is invalid: "
+                f"{ep.component_name}.{ep.port_name}.{ep.data_element_name}"
+            )
+        if getattr(ep, "com_group_signals", None):
+            errors.append(
+                f"LDCOM binding with com_group_signals is invalid: "
+                f"{ep.component_name}.{ep.port_name}.{ep.data_element_name}"
+            )
+
+    # 4. COM with LDCOM-specific fields set
+    if bk == "COM" and getattr(ep, "ldcom_api_type", ""):
+        errors.append(
+            f"COM binding with ldcom_api_type={ep.ldcom_api_type} is invalid: "
+            f"{ep.component_name}.{ep.port_name}.{ep.data_element_name}"
+        )
+
+    # 5. INTER_SWC with transformer chain (transformers are for COM/LDCOM only)
+    if bk == "INTER_SWC" and getattr(ep, "transformer_chain", None):
+        errors.append(
+            f"INTER_SWC binding with transformer_chain is invalid: "
+            f"{ep.component_name}.{ep.port_name}.{ep.data_element_name}"
+        )
+
+    # 6. Simple type with is_array=True (conflicting flags)
+    if is_array and not is_composite and not is_queued:
+        # is_array without is_composite typically means it's a simple array
+        # but we should check if binding supports it
+        if bk == "UNCONNECTED":
+            errors.append(
+                f"UNCONNECTED binding with is_array=True has no effect: "
+                f"{ep.component_name}.{ep.port_name}.{ep.data_element_name}"
+            )
+
+    # 7. Trigger targets on non-triggerable bindings
+    triggers = getattr(ep, "trigger_targets", None)
+    if triggers and bk not in ("IOC", "INTER_SWC"):
+        errors.append(
+            f"trigger_targets on {bk} binding (should be IOC or INTER_SWC): "
+            f"{ep.component_name}.{ep.port_name}.{ep.data_element_name}"
+        )
+
+    # 8. COM_SIGNAL_GROUP with is_queued (signal groups are typically unqueued)
+    if bk == "COM_SIGNAL_GROUP" and is_queued:
+        errors.append(
+            f"COM_SIGNAL_GROUP with is_queued=True is unusual: "
+            f"{ep.component_name}.{ep.port_name}.{ep.data_element_name}"
+        )
+
+    # 9. LDCOM_TP with transformer chain (TP uses its own buffering)
+    if bk == "LDCOM" and getattr(ep, "ldcom_api_type", "") == "LDCOM_TP" and getattr(ep, "transformer_chain", None):
+        errors.append(
+            f"LDCOM_TP with transformer_chain is not supported: "
+            f"{ep.component_name}.{ep.port_name}.{ep.data_element_name}"
+        )
+
+    return errors
 
 
 def _is_fn_backed_sr(ep: SwcDataEndpointModel, swc: Optional[SwcComponentModel] = None) -> bool:
@@ -1118,8 +1244,13 @@ def _render_task_function(task: OsTaskScheduleModel) -> List[str]:
     return lines
 
 
-def render_rte_c(model: RteProjectModel) -> str:
-    """Render Phase 3 ``Rte.c`` containing lifecycle APIs and core startup logic."""
+def render_rte_c(model: RteProjectModel, report: Optional[Any] = None) -> str:
+    """Render Phase 3 ``Rte.c`` containing lifecycle APIs and core startup logic.
+
+    Args:
+        model: The RTE project model
+        report: Optional report object for warnings (supports .warnings list)
+    """
     lines = _header_banner("Rte.c", "RTE core lifecycle, SchM timing control, and shared SchM functions")
     lines.extend([
         "",
@@ -1774,8 +1905,14 @@ def render_rte_c(model: RteProjectModel) -> str:
     return "\n".join(lines)
 
 
-def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
-    """Render ``Rte_<OsApplication>.c`` containing SWC API implementations and OS TASK bodies."""
+def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any] = None) -> str:
+    """Render ``Rte_<OsApplication>.c`` containing SWC API implementations and OS TASK bodies.
+
+    Args:
+        model: The RTE project model
+        os_app: The OS application name
+        report: Optional report object for warnings/errors (supports .warnings list)
+    """
     fn = f"Rte_{os_app}.c"
     lines = _header_banner(fn, f"RTE OS-Application partition implementation for '{os_app}'")
     lines.extend([
@@ -1853,6 +1990,18 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
     ) or any(ch.is_queued and ch.receiver_os_app == os_app for ch in app_ioc_channels)
     if uses_ioc:
         lines.append('#include "Ioc.h"')
+        lines.extend([
+            "",
+            "/* Error severity ordering for multi-target IOC fan-out (higher = more severe) */",
+            "#define RTE_ERR_SEVERITY(err) ( \\",
+            "  ((err) == RTE_E_OK) ? 0U : \\",
+            "  ((err) == RTE_E_COM_BUSY) ? 2U : \\",
+            "  ((err) == RTE_E_SOFT_TRANSFORMER_ERROR) ? 3U : \\",
+            "  ((err) == RTE_E_LIMIT) ? 4U : \\",
+            "  ((err) == RTE_E_NO_DATA) ? 5U : \\",
+            "  ((err) == RTE_E_LOST_DATA) ? 6U : \\",
+            "  ((err) == RTE_E_UNCONNECTED) ? 8U : 7U )",
+        ])
 
     for bsw in model.bsw_modules:
         lines.append(f'#include "SchM_{bsw.api_name}.h"')
@@ -2012,6 +2161,24 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                 out.append(f"{indent}(void)ActivateTask({t_name});")
         return out
 
+    def _emit_write_triggers(ep: SwcDataEndpointModel, has_ioc_ret: bool) -> List[str]:
+        """Emit trigger lines for an S/R write endpoint, gated on a successful IOC call.
+
+        Unified across IOC / queued / array / composite / scalar bindings so that a
+        failing IOC write never activates DATA-RECEIVED-EVENT consumers.
+        """
+        targets = list(getattr(ep, "trigger_targets", []) or [])
+        if not targets:
+            return []
+        if has_ioc_ret:
+            return [
+                "  if (ret == RTE_E_OK)",
+                "  {",
+                *_emit_trigger_lines(targets, indent="    "),
+                "  }",
+            ]
+        return _emit_trigger_lines(targets)
+
     s_app_code, e_app_code = _sec_app_code(os_app)
     lines.extend([
         f"#define {s_app_code}",
@@ -2137,9 +2304,13 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                     "    {",
                     f"      mapped_ret = {ioc_err_fallback};",
                     "    }",
-                    f"    if ({ret_var} == RTE_E_OK)",
+                    "    /* Worst-error-wins precedence across fan-out targets */",
+                    "    if (mapped_ret != RTE_E_OK)",
                     "    {",
-                    f"      {ret_var} = mapped_ret;",
+                    f"      if (({ret_var} == RTE_E_OK) || (RTE_ERR_SEVERITY(mapped_ret) > RTE_ERR_SEVERITY({ret_var})))",
+                    "      {",
+                    f"        {ret_var} = mapped_ret;",
+                    "      }",
                     "    }",
                     "  }",
                 ])
@@ -2338,6 +2509,15 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
             fname = f"{prefix}_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
             if fname in emitted_fns:
                 continue
+
+            # Validate binding combination before rendering
+            validation_errors = _validate_binding_combination(ep)
+            if validation_errors:
+                for err in validation_errors:
+                    # Add warning to report if available
+                    if hasattr(report, 'warnings'):
+                        report.warnings.append(f"VALIDATION: {err}")
+
             emitted_fns.add(fname)
             ep_ioc_targets = list(getattr(ep, "ioc_targets", []) or [])
             if not ep_ioc_targets and ep.binding_kind == "IOC" and getattr(ep, "ioc_channel_name", ""):
@@ -2551,13 +2731,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                     "{",
                     *_emit_ioc_tx_calls(ep_ioc_targets, ep.is_queued, ret_var="ret", init_ret=True),
                 ])
-                if ep.trigger_targets:
-                    lines.extend([
-                        "  if (ret == RTE_E_OK)",
-                        "  {",
-                        *_emit_trigger_lines(ep.trigger_targets, indent="    "),
-                        "  }",
-                    ])
+                lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
                 lines.extend(["  return ret;", "}", ""])
             elif ep.is_queued and ep.queue_var_name:
                 qvar = ep.queue_var_name
@@ -2602,13 +2776,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                 ])
                 if ep_ioc_targets:
                     lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, True, ret_var="ret", init_ret=False))
-                if ep.trigger_targets:
-                    lines.extend([
-                        "  if (ret == RTE_E_OK)",
-                        "  {",
-                        *_emit_trigger_lines(ep.trigger_targets, indent="    "),
-                        "  }",
-                    ])
+                lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
                 lines.extend(["  return ret;", "}", ""])
             elif ep.is_array:
                 lines.extend([
@@ -2625,16 +2793,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                 ])
                 if ep_ioc_targets:
                     lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
-                if ep.trigger_targets:
-                    if ep_ioc_targets:
-                        lines.extend([
-                            "  if (ret == RTE_E_OK)",
-                            "  {",
-                            *_emit_trigger_lines(ep.trigger_targets, indent="    "),
-                            "  }",
-                        ])
-                    else:
-                        lines.extend(_emit_trigger_lines(ep.trigger_targets))
+                lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
                 lines.extend(["  return ret;", "}", ""])
             elif ep.is_composite:
                 lines.extend([
@@ -2647,16 +2806,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                 ])
                 if ep_ioc_targets:
                     lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
-                if ep.trigger_targets:
-                    if ep_ioc_targets:
-                        lines.extend([
-                            "  if (ret == RTE_E_OK)",
-                            "  {",
-                            *_emit_trigger_lines(ep.trigger_targets, indent="    "),
-                            "  }",
-                        ])
-                    else:
-                        lines.extend(_emit_trigger_lines(ep.trigger_targets))
+                lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
                 lines.extend(["  return ret;", "}", ""])
             else:
                 lines.extend([
@@ -2667,16 +2817,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                 ])
                 if ep_ioc_targets:
                     lines.extend(_emit_ioc_tx_calls(ep_ioc_targets, False, ret_var="ret", init_ret=False))
-                if ep.trigger_targets:
-                    if ep_ioc_targets:
-                        lines.extend([
-                            "  if (ret == RTE_E_OK)",
-                            "  {",
-                            *_emit_trigger_lines(ep.trigger_targets, indent="    "),
-                            "  }",
-                        ])
-                    else:
-                        lines.extend(_emit_trigger_lines(ep.trigger_targets))
+                lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
                 lines.extend(["  return ret;", "}", ""])
 
         for ep in swc.reads:
@@ -2686,6 +2827,10 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
             fname = f"{prefix}_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
             if fname in emitted_fns:
                 continue
+            read_validation_errors = _validate_binding_combination(ep)
+            if read_validation_errors and hasattr(report, "warnings"):
+                for err in read_validation_errors:
+                    report.warnings.append(f"VALIDATION: {err}")
             emitted_fns.add(fname)
             ep_xfrm = list(getattr(ep, "transformer_chain", []) or [])
             if ep.binding_kind in ("COM", "COM_SIGNAL_GROUP"):
@@ -3046,14 +3191,41 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                     "",
                 ])
             elif ep.binding_kind == "UNCONNECTED":
-                lines.extend([
-                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
-                    "{",
-                    f"  *(data) = {ep.init_value};",
-                    "  return RTE_E_UNCONNECTED;",
-                    "}",
-                    "",
-                ])
+                if ep.is_array:
+                    # Array parameter decays to an element pointer: zero-fill the buffer.
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
+                        "{",
+                        "  uint32 idx;",
+                        "  P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))(data);",
+                        f"  for (idx = 0U; idx < (uint32)sizeof({ep.c_type}); idx++)",
+                        "  {",
+                        "    dst[idx] = 0U;",
+                        "  }",
+                        "  return RTE_E_UNCONNECTED;",
+                        "}",
+                        "",
+                    ])
+                elif ep.is_composite:
+                    # Composite needs a compound literal; a bare brace list is not an expression.
+                    init = ep.init_value if (ep.init_value or "").startswith("{") else "{0}"
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                        "{",
+                        f"  *(data) = ({ep.c_type}){init};",
+                        "  return RTE_E_UNCONNECTED;",
+                        "}",
+                        "",
+                    ])
+                else:
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                        "{",
+                        f"  *(data) = {ep.init_value};",
+                        "  return RTE_E_UNCONNECTED;",
+                        "}",
+                        "",
+                    ])
             elif ep.is_composite and not ep.is_array:
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
