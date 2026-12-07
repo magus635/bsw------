@@ -42,7 +42,7 @@ def _is_fn_backed_sr(ep: SwcDataEndpointModel, swc: Optional[SwcComponentModel] 
         return True
     if ep.is_queued and ep.binding_kind != "UNCONNECTED":
         return True
-    if ep.binding_kind == "COM":
+    if ep.binding_kind in ("COM", "COM_SIGNAL_GROUP", "LDCOM"):
         return True
     if ep.binding_kind == "INTER_SWC" and bool(ep.shared_var_name) and (
         ep.is_array or ep.is_composite or (ep.direction == "TX" and bool(getattr(ep, "trigger_targets", None)))
@@ -51,6 +51,65 @@ def _is_fn_backed_sr(ep: SwcDataEndpointModel, swc: Optional[SwcComponentModel] 
     if swc is not None and swc.is_service and ep.direction == "RX" and ep.binding_kind == "UNCONNECTED":
         return True
     return False
+
+
+def _ldcom_ident(pdu_name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_]", "_", pdu_name or "Unnamed")
+
+
+def _emit_ldcom_externs(channels: Sequence[object]) -> List[str]:
+    out: List[str] = []
+    if not channels:
+        return out
+    out.extend([
+        "#define RTE_START_SEC_VAR_ZERO_INIT_UNSPECIFIED",
+        '#include "Rte_MemMap.h"',
+        "",
+    ])
+    for ch in channels:
+        ident = _ldcom_ident(ch.pdu_name)
+        bsz = max(1, int(getattr(ch, "buffer_size", 8) or 8))
+        if ch.direction == "RX":
+            if ch.is_queued:
+                qlen = max(1, int(getattr(ch, "queue_length", 1) or 1))
+                out.extend([
+                    f"extern VAR(uint8, RTE_VAR_ZERO_INIT) Rte_LdComRxQBuf_{ident}[{qlen}][{bsz}];",
+                    f"extern VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComRxQLen_{ident}[{qlen}];",
+                    f"extern VAR(uint16, RTE_VAR_ZERO_INIT) Rte_LdComRxQHead_{ident};",
+                    f"extern VAR(uint16, RTE_VAR_ZERO_INIT) Rte_LdComRxQTail_{ident};",
+                    f"extern VAR(uint16, RTE_VAR_ZERO_INIT) Rte_LdComRxQCount_{ident};",
+                    f"extern VAR(boolean, RTE_VAR_ZERO_INIT) Rte_LdComRxQLost_{ident};",
+                ])
+            else:
+                out.extend([
+                    f"extern VAR(uint8, RTE_VAR_ZERO_INIT) Rte_LdComRxBuf_{ident}[{bsz}];",
+                    f"extern VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComRxLen_{ident};",
+                    f"extern VAR(boolean, RTE_VAR_ZERO_INIT) Rte_LdComRxAvail_{ident};",
+                ])
+            if ch.api_type == "LDCOM_TP":
+                out.extend([
+                    f"extern VAR(uint8, RTE_VAR_ZERO_INIT) Rte_LdComTpRxWork_{ident}[{bsz}];",
+                    f"extern VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComTpRxExpected_{ident};",
+                    f"extern VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComTpRxOffset_{ident};",
+                    f"extern VAR(boolean, RTE_VAR_ZERO_INIT) Rte_LdComTpRxActive_{ident};",
+                ])
+        elif ch.api_type == "LDCOM_TP" or ch.tx_confirmation_cbk or ch.trigger_transmit_cbk:
+            out.extend([
+                f"extern VAR(uint8, RTE_VAR_ZERO_INIT) Rte_LdComTxBuf_{ident}[{bsz}];",
+                f"extern VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComTxLen_{ident};",
+            ])
+            if ch.api_type == "LDCOM_TP":
+                out.extend([
+                    f"extern VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComTpTxOffset_{ident};",
+                    f"extern VAR(boolean, RTE_VAR_ZERO_INIT) Rte_LdComTpTxBusy_{ident};",
+                ])
+    out.extend([
+        "",
+        "#define RTE_STOP_SEC_VAR_ZERO_INIT_UNSPECIFIED",
+        '#include "Rte_MemMap.h"',
+        "",
+    ])
+    return out
 
 
 def _is_fn_backed_mode_point(mp: SwcModePointModel) -> bool:
@@ -388,6 +447,30 @@ def render_rte_type_h_full(model: RteProjectModel) -> str:
     lines.extend([
         '# include "Rte_DataHandleType.h"',
         "",
+    ])
+    if getattr(model, "has_transformers", False):
+        lines.extend([
+            "# ifndef Rte_TypeDef_Rte_TransformerClass",
+            "#  define Rte_TypeDef_Rte_TransformerClass",
+            "typedef uint8 Rte_TransformerClass;",
+            "#  define RTE_TRANSFORMER_UNSPECIFIED (0x00U)",
+            "#  define RTE_TRANSFORMER_SERIALIZER  (0x01U)",
+            "#  define RTE_TRANSFORMER_SAFETY      (0x02U)",
+            "#  define RTE_TRANSFORMER_SECURITY    (0x03U)",
+            "#  define RTE_TRANSFORMER_CUSTOM      (0xFFU)",
+            "# endif",
+            "",
+            "# ifndef Rte_TypeDef_Rte_TransformerError",
+            "#  define Rte_TypeDef_Rte_TransformerError",
+            "typedef struct",
+            "{",
+            "  uint8 errorCode;",
+            "  Rte_TransformerClass transformerClass;",
+            "} Rte_TransformerError;",
+            "# endif",
+            "",
+        ])
+    lines.extend([
         "typedef unsigned int Rte_BitType;",
         "",
         "# define RTE_STATE_UNINIT     (0U)",
@@ -1060,6 +1143,9 @@ def render_rte_c(model: RteProjectModel) -> str:
     ])
     if getattr(model, "ioc_channels", None):
         lines.append('#include "Ioc.h"')
+    ldcom_channels = getattr(model, "ldcom_channels", []) or []
+    if ldcom_channels:
+        lines.append('#include "LdCom.h"')
     for bsw in model.bsw_modules:
         lines.append(f'#include "SchM_{bsw.api_name}.h"')
 
@@ -1086,6 +1172,57 @@ def render_rte_c(model: RteProjectModel) -> str:
             lines.append("volatile VAR(uint8, RTE_VAR_ZERO_INIT_NOCACHE) Rte_StartTiming_InitState = RTE_STATE_UNINIT;")
         lines.extend([
             f"#define {e_nc}",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
+
+    # LdCom global RX/TX buffers and TP state variables
+    if ldcom_channels:
+        lines.extend([
+            "#define RTE_START_SEC_VAR_ZERO_INIT_UNSPECIFIED",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
+        for ch in ldcom_channels:
+            ident = _ldcom_ident(ch.pdu_name)
+            bsz = max(1, int(getattr(ch, "buffer_size", 8) or 8))
+            if ch.direction == "RX":
+                if ch.is_queued:
+                    qlen = max(1, int(getattr(ch, "queue_length", 1) or 1))
+                    lines.extend([
+                        f"VAR(uint8, RTE_VAR_ZERO_INIT) Rte_LdComRxQBuf_{ident}[{qlen}][{bsz}] = {{ {{0}} }};",
+                        f"VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComRxQLen_{ident}[{qlen}] = {{0}};",
+                        f"VAR(uint16, RTE_VAR_ZERO_INIT) Rte_LdComRxQHead_{ident} = 0U;",
+                        f"VAR(uint16, RTE_VAR_ZERO_INIT) Rte_LdComRxQTail_{ident} = 0U;",
+                        f"VAR(uint16, RTE_VAR_ZERO_INIT) Rte_LdComRxQCount_{ident} = 0U;",
+                        f"VAR(boolean, RTE_VAR_ZERO_INIT) Rte_LdComRxQLost_{ident} = FALSE;",
+                    ])
+                else:
+                    lines.extend([
+                        f"VAR(uint8, RTE_VAR_ZERO_INIT) Rte_LdComRxBuf_{ident}[{bsz}] = {{0}};",
+                        f"VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComRxLen_{ident} = 0U;",
+                        f"VAR(boolean, RTE_VAR_ZERO_INIT) Rte_LdComRxAvail_{ident} = FALSE;",
+                    ])
+                if ch.api_type == "LDCOM_TP":
+                    lines.extend([
+                        f"VAR(uint8, RTE_VAR_ZERO_INIT) Rte_LdComTpRxWork_{ident}[{bsz}] = {{0}};",
+                        f"VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComTpRxExpected_{ident} = 0U;",
+                        f"VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComTpRxOffset_{ident} = 0U;",
+                        f"VAR(boolean, RTE_VAR_ZERO_INIT) Rte_LdComTpRxActive_{ident} = FALSE;",
+                    ])
+            elif ch.api_type == "LDCOM_TP" or ch.tx_confirmation_cbk or ch.trigger_transmit_cbk:
+                lines.extend([
+                    f"VAR(uint8, RTE_VAR_ZERO_INIT) Rte_LdComTxBuf_{ident}[{bsz}] = {{0}};",
+                    f"VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComTxLen_{ident} = 0U;",
+                ])
+                if ch.api_type == "LDCOM_TP":
+                    lines.extend([
+                        f"VAR(uint32, RTE_VAR_ZERO_INIT) Rte_LdComTpTxOffset_{ident} = 0U;",
+                        f"VAR(boolean, RTE_VAR_ZERO_INIT) Rte_LdComTpTxBusy_{ident} = FALSE;",
+                    ])
+        lines.extend([
+            "",
+            "#define RTE_STOP_SEC_VAR_ZERO_INIT_UNSPECIFIED",
             '#include "Rte_MemMap.h"',
             "",
         ])
@@ -1340,8 +1477,9 @@ def render_rte_c(model: RteProjectModel) -> str:
 
     # COM Rx Indication Callbacks for mapped DATA-RECEIVED-EVENTs
     for cbk in getattr(model, "com_rx_callbacks", []) or []:
+        cbk_sym = getattr(cbk, "callback_name", "") or f"Rte_COMCbk_{cbk.signal_name}"
         lines.extend([
-            f"FUNC(void, RTE_CODE) Rte_COMCbk_{cbk.signal_name}(void)",
+            f"FUNC(void, RTE_CODE) {cbk_sym}(void)",
             "{",
         ])
         for tgt in cbk.targets:
@@ -1350,6 +1488,263 @@ def render_rte_c(model: RteProjectModel) -> str:
             else:
                 lines.append(f"  (void)ActivateTask({tgt.task_name});")
         lines.extend(["}", ""])
+
+    # LdCom IF & TP Callbacks
+    def _emit_ldcom_dre_lines(targets: Sequence[object], indent: str = "  ") -> List[str]:
+        dre_out: List[str] = []
+        for tgt in targets:
+            ev_n = getattr(tgt, "os_event", None)
+            t_n = getattr(tgt, "task_name", "")
+            if not t_n:
+                continue
+            if ev_n:
+                dre_out.append(f"{indent}(void)SetEvent({t_n}, {ev_n});")
+            else:
+                dre_out.append(f"{indent}(void)ActivateTask({t_n});")
+        return dre_out
+
+    for ch in ldcom_channels:
+        ident = _ldcom_ident(ch.pdu_name)
+        bsz = max(1, int(getattr(ch, "buffer_size", 8) or 8))
+        if ch.rx_indication_cbk:
+            lines.extend([
+                f"FUNC(void, RTE_CODE) {ch.rx_indication_cbk}(P2CONST(PduInfoType, AUTOMATIC, RTE_APPL_DATA) PduInfoPtr)",
+                "{",
+                "  if ((PduInfoPtr != NULL_PTR) && (PduInfoPtr->SduDataPtr != NULL_PTR))",
+                "  {",
+                f"    uint32 copy_len = (uint32)PduInfoPtr->SduLength;",
+                "    uint32 idx;",
+                f"    if (copy_len > {bsz}U)",
+                "    {",
+                f"      copy_len = {bsz}U;",
+                "    }",
+                "    SuspendAllInterrupts();",
+            ])
+            if ch.is_queued:
+                qlen = max(1, int(getattr(ch, "queue_length", 1) or 1))
+                lines.extend([
+                    f"    if (Rte_LdComRxQCount_{ident} >= (uint16){qlen}U)",
+                    "    {",
+                    f"      Rte_LdComRxQLost_{ident} = TRUE;",
+                    "    }",
+                    "    else",
+                    "    {",
+                    "      for (idx = 0U; idx < copy_len; idx++)",
+                    "      {",
+                    f"        Rte_LdComRxQBuf_{ident}[Rte_LdComRxQTail_{ident}][idx] = PduInfoPtr->SduDataPtr[idx];",
+                    "      }",
+                    f"      Rte_LdComRxQLen_{ident}[Rte_LdComRxQTail_{ident}] = copy_len;",
+                    f"      Rte_LdComRxQTail_{ident} = (uint16)((Rte_LdComRxQTail_{ident} + 1U) % (uint16){qlen}U);",
+                    f"      Rte_LdComRxQCount_{ident}++;",
+                    "    }",
+                ])
+            else:
+                lines.extend([
+                    "    for (idx = 0U; idx < copy_len; idx++)",
+                    "    {",
+                    f"      Rte_LdComRxBuf_{ident}[idx] = PduInfoPtr->SduDataPtr[idx];",
+                    "    }",
+                    f"    Rte_LdComRxLen_{ident} = copy_len;",
+                    f"    Rte_LdComRxAvail_{ident} = TRUE;",
+                ])
+            lines.append("    ResumeAllInterrupts();")
+            lines.extend(_emit_ldcom_dre_lines(ch.targets, indent="    "))
+            lines.extend(["  }", "}", ""])
+
+        if ch.tx_confirmation_cbk:
+            lines.extend([
+                f"FUNC(void, RTE_CODE) {ch.tx_confirmation_cbk}(void)",
+                "{",
+                "}",
+                "",
+            ])
+
+        if ch.trigger_transmit_cbk:
+            lines.extend([
+                f"FUNC(Std_ReturnType, RTE_CODE) {ch.trigger_transmit_cbk}(P2VAR(PduInfoType, AUTOMATIC, RTE_APPL_VAR) PduInfoPtr)",
+                "{",
+                "  uint32 copy_len;",
+                "  uint32 idx;",
+                "  if ((PduInfoPtr == NULL_PTR) || (PduInfoPtr->SduDataPtr == NULL_PTR))",
+                "  {",
+                "    return E_NOT_OK;",
+                "  }",
+                "  SuspendAllInterrupts();",
+                f"  copy_len = Rte_LdComTxLen_{ident};",
+                "  if ((uint32)PduInfoPtr->SduLength < copy_len)",
+                "  {",
+                "    copy_len = (uint32)PduInfoPtr->SduLength;",
+                "  }",
+                "  for (idx = 0U; idx < copy_len; idx++)",
+                "  {",
+                f"    PduInfoPtr->SduDataPtr[idx] = Rte_LdComTxBuf_{ident}[idx];",
+                "  }",
+                "  PduInfoPtr->SduLength = (PduLengthType)copy_len;",
+                "  ResumeAllInterrupts();",
+                "  return E_OK;",
+                "}",
+                "",
+            ])
+
+        if ch.tp_start_of_reception_cbk:
+            lines.extend([
+                f"FUNC(BufReq_ReturnType, RTE_CODE) {ch.tp_start_of_reception_cbk}"
+                "(P2CONST(PduInfoType, AUTOMATIC, RTE_APPL_DATA) info, PduLengthType TpSduLength, "
+                "P2VAR(PduLengthType, AUTOMATIC, RTE_APPL_VAR) bufferSizePtr)",
+                "{",
+                "  (void)info;",
+                "  if (bufferSizePtr == NULL_PTR)",
+                "  {",
+                "    return BUFREQ_E_NOT_OK;",
+                "  }",
+                f"  if ((uint32)TpSduLength > {bsz}U)",
+                "  {",
+                "    *(bufferSizePtr) = 0U;",
+                "    return BUFREQ_E_OVFL;",
+                "  }",
+                "  SuspendAllInterrupts();",
+                f"  Rte_LdComTpRxExpected_{ident} = (uint32)TpSduLength;",
+                f"  Rte_LdComTpRxOffset_{ident} = 0U;",
+                f"  Rte_LdComTpRxActive_{ident} = TRUE;",
+                f"  *(bufferSizePtr) = (PduLengthType){bsz}U;",
+                "  ResumeAllInterrupts();",
+                "  return BUFREQ_OK;",
+                "}",
+                "",
+            ])
+
+        if ch.tp_copy_rx_data_cbk:
+            lines.extend([
+                f"FUNC(BufReq_ReturnType, RTE_CODE) {ch.tp_copy_rx_data_cbk}"
+                "(P2CONST(PduInfoType, AUTOMATIC, RTE_APPL_DATA) info, "
+                "P2VAR(PduLengthType, AUTOMATIC, RTE_APPL_VAR) bufferSizePtr)",
+                "{",
+                "  uint32 idx;",
+                f"  if ((info == NULL_PTR) || (bufferSizePtr == NULL_PTR) || (Rte_LdComTpRxActive_{ident} == FALSE))",
+                "  {",
+                "    return BUFREQ_E_NOT_OK;",
+                "  }",
+                f"  if ((Rte_LdComTpRxOffset_{ident} + (uint32)info->SduLength) > {bsz}U)",
+                "  {",
+                "    return BUFREQ_E_NOT_OK;",
+                "  }",
+                "  if (info->SduLength > 0U)",
+                "  {",
+                "    if (info->SduDataPtr == NULL_PTR)",
+                "    {",
+                "      return BUFREQ_E_NOT_OK;",
+                "    }",
+                "    for (idx = 0U; idx < (uint32)info->SduLength; idx++)",
+                "    {",
+                f"      Rte_LdComTpRxWork_{ident}[Rte_LdComTpRxOffset_{ident} + idx] = info->SduDataPtr[idx];",
+                "    }",
+                f"    Rte_LdComTpRxOffset_{ident} += (uint32)info->SduLength;",
+                "  }",
+                f"  *(bufferSizePtr) = (PduLengthType)({bsz}U - Rte_LdComTpRxOffset_{ident});",
+                "  return BUFREQ_OK;",
+                "}",
+                "",
+            ])
+
+        if ch.tp_rx_indication_cbk:
+            lines.extend([
+                f"FUNC(void, RTE_CODE) {ch.tp_rx_indication_cbk}(Std_ReturnType result)",
+                "{",
+                f"  if ((result == E_OK) && (Rte_LdComTpRxActive_{ident} != FALSE))",
+                "  {",
+                "    uint32 idx;",
+                f"    uint32 copy_len = (Rte_LdComTpRxExpected_{ident} > 0U && Rte_LdComTpRxExpected_{ident} <= Rte_LdComTpRxOffset_{ident}) ? Rte_LdComTpRxExpected_{ident} : Rte_LdComTpRxOffset_{ident};",
+                "    SuspendAllInterrupts();",
+            ])
+            if ch.is_queued:
+                qlen = max(1, int(getattr(ch, "queue_length", 1) or 1))
+                lines.extend([
+                    f"    if (Rte_LdComRxQCount_{ident} >= (uint16){qlen}U)",
+                    "    {",
+                    f"      Rte_LdComRxQLost_{ident} = TRUE;",
+                    "    }",
+                    "    else",
+                    "    {",
+                    "      for (idx = 0U; idx < copy_len; idx++)",
+                    "      {",
+                    f"        Rte_LdComRxQBuf_{ident}[Rte_LdComRxQTail_{ident}][idx] = Rte_LdComTpRxWork_{ident}[idx];",
+                    "      }",
+                    f"      Rte_LdComRxQLen_{ident}[Rte_LdComRxQTail_{ident}] = copy_len;",
+                    f"      Rte_LdComRxQTail_{ident} = (uint16)((Rte_LdComRxQTail_{ident} + 1U) % (uint16){qlen}U);",
+                    f"      Rte_LdComRxQCount_{ident}++;",
+                    "    }",
+                ])
+            else:
+                lines.extend([
+                    "    for (idx = 0U; idx < copy_len; idx++)",
+                    "    {",
+                    f"      Rte_LdComRxBuf_{ident}[idx] = Rte_LdComTpRxWork_{ident}[idx];",
+                    "    }",
+                    f"    Rte_LdComRxLen_{ident} = copy_len;",
+                    f"    Rte_LdComRxAvail_{ident} = TRUE;",
+                ])
+            lines.extend([
+                f"    Rte_LdComTpRxActive_{ident} = FALSE;",
+                "    ResumeAllInterrupts();",
+                *_emit_ldcom_dre_lines(ch.targets, indent="    "),
+                "  }",
+                "  else",
+                "  {",
+                "    SuspendAllInterrupts();",
+                f"    Rte_LdComTpRxActive_{ident} = FALSE;",
+                "    ResumeAllInterrupts();",
+                "  }",
+                "}",
+                "",
+            ])
+
+        if ch.tp_copy_tx_data_cbk:
+            lines.extend([
+                f"FUNC(BufReq_ReturnType, RTE_CODE) {ch.tp_copy_tx_data_cbk}"
+                "(P2CONST(PduInfoType, AUTOMATIC, RTE_APPL_DATA) info, "
+                "P2CONST(RetryInfoType, AUTOMATIC, RTE_APPL_DATA) retry, "
+                "P2VAR(PduLengthType, AUTOMATIC, RTE_APPL_VAR) availableDataPtr)",
+                "{",
+                "  uint32 idx;",
+                "  (void)retry;",
+                f"  if ((info == NULL_PTR) || (availableDataPtr == NULL_PTR) || (Rte_LdComTpTxBusy_{ident} == FALSE))",
+                "  {",
+                "    return BUFREQ_E_NOT_OK;",
+                "  }",
+                f"  if ((Rte_LdComTpTxOffset_{ident} + (uint32)info->SduLength) > Rte_LdComTxLen_{ident})",
+                "  {",
+                "    return BUFREQ_E_NOT_OK;",
+                "  }",
+                "  if (info->SduLength > 0U)",
+                "  {",
+                "    if (info->SduDataPtr == NULL_PTR)",
+                "    {",
+                "      return BUFREQ_E_NOT_OK;",
+                "    }",
+                "    for (idx = 0U; idx < (uint32)info->SduLength; idx++)",
+                "    {",
+                f"      info->SduDataPtr[idx] = Rte_LdComTxBuf_{ident}[Rte_LdComTpTxOffset_{ident} + idx];",
+                "    }",
+                f"    Rte_LdComTpTxOffset_{ident} += (uint32)info->SduLength;",
+                "  }",
+                f"  *(availableDataPtr) = (PduLengthType)(Rte_LdComTxLen_{ident} - Rte_LdComTpTxOffset_{ident});",
+                "  return BUFREQ_OK;",
+                "}",
+                "",
+            ])
+
+        if ch.tp_tx_confirmation_cbk:
+            lines.extend([
+                f"FUNC(void, RTE_CODE) {ch.tp_tx_confirmation_cbk}(Std_ReturnType result)",
+                "{",
+                "  (void)result;",
+                "  SuspendAllInterrupts();",
+                f"  Rte_LdComTpTxBusy_{ident} = FALSE;",
+                f"  Rte_LdComTpTxOffset_{ident} = 0U;",
+                "  ResumeAllInterrupts();",
+                "}",
+                "",
+            ])
 
     # Function-mode ExclusiveAreas
     for bsw in model.bsw_modules:
@@ -1419,12 +1814,36 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                 owned_irvs.append(irv)
 
     uses_com = any(
-        ep.binding_kind == "COM"
+        ep.binding_kind in ("COM", "COM_SIGNAL_GROUP")
         for swc in app_swcs
         for ep in (list(swc.reads) + list(swc.writes))
     )
     if uses_com and model.has_com:
         lines.append('#include "Com.h"')
+
+    all_ldcom_channels = getattr(model, "ldcom_channels", []) or []
+    used_ldcom_pdus: Set[str] = {
+        ep.ldcom_pdu_name
+        for swc in app_swcs
+        for ep in (list(swc.reads) + list(swc.writes))
+        if ep.binding_kind == "LDCOM" and getattr(ep, "ldcom_pdu_name", "")
+    }
+    app_ldcom_channels = [
+        ch
+        for ch in all_ldcom_channels
+        if ch.pdu_name in used_ldcom_pdus or ch.owner_os_application == os_app
+    ]
+    if used_ldcom_pdus:
+        lines.append('#include "LdCom.h"')
+
+    xfrm_headers: Set[str] = set()
+    for swc in app_swcs:
+        for ep in (list(swc.reads) + list(swc.writes)):
+            for st in getattr(ep, "transformer_chain", []) or []:
+                if getattr(st, "header_name", ""):
+                    xfrm_headers.add(st.header_name)
+    for xhdr in sorted(xfrm_headers):
+        lines.append(f'#include "{xhdr}"')
 
     app_ioc_channels = getattr(model, "ioc_channels", []) or []
     uses_ioc = any(
@@ -1495,6 +1914,9 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
         ])
 
     # Mode management state machines owned by this OsApplication
+    if app_ldcom_channels:
+        lines.extend(_emit_ldcom_externs(app_ldcom_channels))
+
     owned_mode_machines: List[SwcModePointModel] = []
     seen_mm_vars: Set[str] = set()
     for swc in app_swcs:
@@ -1614,6 +2036,36 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
         for ch in app_ioc_channels:
             if ch.is_queued and ch.receiver_os_app == os_app:
                 lines.append(f"  (void)IocEmptyQueue_{ch.channel_name}();")
+        for ch in all_ldcom_channels:
+            if ch.owner_os_application != os_app:
+                continue
+            ident = _ldcom_ident(ch.pdu_name)
+            if ch.direction == "RX":
+                if ch.is_queued:
+                    lines.extend([
+                        f"  Rte_LdComRxQHead_{ident} = 0U;",
+                        f"  Rte_LdComRxQTail_{ident} = 0U;",
+                        f"  Rte_LdComRxQCount_{ident} = 0U;",
+                        f"  Rte_LdComRxQLost_{ident} = FALSE;",
+                    ])
+                else:
+                    lines.extend([
+                        f"  Rte_LdComRxLen_{ident} = 0U;",
+                        f"  Rte_LdComRxAvail_{ident} = FALSE;",
+                    ])
+                if ch.api_type == "LDCOM_TP":
+                    lines.extend([
+                        f"  Rte_LdComTpRxExpected_{ident} = 0U;",
+                        f"  Rte_LdComTpRxOffset_{ident} = 0U;",
+                        f"  Rte_LdComTpRxActive_{ident} = FALSE;",
+                    ])
+            elif ch.api_type == "LDCOM_TP" or ch.tx_confirmation_cbk or ch.trigger_transmit_cbk:
+                lines.append(f"  Rte_LdComTxLen_{ident} = 0U;")
+                if ch.api_type == "LDCOM_TP":
+                    lines.extend([
+                        f"  Rte_LdComTpTxOffset_{ident} = 0U;",
+                        f"  Rte_LdComTpTxBusy_{ident} = FALSE;",
+                    ])
         for irv in owned_irvs:
             if not irv.is_composite and not irv.is_array and not (irv.init_value or "").startswith("{"):
                 lines.append(f"  {irv.var_name} = {irv.init_value};")
@@ -1693,6 +2145,185 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
                 ])
         return out
 
+    ldcom_ch_by_name: Dict[str, object] = {ch.pdu_name: ch for ch in all_ldcom_channels}
+
+    def _emit_xfrm_tx_chain(ep: SwcDataEndpointModel) -> Tuple[List[str], str, int]:
+        chain = list(getattr(ep, "transformer_chain", []) or [])
+        buf_sz = max(int(getattr(ep, "transformer_buffer_size", 0) or 0), 8)
+        cur_buf = "xfrm_buf_a"
+        uses_b = False
+        plan: List[Tuple[int, object, Optional[str], str]] = []
+        for idx, st in enumerate(chain):
+            if idx == 0 and st.is_serializer:
+                in_buf: Optional[str] = None
+                out_buf = "xfrm_buf_a"
+            else:
+                in_buf = cur_buf
+                out_buf = cur_buf if st.in_place else ("xfrm_buf_b" if cur_buf == "xfrm_buf_a" else "xfrm_buf_a")
+                if out_buf == "xfrm_buf_b":
+                    uses_b = True
+            plan.append((idx, st, in_buf, out_buf))
+            cur_buf = out_buf
+
+        out: List[str] = [
+            f"  uint8 xfrm_buf_a[{buf_sz}U];",
+        ]
+        if uses_b:
+            out.append(f"  uint8 xfrm_buf_b[{buf_sz}U];")
+        out.extend([
+            "  uint32 xfrm_len = 0U;",
+            "  Std_ReturnType xfrm_ret;",
+        ])
+        if not (chain and chain[0].is_serializer):
+            src_ptr = "data" if (ep.is_composite or ep.is_array) else "&data"
+            out.extend([
+                "  {",
+                "    uint32 xfrm_idx;",
+                f"    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) xfrm_src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))({src_ptr});",
+                f"    xfrm_len = (uint32)sizeof({ep.c_type});",
+                f"    if (xfrm_len > {buf_sz}U)",
+                "    {",
+                f"      xfrm_len = {buf_sz}U;",
+                "    }",
+                "    for (xfrm_idx = 0U; xfrm_idx < xfrm_len; xfrm_idx++)",
+                "    {",
+                "      xfrm_buf_a[xfrm_idx] = xfrm_src[xfrm_idx];",
+                "    }",
+                "  }",
+            ])
+        for idx, st, in_buf, out_buf in plan:
+            if idx == 0 and st.is_serializer:
+                d_arg = "data" if (ep.is_composite or ep.is_array) else "&data"
+                out.append(f"  xfrm_ret = {st.tx_function}({out_buf}, &xfrm_len, {d_arg});")
+            elif st.is_serializer:
+                out.append(f"  xfrm_ret = {st.tx_function}({out_buf}, &xfrm_len, {in_buf});")
+            else:
+                out.append(f"  xfrm_ret = {st.tx_function}({out_buf}, &xfrm_len, {in_buf}, xfrm_len);")
+            out.extend([
+                "  if (xfrm_ret >= 0x80U)",
+                "  {",
+                "    return RTE_E_HARD_TRANSFORMER_ERROR;",
+                "  }",
+                "  else if (xfrm_ret != E_OK)",
+                "  {",
+                "    ret = RTE_E_SOFT_TRANSFORMER_ERROR;",
+                "  }",
+            ])
+        return out, cur_buf, buf_sz
+
+    def _emit_xfrm_rx_chain(ep: SwcDataEndpointModel, pre_decls: List[str], rx_body: List[str]) -> Tuple[List[str], int]:
+        chain = list(reversed(list(getattr(ep, "transformer_chain", []) or [])))
+        buf_sz = max(int(getattr(ep, "transformer_buffer_size", 0) or 0), 8)
+        cur_buf = "xfrm_buf_a"
+        uses_b = False
+        has_deserializer = False
+        plan: List[Tuple[object, str, Optional[str]]] = []
+        for st in chain:
+            if st.is_serializer:
+                has_deserializer = True
+                plan.append((st, cur_buf, None))
+            else:
+                out_buf = cur_buf if st.in_place else ("xfrm_buf_b" if cur_buf == "xfrm_buf_a" else "xfrm_buf_a")
+                if out_buf == "xfrm_buf_b":
+                    uses_b = True
+                plan.append((st, cur_buf, out_buf))
+                cur_buf = out_buf
+
+        local_init = "{0}" if (ep.is_composite or ep.is_array) else ep.init_value
+        local_ptr = "local_val" if ep.is_array else "&local_val"
+        out: List[str] = [
+            "  Std_ReturnType ret = RTE_E_OK;",
+            f"  uint8 xfrm_buf_a[{buf_sz}U];",
+        ]
+        if uses_b:
+            out.append(f"  uint8 xfrm_buf_b[{buf_sz}U];")
+        out.extend([
+            "  uint32 xfrm_len = 0U;",
+            "  boolean data_available = FALSE;",
+            "  Std_ReturnType xfrm_ret;",
+            f"  {ep.c_type} local_val = {local_init};",
+            *pre_decls,
+            *rx_body,
+        ])
+        exec_unavail = bool(getattr(ep, "execute_despite_data_unavailability", False))
+        for st, in_buf, out_buf in plan:
+            if st.is_serializer:
+                out.extend([
+                    "  if ((data_available != FALSE) && (xfrm_len > 0U))",
+                    "  {",
+                    f"    xfrm_ret = {st.rx_function}({in_buf}, xfrm_len, {local_ptr});",
+                    "    if (xfrm_ret >= 0x80U)",
+                    "    {",
+                    "      return RTE_E_HARD_TRANSFORMER_ERROR;",
+                    "    }",
+                    "    else if (xfrm_ret != E_OK)",
+                    "    {",
+                    "      ret = RTE_E_SOFT_TRANSFORMER_ERROR;",
+                    "    }",
+                    "  }",
+                ])
+            elif exec_unavail:
+                out.extend([
+                    "  {",
+                    f"    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) xfrm_in = (data_available != FALSE) ? (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA)){in_buf} : NULL_PTR;",
+                    "    uint32 xfrm_in_len = (data_available != FALSE) ? xfrm_len : 0U;",
+                    f"    xfrm_ret = {st.rx_function}({out_buf}, &xfrm_len, xfrm_in, xfrm_in_len);",
+                    "    if (xfrm_ret >= 0x80U)",
+                    "    {",
+                    "      return RTE_E_HARD_TRANSFORMER_ERROR;",
+                    "    }",
+                    "    else if (xfrm_ret != E_OK)",
+                    "    {",
+                    "      ret = RTE_E_SOFT_TRANSFORMER_ERROR;",
+                    "    }",
+                    "  }",
+                ])
+            else:
+                out.extend([
+                    "  if (data_available != FALSE)",
+                    "  {",
+                    f"    xfrm_ret = {st.rx_function}({out_buf}, &xfrm_len, {in_buf}, xfrm_len);",
+                    "    if (xfrm_ret >= 0x80U)",
+                    "    {",
+                    "      return RTE_E_HARD_TRANSFORMER_ERROR;",
+                    "    }",
+                    "    else if (xfrm_ret != E_OK)",
+                    "    {",
+                    "      ret = RTE_E_SOFT_TRANSFORMER_ERROR;",
+                    "    }",
+                    "  }",
+                ])
+
+        if not has_deserializer:
+            out.extend([
+                "  if ((data_available != FALSE) && (xfrm_len > 0U))",
+                "  {",
+                "    uint32 xfrm_idx;",
+                f"    uint32 xfrm_cp = (xfrm_len < (uint32)sizeof({ep.c_type})) ? xfrm_len : (uint32)sizeof({ep.c_type});",
+                f"    P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) xfrm_dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))({local_ptr});",
+                "    for (xfrm_idx = 0U; xfrm_idx < xfrm_cp; xfrm_idx++)",
+                "    {",
+                f"      xfrm_dst[xfrm_idx] = {cur_buf}[xfrm_idx];",
+                "    }",
+                "  }",
+            ])
+
+        if ep.is_array:
+            out.extend([
+                "  {",
+                "    uint32 dst_idx;",
+                "    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) copy_src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(local_val);",
+                "    P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) copy_dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))(data);",
+                f"    for (dst_idx = 0U; dst_idx < (uint32)sizeof({ep.c_type}); dst_idx++)",
+                "    {",
+                "      copy_dst[dst_idx] = copy_src[dst_idx];",
+                "    }",
+                "  }",
+            ])
+        else:
+            out.append("  *(data) = local_val;")
+        return out, buf_sz
+
     # Deduplicate function definitions by C symbol (in case multiple instances share SwcType)
     emitted_fns: Set[str] = set()
     for swc in app_swcs:
@@ -1712,24 +2343,203 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
             if not ep_ioc_targets and ep.binding_kind == "IOC" and getattr(ep, "ioc_channel_name", ""):
                 ep_ioc_targets = [(ep.ioc_channel_name, getattr(ep, "ioc_sender_id", None))]
 
-            if ep.binding_kind == "COM":
-                if ep.is_array or (ep.is_composite):
-                    arg_ref = "(const void *)(data)"
-                else:
-                    arg_ref = "(const void *)(&data)"
+            ep_xfrm = list(getattr(ep, "transformer_chain", []) or [])
+            if ep.binding_kind in ("COM", "COM_SIGNAL_GROUP"):
                 param_decl = (
                     f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
                     if (ep.is_composite and not ep.is_array)
                     else f"{ep.c_type} data"
                 )
+                if ep.binding_kind == "COM" and not ep_xfrm:
+                    arg_ref = "(const void *)(data)" if (ep.is_array or ep.is_composite) else "(const void *)(&data)"
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                        "{",
+                        f"  Std_ReturnType ret = Com_SendSignal({ep.com_signal_macro}, {arg_ref});",
+                        "  return ret;",
+                        "}",
+                        "",
+                    ])
+                elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep.com_sg_array_access and not ep_xfrm:
+                    gsigs = list(getattr(ep, "com_group_signals", []) or [])
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                        "{",
+                        "  Std_ReturnType ret;",
+                    ])
+                    if not gsigs:
+                        lines.append("  (void)data;")
+                    lines.append("  SuspendAllInterrupts();")
+                    for gs in gsigs:
+                        if gs.array_index is not None:
+                            lines.append(f"  (void)Com_SendSignal({gs.group_signal_macro}, (const void *)(&data[{gs.array_index}]));")
+                        elif gs.is_array_field:
+                            lines.append(f"  (void)Com_SendSignal({gs.group_signal_macro}, (const void *)(data->{gs.field_name}));")
+                        else:
+                            lines.append(f"  (void)Com_SendSignal({gs.group_signal_macro}, (const void *)(&(data->{gs.field_name})));")
+                    lines.extend([
+                        f"  ret = Com_SendSignalGroup({ep.com_signal_macro});",
+                        "  ResumeAllInterrupts();",
+                        "  return ret;",
+                        "}",
+                        "",
+                    ])
+                elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep_xfrm:
+                    arg_ptr = (
+                        f"(P2CONST(uint8, AUTOMATIC, COM_APPL_DATA))({'data' if (ep.is_array or ep.is_composite) else '&data'})"
+                    )
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                        "{",
+                        f"  Std_ReturnType drv_ret = Com_SendSignalGroupArray({ep.com_signal_macro}, {arg_ptr});",
+                        "# if defined(COM_BUSY)",
+                        "  if (drv_ret == COM_BUSY)",
+                        "  {",
+                        "    return RTE_E_COM_BUSY;",
+                        "  }",
+                        "# endif",
+                        "  return drv_ret;",
+                        "}",
+                        "",
+                    ])
+                else:
+                    xfrm_lines, final_buf, _buf_sz = _emit_xfrm_tx_chain(ep)
+                    send_call = (
+                        f"Com_SendSignalGroupArray({ep.com_signal_macro}, (P2CONST(uint8, AUTOMATIC, COM_APPL_DATA)){final_buf})"
+                        if ep.binding_kind == "COM_SIGNAL_GROUP"
+                        else f"Com_SendSignal({ep.com_signal_macro}, (const void *){final_buf})"
+                    )
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                        "{",
+                        "  Std_ReturnType ret = RTE_E_OK;",
+                        "  Std_ReturnType drv_ret;",
+                        *xfrm_lines,
+                        f"  drv_ret = {send_call};",
+                        "  if (drv_ret == E_OK)",
+                        "  {",
+                        "    return ret;",
+                        "  }",
+                        "# if defined(COM_BUSY)",
+                        "  if (drv_ret == COM_BUSY)",
+                        "  {",
+                        "    return RTE_E_COM_BUSY;",
+                        "  }",
+                        "# endif",
+                        "  return drv_ret;",
+                        "}",
+                        "",
+                    ])
+            elif ep.binding_kind == "LDCOM":
+                param_decl = (
+                    f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+                    if (ep.is_composite and not ep.is_array)
+                    else f"{ep.c_type} data"
+                )
+                ld_ch = ldcom_ch_by_name.get(ep.ldcom_pdu_name)
+                buf_sz = max(
+                    int(getattr(ld_ch, "buffer_size", 0) or 0),
+                    int(getattr(ep, "transformer_buffer_size", 0) or 0),
+                    8,
+                )
+                ident = _ldcom_ident(ep.ldcom_pdu_name)
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
                     "{",
-                    f"  Std_ReturnType ret = Com_SendSignal({ep.com_signal_macro}, {arg_ref});",
-                    "  return ret;",
-                    "}",
-                    "",
+                    "  Std_ReturnType ret = RTE_E_OK;",
+                    "  Std_ReturnType drv_ret;",
+                    "  PduInfoType pdu_info;",
                 ])
+                if ep_xfrm:
+                    xfrm_lines, final_buf, _ = _emit_xfrm_tx_chain(ep)
+                    lines.extend(xfrm_lines)
+                    tx_ptr = final_buf
+                    tx_len_expr = "xfrm_len"
+                else:
+                    src_ptr = "data" if (ep.is_composite or ep.is_array) else "&data"
+                    lines.extend([
+                        f"  uint8 ldcom_buf[{buf_sz}U];",
+                        f"  uint32 ldcom_len = (uint32)sizeof({ep.c_type});",
+                        "  {",
+                        "    uint32 ld_idx;",
+                        f"    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) ld_src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))({src_ptr});",
+                        f"    if (ldcom_len > {buf_sz}U)",
+                        "    {",
+                        f"      ldcom_len = {buf_sz}U;",
+                        "    }",
+                        "    for (ld_idx = 0U; ld_idx < ldcom_len; ld_idx++)",
+                        "    {",
+                        "      ldcom_buf[ld_idx] = ld_src[ld_idx];",
+                        "    }",
+                        "  }",
+                    ])
+                    tx_ptr = "ldcom_buf"
+                    tx_len_expr = "ldcom_len"
+
+                use_shared_tx_buf = bool(
+                    ld_ch is not None and (ld_ch.api_type == "LDCOM_TP" or ld_ch.tx_confirmation_cbk or ld_ch.trigger_transmit_cbk)
+                )
+                if ep.ldcom_api_type == "LDCOM_TP":
+                    lines.extend([
+                        "  SuspendAllInterrupts();",
+                        f"  if (Rte_LdComTpTxBusy_{ident} != FALSE)",
+                        "  {",
+                        "    ResumeAllInterrupts();",
+                        "    return RTE_E_LIMIT;",
+                        "  }",
+                        "  {",
+                        "    uint32 tx_idx;",
+                        f"    uint32 tx_cp = ({tx_len_expr} < {buf_sz}U) ? {tx_len_expr} : {buf_sz}U;",
+                        "    for (tx_idx = 0U; tx_idx < tx_cp; tx_idx++)",
+                        "    {",
+                        f"      Rte_LdComTxBuf_{ident}[tx_idx] = {tx_ptr}[tx_idx];",
+                        "    }",
+                        f"    Rte_LdComTxLen_{ident} = tx_cp;",
+                        f"    Rte_LdComTpTxOffset_{ident} = 0U;",
+                        f"    Rte_LdComTpTxBusy_{ident} = TRUE;",
+                        "  }",
+                        "  ResumeAllInterrupts();",
+                        f"  pdu_info.SduDataPtr = Rte_LdComTxBuf_{ident};",
+                        f"  pdu_info.SduLength = (PduLengthType)Rte_LdComTxLen_{ident};",
+                        f"  drv_ret = LdCom_Transmit({ep.ldcom_pdu_macro}, &pdu_info);",
+                        "  if (drv_ret != E_OK)",
+                        "  {",
+                        "    SuspendAllInterrupts();",
+                        f"    Rte_LdComTpTxBusy_{ident} = FALSE;",
+                        "    ResumeAllInterrupts();",
+                        "    return RTE_E_COM_STOPPED;",
+                        "  }",
+                        "  return ret;",
+                        "}",
+                        "",
+                    ])
+                else:
+                    if use_shared_tx_buf:
+                        lines.extend([
+                            "  SuspendAllInterrupts();",
+                            "  {",
+                            "    uint32 tx_idx;",
+                            f"    uint32 tx_cp = ({tx_len_expr} < {buf_sz}U) ? {tx_len_expr} : {buf_sz}U;",
+                            "    for (tx_idx = 0U; tx_idx < tx_cp; tx_idx++)",
+                            "    {",
+                            f"      Rte_LdComTxBuf_{ident}[tx_idx] = {tx_ptr}[tx_idx];",
+                            "    }",
+                            f"    Rte_LdComTxLen_{ident} = tx_cp;",
+                            "  }",
+                            "  ResumeAllInterrupts();",
+                        ])
+                    lines.extend([
+                        f"  pdu_info.SduDataPtr = {tx_ptr};",
+                        f"  pdu_info.SduLength = (PduLengthType){tx_len_expr};",
+                        f"  drv_ret = LdCom_Transmit({ep.ldcom_pdu_macro}, &pdu_info);",
+                        "  if (drv_ret != E_OK)",
+                        "  {",
+                        "    return RTE_E_COM_STOPPED;",
+                        "  }",
+                        "  return ret;",
+                        "}",
+                        "",
+                    ])
             elif ep.binding_kind == "IOC":
                 param_decl = (
                     f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
@@ -1877,31 +2687,278 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str) -> str:
             if fname in emitted_fns:
                 continue
             emitted_fns.add(fname)
-            if ep.binding_kind == "COM":
-                if ep.is_array:
+            ep_xfrm = list(getattr(ep, "transformer_chain", []) or [])
+            if ep.binding_kind in ("COM", "COM_SIGNAL_GROUP"):
+                param_decl = (
+                    f"{ep.c_type} data"
+                    if ep.is_array
+                    else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
+                )
+                if ep.binding_kind == "COM" and not ep_xfrm:
+                    if ep.is_array or ep.is_composite:
+                        lines.extend([
+                            f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                            "{",
+                            f"  return Com_ReceiveSignal({ep.com_signal_macro}, (void *)(data));",
+                            "}",
+                            "",
+                        ])
+                    else:
+                        lines.extend([
+                            f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                            "{",
+                            f"  {ep.c_type} local_val = {ep.init_value};",
+                            f"  Std_ReturnType ret = Com_ReceiveSignal({ep.com_signal_macro}, (void *)(&local_val));",
+                            "  *(data) = local_val;",
+                            "  return ret;",
+                            "}",
+                            "",
+                        ])
+                elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep.com_sg_array_access and not ep_xfrm:
+                    gsigs = list(getattr(ep, "com_group_signals", []) or [])
                     lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
                         "{",
-                        f"  return Com_ReceiveSignal({ep.com_signal_macro}, (void *)(data));",
+                        "  Std_ReturnType ret;",
+                    ])
+                    if not gsigs:
+                        lines.append("  (void)data;")
+                    lines.extend([
+                        "  SuspendAllInterrupts();",
+                        f"  ret = Com_ReceiveSignalGroup({ep.com_signal_macro});",
+                    ])
+                    for gs in gsigs:
+                        if gs.array_index is not None:
+                            lines.append(f"  (void)Com_ReceiveSignal({gs.group_signal_macro}, (void *)(&data[{gs.array_index}]));")
+                        elif gs.is_array_field:
+                            lines.append(f"  (void)Com_ReceiveSignal({gs.group_signal_macro}, (void *)(data->{gs.field_name}));")
+                        else:
+                            lines.append(f"  (void)Com_ReceiveSignal({gs.group_signal_macro}, (void *)(&(data->{gs.field_name})));")
+                    lines.extend([
+                        "  ResumeAllInterrupts();",
+                        "  return ret;",
                         "}",
                         "",
                     ])
-                elif ep.is_composite:
+                elif ep.binding_kind == "COM_SIGNAL_GROUP" and not ep_xfrm:
+                    if ep.is_array or ep.is_composite:
+                        lines.extend([
+                            f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                            "{",
+                            f"  return Com_ReceiveSignalGroupArray({ep.com_signal_macro}, (P2VAR(uint8, AUTOMATIC, COM_APPL_VAR))(data));",
+                            "}",
+                            "",
+                        ])
+                    else:
+                        lines.extend([
+                            f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                            "{",
+                            f"  {ep.c_type} local_val = {ep.init_value};",
+                            f"  Std_ReturnType ret = Com_ReceiveSignalGroupArray({ep.com_signal_macro}, (P2VAR(uint8, AUTOMATIC, COM_APPL_VAR))(&local_val));",
+                            "  *(data) = local_val;",
+                            "  return ret;",
+                            "}",
+                            "",
+                        ])
+                else:
+                    buf_sz = max(int(getattr(ep, "transformer_buffer_size", 0) or 0), 8)
+                    recv_call = (
+                        f"Com_ReceiveSignalGroupArray({ep.com_signal_macro}, (P2VAR(uint8, AUTOMATIC, COM_APPL_VAR))xfrm_buf_a)"
+                        if ep.binding_kind == "COM_SIGNAL_GROUP"
+                        else f"Com_ReceiveSignal({ep.com_signal_macro}, (void *)xfrm_buf_a)"
+                    )
+                    rx_body = [
+                        f"  drv_ret = {recv_call};",
+                        "  if (drv_ret == E_OK)",
+                        "  {",
+                        "    data_available = TRUE;",
+                        f"    xfrm_len = {buf_sz}U;",
+                        "  }",
+                        "# if defined(COM_BUSY)",
+                        "  else if (drv_ret == COM_BUSY)",
+                        "  {",
+                        "    return RTE_E_COM_BUSY;",
+                        "  }",
+                        "# endif",
+                    ]
+                    rx_lines, _ = _emit_xfrm_rx_chain(ep, ["  Std_ReturnType drv_ret;"], rx_body)
                     lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
                         "{",
-                        f"  return Com_ReceiveSignal({ep.com_signal_macro}, (void *)(data));",
+                        *rx_lines,
+                        "  if (ret != RTE_E_OK)",
+                        "  {",
+                        "    return ret;",
+                        "  }",
+                        "  return drv_ret;",
+                        "}",
+                        "",
+                    ])
+            elif ep.binding_kind == "LDCOM":
+                param_decl = (
+                    f"{ep.c_type} data"
+                    if ep.is_array
+                    else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
+                )
+                ld_ch = ldcom_ch_by_name.get(ep.ldcom_pdu_name)
+                buf_sz = max(
+                    int(getattr(ld_ch, "buffer_size", 0) or 0),
+                    int(getattr(ep, "transformer_buffer_size", 0) or 0),
+                    8,
+                )
+                ident = _ldcom_ident(ep.ldcom_pdu_name)
+                if ep_xfrm:
+                    pre_decls = ["  boolean lost_data = FALSE;"]
+                    rx_body = ["  SuspendAllInterrupts();"]
+                    if ep.is_queued:
+                        qlen = max(1, int(ep.queue_length or 1))
+                        rx_body.extend([
+                            f"  if (Rte_LdComRxQLost_{ident} != FALSE)",
+                            "  {",
+                            "    lost_data = TRUE;",
+                            f"    Rte_LdComRxQLost_{ident} = FALSE;",
+                            "  }",
+                            f"  if (Rte_LdComRxQCount_{ident} > 0U)",
+                            "  {",
+                            "    uint32 rx_idx;",
+                            f"    xfrm_len = Rte_LdComRxQLen_{ident}[Rte_LdComRxQHead_{ident}];",
+                            f"    if (xfrm_len > {buf_sz}U) {{ xfrm_len = {buf_sz}U; }}",
+                            "    for (rx_idx = 0U; rx_idx < xfrm_len; rx_idx++)",
+                            "    {",
+                            f"      xfrm_buf_a[rx_idx] = Rte_LdComRxQBuf_{ident}[Rte_LdComRxQHead_{ident}][rx_idx];",
+                            "    }",
+                            f"    Rte_LdComRxQHead_{ident} = (uint16)((Rte_LdComRxQHead_{ident} + 1U) % (uint16){qlen}U);",
+                            f"    Rte_LdComRxQCount_{ident}--;",
+                            "    data_available = TRUE;",
+                            "  }",
+                        ])
+                    else:
+                        rx_body.extend([
+                            f"  if (Rte_LdComRxAvail_{ident} != FALSE)",
+                            "  {",
+                            "    uint32 rx_idx;",
+                            f"    xfrm_len = Rte_LdComRxLen_{ident};",
+                            f"    if (xfrm_len > {buf_sz}U) {{ xfrm_len = {buf_sz}U; }}",
+                            "    for (rx_idx = 0U; rx_idx < xfrm_len; rx_idx++)",
+                            "    {",
+                            f"      xfrm_buf_a[rx_idx] = Rte_LdComRxBuf_{ident}[rx_idx];",
+                            "    }",
+                            "    data_available = TRUE;",
+                            *(
+                                [f"    Rte_LdComRxAvail_{ident} = FALSE;"]
+                                if getattr(ep, "execute_despite_data_unavailability", False)
+                                else []
+                            ),
+                            "  }",
+                        ])
+                    rx_body.append("  ResumeAllInterrupts();")
+                    rx_lines, _ = _emit_xfrm_rx_chain(ep, pre_decls, rx_body)
+                    lines.extend([
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                        "{",
+                        *rx_lines,
+                        "  if (ret != RTE_E_OK)",
+                        "  {",
+                        "    return ret;",
+                        "  }",
+                        "  if (lost_data != FALSE)",
+                        "  {",
+                        "    return RTE_E_LOST_DATA;",
+                        "  }",
+                        "  if (data_available == FALSE)",
+                        "  {",
+                        "    return RTE_E_NO_DATA;",
+                        "  }",
+                        "  return RTE_E_OK;",
                         "}",
                         "",
                     ])
                 else:
+                    local_init = "{0}" if (ep.is_composite or ep.is_array) else ep.init_value
+                    local_ptr = "local_val" if ep.is_array else "&local_val"
                     lines.extend([
-                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                        f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
                         "{",
-                        f"  {ep.c_type} local_val = {ep.init_value};",
-                        f"  Std_ReturnType ret = Com_ReceiveSignal({ep.com_signal_macro}, (void *)(&local_val));",
-                        "  *(data) = local_val;",
-                        "  return ret;",
+                        f"  uint8 ldcom_buf[{buf_sz}U];",
+                        "  uint32 rx_len = 0U;",
+                        "  boolean data_available = FALSE;",
+                        "  boolean lost_data = FALSE;",
+                        f"  {ep.c_type} local_val = {local_init};",
+                        "  SuspendAllInterrupts();",
+                    ])
+                    if ep.is_queued:
+                        qlen = max(1, int(ep.queue_length or 1))
+                        lines.extend([
+                            f"  if (Rte_LdComRxQLost_{ident} != FALSE)",
+                            "  {",
+                            "    lost_data = TRUE;",
+                            f"    Rte_LdComRxQLost_{ident} = FALSE;",
+                            "  }",
+                            f"  if (Rte_LdComRxQCount_{ident} > 0U)",
+                            "  {",
+                            "    uint32 rx_idx;",
+                            f"    rx_len = Rte_LdComRxQLen_{ident}[Rte_LdComRxQHead_{ident}];",
+                            f"    if (rx_len > {buf_sz}U) {{ rx_len = {buf_sz}U; }}",
+                            "    for (rx_idx = 0U; rx_idx < rx_len; rx_idx++)",
+                            "    {",
+                            f"      ldcom_buf[rx_idx] = Rte_LdComRxQBuf_{ident}[Rte_LdComRxQHead_{ident}][rx_idx];",
+                            "    }",
+                            f"    Rte_LdComRxQHead_{ident} = (uint16)((Rte_LdComRxQHead_{ident} + 1U) % (uint16){qlen}U);",
+                            f"    Rte_LdComRxQCount_{ident}--;",
+                            "    data_available = TRUE;",
+                            "  }",
+                        ])
+                    else:
+                        lines.extend([
+                            f"  if (Rte_LdComRxAvail_{ident} != FALSE)",
+                            "  {",
+                            "    uint32 rx_idx;",
+                            f"    rx_len = Rte_LdComRxLen_{ident};",
+                            f"    if (rx_len > {buf_sz}U) {{ rx_len = {buf_sz}U; }}",
+                            "    for (rx_idx = 0U; rx_idx < rx_len; rx_idx++)",
+                            "    {",
+                            f"      ldcom_buf[rx_idx] = Rte_LdComRxBuf_{ident}[rx_idx];",
+                            "    }",
+                            "    data_available = TRUE;",
+                            "  }",
+                        ])
+                    lines.extend([
+                        "  ResumeAllInterrupts();",
+                        "  if ((data_available != FALSE) && (rx_len > 0U))",
+                        "  {",
+                        "    uint32 cp_idx;",
+                        f"    uint32 cp_len = (rx_len < (uint32)sizeof({ep.c_type})) ? rx_len : (uint32)sizeof({ep.c_type});",
+                        f"    P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) cp_dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))({local_ptr});",
+                        "    for (cp_idx = 0U; cp_idx < cp_len; cp_idx++)",
+                        "    {",
+                        "      cp_dst[cp_idx] = ldcom_buf[cp_idx];",
+                        "    }",
+                        "  }",
+                    ])
+                    if ep.is_array:
+                        lines.extend([
+                            "  {",
+                            "    uint32 out_idx;",
+                            "    P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) out_src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(local_val);",
+                            "    P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR) out_dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_VAR))(data);",
+                            f"    for (out_idx = 0U; out_idx < (uint32)sizeof({ep.c_type}); out_idx++)",
+                            "    {",
+                            "      out_dst[out_idx] = out_src[out_idx];",
+                            "    }",
+                            "  }",
+                        ])
+                    else:
+                        lines.append("  *(data) = local_val;")
+                    lines.extend([
+                        "  if (lost_data != FALSE)",
+                        "  {",
+                        "    return RTE_E_LOST_DATA;",
+                        "  }",
+                        "  if (data_available == FALSE)",
+                        "  {",
+                        "    return RTE_E_NO_DATA;",
+                        "  }",
+                        "  return RTE_E_OK;",
                         "}",
                         "",
                     ])

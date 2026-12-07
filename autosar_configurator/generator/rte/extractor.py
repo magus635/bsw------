@@ -12,10 +12,12 @@ from ...core.model.ecuc_paths import strip_ecuc_prefixes
 from .ib_parser import BswIbImplData, BswIbIndex, BswIbModuleData
 from .model import (
     BswModuleSchmModel,
+    ComGroupSignalBindingModel,
     ComRxCallbackModel,
     CounterTickMacroModel,
     EventTriggerTarget,
     ExclusiveAreaModel,
+    LdComChannelModel,
     OsActivationScheduleModel,
     OsTaskScheduleModel,
     RteConstInitializerModel,
@@ -23,6 +25,7 @@ from .model import (
     RteIocChannelModel,
     RteMeta,
     RteProjectModel,
+    RteTransformerStepModel,
     RteTypeDefEntry,
     SchedulableEntityModel,
     SwcClientCallArgModel,
@@ -206,6 +209,8 @@ class RteModelExtractor:
             const_initializers,
             counter_tick_macros,
             ioc_channels,
+            ldcom_channels,
+            has_transformers,
         ) = cls._extract_phase23_entities(
             project=project,
             rte_cfg=rte_mgr.configuration,
@@ -235,6 +240,9 @@ class RteModelExtractor:
             const_initializers=const_initializers,
             counter_tick_macros=counter_tick_macros,
             ioc_channels=ioc_channels,
+            has_ldcom=("LdCom" in managers and managers["LdCom"].configuration is not None) or bool(ldcom_channels),
+            has_transformers=has_transformers,
+            ldcom_channels=ldcom_channels,
         )
         return model, report
 
@@ -814,23 +822,61 @@ class RteModelExtractor:
         return channels
 
     @staticmethod
+    def _param_int(c: Any, name: str) -> Optional[int]:
+        p = (getattr(c, "parameter_values", {}) or {}).get(name)
+        if p is None or p.value is None:
+            return None
+        try:
+            return int(str(p.value).strip(), 0)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _param_str(c: Any, name: str) -> str:
+        p = (getattr(c, "parameter_values", {}) or {}).get(name)
+        if p is None or p.value is None:
+            return ""
+        return str(p.value).strip()
+
+    @staticmethod
     def collect_com_signal_catalog(
         com_mgr: Any,
         swc_index: SwcSystemIndex,
-    ) -> Tuple[Dict[str, Dict[str, str]], Dict[str, List[Dict[str, str]]], Dict[str, List[Dict[str, str]]]]:
-        """Collect all ``ComSignal`` items with TX/RX direction and resolved SystemSignal path."""
-        by_name: Dict[str, Dict[str, str]] = {}
-        by_sys_path: Dict[str, List[Dict[str, str]]] = {}
-        by_sys_leaf: Dict[str, List[Dict[str, str]]] = {}
+    ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, List[Dict[str, Any]]], Dict[str, List[Dict[str, Any]]]]:
+        """Collect ``ComSignal`` and ``ComSignalGroup`` items with TX/RX direction and resolved SystemSignal path."""
+        by_name: Dict[str, Dict[str, Any]] = {}
+        by_sys_path: Dict[str, List[Dict[str, Any]]] = {}
+        by_sys_leaf: Dict[str, List[Dict[str, Any]]] = {}
 
         if com_mgr is None or getattr(com_mgr, "configuration", None) is None:
             return by_name, by_sys_path, by_sys_leaf
 
         sig_dir: Dict[str, str] = {}
+        sg_dir: Dict[str, str] = {}
+        enable_sg_array_api = False
+
+        # Index frame DLCs by SystemSignalGroup path/leaf for SignalGroup buffer sizing
+        sg_frame_bytes_by_path: Dict[str, int] = {}
+        sg_frame_bytes_by_name: Dict[str, int] = {}
+        try:
+            for f in swc_index.ipdu_frames(include_diag_tp=False):
+                if f.dlc:
+                    for g in getattr(f, "signal_groups", []) or []:
+                        if g.system_signal_group_ref:
+                            sg_frame_bytes_by_path.setdefault(g.system_signal_group_ref, f.dlc)
+                        if g.system_signal_group_name:
+                            sg_frame_bytes_by_name.setdefault(g.system_signal_group_name, f.dlc)
+        except Exception:
+            pass
 
         def _walk_com(c: Any) -> None:
+            nonlocal enable_sg_array_api
             leaf = _ar_leaf(getattr(c, "definition_ref", None))
-            if leaf == "ComIPdu":
+            if leaf == "ComGeneral":
+                p = c.parameter_values.get("ComEnableSignalGroupArrayApi")
+                if p is not None and p.value is not None:
+                    enable_sg_array_api = _as_bool(p.value, False)
+            elif leaf == "ComIPdu":
                 dp = c.parameter_values.get("ComIPduDirection")
                 d_raw = str(dp.value).upper() if dp and dp.value is not None else "SEND"
                 direction = "RX" if ("REC" in d_raw or d_raw == "RX") else "TX"
@@ -842,25 +888,202 @@ class RteModelExtractor:
                     s_leaf = _ar_leaf(getattr(rv, "value_ref", None))
                     if s_leaf:
                         sig_dir[s_leaf] = direction
+                grefs: List[Any] = []
+                if "ComIPduSignalGroupRef" in c.reference_values:
+                    grefs.append(c.reference_values["ComIPduSignalGroupRef"])
+                grefs.extend(c.multi_reference_values.get("ComIPduSignalGroupRef", []) or [])
+                for rv in grefs:
+                    g_leaf = _ar_leaf(getattr(rv, "value_ref", None))
+                    if g_leaf:
+                        sg_dir[g_leaf] = direction
             for sub in getattr(c, "sub_containers", []) or []:
                 _walk_com(sub)
 
         for top in getattr(com_mgr.configuration, "containers", []) or []:
             _walk_com(top)
 
+        def _index_entry(entry: Dict[str, Any]) -> None:
+            by_name[entry["name"]] = entry
+            resolved_sys = entry.get("resolved_sys", "")
+            raw_sys = entry.get("raw_sys_ref", "")
+            if resolved_sys:
+                by_sys_path.setdefault(resolved_sys, []).append(entry)
+                s_leaf = _ar_leaf(resolved_sys)
+                if s_leaf:
+                    by_sys_leaf.setdefault(s_leaf, []).append(entry)
+            if raw_sys and raw_sys != resolved_sys:
+                by_sys_path.setdefault(raw_sys, []).append(entry)
+                r_leaf = _ar_leaf(raw_sys)
+                if r_leaf:
+                    by_sys_leaf.setdefault(r_leaf, []).append(entry)
+
         def _walk_sigs(c: Any) -> None:
-            if _ar_leaf(getattr(c, "definition_ref", None)) == "ComSignal":
+            leaf = _ar_leaf(getattr(c, "definition_ref", None))
+            if leaf == "ComSignal":
                 sn = c.short_name
                 sys_ref_v = c.reference_values.get("ComSystemTemplateSystemSignalRef")
                 raw_sys = (sys_ref_v.value_ref or "").strip().rstrip("/") if sys_ref_v else ""
                 resolved_sys = swc_index.resolve_system_signal_for_com_ref(raw_sys) if raw_sys else ""
                 direction = sig_dir.get(sn, "RX" if sn.endswith("_Rx") else ("TX" if sn.endswith("_Tx") else ""))
-                entry = {
+                notif = RteModelExtractor._param_str(c, "ComNotification")
+                bit_pos = RteModelExtractor._param_int(c, "ComBitPosition")
+                bit_size = RteModelExtractor._param_int(c, "ComBitSize")
+                entry: Dict[str, Any] = {
                     "name": sn,
+                    "kind": "COM_SIGNAL",
                     "direction": direction,
                     "raw_sys_ref": raw_sys,
                     "resolved_sys": resolved_sys,
                     "macro": f"ComConf_ComSignal_{sn}",
+                    "notification": notif,
+                    "bit_position": bit_pos,
+                    "bit_size": bit_size,
+                }
+                _index_entry(entry)
+            elif leaf == "ComSignalGroup":
+                sn = c.short_name
+                sys_ref_v = (
+                    c.reference_values.get("ComSystemTemplateSignalGroupRef")
+                    or c.reference_values.get("ComSystemTemplateSystemSignalRef")
+                )
+                raw_sys = (sys_ref_v.value_ref or "").strip().rstrip("/") if sys_ref_v else ""
+                resolved_sys = swc_index.resolve_system_signal_for_com_ref(raw_sys) if raw_sys else ""
+                direction = sg_dir.get(
+                    sn,
+                    sig_dir.get(sn, "RX" if sn.endswith("_Rx") else ("TX" if sn.endswith("_Tx") else "")),
+                )
+                arr_p = c.parameter_values.get("ComSignalGroupArrayAccess")
+                arr_acc = _as_bool(arr_p.value, False) if arr_p is not None else False
+                notif = RteModelExtractor._param_str(c, "ComNotification")
+                gsigs: List[Dict[str, Any]] = []
+                max_bit_end = 0
+                for sub in getattr(c, "sub_containers", []) or []:
+                    if _ar_leaf(getattr(sub, "definition_ref", None)) != "ComGroupSignal":
+                        continue
+                    gsn = sub.short_name
+                    gref_v = sub.reference_values.get("ComSystemTemplateSystemSignalRef")
+                    g_raw = (gref_v.value_ref or "").strip().rstrip("/") if gref_v else ""
+                    g_res = swc_index.resolve_system_signal_for_com_ref(g_raw) if g_raw else ""
+                    g_bpos = RteModelExtractor._param_int(sub, "ComBitPosition")
+                    g_bsize = RteModelExtractor._param_int(sub, "ComBitSize")
+                    if g_bpos is not None and g_bsize is not None:
+                        max_bit_end = max(max_bit_end, g_bpos + g_bsize)
+                    gsigs.append({
+                        "name": gsn,
+                        "macro": f"ComConf_ComGroupSignal_{gsn}",
+                        "raw_sys_ref": g_raw,
+                        "resolved_sys": g_res,
+                        "bit_position": g_bpos,
+                        "bit_size": g_bsize,
+                    })
+                byte_len = (max_bit_end + 7) // 8 if max_bit_end > 0 else 0
+                if byte_len <= 0:
+                    byte_len = (
+                        sg_frame_bytes_by_path.get(resolved_sys, 0)
+                        or sg_frame_bytes_by_name.get(_ar_leaf(resolved_sys), 0)
+                    )
+                entry = {
+                    "name": sn,
+                    "kind": "COM_SIGNAL_GROUP",
+                    "direction": direction,
+                    "raw_sys_ref": raw_sys,
+                    "resolved_sys": resolved_sys,
+                    "macro": f"ComConf_ComSignalGroup_{sn}",
+                    "array_access": arr_acc,
+                    "com_enable_sg_array_api": enable_sg_array_api,
+                    "notification": notif,
+                    "group_signals": gsigs,
+                    "byte_length": byte_len,
+                }
+                _index_entry(entry)
+                return
+            for sub in getattr(c, "sub_containers", []) or []:
+                _walk_sigs(sub)
+
+        for top in getattr(com_mgr.configuration, "containers", []) or []:
+            _walk_sigs(top)
+
+        return by_name, by_sys_path, by_sys_leaf
+
+    @staticmethod
+    def collect_ldcom_pdu_catalog(
+        ldcom_mgr: Any,
+        swc_index: SwcSystemIndex,
+        ecuc_mgr: Any = None,
+    ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, List[Dict[str, Any]]], Dict[str, List[Dict[str, Any]]]]:
+        """Collect ``LdComIPdu`` definitions (IF & TP) with resolved SystemSignal/Group and PDU lengths."""
+        by_name: Dict[str, Dict[str, Any]] = {}
+        by_sys_path: Dict[str, List[Dict[str, Any]]] = {}
+        by_sys_leaf: Dict[str, List[Dict[str, Any]]] = {}
+
+        if ldcom_mgr is None or getattr(ldcom_mgr, "configuration", None) is None:
+            return by_name, by_sys_path, by_sys_leaf
+
+        ecuc_pdu_lens: Dict[str, int] = {}
+        if ecuc_mgr is not None and getattr(ecuc_mgr, "configuration", None) is not None:
+            def _walk_ecuc(c: Any) -> None:
+                if _ar_leaf(getattr(c, "definition_ref", None)) == "Pdu":
+                    plen = RteModelExtractor._param_int(c, "PduLength")
+                    if plen is not None and plen > 0:
+                        ecuc_pdu_lens[c.short_name] = plen
+                        sys_pdu = (c.reference_values or {}).get("SysTPduToFrameTriggeringRef")
+                        if sys_pdu and sys_pdu.value_ref:
+                            ecuc_pdu_lens[_norm_path(sys_pdu.value_ref)] = plen
+                for sub in getattr(c, "sub_containers", []) or []:
+                    _walk_ecuc(sub)
+
+            for top in getattr(ecuc_mgr.configuration, "containers", []) or []:
+                _walk_ecuc(top)
+
+        def _walk_ldcom(c: Any) -> None:
+            if _ar_leaf(getattr(c, "definition_ref", None)) == "LdComIPdu":
+                sn = c.short_name
+                api_type = (RteModelExtractor._param_str(c, "LdComApiType") or "LDCOM_IF").upper()
+                d_raw = (RteModelExtractor._param_str(c, "LdComIPduDirection") or "").upper()
+                if "REC" in d_raw or d_raw == "RX":
+                    direction = "RX"
+                elif "SEND" in d_raw or d_raw == "TX":
+                    direction = "TX"
+                else:
+                    direction = "RX" if sn.endswith("_Rx") else "TX"
+
+                sys_ref_v = (c.reference_values or {}).get("LdComSystemTemplateSignalRef")
+                raw_sys = _norm_path(sys_ref_v.value_ref) if sys_ref_v and sys_ref_v.value_ref else ""
+                resolved_sys = swc_index.resolve_system_signal_for_com_ref(raw_sys) if raw_sys else ""
+
+                pdu_ref_v = (c.reference_values or {}).get("LdComPduRef")
+                pdu_ref = _norm_path(pdu_ref_v.value_ref) if pdu_ref_v and pdu_ref_v.value_ref else ""
+                byte_len = 0
+                if pdu_ref:
+                    byte_len = ecuc_pdu_lens.get(_ar_leaf(pdu_ref), 0) or ecuc_pdu_lens.get(pdu_ref, 0)
+                    if not byte_len:
+                        byte_len = swc_index.ipdu_length_by_path.get(pdu_ref, 0)
+                    if not byte_len:
+                        f = swc_index.ipdu_frame(pdu_ref)
+                        if f is not None and f.dlc:
+                            byte_len = f.dlc
+
+                callbacks = {
+                    "rx_indication": RteModelExtractor._param_str(c, "LdComRxIndication"),
+                    "tx_confirmation": RteModelExtractor._param_str(c, "LdComTxConfirmation"),
+                    "trigger_transmit": RteModelExtractor._param_str(c, "LdComTxTriggerTransmit"),
+                    "tp_start_of_reception": RteModelExtractor._param_str(c, "LdComRxStartOfReception"),
+                    "tp_copy_rx_data": RteModelExtractor._param_str(c, "LdComRxCopyRxData"),
+                    "tp_rx_indication": RteModelExtractor._param_str(c, "LdComTpRxIndication"),
+                    "tp_copy_tx_data": RteModelExtractor._param_str(c, "LdComTxCopyTxData"),
+                    "tp_tx_confirmation": RteModelExtractor._param_str(c, "LdComTpTxConfirmation"),
+                }
+                entry: Dict[str, Any] = {
+                    "name": sn,
+                    "kind": "LDCOM_IPDU",
+                    "direction": direction,
+                    "api_type": api_type,
+                    "raw_sys_ref": raw_sys,
+                    "resolved_sys": resolved_sys,
+                    "macro": f"LdComConf_LdComIPdu_{sn}",
+                    "pdu_ref": pdu_ref,
+                    "byte_length": byte_len,
+                    "callbacks": callbacks,
                 }
                 by_name[sn] = entry
                 if resolved_sys:
@@ -873,13 +1096,101 @@ class RteModelExtractor:
                     r_leaf = _ar_leaf(raw_sys)
                     if r_leaf:
                         by_sys_leaf.setdefault(r_leaf, []).append(entry)
+                return
             for sub in getattr(c, "sub_containers", []) or []:
-                _walk_sigs(sub)
+                _walk_ldcom(sub)
 
-        for top in getattr(com_mgr.configuration, "containers", []) or []:
-            _walk_sigs(top)
-
+        for top in getattr(ldcom_mgr.configuration, "containers", []) or []:
+            _walk_ldcom(top)
         return by_name, by_sys_path, by_sys_leaf
+
+    @staticmethod
+    def collect_xfrm_mapping_catalog(
+        managers: Dict[str, Any],
+        swc_index: SwcSystemIndex,
+    ) -> List[Dict[str, Any]]:
+        """Collect ``XfrmImplementationMapping`` entries across ``ComXf``, ``E2EXf``, ``SomeIpXf``, etc."""
+        entries: List[Dict[str, Any]] = []
+        skip_mods = {"Rte", "Os", "Com", "LdCom", "EcuC", "MemMap", "vSet", "vBaseEnv", "vLinkGen"}
+
+        def _collect_refs_in_tree(node: Any, out: Dict[str, str]) -> None:
+            for rname, rval in (getattr(node, "reference_values", {}) or {}).items():
+                if rval and rval.value_ref and rname not in out:
+                    out[rname] = _norm_path(rval.value_ref)
+            for sub in getattr(node, "sub_containers", []) or []:
+                _collect_refs_in_tree(sub, out)
+
+        def _walk_mod(mod_name: str, c: Any) -> None:
+            if _ar_leaf(getattr(c, "definition_ref", None)) == "XfrmImplementationMapping":
+                refs: Dict[str, str] = {}
+                _collect_refs_in_tree(c, refs)
+                isig_ref = refs.get("XfrmISignalRef", "")
+                isig_grp_ref = refs.get("XfrmISignalGroupRef", "")
+                resolved_sys = swc_index.resolve_system_signal_for_com_ref(isig_grp_ref or isig_ref)
+                entries.append({
+                    "module_name": mod_name,
+                    "short_name": c.short_name,
+                    "tech_ref": refs.get("XfrmTransformationTechnologyRef", ""),
+                    "tech_leaf": _ar_leaf(refs.get("XfrmTransformationTechnologyRef", "")),
+                    "tx_entry": _ar_leaf(refs.get("XfrmTransformerBswModuleEntryRef", "")),
+                    "rx_entry": _ar_leaf(refs.get("XfrmInvTransformerBswModuleEntryRef", "")),
+                    "isig_ref": isig_ref,
+                    "isig_group_ref": isig_grp_ref,
+                    "resolved_sys": resolved_sys,
+                    "vdp_ref": refs.get("XfrmVariableDataPrototypeInstanceRef", ""),
+                })
+                return
+            for sub in getattr(c, "sub_containers", []) or []:
+                _walk_mod(mod_name, sub)
+
+        for mod_name in sorted(managers):
+            if mod_name in skip_mods:
+                continue
+            mgr = managers[mod_name]
+            cfg = getattr(mgr, "configuration", None)
+            if cfg is None:
+                continue
+            for top in getattr(cfg, "containers", []) or []:
+                _walk_mod(mod_name, top)
+        return entries
+
+    @classmethod
+    def _estimate_dt_bytes(cls, swc_index: SwcSystemIndex, dt_obj: Optional[SwcDataType], depth: int = 0) -> int:
+        if dt_obj is None or depth > 6:
+            return 1
+        cur = dt_obj
+        seen: Set[str] = set()
+        while cur is not None and cur.category == "TYPE_REFERENCE" and cur.impl_type_ref:
+            if cur.ar_path in seen:
+                break
+            seen.add(cur.ar_path)
+            nxt = swc_index.resolve_impl_type(cur.impl_type_ref)
+            if nxt is None:
+                break
+            cur = nxt
+        if cur is None:
+            return 1
+        if cur.category == "ARRAY":
+            elem_dt = swc_index.resolve_impl_type(cur.element_type_ref) if cur.element_type_ref else None
+            elem_b = cls._estimate_dt_bytes(swc_index, elem_dt, depth + 1)
+            return max(1, (cur.array_size or 1) * elem_b)
+        if cur.category in ("STRUCTURE", "UNION") and cur.fields:
+            sizes: List[int] = []
+            for f in cur.fields:
+                f_dt = swc_index.resolve_impl_type(f.type_ref) if f.type_ref else None
+                fb = cls._estimate_dt_bytes(swc_index, f_dt, depth + 1)
+                if f.array_size and f.array_size > 0:
+                    fb *= f.array_size
+                sizes.append(fb)
+            return max(1, max(sizes) if cur.category == "UNION" else sum(sizes))
+        low = (cur.native_decl or cur.short_name or "").lower()
+        if "64" in low or "float64" in low or "double" in low:
+            return 8
+        if "32" in low or "float" in low:
+            return 4
+        if "16" in low:
+            return 2
+        return 1
 
     @staticmethod
     def resolve_effective_data_mappings(
@@ -900,6 +1211,9 @@ class RteModelExtractor:
                 "system_signal_name": sr.system_signal_name,
                 "com_signal": "",
                 "source": "arxml",
+                "is_signal_group": bool(getattr(sr, "is_signal_group", False)),
+                "element_signal_map": dict(getattr(sr, "element_signal_map", {}) or {}),
+                "data_transformation_ref": getattr(sr, "data_transformation_ref", ""),
             }
 
         for ov in getattr(project, "rte_data_mappings", []) or []:
@@ -927,9 +1241,13 @@ class RteModelExtractor:
                     "data_element": str(ov.get("data_element", "")).strip(),
                     "direction": str(ov.get("direction", "")).strip(),
                     "com_signal": str(ov.get("com_signal", "")).strip(),
+                    "ldcom_pdu": str(ov.get("ldcom_pdu", "")).strip(),
                     "system_signal_ref": str(ov.get("system_signal_ref", "")).strip(),
                     "system_signal_name": str(ov.get("system_signal_name", "")).strip(),
                     "source": "overlay",
+                    "is_signal_group": bool(ov.get("is_signal_group", False)),
+                    "element_signal_map": dict(ov.get("element_signal_map", {}) or {}),
+                    "data_transformation_ref": str(ov.get("data_transformation_ref", "")).strip(),
                 }
         return effective
 
@@ -1117,6 +1435,8 @@ class RteModelExtractor:
         List[RteConstInitializerModel],
         List[CounterTickMacroModel],
         List[RteIocChannelModel],
+        List[LdComChannelModel],
+        bool,
     ]:
         task_meta, task_to_app, app_to_core, alarm_to_app, schtbl_to_app, default_app = (
             cls._collect_os_partition_info(managers.get("Os"), os_apps)
@@ -1126,6 +1446,10 @@ class RteModelExtractor:
         com_by_name, com_by_sys_path, com_by_sys_leaf = cls.collect_com_signal_catalog(
             managers.get("Com"), swc_index
         )
+        ldcom_by_name, ldcom_by_sys_path, ldcom_by_sys_leaf = cls.collect_ldcom_pdu_catalog(
+            managers.get("LdCom"), swc_index, ecuc_mgr=managers.get("EcuC")
+        )
+        xfrm_mappings = cls.collect_xfrm_mapping_catalog(managers, swc_index)
 
         # Build unified task call lists across BSW & SWC mappings
         task_calls: Dict[str, List[TaskCallEntry]] = {t: [] for t in task_meta}
@@ -1498,20 +1822,239 @@ class RteModelExtractor:
             if mg_obj is not None and imp_path:
                 impl_to_mode_groups.setdefault(imp_path, []).append(mg_obj)
 
-        def _match_com_sig(comp_name: str, swc_type_name: str, port_name: str, direction: str) -> Optional[Dict[str, str]]:
+        def _match_comm_target(
+            comp_name: str, swc_type_name: str, port_name: str, direction: str
+        ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+            """Return ``(eff_data_mapping_rec, com_or_ldcom_entry)`` for a COM/SignalGroup/LdCom port."""
             rec = eff_data_maps.get((comp_name, port_name)) or eff_data_maps.get((swc_type_name, port_name))
             if not rec:
-                return None
+                return None, None
+            explicit_ldcom = rec.get("ldcom_pdu", "")
+            if explicit_ldcom and explicit_ldcom in ldcom_by_name:
+                return rec, ldcom_by_name[explicit_ldcom]
             explicit_name = rec.get("com_signal", "")
-            if explicit_name and explicit_name in com_by_name:
-                return com_by_name[explicit_name]
+            if explicit_name:
+                if explicit_name in com_by_name:
+                    return rec, com_by_name[explicit_name]
+                if explicit_name in ldcom_by_name:
+                    return rec, ldcom_by_name[explicit_name]
+                return rec, None
             sys_ref = rec.get("system_signal_ref", "")
             sys_name = rec.get("system_signal_name", "")
-            cands = com_by_sys_path.get(sys_ref) or com_by_sys_leaf.get(sys_name) or []
-            for cand in cands:
-                if not cand["direction"] or cand["direction"] == direction:
-                    return cand
-            return cands[0] if cands else None
+            for s_path, s_leaf in ((com_by_sys_path, com_by_sys_leaf), (ldcom_by_sys_path, ldcom_by_sys_leaf)):
+                cands = s_path.get(sys_ref) or s_leaf.get(sys_name) or []
+                if cands:
+                    for cand in cands:
+                        if not cand.get("direction") or cand.get("direction") == direction:
+                            return rec, cand
+                    return rec, cands[0]
+            return rec, None
+
+        def _match_com_sig(comp_name: str, swc_type_name: str, port_name: str, direction: str) -> Optional[Dict[str, Any]]:
+            return _match_comm_target(comp_name, swc_type_name, port_name, direction)[1]
+
+        def _classify_xfrm_module(
+            protocol: str, xclass: str, mapped_mod: str = ""
+        ) -> Tuple[str, str, bool]:
+            pu = (protocol or "").strip().upper()
+            cu = (xclass or "").strip().upper()
+            mu = (mapped_mod or "").strip()
+            if "E2E" in pu or cu == "SAFETY" or mu.upper() == "E2EXF":
+                return "E2EXf", "E2EXf.h", False
+            if "COM" in pu or cu == "SERIALIZER" or mu.upper() == "COMXF":
+                pfx = "SomeIpXf" if "SOMEIP" in pu else (mu or "ComXf")
+                return pfx, f"{pfx}.h", True
+            if "SOMEIP" in pu or mu.upper() == "SOMEIPXF":
+                return "SomeIpXf", "SomeIpXf.h", True
+            pfx = mu or re.sub(r"[^A-Za-z0-9_]", "", protocol or "") or "CustomXf"
+            if not pfx.endswith("Xf") and pfx not in ("E2E",):
+                pfx = f"{pfx}Xf"
+            return pfx, f"{pfx}.h", (cu == "SERIALIZER")
+
+        def _resolve_transformer_chain(
+            rec: Optional[Dict[str, Any]],
+            target_entry: Optional[Dict[str, Any]],
+            direction: str,
+            dt_obj: Optional[SwcDataType],
+            port_name: str,
+        ) -> Tuple[List[RteTransformerStepModel], int, bool]:
+            if target_entry is None:
+                return [], 0, False
+            raw_sys = _norm_path(target_entry.get("raw_sys_ref", ""))
+            res_sys = _norm_path(
+                target_entry.get("resolved_sys", "") or (rec.get("system_signal_ref", "") if rec else "")
+            )
+            isig_path = (
+                swc_index.isig_mapping_to_isig.get(raw_sys, "")
+                or (raw_sys if raw_sys in swc_index.isignal_to_sys_sig else "")
+                or swc_index.sys_sig_to_isig.get(res_sys, "")
+            )
+            grp_mapped = swc_index.isig_group_mapping_paths.get(raw_sys, "")
+            isig_grp = (
+                swc_index.isig_group_by_path.get(grp_mapped)
+                or swc_index.isig_group_by_path.get(raw_sys)
+                or swc_index.isig_group_by_ssg.get(res_sys)
+            )
+
+            # Find DATA-TRANSFORMATION ref
+            dt_xfrm_refs: List[str] = []
+            if rec and rec.get("data_transformation_ref"):
+                dt_xfrm_refs.append(_norm_path(rec["data_transformation_ref"]))
+            if isig_grp is not None:
+                for xr in getattr(isig_grp, "data_transformation_refs", []) or []:
+                    if xr and xr not in dt_xfrm_refs:
+                        dt_xfrm_refs.append(xr)
+            if isig_path:
+                for xr in swc_index.isig_data_xfrm_refs.get(isig_path, []):
+                    if xr and xr not in dt_xfrm_refs:
+                        dt_xfrm_refs.append(xr)
+
+            dt_xfrm = None
+            for xref in dt_xfrm_refs:
+                dt_xfrm = swc_index.data_xfrm_by_path.get(xref)
+                if dt_xfrm is None:
+                    xl = _ar_leaf(xref)
+                    dt_xfrm = next((v for v in swc_index.data_xfrm_by_path.values() if v.short_name == xl), None)
+                if dt_xfrm is not None:
+                    break
+
+            target_paths = {p for p in (isig_path, isig_grp.ar_path if isig_grp else "", raw_sys, res_sys) if p}
+            target_leaves = {_ar_leaf(p) for p in target_paths if _ar_leaf(p)}
+            target_name = target_entry.get("name") or _ar_leaf(res_sys) or port_name
+            target_suffix = re.sub(r"[^A-Za-z0-9_]", "_", target_name or port_name)
+
+            # Props attached to I-SIGNAL / I-SIGNAL-GROUP
+            sig_props = list(
+                (getattr(isig_grp, "transformation_props", []) or [])
+                if isig_grp is not None
+                else []
+            ) + list(swc_index.isig_xfrm_props.get(isig_path, []))
+
+            def _match_ecuc_xfrm(t_ref: str, t_name: str) -> Optional[Dict[str, Any]]:
+                t_norm = _norm_path(t_ref)
+                t_leaf = t_name or _ar_leaf(t_norm)
+                exact_tech = [
+                    m for m in xfrm_mappings
+                    if (t_norm and m["tech_ref"] == t_norm) or (t_leaf and m["tech_leaf"] == t_leaf)
+                ]
+                sig_matched = [
+                    m for m in exact_tech
+                    if (m["isig_ref"] and (m["isig_ref"] in target_paths or _ar_leaf(m["isig_ref"]) in target_leaves))
+                    or (m["isig_group_ref"] and (m["isig_group_ref"] in target_paths or _ar_leaf(m["isig_group_ref"]) in target_leaves))
+                    or (m["resolved_sys"] and (m["resolved_sys"] in target_paths or _ar_leaf(m["resolved_sys"]) in target_leaves))
+                ]
+                if sig_matched:
+                    return sig_matched[0]
+                if len(exact_tech) == 1 and not (exact_tech[0]["isig_ref"] or exact_tech[0]["isig_group_ref"]):
+                    return exact_tech[0]
+                return None
+
+            steps: List[RteTransformerStepModel] = []
+            exec_despite_unavail = bool(dt_xfrm.execute_despite_data_unavailability) if dt_xfrm is not None else False
+            if dt_xfrm is not None and dt_xfrm.transformer_chain_refs:
+                for tech_ref in dt_xfrm.transformer_chain_refs:
+                    t_norm = _norm_path(tech_ref)
+                    tech = swc_index.xfrm_tech_by_path.get(t_norm)
+                    if tech is None:
+                        tl = _ar_leaf(t_norm)
+                        tech = next((v for v in swc_index.xfrm_tech_by_path.values() if v.short_name == tl), None)
+                    t_name = tech.short_name if tech is not None else _ar_leaf(t_norm)
+                    ecuc_m = _match_ecuc_xfrm(t_norm, t_name)
+                    mapped_mod = ecuc_m["module_name"] if ecuc_m else ""
+                    protocol = tech.protocol if tech is not None else mapped_mod
+                    xclass = (tech.transformer_class if tech is not None else "") or (
+                        "SAFETY" if mapped_mod.upper() == "E2EXF" else ("SERIALIZER" if mapped_mod.upper() == "COMXF" else "CUSTOM")
+                    )
+                    pfx, hdr, is_ser = _classify_xfrm_module(protocol, xclass, mapped_mod)
+                    tx_fn = ecuc_m["tx_entry"] if (ecuc_m and ecuc_m.get("tx_entry")) else ""
+                    rx_fn = ecuc_m["rx_entry"] if (ecuc_m and ecuc_m.get("rx_entry")) else ""
+                    dir_mapped = bool(tx_fn) if direction == "TX" else bool(rx_fn)
+                    if not tx_fn:
+                        tx_fn = f"{pfx}_{t_name}_{target_suffix}"
+                    if not rx_fn:
+                        rx_fn = f"{pfx}_Inv_{t_name}_{target_suffix}"
+                    if not dir_mapped and report is not None:
+                        report.add_swc_input_warning(
+                            "RTE_XFRM_MAPPING_MISSING",
+                            f"转换链步骤 '{t_name}'（目标 '{target_name}'，方向 {direction}）缺少 ECUC XfrmImplementationMapping，已按 '{tx_fn if direction == 'TX' else rx_fn}' 合成原型",
+                        )
+                    d_ids: List[int] = []
+                    d_len_bits: Optional[int] = None
+                    for sp in sig_props:
+                        if not sp.transformer_ref or sp.transformer_ref == t_norm or _ar_leaf(sp.transformer_ref) == t_name:
+                            if sp.data_ids:
+                                d_ids = list(sp.data_ids)
+                            if sp.data_length_bits is not None:
+                                d_len_bits = sp.data_length_bits
+                    hdr_bytes = ((tech.header_length_bits + 7) // 8) if (tech is not None and tech.header_length_bits > 0) else 0
+                    steps.append(
+                        RteTransformerStepModel(
+                            short_name=t_name,
+                            transformer_class=xclass or "CUSTOM",
+                            protocol=protocol,
+                            module_prefix=pfx,
+                            header_name=hdr,
+                            tx_function=tx_fn,
+                            rx_function=rx_fn,
+                            in_place=bool(tech.in_place) if tech is not None else True,
+                            header_length_bytes=hdr_bytes,
+                            is_serializer=is_ser,
+                            e2e_profile=tech.e2e_profile if tech is not None else "",
+                            data_ids=d_ids,
+                            data_length_bits=d_len_bits,
+                            ecuc_mapped=dir_mapped,
+                        )
+                    )
+            else:
+                # Fallback: orphan ECUC XfrmImplementationMapping targeting this signal/group without DATA-TRANSFORMATION
+                matched_ecuc = [
+                    m for m in xfrm_mappings
+                    if (m["isig_ref"] and (m["isig_ref"] in target_paths or _ar_leaf(m["isig_ref"]) in target_leaves))
+                    or (m["isig_group_ref"] and (m["isig_group_ref"] in target_paths or _ar_leaf(m["isig_group_ref"]) in target_leaves))
+                    or (m["resolved_sys"] and (m["resolved_sys"] in target_paths or _ar_leaf(m["resolved_sys"]) in target_leaves))
+                ]
+                # Order SERIALIZER (ComXf) before SAFETY (E2EXf)
+                def _ecuc_sort_key(m: Dict[str, Any]) -> Tuple[int, str, str]:
+                    mu = m["module_name"].upper()
+                    rank = 0 if "COM" in mu or "SOMEIP" in mu else (1 if "E2E" in mu else 2)
+                    return (rank, m["module_name"], m["short_name"])
+
+                for m in sorted(matched_ecuc, key=_ecuc_sort_key):
+                    pfx, hdr, is_ser = _classify_xfrm_module(m["module_name"], "", m["module_name"])
+                    xclass = "SAFETY" if pfx == "E2EXf" else ("SERIALIZER" if is_ser else "CUSTOM")
+                    tx_fn = m["tx_entry"] or f"{pfx}_{m['short_name']}_{target_suffix}"
+                    rx_fn = m["rx_entry"] or f"{pfx}_Inv_{m['short_name']}_{target_suffix}"
+                    steps.append(
+                        RteTransformerStepModel(
+                            short_name=m["tech_leaf"] or m["short_name"],
+                            transformer_class=xclass,
+                            protocol=m["module_name"],
+                            module_prefix=pfx,
+                            header_name=hdr,
+                            tx_function=tx_fn,
+                            rx_function=rx_fn,
+                            in_place=True,
+                            is_serializer=is_ser,
+                            ecuc_mapped=bool(m["tx_entry"] if direction == "TX" else m["rx_entry"]),
+                        )
+                    )
+
+            buf_cands: List[int] = [cls._estimate_dt_bytes(swc_index, dt_obj)]
+            if target_entry.get("byte_length"):
+                buf_cands.append(int(target_entry["byte_length"]))
+            if isig_path and isig_path in swc_index.isignal_bit_length:
+                buf_cands.append((swc_index.isignal_bit_length[isig_path] + 7) // 8)
+            for st in steps:
+                if st.data_length_bits:
+                    buf_cands.append((st.data_length_bits + 7) // 8)
+            hdr_total = sum(st.header_length_bytes for st in steps)
+            buf_size = max(max(buf_cands, default=8), buf_cands[0] + hdr_total, 8)
+            return steps, buf_size, exec_despite_unavail
+
+        # Track custom ComNotification names & LdCom channels
+        com_cbk_name_map: Dict[str, str] = {}
+        ldcom_ch_map: Dict[str, LdComChannelModel] = {}
+        has_transformers = False
 
         # Resolve owner OsApplication for each SWC instance
         swc_app_map: Dict[str, Tuple[str, int]] = {}
@@ -1830,7 +2373,7 @@ class RteModelExtractor:
 
                 if iface.kind == "SR":
                     direction = "TX" if port.direction == "P" else "RX"
-                    com_entry = _match_com_sig(proto_name, swc_type.short_name, port.short_name, direction)
+                    com_rec, com_entry = _match_comm_target(proto_name, swc_type.short_name, port.short_name, direction)
 
                     for de_name, de in sorted(iface.data_elements.items()):
                         is_accessed = (
@@ -1898,19 +2441,218 @@ class RteModelExtractor:
                         queue_var = ""
                         com_sig_name = ""
                         com_sig_macro = ""
+                        com_sg_array_access = False
+                        com_group_signals: List[ComGroupSignalBindingModel] = []
+                        ldcom_pdu_name = ""
+                        ldcom_pdu_macro = ""
+                        ldcom_api_type = ""
+                        xfrm_chain: List[RteTransformerStepModel] = []
+                        xfrm_buf_size = 0
+                        exec_despite_unavail = False
                         ioc_channel_name = ""
                         ioc_sender_id: Optional[int] = None
                         ioc_targets: List[Tuple[str, Optional[int]]] = []
                         trig_targets: List[EventTriggerTarget] = []
 
                         if is_accessed and com_entry is not None:
-                            binding_kind = "COM"
-                            com_sig_name = com_entry["name"]
-                            com_sig_macro = com_entry["macro"]
-                            if direction == "RX" and com_sig_name:
-                                rx_dres = _lookup_dre(proto_name, port.short_name, de_name)
+                            xfrm_chain, xfrm_buf_size, exec_despite_unavail = _resolve_transformer_chain(
+                                com_rec, com_entry, direction, dt_obj, port.short_name
+                            )
+                            if xfrm_chain:
+                                has_transformers = True
+                            entry_kind = com_entry.get("kind", "COM_SIGNAL")
+
+                            if entry_kind == "LDCOM_IPDU":
+                                binding_kind = "LDCOM"
+                                ldcom_pdu_name = com_entry["name"]
+                                ldcom_pdu_macro = com_entry["macro"]
+                                ldcom_api_type = com_entry.get("api_type", "LDCOM_IF")
+                                pdu_len = max(
+                                    int(com_entry.get("byte_length") or 0),
+                                    xfrm_buf_size or cls._estimate_dt_bytes(swc_index, dt_obj),
+                                )
+                                xfrm_buf_size = max(xfrm_buf_size, pdu_len)
+                                raw_cbks = com_entry.get("callbacks", {}) or {}
+                                if report is not None:
+                                    for cb_k, cb_v in raw_cbks.items():
+                                        if cb_v and not cb_v.startswith("Rte_LdComCbk"):
+                                            report.add_swc_input_warning(
+                                                "RTE_LDCOM_CALLBACK_MISMATCH",
+                                                f"LdComIPdu '{ldcom_pdu_name}' 的回调 {cb_k}='{cb_v}' 不符合 AUTOSAR 'Rte_LdComCbk*' 命名规范",
+                                            )
+                                rx_dres = _lookup_dre(proto_name, port.short_name, de_name) if direction == "RX" else []
+                                ch_m = ldcom_ch_map.get(ldcom_pdu_name)
+                                if ch_m is None:
+                                    if ldcom_api_type == "LDCOM_TP":
+                                        ch_m = LdComChannelModel(
+                                            pdu_name=ldcom_pdu_name,
+                                            pdu_macro=ldcom_pdu_macro,
+                                            direction=direction,
+                                            api_type=ldcom_api_type,
+                                            buffer_size=pdu_len,
+                                            is_queued=bool(is_queued and direction == "RX"),
+                                            queue_length=(qlen if (is_queued and direction == "RX") else 0),
+                                            owner_os_application=app_name,
+                                            tp_start_of_reception_cbk=(
+                                                raw_cbks.get("tp_start_of_reception")
+                                                or (f"Rte_LdComCbkStartOfReception_{ldcom_pdu_name}" if direction == "RX" else "")
+                                            ),
+                                            tp_copy_rx_data_cbk=(
+                                                raw_cbks.get("tp_copy_rx_data")
+                                                or (f"Rte_LdComCbkCopyRxData_{ldcom_pdu_name}" if direction == "RX" else "")
+                                            ),
+                                            tp_rx_indication_cbk=(
+                                                raw_cbks.get("tp_rx_indication")
+                                                or (f"Rte_LdComCbkTpRxIndication_{ldcom_pdu_name}" if direction == "RX" else "")
+                                            ),
+                                            tp_copy_tx_data_cbk=(
+                                                raw_cbks.get("tp_copy_tx_data")
+                                                or (f"Rte_LdComCbkCopyTxData_{ldcom_pdu_name}" if direction == "TX" else "")
+                                            ),
+                                            tp_tx_confirmation_cbk=(
+                                                raw_cbks.get("tp_tx_confirmation")
+                                                or (f"Rte_LdComCbkTpTxConfirmation_{ldcom_pdu_name}" if direction == "TX" else "")
+                                            ),
+                                        )
+                                    else:
+                                        ch_m = LdComChannelModel(
+                                            pdu_name=ldcom_pdu_name,
+                                            pdu_macro=ldcom_pdu_macro,
+                                            direction=direction,
+                                            api_type=ldcom_api_type,
+                                            buffer_size=pdu_len,
+                                            is_queued=bool(is_queued and direction == "RX"),
+                                            queue_length=(qlen if (is_queued and direction == "RX") else 0),
+                                            owner_os_application=app_name,
+                                            rx_indication_cbk=(
+                                                raw_cbks.get("rx_indication")
+                                                or (f"Rte_LdComCbkRxIndication_{ldcom_pdu_name}" if direction == "RX" else "")
+                                            ),
+                                            tx_confirmation_cbk=raw_cbks.get("tx_confirmation", ""),
+                                            trigger_transmit_cbk=raw_cbks.get("trigger_transmit", ""),
+                                        )
+                                    ldcom_ch_map[ldcom_pdu_name] = ch_m
+                                else:
+                                    ch_m.buffer_size = max(ch_m.buffer_size, pdu_len)
                                 if rx_dres:
-                                    _append_unique_targets(com_cbk_map.setdefault(com_sig_name, []), rx_dres)
+                                    _append_unique_targets(ch_m.targets, rx_dres)
+
+                            elif entry_kind == "COM_SIGNAL_GROUP":
+                                binding_kind = "COM_SIGNAL_GROUP"
+                                com_sig_name = com_entry["name"]
+                                com_sig_macro = com_entry["macro"]
+                                com_sg_array_access = bool(com_entry.get("array_access", False) or xfrm_chain)
+                                if com_sg_array_access:
+                                    if (
+                                        not com_entry.get("com_enable_sg_array_api", False)
+                                        or not com_entry.get("array_access", False)
+                                    ) and report is not None:
+                                        report.add_swc_input_warning(
+                                            "RTE_SG_ARRAY_API_DISABLED",
+                                            f"ComSignalGroup '{com_sig_name}' 需要 Array API 访问（已挂载转换器或 ArrayAccess），但 ComEnableSignalGroupArrayApi / ComSignalGroupArrayAccess 未全部启用",
+                                        )
+                                else:
+                                    # Bind struct fields / array elements to ComGroupSignals for shadow buffer mode
+                                    u_dt = dt_obj
+                                    seen_udt: Set[str] = set()
+                                    while (
+                                        u_dt is not None
+                                        and u_dt.category == "TYPE_REFERENCE"
+                                        and u_dt.impl_type_ref
+                                        and u_dt.ar_path not in seen_udt
+                                    ):
+                                        seen_udt.add(u_dt.ar_path)
+                                        nxt_dt = swc_index.resolve_impl_type(u_dt.impl_type_ref)
+                                        if nxt_dt is None:
+                                            break
+                                        u_dt = nxt_dt
+                                    gsigs = list(com_entry.get("group_signals", []) or [])
+                                    gsig_by_sys = {g["resolved_sys"]: g for g in gsigs if g.get("resolved_sys")}
+                                    gsig_by_sys_leaf = {_ar_leaf(g["resolved_sys"]): g for g in gsigs if g.get("resolved_sys")}
+                                    gsig_by_name = {g["name"]: g for g in gsigs}
+                                    elem_sig_map = (com_rec.get("element_signal_map", {}) or {}) if com_rec else {}
+
+                                    def _find_gsig(key_name: str, fallback_idx: Optional[int] = None) -> Optional[Dict[str, Any]]:
+                                        if key_name in elem_sig_map:
+                                            mref = elem_sig_map[key_name]
+                                            hit = gsig_by_sys.get(mref) or gsig_by_sys_leaf.get(_ar_leaf(mref))
+                                            if hit is not None:
+                                                return hit
+                                        if key_name in gsig_by_name:
+                                            return gsig_by_name[key_name]
+                                        if key_name in gsig_by_sys_leaf:
+                                            return gsig_by_sys_leaf[key_name]
+                                        for g in gsigs:
+                                            if g["name"].endswith(f"_{key_name}") or g["name"].lower().endswith(key_name.lower()):
+                                                return g
+                                        if fallback_idx is not None and len(gsigs) > fallback_idx:
+                                            return gsigs[fallback_idx]
+                                        return None
+
+                                    if u_dt is not None and u_dt.category in ("STRUCTURE", "UNION") and u_dt.fields:
+                                        for f_idx, fld in enumerate(u_dt.fields):
+                                            ghit = _find_gsig(fld.name, f_idx if len(gsigs) == len(u_dt.fields) else None)
+                                            if ghit is None:
+                                                if report is not None:
+                                                    report.add_swc_input_warning(
+                                                        "RTE_SG_MEMBER_UNMAPPED",
+                                                        f"ComSignalGroup '{com_sig_name}' 的成员 '{fld.name}' 未匹配到对应的 ComGroupSignal",
+                                                    )
+                                                continue
+                                            fld_dt = swc_index.resolve_impl_type(fld.type_ref) if fld.type_ref else None
+                                            fld_ctype = swc_index.resolve_c_type_name(fld.type_ref, "uint8")
+                                            fld_is_arr = bool(
+                                                (fld.array_size is not None and fld.array_size > 0)
+                                                or cls._resolve_underlying_category(swc_index, fld_dt) == "ARRAY"
+                                            )
+                                            com_group_signals.append(
+                                                ComGroupSignalBindingModel(
+                                                    group_signal_name=ghit["name"],
+                                                    group_signal_macro=ghit["macro"],
+                                                    field_name=fld.name,
+                                                    is_array_field=fld_is_arr,
+                                                    field_c_type=fld_ctype,
+                                                    system_signal_name=_ar_leaf(ghit.get("resolved_sys", "")),
+                                                )
+                                            )
+                                    elif u_dt is not None and u_dt.category == "ARRAY" and (u_dt.array_size or 0) > 0:
+                                        elem_ctype = swc_index.resolve_c_type_name(u_dt.element_type_ref, "uint8")
+                                        for arr_idx in range(u_dt.array_size or 0):
+                                            ghit = _find_gsig(str(arr_idx), arr_idx if len(gsigs) == (u_dt.array_size or 0) else None)
+                                            if ghit is None:
+                                                if report is not None:
+                                                    report.add_swc_input_warning(
+                                                        "RTE_SG_MEMBER_UNMAPPED",
+                                                        f"ComSignalGroup '{com_sig_name}' 的数组元素 [{arr_idx}] 未匹配到对应的 ComGroupSignal",
+                                                    )
+                                                continue
+                                            com_group_signals.append(
+                                                ComGroupSignalBindingModel(
+                                                    group_signal_name=ghit["name"],
+                                                    group_signal_macro=ghit["macro"],
+                                                    array_index=arr_idx,
+                                                    is_array_field=False,
+                                                    field_c_type=elem_ctype,
+                                                    system_signal_name=_ar_leaf(ghit.get("resolved_sys", "")),
+                                                )
+                                            )
+                                if direction == "RX" and com_sig_name:
+                                    if com_entry.get("notification"):
+                                        com_cbk_name_map[com_sig_name] = com_entry["notification"]
+                                    rx_dres = _lookup_dre(proto_name, port.short_name, de_name)
+                                    if rx_dres:
+                                        _append_unique_targets(com_cbk_map.setdefault(com_sig_name, []), rx_dres)
+
+                            else:
+                                binding_kind = "COM"
+                                com_sig_name = com_entry["name"]
+                                com_sig_macro = com_entry["macro"]
+                                if direction == "RX" and com_sig_name:
+                                    if com_entry.get("notification"):
+                                        com_cbk_name_map[com_sig_name] = com_entry["notification"]
+                                    rx_dres = _lookup_dre(proto_name, port.short_name, de_name)
+                                    if rx_dres:
+                                        _append_unique_targets(com_cbk_map.setdefault(com_sig_name, []), rx_dres)
                         elif is_accessed and port.direction == "P" and (proto_name, port.short_name) in conn_by_prov:
                             for ac in conn_by_prov[(proto_name, port.short_name)]:
                                 _append_unique_targets(
@@ -2055,6 +2797,14 @@ class RteModelExtractor:
                             binding_kind=binding_kind,
                             com_signal_name=com_sig_name,
                             com_signal_macro=com_sig_macro,
+                            com_sg_array_access=com_sg_array_access,
+                            com_group_signals=com_group_signals,
+                            ldcom_pdu_name=ldcom_pdu_name,
+                            ldcom_pdu_macro=ldcom_pdu_macro,
+                            ldcom_api_type=ldcom_api_type,
+                            transformer_chain=xfrm_chain,
+                            transformer_buffer_size=xfrm_buf_size,
+                            execute_despite_data_unavailability=exec_despite_unavail,
                             shared_var_name=shared_var,
                             is_array=is_arr,
                             is_composite=is_composite,
@@ -2453,11 +3203,16 @@ class RteModelExtractor:
         queue_buffers = sorted(queue_buf_map.values(), key=lambda b: b.var_name)
         const_initializers = sorted(const_inits_map.values(), key=lambda c: c.name)
         com_rx_callbacks = [
-            ComRxCallbackModel(signal_name=sig_name, targets=com_cbk_map[sig_name])
+            ComRxCallbackModel(
+                signal_name=sig_name,
+                targets=com_cbk_map[sig_name],
+                callback_name=com_cbk_name_map.get(sig_name, ""),
+            )
             for sig_name in sorted(com_cbk_map)
         ]
         swc_components.sort(key=lambda s: (s.swc_type_name, s.instance_name))
         ioc_channels = sorted(ioc_by_rx.values(), key=lambda c: c.channel_name)
+        ldcom_channels = sorted(ldcom_ch_map.values(), key=lambda c: c.pdu_name)
         return (
             swc_components,
             task_schedules,
@@ -2469,6 +3224,8 @@ class RteModelExtractor:
             const_initializers,
             counter_tick_macros,
             ioc_channels,
+            ldcom_channels,
+            has_transformers,
         )
 
     @classmethod

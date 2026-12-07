@@ -70,6 +70,62 @@ class EventTriggerTarget:
 
 
 @dataclass
+class RteTransformerStepModel:
+    """Single step in an AUTOSAR DATA-TRANSFORMATION chain (e.g. ComXf, E2EXf)."""
+
+    short_name: str
+    transformer_class: str = "CUSTOM"  # "SERIALIZER" | "SAFETY" | "SECURITY" | "CUSTOM"
+    protocol: str = ""
+    module_prefix: str = ""
+    header_name: str = ""
+    tx_function: str = ""
+    rx_function: str = ""
+    in_place: bool = True
+    header_length_bytes: int = 0
+    is_serializer: bool = False
+    e2e_profile: str = ""
+    data_ids: List[int] = field(default_factory=list)
+    data_length_bits: Optional[int] = None
+    ecuc_mapped: bool = False
+
+
+@dataclass
+class ComGroupSignalBindingModel:
+    """Mapping from a struct member or array element to a ``ComGroupSignal``."""
+
+    group_signal_name: str
+    group_signal_macro: str
+    field_name: str = ""
+    array_index: Optional[int] = None
+    is_array_field: bool = False
+    field_c_type: str = "uint8"
+    system_signal_name: str = ""
+
+
+@dataclass
+class LdComChannelModel:
+    """LdCom IF/TP IPdu buffer and callback descriptor emitted in Rte_Cbk.h & Rte.c."""
+
+    pdu_name: str
+    pdu_macro: str
+    direction: str  # "TX" | "RX"
+    api_type: str = "LDCOM_IF"  # "LDCOM_IF" | "LDCOM_TP"
+    buffer_size: int = 8
+    is_queued: bool = False
+    queue_length: int = 0
+    owner_os_application: str = "SystemApplication_OsCore0"
+    rx_indication_cbk: str = ""
+    tx_confirmation_cbk: str = ""
+    trigger_transmit_cbk: str = ""
+    tp_start_of_reception_cbk: str = ""
+    tp_copy_rx_data_cbk: str = ""
+    tp_rx_indication_cbk: str = ""
+    tp_copy_tx_data_cbk: str = ""
+    tp_tx_confirmation_cbk: str = ""
+    targets: List[EventTriggerTarget] = field(default_factory=list)
+
+
+@dataclass
 class SwcDataEndpointModel:
     """Resolved SWC Sender-Receiver port data endpoint for Rte_<Swc>.h and Rte_<App>.c."""
 
@@ -80,9 +136,17 @@ class SwcDataEndpointModel:
     direction: str  # "TX" | "RX"
     c_type: str = "uint8"
     init_value: str = "0U"
-    binding_kind: str = "UNCONNECTED"  # "COM" | "INTER_SWC" | "IOC" | "UNCONNECTED"
+    binding_kind: str = "UNCONNECTED"  # "COM" | "COM_SIGNAL_GROUP" | "LDCOM" | "INTER_SWC" | "IOC" | "UNCONNECTED"
     com_signal_name: str = ""
     com_signal_macro: str = ""
+    com_sg_array_access: bool = False
+    com_group_signals: List[ComGroupSignalBindingModel] = field(default_factory=list)
+    ldcom_pdu_name: str = ""
+    ldcom_pdu_macro: str = ""
+    ldcom_api_type: str = ""
+    transformer_chain: List[RteTransformerStepModel] = field(default_factory=list)
+    transformer_buffer_size: int = 0
+    execute_despite_data_unavailability: bool = False
     shared_var_name: str = ""
     is_array: bool = False
     is_composite: bool = False
@@ -192,6 +256,7 @@ class ComRxCallbackModel:
 
     signal_name: str
     targets: List[EventTriggerTarget] = field(default_factory=list)
+    callback_name: str = ""
 
 
 @dataclass
@@ -348,6 +413,9 @@ class RteProjectModel:
     const_initializers: List[RteConstInitializerModel] = field(default_factory=list)
     counter_tick_macros: List[CounterTickMacroModel] = field(default_factory=list)
     ioc_channels: List[RteIocChannelModel] = field(default_factory=list)
+    has_ldcom: bool = False
+    has_transformers: bool = False
+    ldcom_channels: List[LdComChannelModel] = field(default_factory=list)
 
 
 @dataclass

@@ -23,7 +23,13 @@ from .generator import (
     run_rte_schm_pipeline,
 )
 from .ib_parser import BswIbEventData, BswIbImplData, BswIbIndex, BswIbModuleData
-from .model import RteGenerationReport, RteIocChannelModel, RtePreviewFile
+from .model import (
+    LdComChannelModel,
+    RteGenerationReport,
+    RteIocChannelModel,
+    RtePreviewFile,
+    RteTransformerStepModel,
+)
 from .swc_parser import SwcSystemIndex, SwcTypeData
 
 EA_MECHANISMS: Tuple[str, ...] = (
@@ -166,6 +172,8 @@ class RteConfigSnapshot:
     variant_overrides: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     os_containers: Optional[List[EcucContainerValue]] = None
     os_is_modified: Optional[bool] = None
+    com_containers: Optional[List[EcucContainerValue]] = None
+    com_is_modified: Optional[bool] = None
 
 
 def _clone_param_value(param: EcucParameterValue) -> EcucParameterValue:
@@ -220,6 +228,43 @@ def _clone_container_tree(src: EcucContainerValue) -> EcucContainerValue:
     return cloned
 
 
+def _snapshot_module_cfg(project: Any, module_name: str) -> Tuple[Optional[List[EcucContainerValue]], Optional[bool]]:
+    if project is None:
+        return None, None
+    mgr = (getattr(project, "module_managers", None) or {}).get(module_name)
+    cfg = getattr(mgr, "configuration", None) if mgr is not None else None
+    if cfg is None:
+        return None, None
+    return (
+        [_clone_container_tree(c) for c in getattr(cfg, "containers", []) or []],
+        bool(getattr(cfg, "is_modified", False)),
+    )
+
+
+def _restore_module_cfg(
+    project: Any,
+    module_name: str,
+    containers: Optional[List[EcucContainerValue]],
+    is_modified: Optional[bool],
+) -> None:
+    if project is None or containers is None:
+        return
+    mgr = (getattr(project, "module_managers", None) or {}).get(module_name)
+    cfg = getattr(mgr, "configuration", None) if mgr is not None else None
+    if cfg is None:
+        return
+    if hasattr(project, "unregister_container_references"):
+        for existing in list(getattr(cfg, "containers", []) or []):
+            project.unregister_container_references(existing)
+    cfg.containers.clear()
+    if hasattr(cfg, "_instance_registry"):
+        cfg._instance_registry.clear()
+    for snap_c in containers:
+        cfg.add_container(_clone_container_tree(snap_c))
+    if is_modified is not None:
+        cfg.is_modified = is_modified
+
+
 def snapshot_rte_config(rte_cfg: Any, *, project: Any = None) -> RteConfigSnapshot:
     """Capture an isolated snapshot of ``rte_cfg`` containers, module params/variants, dirty flag, and overlays."""
     mappings = [copy.deepcopy(x) for x in (getattr(project, "rte_data_mappings", []) or [])] if project is not None else []
@@ -234,14 +279,8 @@ def snapshot_rte_config(rte_cfg: Any, *, project: Any = None) -> RteConfigSnapsh
         if project is not None and hasattr(project, "is_modified")
         else None
     )
-    os_containers: Optional[List[EcucContainerValue]] = None
-    os_is_modified: Optional[bool] = None
-    if project is not None:
-        os_mgr = (getattr(project, "module_managers", None) or {}).get("Os")
-        os_cfg = getattr(os_mgr, "configuration", None) if os_mgr is not None else None
-        if os_cfg is not None:
-            os_containers = [_clone_container_tree(c) for c in getattr(os_cfg, "containers", []) or []]
-            os_is_modified = bool(getattr(os_cfg, "is_modified", False))
+    os_containers, os_is_modified = _snapshot_module_cfg(project, "Os")
+    com_containers, com_is_modified = _snapshot_module_cfg(project, "Com")
     return RteConfigSnapshot(
         containers=[_clone_container_tree(c) for c in getattr(rte_cfg, "containers", []) or []],
         is_modified=bool(getattr(rte_cfg, "is_modified", False)),
@@ -252,6 +291,8 @@ def snapshot_rte_config(rte_cfg: Any, *, project: Any = None) -> RteConfigSnapsh
         variant_overrides=var_overrides,
         os_containers=os_containers,
         os_is_modified=os_is_modified,
+        com_containers=com_containers,
+        com_is_modified=com_is_modified,
     )
 
 
@@ -284,20 +325,8 @@ def restore_rte_config(
             project.rte_data_mappings = [copy.deepcopy(x) for x in (getattr(snapshot, "data_mappings", []) or [])]
         if hasattr(project, "rte_service_connectors"):
             project.rte_service_connectors = [copy.deepcopy(x) for x in (getattr(snapshot, "service_connectors", []) or [])]
-        if getattr(snapshot, "os_containers", None) is not None:
-            os_mgr = (getattr(project, "module_managers", None) or {}).get("Os")
-            os_cfg = getattr(os_mgr, "configuration", None) if os_mgr is not None else None
-            if os_cfg is not None:
-                if hasattr(project, "unregister_container_references"):
-                    for existing in list(getattr(os_cfg, "containers", []) or []):
-                        project.unregister_container_references(existing)
-                os_cfg.containers.clear()
-                if hasattr(os_cfg, "_instance_registry"):
-                    os_cfg._instance_registry.clear()
-                for snap_oc in snapshot.os_containers or []:
-                    os_cfg.add_container(_clone_container_tree(snap_oc))
-                if snapshot.os_is_modified is not None:
-                    os_cfg.is_modified = snapshot.os_is_modified
+        _restore_module_cfg(project, "Os", getattr(snapshot, "os_containers", None), getattr(snapshot, "os_is_modified", None))
+        _restore_module_cfg(project, "Com", getattr(snapshot, "com_containers", None), getattr(snapshot, "com_is_modified", None))
         resolve_fn = getattr(project, "resolve_all_references", None)
         if callable(resolve_fn):
             resolve_fn(force=True)
@@ -332,6 +361,8 @@ class DataMappingRow:
     com_signal_direction: str = ""
     status: str = "unmapped"  # "mapped" | "inter_swc" | "unmapped" | "broken_com" | "direction_mismatch"
     source: str = "none"  # "arxml" | "overlay" | "none"
+    binding_target_kind: str = "COM_SIGNAL"  # "COM_SIGNAL" | "COM_SIGNAL_GROUP" | "LDCOM_IPDU"
+    transformer_summary: str = ""
 
 
 @dataclass
@@ -1746,6 +1777,119 @@ class RteWorkbenchService:
             self._mark_rte_modified()
         return changed
 
+    def list_transformer_chains(self) -> List[Dict[str, Any]]:
+        """Return extracted endpoints that configure AUTOSAR DATA-TRANSFORMATION / Xfrm chains."""
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return []
+        rows: List[Dict[str, Any]] = []
+        for swc in model.swc_components:
+            for ep in list(swc.writes) + list(swc.reads):
+                chain = list(getattr(ep, "transformer_chain", []) or [])
+                if not chain:
+                    continue
+                target_name = ep.com_signal_name or ep.ldcom_pdu_name
+                rows.append({
+                    "component": ep.component_name,
+                    "port": ep.port_name,
+                    "data_element": ep.data_element_name,
+                    "direction": ep.direction,
+                    "binding_kind": ep.binding_kind,
+                    "target_name": target_name,
+                    "buffer_size": ep.transformer_buffer_size,
+                    "execute_despite_data_unavailability": ep.execute_despite_data_unavailability,
+                    "steps": [
+                        {
+                            "short_name": st.short_name,
+                            "module_prefix": st.module_prefix,
+                            "transformer_class": st.transformer_class,
+                            "in_place": st.in_place,
+                            "tx_function": st.tx_function,
+                            "rx_function": st.rx_function,
+                            "ecuc_mapped": st.ecuc_mapped,
+                        }
+                        for st in chain
+                    ],
+                })
+        return rows
+
+    def list_ldcom_channels(self) -> List[LdComChannelModel]:
+        """Return resolved LdCom IF/TP channels from the current project."""
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return []
+        return list(getattr(model, "ldcom_channels", []) or [])
+
+    def sync_com_signal_group_array_access(self) -> int:
+        """Enable ``ComEnableSignalGroupArrayApi`` and ``ComSignalGroupArrayAccess`` for array-accessed SignalGroups."""
+        com_mgr = self._managers().get("Com")
+        com_cfg = getattr(com_mgr, "configuration", None) if com_mgr is not None else None
+        if com_cfg is None:
+            return 0
+
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return 0
+
+        needed_sgs: Set[str] = {
+            ep.com_signal_name
+            for swc in model.swc_components
+            for ep in list(swc.reads) + list(swc.writes)
+            if ep.binding_kind == "COM_SIGNAL_GROUP" and ep.com_sg_array_access and ep.com_signal_name
+        }
+        if not needed_sgs:
+            return 0
+
+        com_def = (getattr(com_cfg, "definition_ref", None) or "/MICROSAR/Com").rstrip("/")
+        changed = 0
+
+        def _walk_update(c: EcucContainerValue) -> None:
+            nonlocal changed
+            leaf = _ar_leaf(getattr(c, "definition_ref", None))
+            if leaf == "ComGeneral":
+                cur_p = c.parameter_values.get("ComEnableSignalGroupArrayApi")
+                if cur_p is None or not _as_bool(cur_p.value, False):
+                    self._set_param(c, "ComEnableSignalGroupArrayApi", True, "ECUC-BOOLEAN-PARAM-DEF")
+                    changed += 1
+            elif leaf == "ComSignalGroup" and c.short_name in needed_sgs:
+                cur_p = c.parameter_values.get("ComSignalGroupArrayAccess")
+                if cur_p is None or not _as_bool(cur_p.value, False):
+                    self._set_param(c, "ComSignalGroupArrayAccess", True, "ECUC-BOOLEAN-PARAM-DEF")
+                    changed += 1
+            for sub in getattr(c, "sub_containers", []) or []:
+                _walk_update(sub)
+
+        has_general = False
+        for top in getattr(com_cfg, "containers", []) or []:
+            if _ar_leaf(getattr(top, "definition_ref", None)) == "ComGeneral":
+                has_general = True
+            _walk_update(top)
+
+        if not has_general:
+            gen_c = EcucContainerValue(
+                short_name="ComGeneral",
+                definition_ref=f"{com_def}/ComGeneral",
+                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            )
+            gen_c.set_parameter_value(
+                "ComEnableSignalGroupArrayApi", True, f"{com_def}/ComGeneral/ComEnableSignalGroupArrayApi"
+            )
+            gen_c.parameter_values["ComEnableSignalGroupArrayApi"].dest_type = "ECUC-BOOLEAN-PARAM-DEF"
+            com_cfg.add_container(gen_c)
+            changed += 1
+
+        if changed > 0:
+            com_cfg.is_modified = True
+            if self.project is not None and hasattr(self.project, "is_modified"):
+                self.project.is_modified = True
+        return changed
+
     def set_event_position(self, instance_name: str, mapping_name: str, position: int) -> bool:
         """Update ``RteBswPositionInTask`` on a BSW event mapping."""
         inst = self._find_bsw_instance(instance_name)
@@ -1868,6 +2012,119 @@ class RteWorkbenchService:
             self._mark_rte_modified()
         return changed
 
+    def list_transformer_chains(self) -> List[Dict[str, Any]]:
+        """Return extracted endpoints that configure AUTOSAR DATA-TRANSFORMATION / Xfrm chains."""
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return []
+        rows: List[Dict[str, Any]] = []
+        for swc in model.swc_components:
+            for ep in list(swc.writes) + list(swc.reads):
+                chain = list(getattr(ep, "transformer_chain", []) or [])
+                if not chain:
+                    continue
+                target_name = ep.com_signal_name or ep.ldcom_pdu_name
+                rows.append({
+                    "component": ep.component_name,
+                    "port": ep.port_name,
+                    "data_element": ep.data_element_name,
+                    "direction": ep.direction,
+                    "binding_kind": ep.binding_kind,
+                    "target_name": target_name,
+                    "buffer_size": ep.transformer_buffer_size,
+                    "execute_despite_data_unavailability": ep.execute_despite_data_unavailability,
+                    "steps": [
+                        {
+                            "short_name": st.short_name,
+                            "module_prefix": st.module_prefix,
+                            "transformer_class": st.transformer_class,
+                            "in_place": st.in_place,
+                            "tx_function": st.tx_function,
+                            "rx_function": st.rx_function,
+                            "ecuc_mapped": st.ecuc_mapped,
+                        }
+                        for st in chain
+                    ],
+                })
+        return rows
+
+    def list_ldcom_channels(self) -> List[LdComChannelModel]:
+        """Return resolved LdCom IF/TP channels from the current project."""
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return []
+        return list(getattr(model, "ldcom_channels", []) or [])
+
+    def sync_com_signal_group_array_access(self) -> int:
+        """Enable ``ComEnableSignalGroupArrayApi`` and ``ComSignalGroupArrayAccess`` for array-accessed SignalGroups."""
+        com_mgr = self._managers().get("Com")
+        com_cfg = getattr(com_mgr, "configuration", None) if com_mgr is not None else None
+        if com_cfg is None:
+            return 0
+
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return 0
+
+        needed_sgs: Set[str] = {
+            ep.com_signal_name
+            for swc in model.swc_components
+            for ep in list(swc.reads) + list(swc.writes)
+            if ep.binding_kind == "COM_SIGNAL_GROUP" and ep.com_sg_array_access and ep.com_signal_name
+        }
+        if not needed_sgs:
+            return 0
+
+        com_def = (getattr(com_cfg, "definition_ref", None) or "/MICROSAR/Com").rstrip("/")
+        changed = 0
+
+        def _walk_update(c: EcucContainerValue) -> None:
+            nonlocal changed
+            leaf = _ar_leaf(getattr(c, "definition_ref", None))
+            if leaf == "ComGeneral":
+                cur_p = c.parameter_values.get("ComEnableSignalGroupArrayApi")
+                if cur_p is None or not _as_bool(cur_p.value, False):
+                    self._set_param(c, "ComEnableSignalGroupArrayApi", True, "ECUC-BOOLEAN-PARAM-DEF")
+                    changed += 1
+            elif leaf == "ComSignalGroup" and c.short_name in needed_sgs:
+                cur_p = c.parameter_values.get("ComSignalGroupArrayAccess")
+                if cur_p is None or not _as_bool(cur_p.value, False):
+                    self._set_param(c, "ComSignalGroupArrayAccess", True, "ECUC-BOOLEAN-PARAM-DEF")
+                    changed += 1
+            for sub in getattr(c, "sub_containers", []) or []:
+                _walk_update(sub)
+
+        has_general = False
+        for top in getattr(com_cfg, "containers", []) or []:
+            if _ar_leaf(getattr(top, "definition_ref", None)) == "ComGeneral":
+                has_general = True
+            _walk_update(top)
+
+        if not has_general:
+            gen_c = EcucContainerValue(
+                short_name="ComGeneral",
+                definition_ref=f"{com_def}/ComGeneral",
+                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            )
+            gen_c.set_parameter_value(
+                "ComEnableSignalGroupArrayApi", True, f"{com_def}/ComGeneral/ComEnableSignalGroupArrayApi"
+            )
+            gen_c.parameter_values["ComEnableSignalGroupArrayApi"].dest_type = "ECUC-BOOLEAN-PARAM-DEF"
+            com_cfg.add_container(gen_c)
+            changed += 1
+
+        if changed > 0:
+            com_cfg.is_modified = True
+            if self.project is not None and hasattr(self.project, "is_modified"):
+                self.project.is_modified = True
+        return changed
+
     def move_swc_event_in_task(
         self,
         task_name: str,
@@ -1944,12 +2201,18 @@ class RteWorkbenchService:
         return entries
 
     def list_available_com_signals(self, direction: Optional[str] = None) -> List[Tuple[str, str, str]]:
-        """Return sorted ``[(com_signal_name, direction, system_signal_leaf)]`` tuples."""
+        """Return sorted ``[(com_or_ldcom_name, direction, system_signal_leaf)]`` tuples."""
         swc_index = self._swc_index()
         by_name, _, _ = RteModelExtractor.collect_com_signal_catalog(self._managers().get("Com"), swc_index)
+        ld_by_name, _, _ = RteModelExtractor.collect_ldcom_pdu_catalog(
+            self._managers().get("LdCom"), swc_index, ecuc_mgr=self._managers().get("EcuC")
+        )
+        merged = dict(by_name)
+        for k, v in ld_by_name.items():
+            merged.setdefault(k, v)
         items: List[Tuple[str, str, str]] = []
-        for sig_name in sorted(by_name):
-            info = by_name[sig_name]
+        for sig_name in sorted(merged):
+            info = merged[sig_name]
             sdir = info["direction"]
             if direction and sdir and sdir != direction:
                 continue
@@ -1958,7 +2221,7 @@ class RteWorkbenchService:
         return items
 
     def list_data_mapping_rows(self) -> List[DataMappingRow]:
-        """List all SWC Sender-Receiver ports joined against ComSignals & inter-SWC connectors."""
+        """List all SWC Sender-Receiver ports joined against ComSignals/ComSignalGroups/LdComIPdus & inter-SWC connectors."""
         swc_index = self._swc_index()
         entries = self._resolve_swc_entries()
         inst_to_type = {p: st.short_name for p, _c, st, _t in entries if st is not None}
@@ -1974,6 +2237,25 @@ class RteWorkbenchService:
         com_by_name, com_by_sys_path, com_by_sys_leaf = RteModelExtractor.collect_com_signal_catalog(
             self._managers().get("Com"), swc_index
         )
+        ld_by_name, ld_by_sys_path, ld_by_sys_leaf = RteModelExtractor.collect_ldcom_pdu_catalog(
+            self._managers().get("LdCom"), swc_index, ecuc_mgr=self._managers().get("EcuC")
+        )
+
+        xfrm_by_ep: Dict[Tuple[str, str, str], str] = {}
+        try:
+            ext_model, _ = RteModelExtractor.extract(
+                self.project, ib_index=self._ib_index(), swc_index=swc_index
+            )
+            if ext_model is not None:
+                for swc_m in ext_model.swc_components:
+                    for ep in list(swc_m.reads) + list(swc_m.writes):
+                        chain = getattr(ep, "transformer_chain", []) or []
+                        if chain:
+                            xfrm_by_ep[(ep.component_name, ep.port_name, ep.data_element_name)] = " -> ".join(
+                                st.module_prefix or st.short_name for st in chain
+                            )
+        except Exception:
+            pass
 
         rows: List[DataMappingRow] = []
         for proto_name, _ecuc, swc_type, _tasks in entries:
@@ -2006,14 +2288,16 @@ class RteWorkbenchService:
                     sys_ref = rec.get("system_signal_ref", "")
                     sys_name = rec.get("system_signal_name", "")
                     src = rec.get("source", "arxml")
+                    explicit_ldcom = rec.get("ldcom_pdu", "")
                     explicit_com = rec.get("com_signal", "")
-                    com_entry: Optional[Dict[str, str]] = None
+                    com_entry: Optional[Dict[str, Any]] = None
                     status = "mapped"
-                    com_sig_name = explicit_com
+                    com_sig_name = explicit_ldcom or explicit_com
                     com_dir = ""
+                    target_kind = "LDCOM_IPDU" if explicit_ldcom else "COM_SIGNAL"
 
-                    if explicit_com:
-                        com_entry = com_by_name.get(explicit_com)
+                    if explicit_ldcom:
+                        com_entry = ld_by_name.get(explicit_ldcom)
                         if com_entry is None:
                             status = "broken_com"
                         else:
@@ -2022,17 +2306,37 @@ class RteWorkbenchService:
                                 status = "direction_mismatch"
                             sys_name = sys_name or _ar_leaf(com_entry["resolved_sys"])
                             sys_ref = sys_ref or com_entry["resolved_sys"]
+                            target_kind = com_entry.get("kind", "LDCOM_IPDU")
+                    elif explicit_com:
+                        com_entry = com_by_name.get(explicit_com) or ld_by_name.get(explicit_com)
+                        if com_entry is None:
+                            status = "broken_com"
+                        else:
+                            com_dir = com_entry["direction"]
+                            if com_dir and com_dir != direction:
+                                status = "direction_mismatch"
+                            sys_name = sys_name or _ar_leaf(com_entry["resolved_sys"])
+                            sys_ref = sys_ref or com_entry["resolved_sys"]
+                            target_kind = com_entry.get("kind", "COM_SIGNAL")
                     else:
-                        cands = com_by_sys_path.get(sys_ref) or com_by_sys_leaf.get(sys_name) or []
+                        cands = (
+                            com_by_sys_path.get(sys_ref)
+                            or com_by_sys_leaf.get(sys_name)
+                            or ld_by_sys_path.get(sys_ref)
+                            or ld_by_sys_leaf.get(sys_name)
+                            or []
+                        )
                         dir_matches = [c for c in cands if (not c["direction"] or c["direction"] == direction)]
                         if dir_matches:
                             com_entry = dir_matches[0]
                             com_sig_name = com_entry["name"]
                             com_dir = com_entry["direction"]
+                            target_kind = com_entry.get("kind", "COM_SIGNAL")
                         elif cands:
                             com_entry = cands[0]
                             com_sig_name = com_entry["name"]
                             com_dir = com_entry["direction"]
+                            target_kind = com_entry.get("kind", "COM_SIGNAL")
                             status = "direction_mismatch"
                         else:
                             status = "broken_com"
@@ -2051,6 +2355,8 @@ class RteWorkbenchService:
                             com_signal_direction=com_dir,
                             status=status,
                             source=src,
+                            binding_target_kind=target_kind,
+                            transformer_summary=xfrm_by_ep.get((proto_name, port.short_name, de_name), ""),
                         )
                     )
         rows.sort(key=lambda r: (r.component_name, r.direction, r.port_name, r.data_element_name))
@@ -3705,6 +4011,34 @@ class RteWorkbenchService:
                 suggested_fix = "将 RTE 跨分区 IOC 通道同步至 Os/OsIoc 配置"
                 solving_action_id = "sync_ioc_to_os"
                 solving_action_label = "⚡ 同步 IOC 通道到 Os 配置"
+            elif code == "RTE_SG_ARRAY_API_DISABLED":
+                severity = "warning"
+                workbench_tab = 3
+                parameter_name = None
+                suggested_fix = "在 Com 模块启用 ComEnableSignalGroupArrayApi 及对应 ComSignalGroupArrayAccess"
+                solving_action_id = "sync_com_sg_array_api"
+                solving_action_label = "⚡ 启用 Com SignalGroup Array API"
+            elif code == "RTE_SG_MEMBER_UNMAPPED":
+                severity = "warning"
+                workbench_tab = 3
+                parameter_name = None
+                suggested_fix = "补全 SENDER-RECEIVER-TO-SIGNAL-GROUP-MAPPING <TYPE-MAPPING> 或 ComGroupSignal 映射"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 前往数据映射检查"
+            elif code == "RTE_XFRM_MAPPING_MISSING":
+                severity = "warning"
+                workbench_tab = 3
+                parameter_name = None
+                suggested_fix = "在 ComXf / E2EXf 中补充对应的 XfrmImplementationMapping 容器与 BswModuleEntry"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 检查 Transformer 映射"
+            elif code == "RTE_LDCOM_CALLBACK_MISMATCH":
+                severity = "warning"
+                workbench_tab = 3
+                parameter_name = None
+                suggested_fix = "将 LdComIPdu 回调函数名设置为以 'Rte_LdComCbk' 开头的标准名称"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 检查 LdCom 回调配置"
             else:
                 severity = "warning"
                 workbench_tab = 0
@@ -3755,6 +4089,9 @@ class RteWorkbenchService:
         if action_id == "sync_ioc_to_os":
             synced = self.sync_ioc_channels_to_os()
             return synced > 0, f"已同步 {synced} 个 IOC 通道到 Os 配置"
+        if action_id == "sync_com_sg_array_api":
+            updated = self.sync_com_signal_group_array_access()
+            return updated > 0, f"已同步 {updated} 项 Com SignalGroup Array API 配置"
         if action_id == "rescan_inputs":
             self.reload_ib_index()
             self.reload_swc_index()
@@ -4013,6 +4350,119 @@ class RteWorkbenchService:
             if callable(build_fn):
                 build_fn()
 
+        return changed
+
+    def list_transformer_chains(self) -> List[Dict[str, Any]]:
+        """Return extracted endpoints that configure AUTOSAR DATA-TRANSFORMATION / Xfrm chains."""
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return []
+        rows: List[Dict[str, Any]] = []
+        for swc in model.swc_components:
+            for ep in list(swc.writes) + list(swc.reads):
+                chain = list(getattr(ep, "transformer_chain", []) or [])
+                if not chain:
+                    continue
+                target_name = ep.com_signal_name or ep.ldcom_pdu_name
+                rows.append({
+                    "component": ep.component_name,
+                    "port": ep.port_name,
+                    "data_element": ep.data_element_name,
+                    "direction": ep.direction,
+                    "binding_kind": ep.binding_kind,
+                    "target_name": target_name,
+                    "buffer_size": ep.transformer_buffer_size,
+                    "execute_despite_data_unavailability": ep.execute_despite_data_unavailability,
+                    "steps": [
+                        {
+                            "short_name": st.short_name,
+                            "module_prefix": st.module_prefix,
+                            "transformer_class": st.transformer_class,
+                            "in_place": st.in_place,
+                            "tx_function": st.tx_function,
+                            "rx_function": st.rx_function,
+                            "ecuc_mapped": st.ecuc_mapped,
+                        }
+                        for st in chain
+                    ],
+                })
+        return rows
+
+    def list_ldcom_channels(self) -> List[LdComChannelModel]:
+        """Return resolved LdCom IF/TP channels from the current project."""
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return []
+        return list(getattr(model, "ldcom_channels", []) or [])
+
+    def sync_com_signal_group_array_access(self) -> int:
+        """Enable ``ComEnableSignalGroupArrayApi`` and ``ComSignalGroupArrayAccess`` for array-accessed SignalGroups."""
+        com_mgr = self._managers().get("Com")
+        com_cfg = getattr(com_mgr, "configuration", None) if com_mgr is not None else None
+        if com_cfg is None:
+            return 0
+
+        model, _ = RteModelExtractor.extract(
+            self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+        )
+        if model is None:
+            return 0
+
+        needed_sgs: Set[str] = {
+            ep.com_signal_name
+            for swc in model.swc_components
+            for ep in list(swc.reads) + list(swc.writes)
+            if ep.binding_kind == "COM_SIGNAL_GROUP" and ep.com_sg_array_access and ep.com_signal_name
+        }
+        if not needed_sgs:
+            return 0
+
+        com_def = (getattr(com_cfg, "definition_ref", None) or "/MICROSAR/Com").rstrip("/")
+        changed = 0
+
+        def _walk_update(c: EcucContainerValue) -> None:
+            nonlocal changed
+            leaf = _ar_leaf(getattr(c, "definition_ref", None))
+            if leaf == "ComGeneral":
+                cur_p = c.parameter_values.get("ComEnableSignalGroupArrayApi")
+                if cur_p is None or not _as_bool(cur_p.value, False):
+                    self._set_param(c, "ComEnableSignalGroupArrayApi", True, "ECUC-BOOLEAN-PARAM-DEF")
+                    changed += 1
+            elif leaf == "ComSignalGroup" and c.short_name in needed_sgs:
+                cur_p = c.parameter_values.get("ComSignalGroupArrayAccess")
+                if cur_p is None or not _as_bool(cur_p.value, False):
+                    self._set_param(c, "ComSignalGroupArrayAccess", True, "ECUC-BOOLEAN-PARAM-DEF")
+                    changed += 1
+            for sub in getattr(c, "sub_containers", []) or []:
+                _walk_update(sub)
+
+        has_general = False
+        for top in getattr(com_cfg, "containers", []) or []:
+            if _ar_leaf(getattr(top, "definition_ref", None)) == "ComGeneral":
+                has_general = True
+            _walk_update(top)
+
+        if not has_general:
+            gen_c = EcucContainerValue(
+                short_name="ComGeneral",
+                definition_ref=f"{com_def}/ComGeneral",
+                def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+            )
+            gen_c.set_parameter_value(
+                "ComEnableSignalGroupArrayApi", True, f"{com_def}/ComGeneral/ComEnableSignalGroupArrayApi"
+            )
+            gen_c.parameter_values["ComEnableSignalGroupArrayApi"].dest_type = "ECUC-BOOLEAN-PARAM-DEF"
+            com_cfg.add_container(gen_c)
+            changed += 1
+
+        if changed > 0:
+            com_cfg.is_modified = True
+            if self.project is not None and hasattr(self.project, "is_modified"):
+                self.project.is_modified = True
         return changed
 
     def default_output_layout(self) -> Tuple[Path, bool, Optional[Path], Optional[str]]:

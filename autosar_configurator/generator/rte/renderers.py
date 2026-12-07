@@ -291,17 +291,59 @@ def render_rte_cbk_h(model: RteProjectModel) -> str:
         "# define RTE_CBK_H",
         "",
     ])
-    if model.has_com:
-        lines.extend(['# include "Com.h"', ""])
     callbacks = getattr(model, "com_rx_callbacks", []) or []
-    if callbacks:
+    ldcom_channels = getattr(model, "ldcom_channels", []) or []
+    if model.has_com:
+        lines.append('# include "Com.h"')
+    if ldcom_channels:
+        lines.append('# include "LdCom.h"')
+    if model.has_com or ldcom_channels:
+        lines.append("")
+    if callbacks or ldcom_channels:
         lines.extend([
             "# define RTE_START_SEC_CODE",
             '# include "Rte_MemMap.h"',
             "",
         ])
         for cbk in callbacks:
-            lines.append(f"FUNC(void, RTE_CODE) Rte_COMCbk_{cbk.signal_name}(void);")
+            cbk_sym = getattr(cbk, "callback_name", "") or f"Rte_COMCbk_{cbk.signal_name}"
+            lines.append(f"FUNC(void, RTE_CODE) {cbk_sym}(void);")
+        for ch in ldcom_channels:
+            if ch.rx_indication_cbk:
+                lines.append(
+                    f"FUNC(void, RTE_CODE) {ch.rx_indication_cbk}"
+                    "(P2CONST(PduInfoType, AUTOMATIC, RTE_APPL_DATA) PduInfoPtr);"
+                )
+            if ch.tx_confirmation_cbk:
+                lines.append(f"FUNC(void, RTE_CODE) {ch.tx_confirmation_cbk}(void);")
+            if ch.trigger_transmit_cbk:
+                lines.append(
+                    f"FUNC(Std_ReturnType, RTE_CODE) {ch.trigger_transmit_cbk}"
+                    "(P2VAR(PduInfoType, AUTOMATIC, RTE_APPL_VAR) PduInfoPtr);"
+                )
+            if ch.tp_start_of_reception_cbk:
+                lines.append(
+                    f"FUNC(BufReq_ReturnType, RTE_CODE) {ch.tp_start_of_reception_cbk}"
+                    "(P2CONST(PduInfoType, AUTOMATIC, RTE_APPL_DATA) info, PduLengthType TpSduLength, "
+                    "P2VAR(PduLengthType, AUTOMATIC, RTE_APPL_VAR) bufferSizePtr);"
+                )
+            if ch.tp_copy_rx_data_cbk:
+                lines.append(
+                    f"FUNC(BufReq_ReturnType, RTE_CODE) {ch.tp_copy_rx_data_cbk}"
+                    "(P2CONST(PduInfoType, AUTOMATIC, RTE_APPL_DATA) info, "
+                    "P2VAR(PduLengthType, AUTOMATIC, RTE_APPL_VAR) bufferSizePtr);"
+                )
+            if ch.tp_rx_indication_cbk:
+                lines.append(f"FUNC(void, RTE_CODE) {ch.tp_rx_indication_cbk}(Std_ReturnType result);")
+            if ch.tp_copy_tx_data_cbk:
+                lines.append(
+                    f"FUNC(BufReq_ReturnType, RTE_CODE) {ch.tp_copy_tx_data_cbk}"
+                    "(P2CONST(PduInfoType, AUTOMATIC, RTE_APPL_DATA) info, "
+                    "P2CONST(RetryInfoType, AUTOMATIC, RTE_APPL_DATA) retry, "
+                    "P2VAR(PduLengthType, AUTOMATIC, RTE_APPL_VAR) availableDataPtr);"
+                )
+            if ch.tp_tx_confirmation_cbk:
+                lines.append(f"FUNC(void, RTE_CODE) {ch.tp_tx_confirmation_cbk}(Std_ReturnType result);")
         lines.extend([
             "",
             "# define RTE_STOP_SEC_CODE",

@@ -317,6 +317,42 @@ class DelegationConnectorData:
 
 
 @dataclass
+class TransformationTechnologyData:
+    """AUTOSAR ``TRANSFORMATION-TECHNOLOGY`` extracted from System Extract ARXML."""
+
+    short_name: str
+    ar_path: str = ""
+    protocol: str = ""
+    transformer_class: str = ""  # "SERIALIZER" | "SAFETY" | "SECURITY" | "CUSTOM"
+    version: str = ""
+    header_length_bits: int = 0
+    in_place: bool = True
+    e2e_profile: str = ""
+    min_data_length: Optional[int] = None
+    max_data_length: Optional[int] = None
+    offset_bits: Optional[int] = None
+
+
+@dataclass
+class DataTransformationData:
+    """AUTOSAR ``DATA-TRANSFORMATION`` ordered chain of transformer technologies."""
+
+    short_name: str
+    ar_path: str = ""
+    execute_despite_data_unavailability: bool = False
+    transformer_chain_refs: List[str] = field(default_factory=list)
+
+
+@dataclass
+class TransformationISignalPropsData:
+    """Per-signal / per-group transformation properties (DATA-IDs, length)."""
+
+    transformer_ref: str = ""
+    data_ids: List[int] = field(default_factory=list)
+    data_length_bits: Optional[int] = None
+
+
+@dataclass
 class SrSignalMappingData:
     context_comp_ref: str
     context_port_ref: str
@@ -326,6 +362,9 @@ class SrSignalMappingData:
     resolved_port_name: str = ""
     resolved_data_element_name: str = ""
     system_signal_name: str = ""
+    is_signal_group: bool = False
+    element_signal_map: Dict[str, str] = field(default_factory=dict)
+    data_transformation_ref: str = ""
 
 
 @dataclass
@@ -364,6 +403,8 @@ class ExtractSignalGroupData:
     member_isignal_refs: List[str] = field(default_factory=list)
     member_system_signal_refs: List[str] = field(default_factory=list)
     member_system_signal_names: List[str] = field(default_factory=list)
+    data_transformation_refs: List[str] = field(default_factory=list)
+    transformation_props: List[TransformationISignalPropsData] = field(default_factory=list)
 
 
 @dataclass
@@ -433,7 +474,13 @@ class SwcSystemIndex:
         self.signal_by_isig_mapping: Dict[str, ExtractSignalData] = {}  # mapping ar_path -> signal
         self.sys_sig_group_members: Dict[str, List[str]] = {}  # SYSTEM-SIGNAL-GROUP ar_path -> member SYSTEM-SIGNAL-REFs
         self.isig_group_by_path: Dict[str, ExtractSignalGroupData] = {}  # I-SIGNAL-GROUP ar_path -> data
+        self.isig_group_by_ssg: Dict[str, ExtractSignalGroupData] = {}  # SYSTEM-SIGNAL-GROUP ar_path -> data
         self.isig_group_mapping_paths: Dict[str, str] = {}  # mapping ar_path -> I-SIGNAL-GROUP ar_path
+        self.sys_sig_to_isig: Dict[str, str] = {}  # SYSTEM-SIGNAL ar_path -> I-SIGNAL ar_path
+        self.xfrm_tech_by_path: Dict[str, TransformationTechnologyData] = {}
+        self.data_xfrm_by_path: Dict[str, DataTransformationData] = {}
+        self.isig_data_xfrm_refs: Dict[str, List[str]] = {}
+        self.isig_xfrm_props: Dict[str, List[TransformationISignalPropsData]] = {}
 
     def __bool__(self) -> bool:
         return bool(
@@ -570,6 +617,10 @@ class SwcSystemIndex:
                             if sr and sr not in srefs:
                                 srefs.append(sr)
                     self.sys_sig_group_members[p] = srefs
+            elif tag == "TRANSFORMATION-TECHNOLOGY":
+                self._parse_transformation_technology(elem)
+            elif tag == "DATA-TRANSFORMATION":
+                self._parse_data_transformation(elem)
             elif tag == "I-SIGNAL":
                 p = _norm_path(_ar_path(elem))
                 sys_ref = _norm_path(_descendant_text(elem, "SYSTEM-SIGNAL-REF"))
@@ -578,6 +629,12 @@ class SwcSystemIndex:
                 bit_len = _child_int(elem, "LENGTH")
                 if p and bit_len is not None:
                     self.isignal_bit_length[p] = bit_len
+                if p:
+                    x_refs, x_props = self._extract_xfrm_refs_and_props(elem)
+                    if x_refs:
+                        self.isig_data_xfrm_refs[p] = x_refs
+                    if x_props:
+                        self.isig_xfrm_props[p] = x_props
             elif tag == "I-SIGNAL-GROUP":
                 p = _norm_path(_ar_path(elem))
                 if p:
@@ -589,12 +646,15 @@ class SwcSystemIndex:
                             ir = _norm_path(sub.text)
                             if ir and ir not in irefs:
                                 irefs.append(ir)
+                    x_refs, x_props = self._extract_xfrm_refs_and_props(elem)
                     self.isig_group_by_path[p] = ExtractSignalGroupData(
                         short_name=sn,
                         ar_path=p,
                         system_signal_group_ref=ssg_ref,
                         system_signal_group_name=_ar_leaf(ssg_ref),
                         member_isignal_refs=irefs,
+                        data_transformation_refs=x_refs,
+                        transformation_props=x_props,
                     )
             elif tag == "I-SIGNAL-I-PDU":
                 p = _norm_path(_ar_path(elem))
@@ -724,6 +784,12 @@ class SwcSystemIndex:
                 self.isig_mapping_to_sys_sig[mpath] = sys_sig
                 self.sys_sig_to_isig_mappings.setdefault(sys_sig, []).append(mpath)
 
+        self.sys_sig_to_isig.clear()
+        for ipath, sref in self.isignal_to_sys_sig.items():
+            if sref:
+                self.sys_sig_to_isig.setdefault(sref, ipath)
+
+        self.isig_group_by_ssg.clear()
         for grp in self.isig_group_by_path.values():
             resolved_refs: List[str] = []
             for iref in grp.member_isignal_refs:
@@ -734,6 +800,7 @@ class SwcSystemIndex:
                 for sref in self.sys_sig_group_members.get(grp.system_signal_group_ref, []):
                     if sref and sref not in resolved_refs:
                         resolved_refs.append(sref)
+                self.isig_group_by_ssg.setdefault(grp.system_signal_group_ref, grp)
             grp.member_system_signal_refs = resolved_refs
             grp.member_system_signal_names = [
                 _ar_leaf(r) for r in resolved_refs if _ar_leaf(r)
@@ -1147,6 +1214,8 @@ class SwcSystemIndex:
             return self.isig_mapping_to_sys_sig[norm]
         if norm in self.isignal_to_sys_sig:
             return self.isignal_to_sys_sig[norm]
+        if norm in self.isig_group_by_path and self.isig_group_by_path[norm].system_signal_group_ref:
+            return self.isig_group_by_path[norm].system_signal_group_ref
         return norm
 
     # ------------------------------------------------------------------
@@ -1798,13 +1867,128 @@ class SwcSystemIndex:
                         )
                     )
 
+    @staticmethod
+    def _extract_xfrm_refs_and_props(
+        elem: etree._Element,
+    ) -> Tuple[List[str], List[TransformationISignalPropsData]]:
+        """Extract DATA-TRANSFORMATION-REFs and per-signal transformation properties."""
+        x_refs: List[str] = []
+        x_props: List[TransformationISignalPropsData] = []
+        for sub in elem.iter():
+            stag = _local(sub.tag)
+            if stag == "DATA-TRANSFORMATION-REF" and sub.text:
+                xr = _norm_path(sub.text)
+                if xr and xr not in x_refs:
+                    x_refs.append(xr)
+            elif stag in (
+                "END-TO-END-TRANSFORMATION-I-SIGNAL-PROPS",
+                "USER-DEFINED-TRANSFORMATION-I-SIGNAL-PROPS",
+                "SOMEIP-TRANSFORMATION-I-SIGNAL-PROPS",
+                "COM-BASED-TRANSFORMATION-I-SIGNAL-PROPS",
+            ):
+                t_ref = _norm_path(_descendant_text(sub, "TRANSFORMER-REF"))
+                d_len = _descendant_int(sub, "DATA-LENGTH")
+                d_ids: List[int] = []
+                for id_el in sub.iter():
+                    if _local(id_el.tag) == "DATA-ID" and id_el.text:
+                        try:
+                            d_ids.append(int(id_el.text.strip(), 0))
+                        except ValueError:
+                            pass
+                if t_ref or d_ids or d_len is not None:
+                    x_props.append(
+                        TransformationISignalPropsData(
+                            transformer_ref=t_ref,
+                            data_ids=d_ids,
+                            data_length_bits=d_len,
+                        )
+                    )
+        return x_refs, x_props
+
+    def _parse_transformation_technology(self, elem: etree._Element) -> None:
+        p = _norm_path(_ar_path(elem))
+        sn = _child_text(elem, "SHORT-NAME") or _ar_leaf(p)
+        if not p or not sn:
+            return
+        protocol = (_child_text(elem, "PROTOCOL") or "").strip()
+        xclass = (_child_text(elem, "TRANSFORMER-CLASS") or "").strip().upper()
+        version = (_child_text(elem, "VERSION") or "").strip()
+        hdr_bits = _descendant_int(elem, "HEADER-LENGTH") or 0
+        in_place_raw = (_descendant_text(elem, "IN-PLACE") or "true").strip().lower()
+        in_place = in_place_raw not in ("false", "0")
+        e2e_profile = (_descendant_text(elem, "PROFILE-NAME") or "").strip()
+        min_len = _descendant_int(elem, "MIN-DATA-LENGTH")
+        max_len = _descendant_int(elem, "MAX-DATA-LENGTH")
+        off_bits = _descendant_int(elem, "OFFSET")
+        self.xfrm_tech_by_path[p] = TransformationTechnologyData(
+            short_name=sn,
+            ar_path=p,
+            protocol=protocol,
+            transformer_class=xclass,
+            version=version,
+            header_length_bits=hdr_bits,
+            in_place=in_place,
+            e2e_profile=e2e_profile,
+            min_data_length=min_len,
+            max_data_length=max_len,
+            offset_bits=off_bits,
+        )
+
+    def _parse_data_transformation(self, elem: etree._Element) -> None:
+        p = _norm_path(_ar_path(elem))
+        sn = _child_text(elem, "SHORT-NAME") or _ar_leaf(p)
+        if not p or not sn:
+            return
+        exec_unavail_raw = (_descendant_text(elem, "EXECUTE-DESPITE-DATA-UNAVAILABILITY") or "false").strip().lower()
+        exec_unavail = exec_unavail_raw in ("true", "1")
+        chain_refs: List[str] = []
+        for sub in elem.iter():
+            if _local(sub.tag) == "TRANSFORMER-CHAIN-REF" and sub.text:
+                tr = _norm_path(sub.text)
+                if tr:
+                    chain_refs.append(tr)
+        self.data_xfrm_by_path[p] = DataTransformationData(
+            short_name=sn,
+            ar_path=p,
+            execute_despite_data_unavailability=exec_unavail,
+            transformer_chain_refs=chain_refs,
+        )
+
     def _parse_sr_mapping(self, elem: etree._Element) -> None:
+        is_sg = _local(elem.tag) == "SENDER-RECEIVER-TO-SIGNAL-GROUP-MAPPING"
         comp_ref = _norm_path(_descendant_text(elem, "CONTEXT-COMPONENT-REF"))
         port_ref = _norm_path(_descendant_text(elem, "CONTEXT-PORT-REF"))
         data_ref = _norm_path(_descendant_text(elem, "TARGET-DATA-PROTOTYPE-REF"))
         sys_ref = _norm_path(
-            _child_text(elem, "SYSTEM-SIGNAL-REF") or _child_text(elem, "SYSTEM-SIGNAL-GROUP-REF")
+            _child_text(elem, "SYSTEM-SIGNAL-REF")
+            or _child_text(elem, "SIGNAL-GROUP-REF")
+            or _child_text(elem, "SYSTEM-SIGNAL-GROUP-REF")
         )
+        xfrm_ref = _norm_path(_descendant_text(elem, "DATA-TRANSFORMATION-REF"))
+        elem_sig_map: Dict[str, str] = {}
+        for sub in elem.iter():
+            stag = _local(sub.tag)
+            if stag == "SENDER-REC-RECORD-ELEMENT-MAPPING":
+                rec_ref = _norm_path(
+                    _descendant_text(sub, "IMPLEMENTATION-RECORD-ELEMENT-REF")
+                    or _descendant_text(sub, "APPLICATION-RECORD-ELEMENT-REF")
+                )
+                mem_sig = _norm_path(_descendant_text(sub, "SYSTEM-SIGNAL-REF"))
+                fld = _ar_leaf(rec_ref)
+                if fld and mem_sig:
+                    elem_sig_map[fld] = mem_sig
+            elif stag == "SENDER-REC-ARRAY-ELEMENT-MAPPING":
+                idx_txt = _descendant_text(sub, "INDEX")
+                if not idx_txt:
+                    idx_ref = _norm_path(
+                        _descendant_text(sub, "IMPLEMENTATION-ARRAY-ELEMENT-REF")
+                        or _descendant_text(sub, "APPLICATION-ARRAY-ELEMENT-REF")
+                    )
+                    idx_txt = _ar_leaf(idx_ref)
+                mem_sig = _norm_path(_descendant_text(sub, "SYSTEM-SIGNAL-REF"))
+                if idx_txt is not None and str(idx_txt).strip() and mem_sig:
+                    elem_sig_map[str(idx_txt).strip()] = mem_sig
+
         if port_ref and sys_ref:
             self.sr_mappings.append(
                 SrSignalMappingData(
@@ -1812,6 +1996,9 @@ class SwcSystemIndex:
                     context_port_ref=port_ref,
                     target_data_ref=data_ref,
                     system_signal_ref=sys_ref,
+                    is_signal_group=is_sg,
+                    element_signal_map=elem_sig_map,
+                    data_transformation_ref=xfrm_ref,
                 )
             )
 
