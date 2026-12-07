@@ -204,6 +204,15 @@ class SwcIrvData:
 
 
 @dataclass
+class SwcCalParamData:
+    short_name: str
+    ar_path: str
+    type_ref: str = ""
+    init_value: Optional[str] = None
+    is_shared: bool = False
+
+
+@dataclass
 class SwcPortData:
     short_name: str
     ar_path: str
@@ -275,6 +284,7 @@ class SwcTypeData:
     exclusive_areas: Dict[str, str] = field(default_factory=dict)  # ar_path -> short_name
     pims: List[SwcPimData] = field(default_factory=list)
     irvs: List[SwcIrvData] = field(default_factory=list)
+    cal_params: List[SwcCalParamData] = field(default_factory=list)
     supports_multiple_instantiation: bool = False
     source_file: str = ""
 
@@ -1552,6 +1562,7 @@ class SwcSystemIndex:
         eas: Dict[str, str] = {}
         pims: List[SwcPimData] = []
         irvs: List[SwcIrvData] = []
+        cal_params: List[SwcCalParamData] = []
         supports_multi = False
 
         ib = next(
@@ -1624,6 +1635,28 @@ class SwcSystemIndex:
                                     type_ref=_norm_path(_child_text(vdp, "TYPE-TREF")),
                                     init_value=self._extract_init_value(vdp),
                                     is_implicit=is_impl_irv,
+                                )
+                            )
+
+            for cp_tag, is_shared_cp in (
+                ("PER-INSTANCE-PARAMETERS", False),
+                ("SHARED-PARAMETERS", True),
+            ):
+                cps_el = next((ch for ch in ib if _local(ch.tag) == cp_tag), None)
+                if cps_el is not None:
+                    for pdp in cps_el:
+                        if _local(pdp.tag) != "PARAMETER-DATA-PROTOTYPE":
+                            continue
+                        cpsn = _child_text(pdp, "SHORT-NAME")
+                        cpp = _norm_path(_ar_path(pdp))
+                        if cpsn and cpp:
+                            cal_params.append(
+                                SwcCalParamData(
+                                    short_name=cpsn,
+                                    ar_path=cpp,
+                                    type_ref=_norm_path(_child_text(pdp, "TYPE-TREF")),
+                                    init_value=self._extract_init_value(pdp),
+                                    is_shared=is_shared_cp,
                                 )
                             )
 
@@ -1800,6 +1833,7 @@ class SwcSystemIndex:
             exclusive_areas=eas,
             pims=pims,
             irvs=irvs,
+            cal_params=cal_params,
             supports_multiple_instantiation=supports_multi,
             source_file=source_file,
         )

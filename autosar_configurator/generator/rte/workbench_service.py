@@ -169,6 +169,7 @@ class RteConfigSnapshot:
     is_modified: bool
     data_mappings: List[Dict[str, Any]] = field(default_factory=list)
     service_connectors: List[Dict[str, Any]] = field(default_factory=list)
+    instance_params: List[Dict[str, Any]] = field(default_factory=list)
     project_is_modified: Optional[bool] = None
     module_parameter_values: Dict[str, EcucParameterValue] = field(default_factory=dict)
     variant_overrides: Dict[str, Dict[str, Any]] = field(default_factory=dict)
@@ -271,6 +272,7 @@ def snapshot_rte_config(rte_cfg: Any, *, project: Any = None) -> RteConfigSnapsh
     """Capture an isolated snapshot of ``rte_cfg`` containers, module params/variants, dirty flag, and overlays."""
     mappings = [copy.deepcopy(x) for x in (getattr(project, "rte_data_mappings", []) or [])] if project is not None else []
     connectors = [copy.deepcopy(x) for x in (getattr(project, "rte_service_connectors", []) or [])] if project is not None else []
+    inst_params = [copy.deepcopy(x) for x in (getattr(project, "rte_instance_params", []) or [])] if project is not None else []
     mod_params = {
         k: _clone_param_value(v)
         for k, v in (getattr(rte_cfg, "parameter_values", {}) or {}).items()
@@ -288,6 +290,7 @@ def snapshot_rte_config(rte_cfg: Any, *, project: Any = None) -> RteConfigSnapsh
         is_modified=bool(getattr(rte_cfg, "is_modified", False)),
         data_mappings=mappings,
         service_connectors=connectors,
+        instance_params=inst_params,
         project_is_modified=proj_mod,
         module_parameter_values=mod_params,
         variant_overrides=var_overrides,
@@ -327,6 +330,8 @@ def restore_rte_config(
             project.rte_data_mappings = [copy.deepcopy(x) for x in (getattr(snapshot, "data_mappings", []) or [])]
         if hasattr(project, "rte_service_connectors"):
             project.rte_service_connectors = [copy.deepcopy(x) for x in (getattr(snapshot, "service_connectors", []) or [])]
+        if hasattr(project, "rte_instance_params"):
+            project.rte_instance_params = [copy.deepcopy(x) for x in (getattr(snapshot, "instance_params", []) or [])]
         _restore_module_cfg(project, "Os", getattr(snapshot, "os_containers", None), getattr(snapshot, "os_is_modified", None))
         _restore_module_cfg(project, "Com", getattr(snapshot, "com_containers", None), getattr(snapshot, "com_is_modified", None))
         resolve_fn = getattr(project, "resolve_all_references", None)
@@ -2011,6 +2016,10 @@ class RteWorkbenchService:
         swc_index = self._swc_index()
         entries = self._resolve_swc_entries()
         inst_to_type = {p: st.short_name for p, _c, st, _t in entries if st is not None}
+        type_counts: Dict[str, int] = {}
+        for tname in inst_to_type.values():
+            type_counts[tname] = type_counts.get(tname, 0) + 1
+        multi_types = {t for t, cnt in type_counts.items() if cnt > 1}
         eff_maps = RteModelExtractor.resolve_effective_data_mappings(self.project, swc_index, inst_to_type)
         eff_conns = RteModelExtractor.resolve_effective_connectors(self.project, swc_index)
         inter_ports: Set[Tuple[str, str]] = set()
@@ -2054,7 +2063,10 @@ class RteWorkbenchService:
                 direction = "TX" if port.direction == "P" else "RX"
                 for de_name, de in sorted(iface.data_elements.items()):
                     c_type = swc_index.resolve_c_type_name(de.type_ref, "uint8")
-                    rec = eff_maps.get((proto_name, port.short_name)) or eff_maps.get((swc_type.short_name, port.short_name))
+                    if swc_type.short_name in multi_types:
+                        rec = eff_maps.get((proto_name, port.short_name))
+                    else:
+                        rec = eff_maps.get((proto_name, port.short_name)) or eff_maps.get((swc_type.short_name, port.short_name))
                     if rec is None:
                         status = "inter_swc" if (proto_name, port.short_name) in inter_ports else "unmapped"
                         rows.append(
@@ -2163,9 +2175,13 @@ class RteWorkbenchService:
             self.project.rte_data_mappings = []
         entries = self._resolve_swc_entries()
         inst_to_type = {p: st.short_name for p, _c, st, _t in entries if st is not None}
+        type_counts: Dict[str, int] = {}
+        for tname in inst_to_type.values():
+            type_counts[tname] = type_counts.get(tname, 0) + 1
         aliases = {component_name}
-        if component_name in inst_to_type:
-            aliases.add(inst_to_type[component_name])
+        tname = inst_to_type.get(component_name)
+        if tname and type_counts.get(tname, 0) <= 1:
+            aliases.add(tname)
 
         self.project.rte_data_mappings = [
             x
@@ -2192,9 +2208,13 @@ class RteWorkbenchService:
         swc_index = self._swc_index()
         entries = self._resolve_swc_entries()
         inst_to_type = {p: st.short_name for p, _c, st, _t in entries if st is not None}
+        type_counts: Dict[str, int] = {}
+        for tname in inst_to_type.values():
+            type_counts[tname] = type_counts.get(tname, 0) + 1
         aliases = {component_name}
-        if component_name in inst_to_type:
-            aliases.add(inst_to_type[component_name])
+        tname = inst_to_type.get(component_name)
+        if tname and type_counts.get(tname, 0) <= 1:
+            aliases.add(tname)
 
         prev_len = len(self.project.rte_data_mappings)
         self.project.rte_data_mappings = [
@@ -2798,7 +2818,11 @@ class RteWorkbenchService:
                         )
                     )
 
-        # 3. Internal Data (PIM & IRV)
+        # 3. Internal Data (PIM, IRV, Calibration Parameters)
+        same_type_count = sum(
+            1 for _p, _c, st, _t in entries if st is not None and st.short_name == swc_type_name
+        )
+        is_active_multi = bool(multi and same_type_count > 1)
         internal_rows: List[SwcInternalDataRow] = []
         if swc_type is not None:
             for pm in getattr(swc_type, "pims", []) or []:
@@ -2814,7 +2838,7 @@ class RteWorkbenchService:
                         c_type=c_type,
                         init_value=str(pm.init_value) if pm.init_value is not None else "-",
                         access_summary="AR-TYPED" if pm.is_ar_typed else "TYPE-DEFINITION",
-                        generated_api=f"Rte_Pim_{pm.short_name}()",
+                        generated_api=f"Rte_Pim_{pm.short_name}({'self' if is_active_multi else ''})",
                     )
                 )
             for irv in getattr(swc_type, "irvs", []) or []:
@@ -2826,6 +2850,10 @@ class RteWorkbenchService:
                     acc_parts.append(f"读: {', '.join(readers)}")
                 if writers:
                     acc_parts.append(f"写: {', '.join(writers)}")
+                if is_active_multi:
+                    gen_api = f"Rte_IrvRead_*_{irv.short_name}(self) / Rte_IrvWrite_*_{irv.short_name}(self, ...)"
+                else:
+                    gen_api = f"Rte_IrvRead_*_{irv.short_name} / Rte_IrvWrite_*_{irv.short_name}"
                 internal_rows.append(
                     SwcInternalDataRow(
                         kind="IRV (Implicit)" if irv.is_implicit else "IRV (Explicit)",
@@ -2833,7 +2861,25 @@ class RteWorkbenchService:
                         c_type=c_type,
                         init_value=str(irv.init_value) if irv.init_value is not None else "0",
                         access_summary=" | ".join(acc_parts) or "-",
-                        generated_api=f"Rte_IrvRead_*_{irv.short_name} / Rte_IrvWrite_*_{irv.short_name}",
+                        generated_api=gen_api,
+                    )
+                )
+            eff_inst_params = RteModelExtractor.resolve_effective_instance_params(self.project)
+            for cp in getattr(swc_type, "cal_params", []) or []:
+                c_type = swc_index.resolve_c_type_name(cp.type_ref, "uint8")
+                raw_val = (
+                    cp.init_value
+                    if cp.is_shared
+                    else eff_inst_params.get((instance_name, cp.short_name), cp.init_value)
+                )
+                internal_rows.append(
+                    SwcInternalDataRow(
+                        kind="CData (Shared)" if cp.is_shared else "CData (Per-Instance)",
+                        short_name=cp.short_name,
+                        c_type=c_type,
+                        init_value=str(raw_val) if raw_val is not None else "0",
+                        access_summary="SHARED" if cp.is_shared else "PER-INSTANCE",
+                        generated_api=f"Rte_CData_{cp.short_name}({'self' if is_active_multi else ''})",
                     )
                 )
 
@@ -2946,6 +2992,12 @@ class RteWorkbenchService:
             if ac.requester_comp_name and ac.requester_port_name
         }
 
+        type_counts_sp: Dict[str, int] = {}
+        for _p, _c, st, _t in entries:
+            if st is not None:
+                type_counts_sp[st.short_name] = type_counts_sp.get(st.short_name, 0) + 1
+        multi_types_sp = {t for t, cnt in type_counts_sp.items() if cnt > 1}
+
         rows: List[ServicePortRow] = []
         for proto_name, _ecuc, swc_type, _tasks in entries:
             if swc_type is None:
@@ -2957,10 +3009,10 @@ class RteWorkbenchService:
                 if iface is None:
                     continue
                 # Skip SR ports mapped cleanly to a ComSignal
-                if iface.kind == "SR" and (
-                    (proto_name, port.short_name) in eff_data_maps
-                    or (swc_type.short_name, port.short_name) in eff_data_maps
-                ):
+                is_mapped_sr = (proto_name, port.short_name) in eff_data_maps or (
+                    swc_type.short_name not in multi_types_sp and (swc_type.short_name, port.short_name) in eff_data_maps
+                )
+                if iface.kind == "SR" and is_mapped_sr:
                     continue
 
                 ac = conn_by_req.get((proto_name, port.short_name))
@@ -3919,6 +3971,20 @@ class RteWorkbenchService:
                 suggested_fix = "将 LdComIPdu 回调函数名设置为以 'Rte_LdComCbk' 开头的标准名称"
                 solving_action_id = "goto_tab"
                 solving_action_label = "⚡ 检查 LdCom 回调配置"
+            elif code == "RTE_MULTI_INST_NOT_SUPPORTED":
+                severity = "error"
+                workbench_tab = 0
+                parameter_name = None
+                suggested_fix = "在 SWC-INTERNAL-BEHAVIOR 中将 SUPPORTS-MULTIPLE-INSTANTIATION 设为 true，或移除多余实例"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 检查多实例 SWC"
+            elif code == "RTE_MULTI_INST_CONCURRENCY_WARN":
+                severity = "warning"
+                workbench_tab = 2
+                parameter_name = None
+                suggested_fix = "确认跨核/多任务执行的可重入性，并在 SWC 描述中启用 CAN-BE-INVOKED-CONCURRENTLY"
+                solving_action_id = "goto_tab"
+                solving_action_label = "⚡ 检查 Task 调度与并发"
             else:
                 severity = "warning"
                 workbench_tab = 0
@@ -4278,6 +4344,93 @@ class RteWorkbenchService:
         if model is None:
             return []
         return list(getattr(model, "ldcom_channels", []) or [])
+
+    def set_instance_param_value(self, component_name: str, param_name: str, value: str) -> None:
+        """Persist a per-instance ``PER-INSTANCE-PARAMETERS`` override in ``project.rte_instance_params``."""
+        comp = str(component_name or "").strip()
+        prm = str(param_name or "").strip()
+        if not comp or not prm:
+            return
+        if not hasattr(self.project, "rte_instance_params"):
+            self.project.rte_instance_params = []
+        self.project.rte_instance_params = [
+            x
+            for x in self.project.rte_instance_params
+            if not (x.get("component") == comp and x.get("parameter") == prm)
+        ]
+        self.project.rte_instance_params.append(
+            {
+                "component": comp,
+                "parameter": prm,
+                "value": str(value).strip(),
+                "action": "set",
+            }
+        )
+        self._mark_rte_modified()
+
+    def clear_instance_param_value(self, component_name: str, param_name: str) -> bool:
+        """Clear a per-instance parameter override so ARXML default applies."""
+        comp = str(component_name or "").strip()
+        prm = str(param_name or "").strip()
+        if not hasattr(self.project, "rte_instance_params"):
+            self.project.rte_instance_params = []
+        prev_len = len(self.project.rte_instance_params)
+        self.project.rte_instance_params = [
+            x
+            for x in self.project.rte_instance_params
+            if not (x.get("component") == comp and x.get("parameter") == prm)
+        ]
+        if len(self.project.rte_instance_params) != prev_len:
+            self._mark_rte_modified()
+            return True
+        return False
+
+    def list_multi_instance_groups(self) -> List[Dict[str, Any]]:
+        """Summarize SWC types with multiple instances or ``supports_multiple_instantiation=True``."""
+        entries = self._resolve_swc_entries()
+        summaries = {r.instance_name: r for r in self.list_swc_instance_rows()}
+        eff_params = RteModelExtractor.resolve_effective_instance_params(self.project)
+        groups: Dict[str, Dict[str, Any]] = {}
+        for proto_name, _ecuc, swc_type, _mapped_tasks in entries:
+            if swc_type is None:
+                continue
+            tname = swc_type.short_name
+            row = summaries.get(proto_name)
+            chosen_app = row.os_application if row is not None else "SystemApplication_OsCore0"
+            cid = row.core_id if row is not None else 0
+            grp = groups.setdefault(
+                tname,
+                {
+                    "swc_type_name": tname,
+                    "supports_multiple_instantiation": bool(getattr(swc_type, "supports_multiple_instantiation", False)),
+                    "instance_names": [],
+                    "os_applications": [],
+                    "core_ids": [],
+                    "per_instance_params": {},
+                },
+            )
+            if proto_name not in grp["instance_names"]:
+                grp["instance_names"].append(proto_name)
+            if chosen_app not in grp["os_applications"]:
+                grp["os_applications"].append(chosen_app)
+            if cid not in grp["core_ids"]:
+                grp["core_ids"].append(cid)
+            pvals: Dict[str, str] = {}
+            for cp in getattr(swc_type, "cal_params", []) or []:
+                if cp.is_shared:
+                    continue
+                val = eff_params.get((proto_name, cp.short_name), cp.init_value)
+                pvals[cp.short_name] = str(val) if val is not None else "0"
+            grp["per_instance_params"][proto_name] = pvals
+        out: List[Dict[str, Any]] = []
+        for tname in sorted(groups):
+            grp = groups[tname]
+            cnt = len(grp["instance_names"])
+            if cnt > 1 or grp["supports_multiple_instantiation"]:
+                grp["active_multi_instantiation"] = bool(cnt > 1 and grp["supports_multiple_instantiation"])
+                grp["core_ids"] = sorted(grp["core_ids"])
+                out.append(grp)
+        return out
 
     def sync_com_signal_group_array_access(self) -> int:
         """Enable ``ComEnableSignalGroupArrayApi`` and ``ComSignalGroupArrayAccess`` for array-accessed SignalGroups."""

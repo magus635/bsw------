@@ -8,12 +8,14 @@ from .model import (
     OsTaskScheduleModel,
     RteProjectModel,
     RteTypeDefEntry,
+    SwcCalParamModel,
     SwcClientCallModel,
     SwcComponentModel,
     SwcDataEndpointModel,
     SwcIrvModel,
     SwcModePointModel,
     SwcPimModel,
+    TaskCallEntry,
 )
 from .renderers import _exclusive_area_expr, _header_banner
 
@@ -21,6 +23,10 @@ from .renderers import _exclusive_area_expr, _header_banner
 def _guard_ident(name: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_]", "_", (name or "").upper())
     return cleaned or "UNNAMED"
+
+
+def _c_ident(name: Optional[str]) -> str:
+    return re.sub(r"[^A-Za-z0-9_]", "_", name or "Unnamed")
 
 
 def _core_id_from_suffix(suffix: str, fallback: int) -> int:
@@ -164,6 +170,8 @@ def _validate_binding_combination(ep: SwcDataEndpointModel) -> List[str]:
 def _is_fn_backed_sr(ep: SwcDataEndpointModel, swc: Optional[SwcComponentModel] = None) -> bool:
     if not getattr(ep, "is_accessed", True):
         return False
+    if swc is not None and getattr(swc, "is_multi_instantiated", False):
+        return True
     if ep.binding_kind == "IOC" or bool(getattr(ep, "ioc_targets", None)):
         return True
     if ep.is_queued and ep.binding_kind != "UNCONNECTED":
@@ -460,23 +468,50 @@ def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentMod
     seen_reads: Dict[Tuple[str, str], SwcDataEndpointModel] = {}
     seen_writes: Dict[Tuple[str, str], SwcDataEndpointModel] = {}
     seen_calls: Dict[Tuple[str, str], SwcClientCallModel] = {}
-    seen_modes = {}
+    seen_modes: Dict[Tuple[str, str, str], SwcModePointModel] = {}
     seen_runs = {}
     seen_eas = {}
     seen_pims: Dict[str, SwcPimModel] = {}
     seen_irvs: Dict[str, SwcIrvModel] = {}
+    seen_cal_params: Dict[str, SwcCalParamModel] = {}
     merged_lits: List[Tuple[str, int]] = []
     seen_lit_syms: Set[str] = set()
     merged_extra_mgs: Dict[str, SwcModePointModel] = {}
+    inst_names: List[str] = []
+    het_eas: Set[str] = set()
     for inst in instances:
+        if inst.instance_name and inst.instance_name not in inst_names:
+            inst_names.append(inst.instance_name)
+        for en in getattr(inst, "heterogeneous_eas", []) or []:
+            het_eas.add(en)
         for r in inst.reads:
-            seen_reads.setdefault((r.port_name, r.data_element_name), r)
+            k = (r.port_name, r.data_element_name)
+            cur = seen_reads.get(k)
+            if cur is None:
+                seen_reads[k] = r
+            elif (getattr(r, "is_accessed", True) and not getattr(cur, "is_accessed", True)) or (
+                r.is_queued and not cur.is_queued
+            ):
+                seen_reads[k] = r
         for w in inst.writes:
-            seen_writes.setdefault((w.port_name, w.data_element_name), w)
+            k = (w.port_name, w.data_element_name)
+            cur = seen_writes.get(k)
+            if cur is None:
+                seen_writes[k] = w
+            elif (getattr(w, "is_accessed", True) and not getattr(cur, "is_accessed", True)) or (
+                w.is_queued and not cur.is_queued
+            ):
+                seen_writes[k] = w
         for c in inst.calls:
-            seen_calls.setdefault((c.port_name, c.operation_name), c)
+            k = (c.port_name, c.operation_name)
+            cur = seen_calls.get(k)
+            if cur is None or (c.connected and not cur.connected):
+                seen_calls[k] = c
         for m in inst.mode_points:
-            seen_modes.setdefault(m.port_name, m)
+            k = (m.port_name, m.mode_group_name, m.kind)
+            cur = seen_modes.get(k)
+            if cur is None or (getattr(m, "has_state_machine", False) and not getattr(cur, "has_state_machine", False)):
+                seen_modes[k] = m
         for rn in inst.runnables:
             seen_runs.setdefault(rn.entry_name, rn)
         for ea in inst.exclusive_areas:
@@ -485,12 +520,15 @@ def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentMod
             seen_pims.setdefault(pm.short_name, pm)
         for irv in getattr(inst, "irvs", []) or []:
             seen_irvs.setdefault(irv.short_name, irv)
+        for cp in getattr(inst, "cal_params", []) or []:
+            seen_cal_params.setdefault(cp.short_name, cp)
         for sym, val in getattr(inst, "compu_literals", []) or []:
             if sym not in seen_lit_syms:
                 seen_lit_syms.add(sym)
                 merged_lits.append((sym, val))
         for emg in getattr(inst, "extra_mode_type_groups", []) or []:
             merged_extra_mgs.setdefault(emg.mode_decl_group_name or emg.mode_group_name, emg)
+    all_inst_names = sorted({*(getattr(first, "instance_names", []) or []), *inst_names})
     return SwcComponentModel(
         instance_name=first.instance_name,
         swc_type_name=first.swc_type_name,
@@ -511,6 +549,11 @@ def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentMod
         generate_memmap_file=any(getattr(inst, "generate_memmap_file", True) for inst in instances),
         implementation_ref=first.implementation_ref,
         calibration_support_enabled=any(getattr(inst, "calibration_support_enabled", False) for inst in instances),
+        supports_multiple_instantiation=any(getattr(inst, "supports_multiple_instantiation", False) for inst in instances),
+        is_multi_instantiated=any(getattr(inst, "is_multi_instantiated", False) for inst in instances),
+        instance_names=all_inst_names,
+        cal_params=list(seen_cal_params.values()),
+        heterogeneous_eas=sorted(het_eas),
     )
 
 
@@ -810,6 +853,144 @@ def _cs_param_list_str(call: SwcClientCallModel, appl_var_macro: str) -> str:
     return ", ".join(parts)
 
 
+def _build_cds_layout(merged_swc: SwcComponentModel) -> List[Dict[str, Any]]:
+    """Build deterministic canonical Component Data Structure slots shared by .h and .c."""
+    swc_upper = _guard_ident(merged_swc.swc_type_name)
+    appl_var = f"RTE_{swc_upper}_APPL_VAR"
+    appl_data = f"RTE_{swc_upper}_APPL_DATA"
+    slots: List[Dict[str, Any]] = []
+
+    for pm in sorted(getattr(merged_swc, "pims", []) or [], key=lambda p: p.short_name):
+        field = f"Pim_{pm.short_name}"
+        slots.append({
+            "kind": "PIM",
+            "field": field,
+            "decl": f"P2VAR({pm.c_type}, TYPEDEF, RTE_VAR_DEFAULT_RTE_PIM_GROUP) {field};",
+            "key": pm.short_name,
+        })
+
+    for irv in sorted(getattr(merged_swc, "irvs", []) or [], key=lambda i: i.short_name):
+        field = f"Irv_{irv.short_name}"
+        slots.append({
+            "kind": "IRV",
+            "field": field,
+            "decl": f"P2VAR({irv.c_type}, TYPEDEF, RTE_VAR_INIT) {field};",
+            "key": irv.short_name,
+        })
+
+    for cp in sorted(getattr(merged_swc, "cal_params", []) or [], key=lambda c: c.short_name):
+        if cp.is_shared:
+            continue
+        field = f"CData_{cp.short_name}"
+        slots.append({
+            "kind": "CDATA",
+            "field": field,
+            "decl": f"P2CONST({cp.c_type}, TYPEDEF, RTE_CONST) {field};",
+            "key": cp.short_name,
+        })
+
+    acc_reads: Dict[Tuple[str, str], SwcDataEndpointModel] = {}
+    for ep in merged_swc.reads:
+        if getattr(ep, "is_accessed", True):
+            acc_reads.setdefault((ep.port_name, ep.data_element_name), ep)
+    for k in sorted(acc_reads):
+        ep = acc_reads[k]
+        prefix = "Receive" if ep.is_queued else "Read"
+        field = f"{prefix}_{ep.port_name}_{ep.data_element_name}"
+        param_decl = (
+            f"{ep.c_type} data"
+            if ep.is_array
+            else f"P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data"
+        )
+        slots.append({
+            "kind": "SR_READ",
+            "field": field,
+            "decl": f"P2FUNC(Std_ReturnType, RTE_CODE, {field})({param_decl});",
+            "key": k,
+            "prefix": prefix,
+        })
+
+    acc_writes: Dict[Tuple[str, str], SwcDataEndpointModel] = {}
+    for ep in merged_swc.writes:
+        if getattr(ep, "is_accessed", True):
+            acc_writes.setdefault((ep.port_name, ep.data_element_name), ep)
+    for k in sorted(acc_writes):
+        ep = acc_writes[k]
+        prefix = "Send" if ep.is_queued else "Write"
+        field = f"{prefix}_{ep.port_name}_{ep.data_element_name}"
+        param_decl = (
+            f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+            if (ep.is_composite and not ep.is_array)
+            else f"{ep.c_type} data"
+        )
+        slots.append({
+            "kind": "SR_WRITE",
+            "field": field,
+            "decl": f"P2FUNC(Std_ReturnType, RTE_CODE, {field})({param_decl});",
+            "key": k,
+            "prefix": prefix,
+        })
+
+    unique_calls: Dict[Tuple[str, str], SwcClientCallModel] = {}
+    for c in merged_swc.calls:
+        unique_calls.setdefault((c.port_name, c.operation_name), c)
+    for k in sorted(unique_calls):
+        call = unique_calls[k]
+        field = f"Call_{call.port_name}_{call.operation_name}"
+        params_s = _cs_param_list_str(call, appl_var)
+        slots.append({
+            "kind": "CS_CALL",
+            "field": field,
+            "decl": f"P2FUNC(Std_ReturnType, RTE_CODE, {field})({params_s});",
+            "key": k,
+        })
+
+    unique_modes: Dict[Tuple[str, str, str], SwcModePointModel] = {}
+    for mp in merged_swc.mode_points:
+        unique_modes.setdefault((mp.port_name, mp.mode_group_name, mp.kind), mp)
+    for k in sorted(unique_modes):
+        mp = unique_modes[k]
+        mc = _mode_c_type(mp)
+        if mp.kind == "SWITCH":
+            field = f"Switch_{mp.port_name}_{mp.mode_group_name}"
+            decl = f"P2FUNC(Std_ReturnType, RTE_CODE, {field})({mc} nextMode);"
+        else:
+            field = f"Mode_{mp.port_name}_{mp.mode_group_name}"
+            decl = f"P2FUNC({mc}, RTE_CODE, {field})(void);"
+        slots.append({
+            "kind": "MODE",
+            "field": field,
+            "decl": decl,
+            "key": k,
+            "mode_kind": mp.kind,
+        })
+
+    for ea_name in sorted(getattr(merged_swc, "heterogeneous_eas", []) or []):
+        f_ent = f"Enter_{ea_name}"
+        f_ext = f"Exit_{ea_name}"
+        slots.append({
+            "kind": "EA_ENTER",
+            "field": f_ent,
+            "decl": f"P2FUNC(void, RTE_CODE, {f_ent})(void);",
+            "key": ea_name,
+        })
+        slots.append({
+            "kind": "EA_EXIT",
+            "field": f_ext,
+            "decl": f"P2FUNC(void, RTE_CODE, {f_ext})(void);",
+            "key": ea_name,
+        })
+
+    if not slots:
+        slots.append({
+            "kind": "DUMMY",
+            "field": "_dummy",
+            "decl": "uint8 _dummy;",
+            "key": "_dummy",
+        })
+    return slots
+
+
 def render_swc_h(
     swc: SwcComponentModel,
     shared_buffers_for_swc: Optional[Sequence[SwcDataEndpointModel]] = None,
@@ -820,9 +1001,11 @@ def render_swc_h(
     swc_upper = _guard_ident(swc.swc_type_name)
     guard = f"RTE_{swc_upper}_H"
     appl_var = f"RTE_{swc_upper}_APPL_VAR"
+    appl_data = f"RTE_{swc_upper}_APPL_DATA"
     code_sec = f"{swc.swc_type_name}_START_SEC_CODE"
     stop_sec = f"{swc.swc_type_name}_STOP_SEC_CODE"
     memmap_hdr = swc.memmap_header or f"{swc.swc_type_name}_MemMap.h"
+    is_multi = bool(getattr(swc, "is_multi_instantiated", False))
 
     lines = _header_banner(fn, f"Application header file for SW-C '{swc.swc_type_name}'")
     lines.extend([
@@ -852,83 +1035,136 @@ def render_swc_h(
 
     acc_reads = [ep for ep in swc.reads if getattr(ep, "is_accessed", True)]
     acc_writes = [ep for ep in swc.writes if getattr(ep, "is_accessed", True)]
-
-    buf_owner_by_var: Dict[str, str] = {}
-    if model is not None:
-        for sb in getattr(model, "shared_buffers", []) or []:
-            buf_owner_by_var[sb.var_name] = sb.owner_os_application
-
-    # Shared inter-SWC variables visible when !RTE_CORE for inline macro implementation
-    shared_vars: Dict[str, SwcDataEndpointModel] = {}
-    for ep in list(acc_reads) + list(acc_writes) + list(shared_buffers_for_swc or []):
-        if (
-            ep.binding_kind == "INTER_SWC"
-            and ep.shared_var_name
-            and not ep.is_array
-            and not (ep.direction == "TX" and _is_fn_backed_sr(ep, swc))
-            and not (ep.direction == "RX" and _is_fn_backed_sr(ep, swc))
-        ):
-            shared_vars.setdefault(ep.shared_var_name, ep)
-
-    if shared_vars:
-        vars_by_app: Dict[str, List[Tuple[str, SwcDataEndpointModel]]] = {}
-        for vname in sorted(shared_vars):
-            ep = shared_vars[vname]
-            owner_app = buf_owner_by_var.get(vname, swc.os_application if ep.direction == "TX" else "")
-            vars_by_app.setdefault(owner_app, []).append((vname, ep))
-        lines.append("# ifndef RTE_CORE")
-        for app_n in sorted(vars_by_app):
-            s_var, e_var = _sec_var_init(app_n)
-            lines.extend([
-                f"#  define {s_var}",
-                '#  include "Rte_MemMap.h"',
-                "",
-            ])
-            for vname, ep in vars_by_app[app_n]:
-                lines.append(f"extern VAR({ep.c_type}, RTE_VAR_INIT) {vname};")
-            lines.extend([
-                "",
-                f"#  define {e_var}",
-                '#  include "Rte_MemMap.h"',
-            ])
-        lines.extend(["# endif /* !defined(RTE_CORE) */", ""])
-
-    # Inter-Runnable Variable (IRV) extern declarations
     pims = getattr(swc, "pims", []) or []
     irvs = getattr(swc, "irvs", []) or []
-    if irvs:
-        s_irv, e_irv = _sec_var_init(swc.os_application)
+    cal_params = getattr(swc, "cal_params", []) or []
+    het_eas = set(getattr(swc, "heterogeneous_eas", []) or [])
+
+    if is_multi:
+        cds_slots = _build_cds_layout(swc)
+        inst_names = list(getattr(swc, "instance_names", []) or []) or [swc.instance_name]
         lines.extend([
-            f"# define {s_irv}",
+            "# ifndef RTE_INSTANCECONSTP2CONST",
+            "#  define RTE_INSTANCECONSTP2CONST CONSTP2CONST",
+            "# endif",
+            "# ifndef P2FUNC",
+            "#  define P2FUNC(rettype, ptrclass, fctname) rettype (* fctname)",
+            "# endif",
+            "",
+            f"struct Rte_CDS_{swc.swc_type_name}",
+            "{",
+            *[f"  {slot['decl']}" for slot in cds_slots],
+            "};",
+            f"typedef struct Rte_CDS_{swc.swc_type_name} Rte_CDS_{swc.swc_type_name};",
+            f"typedef RTE_INSTANCECONSTP2CONST(struct Rte_CDS_{swc.swc_type_name}, TYPEDEF, RTE_CONST) Rte_Instance_{swc.swc_type_name};",
+            "# ifndef RTE_CORE",
+            f"typedef Rte_Instance_{swc.swc_type_name} Rte_Instance;",
+            "# endif",
+            "",
+            "# define RTE_START_SEC_CONST_UNSPECIFIED",
             '# include "Rte_MemMap.h"',
             "",
-        ])
-        for irv in irvs:
-            lines.append(f"extern VAR({irv.c_type}, RTE_VAR_INIT) {irv.var_name};")
-        lines.extend([
+            *[
+                f"extern CONSTP2CONST(struct Rte_CDS_{swc.swc_type_name}, RTE_CONST, RTE_CONST) Rte_Inst_{_c_ident(iname)};"
+                for iname in inst_names
+            ],
             "",
-            f"# define {e_irv}",
+            "# define RTE_STOP_SEC_CONST_UNSPECIFIED",
             '# include "Rte_MemMap.h"',
             "",
         ])
 
-    # Per-Instance Memory (PIM) extern declarations
-    if pims:
+    extern_cals = [cp for cp in cal_params if (not is_multi) or cp.is_shared]
+    if extern_cals:
         lines.extend([
-            "# ifndef RTE_MICROSAR_PIM_EXPORT",
-            "#  define RTE_START_SEC_VAR_DEFAULT_RTE_PIM_GROUP_UNSPECIFIED",
-            '#  include "Rte_MemMap.h"',
+            "# define RTE_START_SEC_CONST_UNSPECIFIED",
+            '# include "Rte_MemMap.h"',
             "",
         ])
-        for pm in pims:
-            lines.append(f"extern VAR({pm.c_type}, RTE_VAR_DEFAULT_RTE_PIM_GROUP) {pm.var_name};")
+        for cp in extern_cals:
+            lines.append(f"extern CONST({cp.c_type}, RTE_CONST) {cp.var_name};")
         lines.extend([
             "",
-            "#  define RTE_STOP_SEC_VAR_DEFAULT_RTE_PIM_GROUP_UNSPECIFIED",
-            '#  include "Rte_MemMap.h"',
-            "# endif",
+            "# define RTE_STOP_SEC_CONST_UNSPECIFIED",
+            '# include "Rte_MemMap.h"',
             "",
         ])
+
+    if not is_multi:
+        buf_owner_by_var: Dict[str, str] = {}
+        if model is not None:
+            for sb in getattr(model, "shared_buffers", []) or []:
+                buf_owner_by_var[sb.var_name] = sb.owner_os_application
+
+        # Shared inter-SWC variables visible when !RTE_CORE for inline macro implementation
+        shared_vars: Dict[str, SwcDataEndpointModel] = {}
+        for ep in list(acc_reads) + list(acc_writes) + list(shared_buffers_for_swc or []):
+            if (
+                ep.binding_kind == "INTER_SWC"
+                and ep.shared_var_name
+                and not ep.is_array
+                and not (ep.direction == "TX" and _is_fn_backed_sr(ep, swc))
+                and not (ep.direction == "RX" and _is_fn_backed_sr(ep, swc))
+            ):
+                shared_vars.setdefault(ep.shared_var_name, ep)
+
+        if shared_vars:
+            vars_by_app: Dict[str, List[Tuple[str, SwcDataEndpointModel]]] = {}
+            for vname in sorted(shared_vars):
+                ep = shared_vars[vname]
+                owner_app = buf_owner_by_var.get(vname, swc.os_application if ep.direction == "TX" else "")
+                vars_by_app.setdefault(owner_app, []).append((vname, ep))
+            lines.append("# ifndef RTE_CORE")
+            for app_n in sorted(vars_by_app):
+                s_var, e_var = _sec_var_init(app_n)
+                lines.extend([
+                    f"#  define {s_var}",
+                    '#  include "Rte_MemMap.h"',
+                    "",
+                ])
+                for vname, ep in vars_by_app[app_n]:
+                    lines.append(f"extern VAR({ep.c_type}, RTE_VAR_INIT) {vname};")
+                lines.extend([
+                    "",
+                    f"#  define {e_var}",
+                    '#  include "Rte_MemMap.h"',
+                ])
+            lines.extend(["# endif /* !defined(RTE_CORE) */", ""])
+
+        # Inter-Runnable Variable (IRV) extern declarations
+        if irvs:
+            s_irv, e_irv = _sec_var_init(swc.os_application)
+            lines.extend([
+                f"# define {s_irv}",
+                '# include "Rte_MemMap.h"',
+                "",
+            ])
+            for irv in irvs:
+                lines.append(f"extern VAR({irv.c_type}, RTE_VAR_INIT) {irv.var_name};")
+            lines.extend([
+                "",
+                f"# define {e_irv}",
+                '# include "Rte_MemMap.h"',
+                "",
+            ])
+
+        # Per-Instance Memory (PIM) extern declarations
+        if pims:
+            lines.extend([
+                "# ifndef RTE_MICROSAR_PIM_EXPORT",
+                "#  define RTE_START_SEC_VAR_DEFAULT_RTE_PIM_GROUP_UNSPECIFIED",
+                '#  include "Rte_MemMap.h"',
+                "",
+            ])
+            for pm in pims:
+                lines.append(f"extern VAR({pm.c_type}, RTE_VAR_DEFAULT_RTE_PIM_GROUP) {pm.var_name};")
+            lines.extend([
+                "",
+                "#  define RTE_STOP_SEC_VAR_DEFAULT_RTE_PIM_GROUP_UNSPECIFIED",
+                '#  include "Rte_MemMap.h"',
+                "# endif",
+                "",
+            ])
 
     # Init value macros (scalar types with explicit ComSpec INIT-VALUE, including unaccessed ports)
     scalar_init_eps = [
@@ -945,190 +1181,346 @@ def render_swc_h(
             lines.append(f"#  define Rte_InitValue_{ep.port_name}_{ep.data_element_name} ({ep.init_value})")
         lines.extend(["# endif", ""])
 
-    # Function prototypes for COM, queued, triggered/composite INTER_SWC, composite IRV, mode, and connected C/S
-    fn_reads = [ep for ep in acc_reads if _is_fn_backed_sr(ep, swc)]
-    fn_writes = [ep for ep in acc_writes if _is_fn_backed_sr(ep, swc)]
-    connected_calls = [c for c in swc.calls if c.connected]
-    unconnected_calls = [c for c in swc.calls if not c.connected]
     fn_irvs = [irv for irv in irvs if irv.is_composite or irv.is_array]
-    fn_modes = [mp for mp in swc.mode_points if _is_fn_backed_mode_point(mp)]
-    appl_data = f"RTE_{swc_upper}_APPL_DATA"
-    if fn_reads or fn_writes or connected_calls or fn_irvs or fn_modes:
-        s_code, e_code = _sec_app_code(swc.os_application)
-        lines.extend([
-            f"# define {s_code}",
-            '# include "Rte_MemMap.h"',
-            "",
-        ])
-        for ep in fn_reads:
-            prefix = "Rte_Receive" if ep.is_queued else "Rte_Read"
-            full_fn = f"{prefix}_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
-            if ep.is_array:
-                lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}({ep.c_type} data);")
-            else:
-                lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data);")
-        for ep in fn_writes:
-            prefix = "Rte_Send" if ep.is_queued else "Rte_Write"
-            full_fn = f"{prefix}_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
-            if ep.is_composite and not ep.is_array:
-                lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}(P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data);")
-            else:
-                lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}({ep.c_type} data);")
-        for call in connected_calls:
-            full_fn = f"Rte_Call_{swc.swc_type_name}_{call.port_name}_{call.operation_name}"
-            params_s = _cs_param_list_str(call, appl_var)
-            lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}({params_s});")
-        for irv in fn_irvs:
-            for r_name in irv.reader_runnables:
-                full_fn = f"Rte_IrvRead_{swc.swc_type_name}_{r_name}_{irv.short_name}"
-                if irv.is_array:
-                    lines.append(f"FUNC(void, RTE_CODE) {full_fn}({irv.c_type} data);")
+    if is_multi:
+        if fn_irvs:
+            s_code, e_code = _sec_app_code(swc.os_application)
+            inst_param = f"Rte_Instance_{swc.swc_type_name} self"
+            lines.extend([
+                f"# define {s_code}",
+                '# include "Rte_MemMap.h"',
+                "",
+            ])
+            for irv in fn_irvs:
+                for r_name in irv.reader_runnables:
+                    full_fn = f"Rte_IrvRead_{swc.swc_type_name}_{r_name}_{irv.short_name}"
+                    if irv.is_array:
+                        lines.append(f"FUNC(void, RTE_CODE) {full_fn}({inst_param}, {irv.c_type} data);")
+                    else:
+                        lines.append(f"FUNC({irv.c_type}, RTE_CODE) {full_fn}({inst_param});")
+                for w_name in irv.writer_runnables:
+                    full_fn = f"Rte_IrvWrite_{swc.swc_type_name}_{w_name}_{irv.short_name}"
+                    if irv.is_array:
+                        lines.append(f"FUNC(void, RTE_CODE) {full_fn}({inst_param}, {irv.c_type} data);")
+                    else:
+                        lines.append(
+                            f"FUNC(void, RTE_CODE) {full_fn}({inst_param}, P2CONST({irv.c_type}, AUTOMATIC, {appl_data}) data);"
+                        )
+            lines.extend([
+                "",
+                f"# define {e_code}",
+                '# include "Rte_MemMap.h"',
+                "",
+            ])
+
+        lines.append("# ifndef RTE_CORE")
+        nonqueued_reads = [ep for ep in acc_reads if not ep.is_queued]
+        queued_reads = [ep for ep in acc_reads if ep.is_queued]
+        nonqueued_writes = [ep for ep in acc_writes if not ep.is_queued]
+        queued_writes = [ep for ep in acc_writes if ep.is_queued]
+
+        if nonqueued_reads:
+            lines.append("/* Rte_Read_<p>_<d> */")
+            for ep in nonqueued_reads:
+                lines.append(
+                    f"#  define Rte_Read_{ep.port_name}_{ep.data_element_name}(self, data) "
+                    f"((self)->Read_{ep.port_name}_{ep.data_element_name}(data))"
+                )
+        if queued_reads:
+            lines.extend(["", "/* Rte_Receive_<p>_<d> */"])
+            for ep in queued_reads:
+                lines.append(
+                    f"#  define Rte_Receive_{ep.port_name}_{ep.data_element_name}(self, data) "
+                    f"((self)->Receive_{ep.port_name}_{ep.data_element_name}(data))"
+                )
+        if nonqueued_writes:
+            lines.extend(["", "/* Rte_Write_<p>_<d> */"])
+            for ep in nonqueued_writes:
+                lines.append(
+                    f"#  define Rte_Write_{ep.port_name}_{ep.data_element_name}(self, data) "
+                    f"((self)->Write_{ep.port_name}_{ep.data_element_name}(data))"
+                )
+        if queued_writes:
+            lines.extend(["", "/* Rte_Send_<p>_<d> */"])
+            for ep in queued_writes:
+                lines.append(
+                    f"#  define Rte_Send_{ep.port_name}_{ep.data_element_name}(self, data) "
+                    f"((self)->Send_{ep.port_name}_{ep.data_element_name}(data))"
+                )
+        if swc.calls:
+            lines.extend(["", "/* Rte_Call_<p>_<o> */"])
+            for call in swc.calls:
+                if call.arguments:
+                    arg_names = ", ".join(f"arg{i + 1}" for i in range(len(call.arguments)))
+                    fwd_args = ", ".join(f"(arg{i + 1})" for i in range(len(call.arguments)))
+                    lines.append(
+                        f"#  define Rte_Call_{call.port_name}_{call.operation_name}(self, {arg_names}) "
+                        f"((self)->Call_{call.port_name}_{call.operation_name}({fwd_args}))"
+                    )
                 else:
-                    lines.append(f"FUNC({irv.c_type}, RTE_CODE) {full_fn}(void);")
-            for w_name in irv.writer_runnables:
-                full_fn = f"Rte_IrvWrite_{swc.swc_type_name}_{w_name}_{irv.short_name}"
-                if irv.is_array:
-                    lines.append(f"FUNC(void, RTE_CODE) {full_fn}({irv.c_type} data);")
+                    lines.append(
+                        f"#  define Rte_Call_{call.port_name}_{call.operation_name}(self) "
+                        f"((self)->Call_{call.port_name}_{call.operation_name}())"
+                    )
+        if swc.mode_points:
+            lines.extend(["", "/* Rte_Mode / Rte_Switch */"])
+            for mp in swc.mode_points:
+                if mp.kind == "SWITCH":
+                    lines.append(
+                        f"#  define Rte_Switch_{mp.port_name}_{mp.mode_group_name}(self, data) "
+                        f"((self)->Switch_{mp.port_name}_{mp.mode_group_name}(data))"
+                    )
                 else:
-                    lines.append(f"FUNC(void, RTE_CODE) {full_fn}(P2CONST({irv.c_type}, AUTOMATIC, {appl_data}) data);")
-        for mp in fn_modes:
-            mc = _mode_c_type(mp)
-            if mp.kind == "SWITCH":
-                full_fn = f"Rte_Switch_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
-                lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}({mc} nextMode);")
-            else:
-                full_fn = f"Rte_Mode_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
-                lines.append(f"FUNC({mc}, RTE_CODE) {full_fn}(void);")
-        lines.extend([
-            "",
-            f"# define {e_code}",
-            '# include "Rte_MemMap.h"',
-            "",
-        ])
+                    lines.append(
+                        f"#  define Rte_Mode_{mp.port_name}_{mp.mode_group_name}(self) "
+                        f"((self)->Mode_{mp.port_name}_{mp.mode_group_name}())"
+                    )
+        if irvs:
+            lines.extend(["", "/* Rte_IrvRead / Rte_IrvWrite */"])
+            for irv in irvs:
+                for r_name in irv.reader_runnables:
+                    if irv.is_array:
+                        lines.append(
+                            f"#  define Rte_IrvRead_{r_name}_{irv.short_name}(self, data) "
+                            f"Rte_IrvRead_{swc.swc_type_name}_{r_name}_{irv.short_name}((self), (data))"
+                        )
+                    elif irv.is_composite:
+                        lines.append(
+                            f"#  define Rte_IrvRead_{r_name}_{irv.short_name}(self) "
+                            f"Rte_IrvRead_{swc.swc_type_name}_{r_name}_{irv.short_name}(self)"
+                        )
+                    else:
+                        lines.append(
+                            f"#  define Rte_IrvRead_{r_name}_{irv.short_name}(self) (*((self)->Irv_{irv.short_name}))"
+                        )
+                for w_name in irv.writer_runnables:
+                    if irv.is_composite or irv.is_array:
+                        lines.append(
+                            f"#  define Rte_IrvWrite_{w_name}_{irv.short_name}(self, data) "
+                            f"Rte_IrvWrite_{swc.swc_type_name}_{w_name}_{irv.short_name}((self), (data))"
+                        )
+                    else:
+                        lines.append(
+                            f"#  define Rte_IrvWrite_{w_name}_{irv.short_name}(self, data) "
+                            f"(*((self)->Irv_{irv.short_name}) = (data))"
+                        )
+        if pims:
+            lines.extend(["", "/* Rte_Pim */"])
+            for pm in pims:
+                lines.append(f"#  define Rte_Pim_{pm.short_name}(self) ((self)->Pim_{pm.short_name})")
+        if cal_params:
+            lines.extend(["", "/* Rte_CData */"])
+            for cp in cal_params:
+                if cp.is_shared:
+                    expr = f"&{cp.var_name}" if (cp.is_composite or cp.is_array) else cp.var_name
+                    lines.append(f"#  define Rte_CData_{cp.short_name}(self) ((void)(self), {expr})")
+                else:
+                    if cp.is_composite or cp.is_array:
+                        lines.append(f"#  define Rte_CData_{cp.short_name}(self) ((self)->CData_{cp.short_name})")
+                    else:
+                        lines.append(f"#  define Rte_CData_{cp.short_name}(self) (*((self)->CData_{cp.short_name}))")
+        if swc.exclusive_areas:
+            lines.extend(["", "/* Rte_Enter / Rte_Exit */"])
+            for ea in swc.exclusive_areas:
+                if ea.short_name in het_eas:
+                    lines.append(f"#  define Rte_Enter_{ea.short_name}(self) ((self)->Enter_{ea.short_name}())")
+                    lines.append(f"#  define Rte_Exit_{ea.short_name}(self) ((self)->Exit_{ea.short_name}())")
+                else:
+                    enter_expr, exit_expr = _exclusive_area_expr(ea)
+                    lines.append(f"#  define Rte_Enter_{ea.short_name}(self) ((void)(self), {enter_expr})")
+                    lines.append(f"#  define Rte_Exit_{ea.short_name}(self) ((void)(self), {exit_expr})")
 
-    # Shorthand macros & inline shared/unconnected macros under !RTE_CORE
-    lines.append("# ifndef RTE_CORE")
-    nonqueued_reads = [ep for ep in acc_reads if not ep.is_queued]
-    queued_reads = [ep for ep in acc_reads if ep.is_queued]
-    nonqueued_writes = [ep for ep in acc_writes if not ep.is_queued]
-    queued_writes = [ep for ep in acc_writes if ep.is_queued]
+        lines.extend(["# endif /* !defined(RTE_CORE) */", ""])
+    else:
+        # Function prototypes for COM, queued, triggered/composite INTER_SWC, composite IRV, mode, and connected C/S
+        fn_reads = [ep for ep in acc_reads if _is_fn_backed_sr(ep, swc)]
+        fn_writes = [ep for ep in acc_writes if _is_fn_backed_sr(ep, swc)]
+        connected_calls = [c for c in swc.calls if c.connected]
+        unconnected_calls = [c for c in swc.calls if not c.connected]
+        fn_modes = [mp for mp in swc.mode_points if _is_fn_backed_mode_point(mp)]
+        if fn_reads or fn_writes or connected_calls or fn_irvs or fn_modes:
+            s_code, e_code = _sec_app_code(swc.os_application)
+            lines.extend([
+                f"# define {s_code}",
+                '# include "Rte_MemMap.h"',
+                "",
+            ])
+            for ep in fn_reads:
+                prefix = "Rte_Receive" if ep.is_queued else "Rte_Read"
+                full_fn = f"{prefix}_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
+                if ep.is_array:
+                    lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}({ep.c_type} data);")
+                else:
+                    lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data);")
+            for ep in fn_writes:
+                prefix = "Rte_Send" if ep.is_queued else "Rte_Write"
+                full_fn = f"{prefix}_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
+                if ep.is_composite and not ep.is_array:
+                    lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}(P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data);")
+                else:
+                    lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}({ep.c_type} data);")
+            for call in connected_calls:
+                full_fn = f"Rte_Call_{swc.swc_type_name}_{call.port_name}_{call.operation_name}"
+                params_s = _cs_param_list_str(call, appl_var)
+                lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}({params_s});")
+            for irv in fn_irvs:
+                for r_name in irv.reader_runnables:
+                    full_fn = f"Rte_IrvRead_{swc.swc_type_name}_{r_name}_{irv.short_name}"
+                    if irv.is_array:
+                        lines.append(f"FUNC(void, RTE_CODE) {full_fn}({irv.c_type} data);")
+                    else:
+                        lines.append(f"FUNC({irv.c_type}, RTE_CODE) {full_fn}(void);")
+                for w_name in irv.writer_runnables:
+                    full_fn = f"Rte_IrvWrite_{swc.swc_type_name}_{w_name}_{irv.short_name}"
+                    if irv.is_array:
+                        lines.append(f"FUNC(void, RTE_CODE) {full_fn}({irv.c_type} data);")
+                    else:
+                        lines.append(f"FUNC(void, RTE_CODE) {full_fn}(P2CONST({irv.c_type}, AUTOMATIC, {appl_data}) data);")
+            for mp in fn_modes:
+                mc = _mode_c_type(mp)
+                if mp.kind == "SWITCH":
+                    full_fn = f"Rte_Switch_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
+                    lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {full_fn}({mc} nextMode);")
+                else:
+                    full_fn = f"Rte_Mode_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
+                    lines.append(f"FUNC({mc}, RTE_CODE) {full_fn}(void);")
+            lines.extend([
+                "",
+                f"# define {e_code}",
+                '# include "Rte_MemMap.h"',
+                "",
+            ])
 
-    lines.append("/* Rte_Read_<p>_<d> */")
-    for ep in nonqueued_reads:
-        short_m = f"Rte_Read_{ep.port_name}_{ep.data_element_name}"
-        full_m = f"Rte_Read_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
-        lines.append(f"#  define {short_m} {full_m}")
-        if _is_fn_backed_sr(ep, swc):
-            continue
-        if ep.binding_kind == "INTER_SWC" and ep.shared_var_name:
-            if not ep.is_array:
-                lines.append(f"#  define {full_m}(data) (*(data) = {ep.shared_var_name}, ((Std_ReturnType)RTE_E_OK))")
-        elif ep.binding_kind == "UNCONNECTED":
-            if ep.is_array or (ep.init_value or "").startswith("{"):
-                lines.append(f"#  define {full_m}(data) ((void)(data), (Std_ReturnType)RTE_E_UNCONNECTED)")
-            else:
-                lines.append(f"#  define {full_m}(data) (*(data) = ({ep.init_value}), ((Std_ReturnType)RTE_E_UNCONNECTED))")
+        # Shorthand macros & inline shared/unconnected macros under !RTE_CORE
+        lines.append("# ifndef RTE_CORE")
+        nonqueued_reads = [ep for ep in acc_reads if not ep.is_queued]
+        queued_reads = [ep for ep in acc_reads if ep.is_queued]
+        nonqueued_writes = [ep for ep in acc_writes if not ep.is_queued]
+        queued_writes = [ep for ep in acc_writes if ep.is_queued]
 
-    if queued_reads:
-        lines.append("")
-        lines.append("/* Rte_Receive_<p>_<d> */")
-        for ep in queued_reads:
-            short_m = f"Rte_Receive_{ep.port_name}_{ep.data_element_name}"
-            full_m = f"Rte_Receive_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
+        lines.append("/* Rte_Read_<p>_<d> */")
+        for ep in nonqueued_reads:
+            short_m = f"Rte_Read_{ep.port_name}_{ep.data_element_name}"
+            full_m = f"Rte_Read_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
             lines.append(f"#  define {short_m} {full_m}")
-            if ep.binding_kind == "UNCONNECTED":
+            if _is_fn_backed_sr(ep, swc):
+                continue
+            if ep.binding_kind == "INTER_SWC" and ep.shared_var_name:
+                if not ep.is_array:
+                    lines.append(f"#  define {full_m}(data) (*(data) = {ep.shared_var_name}, ((Std_ReturnType)RTE_E_OK))")
+            elif ep.binding_kind == "UNCONNECTED":
                 if ep.is_array or (ep.init_value or "").startswith("{"):
                     lines.append(f"#  define {full_m}(data) ((void)(data), (Std_ReturnType)RTE_E_UNCONNECTED)")
                 else:
                     lines.append(f"#  define {full_m}(data) (*(data) = ({ep.init_value}), ((Std_ReturnType)RTE_E_UNCONNECTED))")
 
-    lines.append("")
-    lines.append("/* Rte_Write_<p>_<d> */")
-    for ep in nonqueued_writes:
-        short_m = f"Rte_Write_{ep.port_name}_{ep.data_element_name}"
-        full_m = f"Rte_Write_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
-        lines.append(f"#  define {short_m} {full_m}")
-        if _is_fn_backed_sr(ep, swc):
-            continue
-        if ep.binding_kind == "INTER_SWC" and ep.shared_var_name:
-            lines.append(f"#  define {full_m}(data) ({ep.shared_var_name} = (data), ((Std_ReturnType)RTE_E_OK))")
-        elif ep.binding_kind == "UNCONNECTED":
-            lines.append(f"#  define {full_m}(data) ((void)(data), (Std_ReturnType)RTE_E_OK)")
+        if queued_reads:
+            lines.append("")
+            lines.append("/* Rte_Receive_<p>_<d> */")
+            for ep in queued_reads:
+                short_m = f"Rte_Receive_{ep.port_name}_{ep.data_element_name}"
+                full_m = f"Rte_Receive_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
+                lines.append(f"#  define {short_m} {full_m}")
+                if ep.binding_kind == "UNCONNECTED":
+                    if ep.is_array or (ep.init_value or "").startswith("{"):
+                        lines.append(f"#  define {full_m}(data) ((void)(data), (Std_ReturnType)RTE_E_UNCONNECTED)")
+                    else:
+                        lines.append(f"#  define {full_m}(data) (*(data) = ({ep.init_value}), ((Std_ReturnType)RTE_E_UNCONNECTED))")
 
-    if queued_writes:
         lines.append("")
-        lines.append("/* Rte_Send_<p>_<d> */")
-        for ep in queued_writes:
-            short_m = f"Rte_Send_{ep.port_name}_{ep.data_element_name}"
-            full_m = f"Rte_Send_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
+        lines.append("/* Rte_Write_<p>_<d> */")
+        for ep in nonqueued_writes:
+            short_m = f"Rte_Write_{ep.port_name}_{ep.data_element_name}"
+            full_m = f"Rte_Write_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
             lines.append(f"#  define {short_m} {full_m}")
-            if ep.binding_kind == "UNCONNECTED":
+            if _is_fn_backed_sr(ep, swc):
+                continue
+            if ep.binding_kind == "INTER_SWC" and ep.shared_var_name:
+                lines.append(f"#  define {full_m}(data) ({ep.shared_var_name} = (data), ((Std_ReturnType)RTE_E_OK))")
+            elif ep.binding_kind == "UNCONNECTED":
                 lines.append(f"#  define {full_m}(data) ((void)(data), (Std_ReturnType)RTE_E_OK)")
 
-    if connected_calls or unconnected_calls:
-        lines.append("")
-        lines.append("/* Rte_Call_<p>_<o> */")
-        for call in connected_calls:
-            short_m = f"Rte_Call_{call.port_name}_{call.operation_name}"
-            full_m = f"Rte_Call_{swc.swc_type_name}_{call.port_name}_{call.operation_name}"
-            lines.append(f"#  define {short_m} {full_m}")
-        for call in unconnected_calls:
-            arg_sig = ", ".join(f"arg{i + 1}" for i in range(len(call.arguments)))
-            lines.append(f"#  define Rte_Call_{call.port_name}_{call.operation_name}({arg_sig}) (RTE_E_UNCONNECTED)")
+        if queued_writes:
+            lines.append("")
+            lines.append("/* Rte_Send_<p>_<d> */")
+            for ep in queued_writes:
+                short_m = f"Rte_Send_{ep.port_name}_{ep.data_element_name}"
+                full_m = f"Rte_Send_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
+                lines.append(f"#  define {short_m} {full_m}")
+                if ep.binding_kind == "UNCONNECTED":
+                    lines.append(f"#  define {full_m}(data) ((void)(data), (Std_ReturnType)RTE_E_OK)")
 
-    if swc.mode_points:
-        lines.append("")
-        lines.append("/* Rte_Mode / Rte_Switch */")
-        for mp in swc.mode_points:
-            if mp.kind == "SWITCH":
-                lines.append(
-                    f"#  define Rte_Switch_{mp.port_name}_{mp.mode_group_name} "
-                    f"Rte_Switch_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
-                )
-            elif _is_fn_backed_mode_point(mp):
-                lines.append(
-                    f"#  define Rte_Mode_{mp.port_name}_{mp.mode_group_name} "
-                    f"Rte_Mode_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
-                )
-            else:
-                lines.append(f"#  define Rte_Mode_{mp.port_name}_{mp.mode_group_name}() ({_mode_init_macro(mp)})")
+        if connected_calls or unconnected_calls:
+            lines.append("")
+            lines.append("/* Rte_Call_<p>_<o> */")
+            for call in connected_calls:
+                short_m = f"Rte_Call_{call.port_name}_{call.operation_name}"
+                full_m = f"Rte_Call_{swc.swc_type_name}_{call.port_name}_{call.operation_name}"
+                lines.append(f"#  define {short_m} {full_m}")
+            for call in unconnected_calls:
+                arg_sig = ", ".join(f"arg{i + 1}" for i in range(len(call.arguments)))
+                lines.append(f"#  define Rte_Call_{call.port_name}_{call.operation_name}({arg_sig}) (RTE_E_UNCONNECTED)")
 
-    if irvs:
-        lines.append("")
-        lines.append("/* Rte_IrvRead / Rte_IrvWrite */")
-        for irv in irvs:
-            for r_name in irv.reader_runnables:
-                if irv.is_composite or irv.is_array:
+        if swc.mode_points:
+            lines.append("")
+            lines.append("/* Rte_Mode / Rte_Switch */")
+            for mp in swc.mode_points:
+                if mp.kind == "SWITCH":
                     lines.append(
-                        f"#  define Rte_IrvRead_{r_name}_{irv.short_name} "
-                        f"Rte_IrvRead_{swc.swc_type_name}_{r_name}_{irv.short_name}"
+                        f"#  define Rte_Switch_{mp.port_name}_{mp.mode_group_name} "
+                        f"Rte_Switch_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
+                    )
+                elif _is_fn_backed_mode_point(mp):
+                    lines.append(
+                        f"#  define Rte_Mode_{mp.port_name}_{mp.mode_group_name} "
+                        f"Rte_Mode_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
                     )
                 else:
-                    lines.append(f"#  define Rte_IrvRead_{r_name}_{irv.short_name}() {irv.var_name}")
-            for w_name in irv.writer_runnables:
-                if irv.is_composite or irv.is_array:
-                    lines.append(
-                        f"#  define Rte_IrvWrite_{w_name}_{irv.short_name} "
-                        f"Rte_IrvWrite_{swc.swc_type_name}_{w_name}_{irv.short_name}"
-                    )
-                else:
-                    lines.append(f"#  define Rte_IrvWrite_{w_name}_{irv.short_name}(data) ({irv.var_name} = (data))")
+                    lines.append(f"#  define Rte_Mode_{mp.port_name}_{mp.mode_group_name}() ({_mode_init_macro(mp)})")
 
-    if pims:
-        lines.append("")
-        lines.append("/* Rte_Pim */")
-        for pm in pims:
-            lines.append(f"#  define Rte_Pim_{pm.short_name}() (&{pm.var_name})")
+        if irvs:
+            lines.append("")
+            lines.append("/* Rte_IrvRead / Rte_IrvWrite */")
+            for irv in irvs:
+                for r_name in irv.reader_runnables:
+                    if irv.is_composite or irv.is_array:
+                        lines.append(
+                            f"#  define Rte_IrvRead_{r_name}_{irv.short_name} "
+                            f"Rte_IrvRead_{swc.swc_type_name}_{r_name}_{irv.short_name}"
+                        )
+                    else:
+                        lines.append(f"#  define Rte_IrvRead_{r_name}_{irv.short_name}() {irv.var_name}")
+                for w_name in irv.writer_runnables:
+                    if irv.is_composite or irv.is_array:
+                        lines.append(
+                            f"#  define Rte_IrvWrite_{w_name}_{irv.short_name} "
+                            f"Rte_IrvWrite_{swc.swc_type_name}_{w_name}_{irv.short_name}"
+                        )
+                    else:
+                        lines.append(f"#  define Rte_IrvWrite_{w_name}_{irv.short_name}(data) ({irv.var_name} = (data))")
 
-    if swc.exclusive_areas:
-        lines.append("")
-        lines.append("/* Rte_Enter / Rte_Exit */")
-        for ea in swc.exclusive_areas:
-            enter_expr, exit_expr = _exclusive_area_expr(ea)
-            lines.append(f"#  define Rte_Enter_{ea.short_name}() {enter_expr}")
-            lines.append(f"#  define Rte_Exit_{ea.short_name}() {exit_expr}")
+        if pims:
+            lines.append("")
+            lines.append("/* Rte_Pim */")
+            for pm in pims:
+                lines.append(f"#  define Rte_Pim_{pm.short_name}() (&{pm.var_name})")
 
-    lines.extend(["# endif /* !defined(RTE_CORE) */", ""])
+        if cal_params:
+            lines.append("")
+            lines.append("/* Rte_CData */")
+            for cp in cal_params:
+                expr = f"(&{cp.var_name})" if (cp.is_composite or cp.is_array) else cp.var_name
+                lines.append(f"#  define Rte_CData_{cp.short_name}() {expr}")
+
+        if swc.exclusive_areas:
+            lines.append("")
+            lines.append("/* Rte_Enter / Rte_Exit */")
+            for ea in swc.exclusive_areas:
+                enter_expr, exit_expr = _exclusive_area_expr(ea)
+                lines.append(f"#  define Rte_Enter_{ea.short_name}() {enter_expr}")
+                lines.append(f"#  define Rte_Exit_{ea.short_name}() {exit_expr}")
+
+        lines.extend(["# endif /* !defined(RTE_CORE) */", ""])
 
     # Runnable entities
     if swc.runnables:
@@ -1143,6 +1535,8 @@ def render_swc_h(
         lines.extend(["# endif", ""])
         for rn in swc.runnables:
             params: List[str] = []
+            if is_multi:
+                params.append(f"Rte_Instance_{swc.swc_type_name} self")
             for idx, pt in enumerate(getattr(rn, "port_arg_types", []) or []):
                 params.append(f"{pt} parg{idx}")
             for arg in getattr(rn, "arguments", []) or []:
@@ -1173,6 +1567,10 @@ def render_swc_h(
 
 
 def _render_task_function(task: OsTaskScheduleModel) -> List[str]:
+    def _call_expr(call: TaskCallEntry) -> str:
+        ih = getattr(call, "instance_handle", "")
+        return f"{call.symbol}({ih});" if ih else f"{call.symbol}();"
+
     s_tsec, e_tsec = _sec_task_code(task.task_name)
     lines = [
         f"#define {s_tsec}",
@@ -1201,11 +1599,11 @@ def _render_task_function(task: OsTaskScheduleModel) -> List[str]:
                 lines.extend([
                     f"    if ((ev & {call.os_event}) != 0U)",
                     "    {",
-                    f"      {call.symbol}();",
+                    f"      {_call_expr(call)}",
                     "    }",
                 ])
             else:
-                lines.append(f"    {call.symbol}();")
+                lines.append(f"    {_call_expr(call)}")
         lines.extend([
             "  }",
             "}",
@@ -1219,7 +1617,7 @@ def _render_task_function(task: OsTaskScheduleModel) -> List[str]:
         is_mixed = (not task.is_init_task) and has_srv and has_app
         if not is_mixed:
             for call in task.calls:
-                lines.append(f"  {call.symbol}();")
+                lines.append(f"  {_call_expr(call)}")
         else:
             in_gate = False
             for call in task.calls:
@@ -1231,7 +1629,7 @@ def _render_task_function(task: OsTaskScheduleModel) -> List[str]:
                     lines.append("  }")
                     in_gate = False
                 indent = "    " if in_gate else "  "
-                lines.append(f"{indent}{call.symbol}();")
+                lines.append(f"{indent}{_call_expr(call)}")
             if in_gate:
                 lines.append("  }")
         lines.extend([
@@ -1932,14 +2330,28 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
     app_queues = [q for q in (getattr(model, "queue_buffers", []) or []) if q.owner_os_application == os_app]
 
     first_app_for_type: Dict[str, str] = {}
+    type_groups: Dict[str, List[SwcComponentModel]] = {}
     for swc in model.swc_components:
         first_app_for_type.setdefault(swc.swc_type_name, swc.os_application)
+        type_groups.setdefault(swc.swc_type_name, []).append(swc)
+    merged_by_type: Dict[str, SwcComponentModel] = {
+        t: _merge_swc_models(grp) for t, grp in type_groups.items()
+    }
     owned_pims: List[SwcPimModel] = []
     seen_pim_vars: Set[str] = set()
     owned_irvs: List[SwcIrvModel] = []
     seen_irv_vars: Set[str] = set()
+    owned_cal_params: List[SwcCalParamModel] = []
+    seen_cal_vars: Set[str] = set()
     for swc in app_swcs:
-        if first_app_for_type.get(swc.swc_type_name) != os_app:
+        is_multi = getattr(swc, "is_multi_instantiated", False)
+        is_first_app = first_app_for_type.get(swc.swc_type_name) == os_app
+        for cp in getattr(swc, "cal_params", []) or []:
+            if (cp.is_shared and is_first_app) or ((not cp.is_shared) and (is_multi or is_first_app)):
+                if cp.var_name not in seen_cal_vars:
+                    seen_cal_vars.add(cp.var_name)
+                    owned_cal_params.append(cp)
+        if not is_multi and not is_first_app:
             continue
         for pm in getattr(swc, "pims", []) or []:
             if pm.var_name not in seen_pim_vars:
@@ -2069,7 +2481,8 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
     owned_mode_machines: List[SwcModePointModel] = []
     seen_mm_vars: Set[str] = set()
     for swc in app_swcs:
-        if first_app_for_type.get(swc.swc_type_name) != os_app:
+        is_multi = getattr(swc, "is_multi_instantiated", False)
+        if not is_multi and first_app_for_type.get(swc.swc_type_name) != os_app:
             continue
         for mp in swc.mode_points:
             if mp.kind == "SWITCH" and getattr(mp, "has_state_machine", False) and mp.state_var_name:
@@ -2127,6 +2540,22 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
         lines.extend([
             "",
             "#define RTE_STOP_SEC_VAR_DEFAULT_RTE_PIM_GROUP_UNSPECIFIED",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
+
+    # Calibration parameter constants owned by this OsApplication
+    if owned_cal_params:
+        lines.extend([
+            "#define RTE_START_SEC_CONST_UNSPECIFIED",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
+        for cp in owned_cal_params:
+            lines.append(f"CONST({cp.c_type}, RTE_CONST) {cp.var_name} = {cp.init_value};")
+        lines.extend([
+            "",
+            "#define RTE_STOP_SEC_CONST_UNSPECIFIED",
             '#include "Rte_MemMap.h"',
             "",
         ])
@@ -2498,6 +2927,8 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
     # Deduplicate function definitions by C symbol (in case multiple instances share SwcType)
     emitted_fns: Set[str] = set()
     for swc in app_swcs:
+        is_multi = getattr(swc, "is_multi_instantiated", False)
+        fn_owner = _c_ident(swc.instance_name) if is_multi else swc.swc_type_name
         swc_upper = _guard_ident(swc.swc_type_name)
         appl_var = f"RTE_{swc_upper}_APPL_VAR"
         appl_data = f"RTE_{swc_upper}_APPL_DATA"
@@ -2506,7 +2937,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
             if not _is_fn_backed_sr(ep, swc):
                 continue
             prefix = "Rte_Send" if ep.is_queued else "Rte_Write"
-            fname = f"{prefix}_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
+            fname = f"{prefix}_{fn_owner}_{ep.port_name}_{ep.data_element_name}"
             if fname in emitted_fns:
                 continue
 
@@ -2733,6 +3164,20 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                 ])
                 lines.extend(_emit_write_triggers(ep, bool(ep_ioc_targets)))
                 lines.extend(["  return ret;", "}", ""])
+            elif ep.binding_kind == "UNCONNECTED" or (not ep.shared_var_name and not ep.queue_var_name):
+                param_decl = (
+                    f"P2CONST({ep.c_type}, AUTOMATIC, {appl_data}) data"
+                    if (ep.is_composite and not ep.is_array)
+                    else f"{ep.c_type} data"
+                )
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}({param_decl})",
+                    "{",
+                    "  (void)data;",
+                    "  return RTE_E_OK;",
+                    "}",
+                    "",
+                ])
             elif ep.is_queued and ep.queue_var_name:
                 qvar = ep.queue_var_name
                 qlen = ep.queue_length
@@ -2824,7 +3269,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
             if not _is_fn_backed_sr(ep, swc):
                 continue
             prefix = "Rte_Receive" if ep.is_queued else "Rte_Read"
-            fname = f"{prefix}_{swc.swc_type_name}_{ep.port_name}_{ep.data_element_name}"
+            fname = f"{prefix}_{fn_owner}_{ep.port_name}_{ep.data_element_name}"
             if fname in emitted_fns:
                 continue
             read_validation_errors = _validate_binding_combination(ep)
@@ -3190,7 +3635,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                     "}",
                     "",
                 ])
-            elif ep.binding_kind == "UNCONNECTED":
+            elif ep.binding_kind == "UNCONNECTED" or (not ep.shared_var_name and not ep.queue_var_name):
                 if ep.is_array:
                     # Array parameter decays to an element pointer: zero-fill the buffer.
                     lines.extend([
@@ -3237,7 +3682,7 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                     "}",
                     "",
                 ])
-            else:
+            elif ep.is_array:
                 lines.extend([
                     f"FUNC(Std_ReturnType, RTE_CODE) {fname}({ep.c_type} data)",
                     "{",
@@ -3252,24 +3697,37 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                     "}",
                     "",
                 ])
+            else:
+                lines.extend([
+                    f"FUNC(Std_ReturnType, RTE_CODE) {fname}(P2VAR({ep.c_type}, AUTOMATIC, {appl_var}) data)",
+                    "{",
+                    f"  *(data) = {ep.shared_var_name};",
+                    "  return RTE_E_OK;",
+                    "}",
+                    "",
+                ])
 
-        for irv in getattr(swc, "irvs", []) or []:
+        emit_shared_irv_fns = (not is_multi) or (first_app_for_type.get(swc.swc_type_name) == os_app)
+        for irv in (getattr(swc, "irvs", []) or []) if emit_shared_irv_fns else []:
             if not (irv.is_composite or irv.is_array):
                 continue
+            irv_lval = f"(*(self->Irv_{irv.short_name}))" if is_multi else irv.var_name
+            inst_param = f"Rte_Instance_{swc.swc_type_name} self"
             for r_name in irv.reader_runnables:
                 fname = f"Rte_IrvRead_{swc.swc_type_name}_{r_name}_{irv.short_name}"
                 if fname in emitted_fns:
                     continue
                 emitted_fns.add(fname)
                 if irv.is_array:
+                    sig = f"{inst_param}, {irv.c_type} data" if is_multi else f"{irv.c_type} data"
                     lines.extend([
-                        f"FUNC(void, RTE_CODE) {fname}({irv.c_type} data)",
+                        f"FUNC(void, RTE_CODE) {fname}({sig})",
                         "{",
                         "  uint32 idx;",
-                        f"  P2CONST(uint8, AUTOMATIC, RTE_VAR_INIT) src = (P2CONST(uint8, AUTOMATIC, RTE_VAR_INIT))({irv.var_name});",
+                        f"  P2CONST(uint8, AUTOMATIC, RTE_VAR_INIT) src = (P2CONST(uint8, AUTOMATIC, RTE_VAR_INIT))({irv_lval});",
                         "  P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA) dst = (P2VAR(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
                         "  SuspendAllInterrupts();",
-                        f"  for (idx = 0U; idx < (uint32)sizeof({irv.var_name}); idx++)",
+                        f"  for (idx = 0U; idx < (uint32)sizeof({irv_lval}); idx++)",
                         "  {",
                         "    dst[idx] = src[idx];",
                         "  }",
@@ -3278,12 +3736,13 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                         "",
                     ])
                 else:
+                    sig = inst_param if is_multi else "void"
                     lines.extend([
-                        f"FUNC({irv.c_type}, RTE_CODE) {fname}(void)",
+                        f"FUNC({irv.c_type}, RTE_CODE) {fname}({sig})",
                         "{",
                         f"  {irv.c_type} local_val;",
                         "  SuspendAllInterrupts();",
-                        f"  local_val = {irv.var_name};",
+                        f"  local_val = {irv_lval};",
                         "  ResumeAllInterrupts();",
                         "  return local_val;",
                         "}",
@@ -3295,14 +3754,15 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                     continue
                 emitted_fns.add(fname)
                 if irv.is_array:
+                    sig = f"{inst_param}, {irv.c_type} data" if is_multi else f"{irv.c_type} data"
                     lines.extend([
-                        f"FUNC(void, RTE_CODE) {fname}({irv.c_type} data)",
+                        f"FUNC(void, RTE_CODE) {fname}({sig})",
                         "{",
                         "  uint32 idx;",
                         "  P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA) src = (P2CONST(uint8, AUTOMATIC, RTE_APPL_DATA))(data);",
-                        f"  P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT) dst = (P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT))({irv.var_name});",
+                        f"  P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT) dst = (P2VAR(uint8, AUTOMATIC, RTE_VAR_INIT))({irv_lval});",
                         "  SuspendAllInterrupts();",
-                        f"  for (idx = 0U; idx < (uint32)sizeof({irv.var_name}); idx++)",
+                        f"  for (idx = 0U; idx < (uint32)sizeof({irv_lval}); idx++)",
                         "  {",
                         "    dst[idx] = src[idx];",
                         "  }",
@@ -3311,22 +3771,27 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                         "",
                     ])
                 else:
+                    sig = (
+                        f"{inst_param}, P2CONST({irv.c_type}, AUTOMATIC, {appl_data}) data"
+                        if is_multi
+                        else f"P2CONST({irv.c_type}, AUTOMATIC, {appl_data}) data"
+                    )
                     lines.extend([
-                        f"FUNC(void, RTE_CODE) {fname}(P2CONST({irv.c_type}, AUTOMATIC, {appl_data}) data)",
+                        f"FUNC(void, RTE_CODE) {fname}({sig})",
                         "{",
                         "  SuspendAllInterrupts();",
-                        f"  {irv.var_name} = *(data);",
+                        f"  {irv_lval} = *(data);",
                         "  ResumeAllInterrupts();",
                         "}",
                         "",
                     ])
 
         for mp in swc.mode_points:
-            if not _is_fn_backed_mode_point(mp):
+            if not is_multi and not _is_fn_backed_mode_point(mp):
                 continue
             mc = _mode_c_type(mp)
             if mp.kind == "SWITCH":
-                fname = f"Rte_Switch_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
+                fname = f"Rte_Switch_{fn_owner}_{mp.port_name}_{mp.mode_group_name}"
                 if fname in emitted_fns:
                     continue
                 emitted_fns.add(fname)
@@ -3376,32 +3841,46 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                         "",
                     ])
             else:
-                fname = f"Rte_Mode_{swc.swc_type_name}_{mp.port_name}_{mp.mode_group_name}"
+                fname = f"Rte_Mode_{fn_owner}_{mp.port_name}_{mp.mode_group_name}"
                 if fname in emitted_fns:
                     continue
                 emitted_fns.add(fname)
-                lines.extend([
-                    f"FUNC({mc}, RTE_CODE) {fname}(void)",
-                    "{",
-                    f"  {mc} curMode;",
-                    f"  curMode = {mp.state_var_name};",
-                    "  return curMode;",
-                    "}",
-                    "",
-                ])
+                if getattr(mp, "has_state_machine", False) and mp.state_var_name:
+                    lines.extend([
+                        f"FUNC({mc}, RTE_CODE) {fname}(void)",
+                        "{",
+                        f"  {mc} curMode;",
+                        f"  curMode = {mp.state_var_name};",
+                        "  return curMode;",
+                        "}",
+                        "",
+                    ])
+                else:
+                    lines.extend([
+                        f"FUNC({mc}, RTE_CODE) {fname}(void)",
+                        "{",
+                        f"  return {_mode_init_macro(mp)};",
+                        "}",
+                        "",
+                    ])
 
         for call in swc.calls:
-            if not call.connected:
+            if not call.connected and not is_multi:
                 continue
-            fname = f"Rte_Call_{swc.swc_type_name}_{call.port_name}_{call.operation_name}"
+            fname = f"Rte_Call_{fn_owner}_{call.port_name}_{call.operation_name}"
             if fname in emitted_fns:
                 continue
             emitted_fns.add(fname)
             params_s = _cs_param_list_str(call, appl_var)
             lines.append(f"FUNC(Std_ReturnType, RTE_CODE) {fname}({params_s})")
             lines.append("{")
-            if call.server_symbol:
-                call_args = list(call.port_defined_args) + [a.name for a in call.arguments]
+            if call.connected and call.server_symbol:
+                srv_handle = getattr(call, "server_instance_handle", "")
+                call_args = (
+                    ([srv_handle] if srv_handle else [])
+                    + list(call.port_defined_args)
+                    + [a.name for a in call.arguments]
+                )
                 arg_str = ", ".join(call_args)
                 if call.has_errors:
                     lines.append(f"  return {call.server_symbol}({arg_str});")
@@ -3414,11 +3893,96 @@ def render_rte_osapp_c(model: RteProjectModel, os_app: str, report: Optional[Any
                 lines.append("  return RTE_E_UNCONNECTED;")
             lines.extend(["}", ""])
 
+        if is_multi:
+            het_set = set(getattr(swc, "heterogeneous_eas", []) or [])
+            for ea in swc.exclusive_areas:
+                if ea.short_name not in het_set:
+                    continue
+                ent_fn = f"Rte_Enter_{fn_owner}_{ea.short_name}"
+                ext_fn = f"Rte_Exit_{fn_owner}_{ea.short_name}"
+                enter_expr, exit_expr = _exclusive_area_expr(ea)
+                if ent_fn not in emitted_fns:
+                    emitted_fns.add(ent_fn)
+                    lines.extend([
+                        f"FUNC(void, RTE_CODE) {ent_fn}(void)",
+                        "{",
+                        f"  {enter_expr};",
+                        "}",
+                        "",
+                    ])
+                if ext_fn not in emitted_fns:
+                    emitted_fns.add(ext_fn)
+                    lines.extend([
+                        f"FUNC(void, RTE_CODE) {ext_fn}(void)",
+                        "{",
+                        f"  {exit_expr};",
+                        "}",
+                        "",
+                    ])
+
     lines.extend([
         f"#define {e_app_code}",
         '#include "Rte_MemMap.h"',
         "",
     ])
+
+    multi_swcs_in_app = [s for s in app_swcs if getattr(s, "is_multi_instantiated", False)]
+    if multi_swcs_in_app:
+        lines.extend([
+            "#define RTE_START_SEC_CONST_UNSPECIFIED",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
+        for swc in multi_swcs_in_app:
+            fn_owner = _c_ident(swc.instance_name)
+            merged_swc = merged_by_type.get(swc.swc_type_name, swc)
+            slots = _build_cds_layout(merged_swc)
+            pim_by_name = {p.short_name: p.var_name for p in getattr(swc, "pims", []) or []}
+            irv_by_name = {i.short_name: i.var_name for i in getattr(swc, "irvs", []) or []}
+            cal_by_name = {c.short_name: c.var_name for c in getattr(swc, "cal_params", []) or [] if not c.is_shared}
+            init_vals: List[str] = []
+            for slot in slots:
+                skind = slot["kind"]
+                skey = slot["key"]
+                if skind == "PIM":
+                    init_vals.append(f"&{pim_by_name[skey]}")
+                elif skind == "IRV":
+                    init_vals.append(f"&{irv_by_name[skey]}")
+                elif skind == "CDATA":
+                    init_vals.append(f"&{cal_by_name[skey]}")
+                elif skind == "SR_READ":
+                    p_n, de_n = skey
+                    init_vals.append(f"Rte_{slot['prefix']}_{fn_owner}_{p_n}_{de_n}")
+                elif skind == "SR_WRITE":
+                    p_n, de_n = skey
+                    init_vals.append(f"Rte_{slot['prefix']}_{fn_owner}_{p_n}_{de_n}")
+                elif skind == "CS_CALL":
+                    p_n, op_n = skey
+                    init_vals.append(f"Rte_Call_{fn_owner}_{p_n}_{op_n}")
+                elif skind == "MODE":
+                    p_n, mg_n, _mk = skey
+                    mp_pfx = "Switch" if slot["mode_kind"] == "SWITCH" else "Mode"
+                    init_vals.append(f"Rte_{mp_pfx}_{fn_owner}_{p_n}_{mg_n}")
+                elif skind == "EA_ENTER":
+                    init_vals.append(f"Rte_Enter_{fn_owner}_{skey}")
+                elif skind == "EA_EXIT":
+                    init_vals.append(f"Rte_Exit_{fn_owner}_{skey}")
+                else:
+                    init_vals.append("0U")
+            lines.append(f"STATIC CONST(struct Rte_CDS_{swc.swc_type_name}, RTE_CONST) Rte_CDSObj_{fn_owner} = {{")
+            for idx_s, val_s in enumerate(init_vals):
+                comma = "," if idx_s < len(init_vals) - 1 else ""
+                lines.append(f"  {val_s}{comma}")
+            lines.extend([
+                "};",
+                f"CONSTP2CONST(struct Rte_CDS_{swc.swc_type_name}, RTE_CONST, RTE_CONST) Rte_Inst_{fn_owner} = &Rte_CDSObj_{fn_owner};",
+                "",
+            ])
+        lines.extend([
+            "#define RTE_STOP_SEC_CONST_UNSPECIFIED",
+            '#include "Rte_MemMap.h"',
+            "",
+        ])
 
     for task in app_tasks:
         lines.extend(_render_task_function(task))

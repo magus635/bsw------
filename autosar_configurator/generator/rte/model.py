@@ -183,6 +183,7 @@ class SwcClientCallModel:
     server_component_name: str = ""
     server_port_name: str = ""
     server_symbol: str = ""
+    server_instance_handle: str = ""
     port_defined_args: List[str] = field(default_factory=list)
     arguments: List[SwcClientCallArgModel] = field(default_factory=list)
     has_errors: bool = True
@@ -235,6 +236,20 @@ class SwcIrvModel:
     is_implicit: bool = False
     reader_runnables: List[str] = field(default_factory=list)
     writer_runnables: List[str] = field(default_factory=list)
+
+
+@dataclass
+class SwcCalParamModel:
+    """Per-instance or shared calibration parameter (``Rte_CData_*``) for an SWC."""
+
+    short_name: str
+    swc_type_name: str
+    var_name: str
+    c_type: str = "uint8"
+    init_value: str = "0U"
+    is_shared: bool = False
+    is_composite: bool = False
+    is_array: bool = False
 
 
 @dataclass
@@ -293,6 +308,11 @@ class SwcComponentModel:
     generate_memmap_file: bool = True
     implementation_ref: str = ""
     calibration_support_enabled: bool = False
+    supports_multiple_instantiation: bool = False
+    is_multi_instantiated: bool = False
+    instance_names: List[str] = field(default_factory=list)
+    cal_params: List[SwcCalParamModel] = field(default_factory=list)
+    heterogeneous_eas: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -306,6 +326,7 @@ class TaskCallEntry:
     is_service: bool = False
     immediate_restart: bool = False
     os_event: Optional[str] = None
+    instance_handle: str = ""
 
 
 @dataclass
