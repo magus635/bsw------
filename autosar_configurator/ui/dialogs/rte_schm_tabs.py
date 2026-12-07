@@ -855,8 +855,10 @@ class TaskMappingTab(QWidget):
         item_to_select: Optional[QTreeWidgetItem] = None
         acts_by_task: Dict[str, List[OsActivationInfo]] = {}
         for act in getattr(self, "_activations", []):
-            if act.task_name and (act.alarm_name or act.schedule_table_name):
-                acts_by_task.setdefault(act.task_name, []).append(act)
+            if act.alarm_name or act.schedule_table_name:
+                target_tasks = act.resolved_task_names or ((act.task_name,) if act.task_name else ())
+                for tname in target_tasks:
+                    acts_by_task.setdefault(tname, []).append(act)
 
         for task_info in self._tasks:
             task_rows = self._mapped_by_task.get(task_info.name, [])
@@ -930,11 +932,18 @@ class TaskMappingTab(QWidget):
                 task_source_tooltip = "RteOsInteraction 激活源：\n" + "\n".join(act_details)
             elif getattr(self, "_os_loaded", False) and (not task_info.missing_in_os) and periodic_bsw:
                 if not all(r.used_os_alarm or r.used_os_schtbl_ep for r in periodic_bsw):
-                    task_source_text = "⚠️ 缺激活源"
-                    task_source_tooltip = (
-                        "该周期任务未在 RteOsInteraction/RteUsedOsActivation 中关联 "
-                        "OsAlarm 或 OsScheduleTable（面向阶段 3）"
-                    )
+                    if getattr(task_info, "is_init", False):
+                        task_source_text = "⚠️ Init任务挂定时"
+                        task_source_tooltip = (
+                            f"'{task_info.name}' 是初始化/自启动任务（仅启动时运行一次），"
+                            "请将定时事件迁移至对应周期 OsTask（不要配置周期 Alarm）"
+                        )
+                    else:
+                        task_source_text = "⚠️ 缺激活源"
+                        task_source_tooltip = (
+                            "该周期任务未在 RteOsInteraction/RteUsedOsActivation 中关联 "
+                            "OsAlarm 或 OsScheduleTable（面向阶段 3）"
+                        )
 
             parent_item = QTreeWidgetItem([
                 task_info.name,
@@ -953,7 +962,7 @@ class TaskMappingTab(QWidget):
                     4,
                     "该 OsTask 下同时挂载了不同周期的 BSW 定时事件，请确认调度分频或拆分到独立 Task",
                 )
-            if task_source_text == "⚠️ 缺激活源":
+            if task_source_text in ("⚠️ 缺激活源", "⚠️ Init任务挂定时"):
                 parent_item.setForeground(5, _WARN_COLOR)
             if task_source_tooltip:
                 parent_item.setToolTip(5, task_source_tooltip)

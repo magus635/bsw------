@@ -1475,6 +1475,8 @@ class RteModelExtractor:
             if dleaf == "RteBswModuleInstance":
                 cfg_ref_v = top.reference_values.get("RteBswModuleConfigurationRef")
                 mod_name = cls._resolve_target_module_name(cfg_ref_v.value_ref if cfg_ref_v else None, top.short_name)
+                if not mod_name or mod_name == "Rte":
+                    continue
                 if mod_name not in managers or managers[mod_name].configuration is None:
                     continue
                 if cls._is_inactive_autoload_module(project, mod_name, top):

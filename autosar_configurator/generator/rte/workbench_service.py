@@ -88,6 +88,7 @@ class OsTaskInfo:
     task_type: Optional[str] = None
     stack_size: Optional[int] = None
     missing_in_os: bool = False
+    is_init: bool = False
 
 
 @dataclass
@@ -124,6 +125,7 @@ class OsActivationInfo:
     schedule_table_name: Optional[str] = None
     expected_tick_duration: Optional[float] = None
     expected_offset: Optional[float] = None
+    resolved_task_names: Tuple[str, ...] = ()
 
 
 @dataclass
@@ -1449,12 +1451,22 @@ class RteWorkbenchService:
                     stack_p = c.parameter_values.get("OsTaskStackSize")
                     prio = _parse_int(prio_p.value, -1) if prio_p and prio_p.value is not None else None
                     stack = _parse_int(stack_p.value, -1) if stack_p and stack_p.value is not None else None
+                    task_type = str(type_p.value).strip() if type_p and type_p.value is not None else None
+                    has_autostart = any(
+                        _ar_leaf(getattr(sub, "definition_ref", None)) == "OsTaskAutostart"
+                        for sub in getattr(c, "sub_containers", []) or []
+                    )
+                    name_low = c.short_name.lower()
+                    is_init = (("init" in name_low) and ("idle" not in name_low)) or (
+                        has_autostart and (task_type or "").upper() != "EXTENDED"
+                    )
                     tasks[c.short_name] = OsTaskInfo(
                         name=c.short_name,
                         priority=None if prio == -1 else prio,
-                        task_type=str(type_p.value).strip() if type_p and type_p.value is not None else None,
+                        task_type=task_type,
                         stack_size=None if stack == -1 else stack,
                         missing_in_os=False,
+                        is_init=is_init,
                     )
                 for sub in getattr(c, "sub_containers", []) or []:
                     _walk(sub)
@@ -1486,7 +1498,7 @@ class RteWorkbenchService:
 
         for container in self._bsw_instance_containers():
             target_mod = self._target_mod_of_instance(container)
-            if not target_mod:
+            if not target_mod or target_mod == "Rte":
                 continue
             is_loaded = target_mod in managers and getattr(managers[target_mod], "configuration", None) is not None
             api_name, _, ib_data, _ = self._resolve_module_impl_and_ib(
@@ -3471,9 +3483,10 @@ class RteWorkbenchService:
         if len(distinct_periods) == 1:
             p = distinct_periods[0]
             p_label = format_period_label(p)
+            periodic_tasks = [t for t in valid_tasks if not getattr(t, "is_init", False)] or valid_tasks
             patterns = self._period_task_patterns(p)
             name_matches = [
-                t for t in valid_tasks if any(pat.search(t.name) for pat in patterns)
+                t for t in periodic_tasks if any(pat.search(t.name) for pat in patterns)
             ]
             if name_matches:
                 best = sorted(
@@ -3483,7 +3496,7 @@ class RteWorkbenchService:
                 return best.name, f"智能推荐：所选事件周期为 {p_label}，匹配任务名 {best.name}"
 
             mapped_candidates: List[Tuple[int, int, str]] = []
-            for t in valid_tasks:
+            for t in periodic_tasks:
                 bsw_rows = [r for r in mapped_by_task.get(t.name, []) if not r.is_swc]
                 same_cnt = sum(
                     1
@@ -3533,12 +3546,71 @@ class RteWorkbenchService:
     def list_os_schedule_tables(self) -> List[str]:
         return self._list_os_names("OsScheduleTable")
 
+    def _collect_os_activation_targets(self) -> Tuple[Dict[str, Set[str]], Dict[str, Set[str]]]:
+        """Map ``OsAlarm`` and ``OsScheduleTable`` names to target ``OsTask`` names."""
+        alarm_tasks: Dict[str, Set[str]] = {}
+        schtbl_tasks: Dict[str, Set[str]] = {}
+        os_mgr = self._managers().get("Os")
+        os_cfg = getattr(os_mgr, "configuration", None) if os_mgr is not None else None
+        if os_cfg is None:
+            return alarm_tasks, schtbl_tasks
+
+        def _ref_leaves(c: EcucContainerValue, ref_name: str) -> List[str]:
+            leaves: List[str] = []
+            single = getattr(c, "reference_values", {}).get(ref_name)
+            if single and single.value_ref:
+                leaf = _ar_leaf(single.value_ref)
+                if leaf:
+                    leaves.append(leaf)
+            for rv in getattr(c, "multi_reference_values", {}).get(ref_name, []) or []:
+                if rv and rv.value_ref:
+                    leaf = _ar_leaf(rv.value_ref)
+                    if leaf:
+                        leaves.append(leaf)
+            return leaves
+
+        def _walk_alarm(c: EcucContainerValue, out: Set[str]) -> None:
+            leaf = _ar_leaf(getattr(c, "definition_ref", None))
+            if leaf == "OsAlarmActivateTask":
+                out.update(_ref_leaves(c, "OsAlarmActivateTaskRef"))
+            elif leaf == "OsAlarmSetEvent":
+                out.update(_ref_leaves(c, "OsAlarmSetEventTaskRef"))
+            for sub in getattr(c, "sub_containers", []) or []:
+                _walk_alarm(sub, out)
+
+        def _walk_schtbl(c: EcucContainerValue, out: Set[str]) -> None:
+            leaf = _ar_leaf(getattr(c, "definition_ref", None))
+            if leaf == "OsScheduleTableTaskActivation":
+                out.update(_ref_leaves(c, "OsScheduleTableActivateTaskRef"))
+            elif leaf == "OsScheduleTableEventSetting":
+                out.update(_ref_leaves(c, "OsScheduleTableSetEventTaskRef"))
+            for sub in getattr(c, "sub_containers", []) or []:
+                _walk_schtbl(sub, out)
+
+        def _walk_top(c: EcucContainerValue) -> None:
+            leaf = _ar_leaf(getattr(c, "definition_ref", None))
+            if leaf == "OsAlarm":
+                targets = alarm_tasks.setdefault(c.short_name, set())
+                _walk_alarm(c, targets)
+                return
+            if leaf == "OsScheduleTable":
+                targets = schtbl_tasks.setdefault(c.short_name, set())
+                _walk_schtbl(c, targets)
+                return
+            for sub in getattr(c, "sub_containers", []) or []:
+                _walk_top(sub)
+
+        for top in getattr(os_cfg, "containers", []) or []:
+            _walk_top(top)
+        return alarm_tasks, schtbl_tasks
+
     def list_os_activations(self) -> List[OsActivationInfo]:
         """Collect ``RteOsInteraction/RteUsedOsActivation`` entries from ``Rte`` configuration."""
         rte_cfg = self._rte_cfg()
         if rte_cfg is None:
             return []
 
+        alarm_tasks, schtbl_tasks = self._collect_os_activation_targets()
         activations: List[OsActivationInfo] = []
         for top in getattr(rte_cfg, "containers", []) or []:
             if _ar_leaf(getattr(top, "definition_ref", None)) != "RteOsInteraction":
@@ -3567,17 +3639,31 @@ class RteWorkbenchService:
                     if hasattr(sub, "get_path") and callable(sub.get_path)
                     else f"/Rte/{top.short_name}/{sub.short_name}"
                 )
+                task_name = _ar_leaf(task_v.value_ref) if task_v and task_v.value_ref else None
+                alarm_name = _ar_leaf(alarm_v.value_ref) if alarm_v and alarm_v.value_ref else None
+                schtbl_name = _ar_leaf(schtbl_v.value_ref) if schtbl_v and schtbl_v.value_ref else None
+                resolved: List[str] = []
+                if task_name:
+                    resolved.append(task_name)
+                if alarm_name:
+                    for tname in sorted(alarm_tasks.get(alarm_name, ())):
+                        if tname not in resolved:
+                            resolved.append(tname)
+                if schtbl_name:
+                    for tname in sorted(schtbl_tasks.get(schtbl_name, ())):
+                        if tname not in resolved:
+                            resolved.append(tname)
+
                 activations.append(
                     OsActivationInfo(
                         name=sub.short_name,
                         container_path=c_path,
-                        task_name=_ar_leaf(task_v.value_ref) if task_v and task_v.value_ref else None,
-                        alarm_name=_ar_leaf(alarm_v.value_ref) if alarm_v and alarm_v.value_ref else None,
-                        schedule_table_name=(
-                            _ar_leaf(schtbl_v.value_ref) if schtbl_v and schtbl_v.value_ref else None
-                        ),
+                        task_name=task_name,
+                        alarm_name=alarm_name,
+                        schedule_table_name=schtbl_name,
                         expected_tick_duration=_float_p("RteExpectedTickDuration"),
                         expected_offset=_float_p("RteExpectedActivationOffset"),
+                        resolved_task_names=tuple(resolved),
                     )
                 )
         return activations
@@ -3755,8 +3841,9 @@ class RteWorkbenchService:
         activations = self.list_os_activations()
         activated_tasks: Set[str] = set()
         for act in activations:
-            if act.task_name and (act.alarm_name or act.schedule_table_name):
-                activated_tasks.add(act.task_name)
+            target_tasks = act.resolved_task_names or ((act.task_name,) if act.task_name else ())
+            if act.alarm_name or act.schedule_table_name:
+                activated_tasks.update(target_tasks)
 
             if not act.alarm_name and not act.schedule_table_name:
                 diags.append(
@@ -3817,33 +3904,34 @@ class RteWorkbenchService:
                         )
                     )
 
-            if act.task_name and act.expected_tick_duration is not None and act.expected_tick_duration > 0:
-                task_bsw = [r for r in mapped_by_task.get(act.task_name, []) if not r.is_swc]
-                tick_periods = sorted({
-                    round(float(r.period_sec), 9)
-                    for r in task_bsw
-                    if r.period_sec is not None and r.period_sec > 0
-                })
-                for p in tick_periods:
-                    ratio = p / act.expected_tick_duration
-                    if p < act.expected_tick_duration - 1e-6 or abs(ratio - round(ratio)) > 1e-3:
-                        diags.append(
-                            RteSchmDiagnostic(
-                                severity="warning",
-                                code="ACTIVATION_PERIOD_MISMATCH",
-                                message=(
-                                    f"RteUsedOsActivation '{act.name}' 的期望周期 "
-                                    f"{format_period_label(act.expected_tick_duration)} 与任务 '{act.task_name}' "
-                                    f"下事件周期 {format_period_label(p)} 不成整数倍关系"
-                                ),
-                                container_path=act.container_path,
-                                parameter_name="RteExpectedTickDuration",
-                                workbench_tab=2,
-                                suggested_fix="调整 RteExpectedTickDuration 或将不匹配周期的事件迁移至对应 Task",
-                                solving_action_id="goto_tab",
-                                solving_action_label="⚡ 前往 Task 调度映射",
+            if act.expected_tick_duration is not None and act.expected_tick_duration > 0:
+                for target_task in target_tasks:
+                    task_bsw = [r for r in mapped_by_task.get(target_task, []) if not r.is_swc]
+                    tick_periods = sorted({
+                        round(float(r.period_sec), 9)
+                        for r in task_bsw
+                        if r.period_sec is not None and r.period_sec > 0
+                    })
+                    for p in tick_periods:
+                        ratio = p / act.expected_tick_duration
+                        if p < act.expected_tick_duration - 1e-6 or abs(ratio - round(ratio)) > 1e-3:
+                            diags.append(
+                                RteSchmDiagnostic(
+                                    severity="warning",
+                                    code="ACTIVATION_PERIOD_MISMATCH",
+                                    message=(
+                                        f"RteUsedOsActivation '{act.name}' 的期望周期 "
+                                        f"{format_period_label(act.expected_tick_duration)} 与任务 '{target_task}' "
+                                        f"下事件周期 {format_period_label(p)} 不成整数倍关系"
+                                    ),
+                                    container_path=act.container_path,
+                                    parameter_name="RteExpectedTickDuration",
+                                    workbench_tab=2,
+                                    suggested_fix="调整 RteExpectedTickDuration 或将不匹配周期的事件迁移至对应 Task",
+                                    solving_action_id="goto_tab",
+                                    solving_action_label="⚡ 前往 Task 调度映射",
+                                )
                             )
-                        )
 
         if os_loaded:
             for task_name, rows in mapped_by_task.items():
@@ -3864,22 +3952,40 @@ class RteWorkbenchService:
                     periods_str = ", ".join(
                         sorted({format_period_label(r.period_sec) for r in periodic_bsw})
                     )
-                    diags.append(
-                        RteSchmDiagnostic(
-                            severity="warning",
-                            code="TASK_MISSING_ACTIVATION",
-                            message=(
-                                f"周期任务 '{task_name}' 挂载了定时 BSW 事件（{periods_str}），"
-                                "但未在 RteOsInteraction/RteUsedOsActivation 中配置 OsAlarm 或 OsScheduleTable 激活源"
-                            ),
-                            container_path=f"/Rte/{periodic_bsw[0].instance_name}/{periodic_bsw[0].mapping_name}",
-                            parameter_name=None,
-                            workbench_tab=2,
-                            suggested_fix="在 RteOsInteraction/RteUsedOsActivation 中为该任务关联 OsAlarm 或 OsScheduleTable",
-                            solving_action_id="goto_tab",
-                            solving_action_label="⚡ 前往 Task 调度映射",
+                    if getattr(task_info, "is_init", False):
+                        diags.append(
+                            RteSchmDiagnostic(
+                                severity="warning",
+                                code="PERIODIC_EVENT_ON_INIT_TASK",
+                                message=(
+                                    f"初始化/自启动任务 '{task_name}' 挂载了定时 BSW 事件（{periods_str}），"
+                                    "该任务仅在启动时运行一次，无法周期调度"
+                                ),
+                                container_path=f"/Rte/{periodic_bsw[0].instance_name}/{periodic_bsw[0].mapping_name}",
+                                parameter_name="RteBswMappedToTaskRef",
+                                workbench_tab=2,
+                                suggested_fix=f"将定时事件从 '{task_name}' 迁移至对应的周期 OsTask（不要为初始化任务配置周期 Alarm）",
+                                solving_action_id="goto_tab",
+                                solving_action_label="⚡ 前往 Task 调度映射",
+                            )
                         )
-                    )
+                    else:
+                        diags.append(
+                            RteSchmDiagnostic(
+                                severity="warning",
+                                code="TASK_MISSING_ACTIVATION",
+                                message=(
+                                    f"周期任务 '{task_name}' 挂载了定时 BSW 事件（{periods_str}），"
+                                    "但未在 RteOsInteraction/RteUsedOsActivation 中配置 OsAlarm 或 OsScheduleTable 激活源"
+                                ),
+                                container_path=f"/Rte/{periodic_bsw[0].instance_name}/{periodic_bsw[0].mapping_name}",
+                                parameter_name=None,
+                                workbench_tab=2,
+                                suggested_fix="在 RteOsInteraction/RteUsedOsActivation 中为该任务关联 OsAlarm 或 OsScheduleTable",
+                                solving_action_id="goto_tab",
+                                solving_action_label="⚡ 前往 Task 调度映射",
+                            )
+                        )
 
         # Tab 1 (index 0): Unregistered SWC prototypes discovered from Composition
         unreg_swcs = self.discover_unregistered_swc_prototypes()

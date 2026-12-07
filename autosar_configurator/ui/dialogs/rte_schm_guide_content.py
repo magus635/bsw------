@@ -140,6 +140,7 @@ Rte.arxml -> RteSwComponentInstance     ──► 选中左侧任意 SWC，右�
 | 告警代码 / 提示 | 通俗原因 | 解决方式 |
 |---|---|---|
 | **`MIXED_TASK_PERIOD` / `TASK_MISSING_ACTIVATION`** | 同 Task 混挂不同周期 BSW 事件，或周期任务未关联 Alarm/ScheduleTable | 拆分到对应周期 Task，或在 `Os` / `RteOsInteraction` 补全激活源 |
+| **`PERIODIC_EVENT_ON_INIT_TASK`**（`⚠️ Init任务挂定时`） | 初始化/自启动任务（如 `Default_Init_Task`）仅启动运行一次，却被误挂了定时事件 | 取消映射并改派到对应周期 `OsTask`（切勿为初始化任务配置周期 Alarm） |
 | **`EXTENDED_TASK_MISSING_EVENT` / `DRE_INVALID_TASK`** | 扩展任务缺少 `OsEvent` 引用，或 `DRE` / `ModeSw` 绑到了无效任务 | 补全 `OsEvent` 或改派至有效 `OsTask` |
 """,
     ),

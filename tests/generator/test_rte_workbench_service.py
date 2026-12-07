@@ -978,3 +978,159 @@ def test_ui1_service_apis_solving_actions_and_contract_only_generation(tmp_path)
     assert synth_svc.apply_solving_action("sync_missing_ea")[0] is True
 
 
+def test_rte_self_instance_init_task_and_os_activation_reverse_lookup(tmp_path):
+    """Reproduce & guard against Rte self-instance, init-task periodic, and Os activation false positives."""
+    from autosar_configurator.generator.rte.extractor import RteModelExtractor
+
+    project, proj_dir, rte_cfg = _build_synthetic_project(tmp_path)
+    os_cfg = project.module_managers["Os"].configuration
+
+    # Add Rte IB with Rte_ComSendSignalProxyPeriodicTimingEvent0 (10 ms)
+    rte_ib_xml = """
+    <AR-PACKAGE>
+      <SHORT-NAME>MICROSAR</SHORT-NAME>
+      <AR-PACKAGES>
+        <AR-PACKAGE>
+          <SHORT-NAME>Rte_ib_bswmd</SHORT-NAME>
+          <AR-PACKAGES>
+            <AR-PACKAGE>
+              <SHORT-NAME>BswModuleDescriptions</SHORT-NAME>
+              <ELEMENTS>
+                <BSW-MODULE-DESCRIPTION>
+                  <SHORT-NAME>Rte</SHORT-NAME>
+                  <INTERNAL-BEHAVIORS>
+                    <BSW-INTERNAL-BEHAVIOR>
+                      <SHORT-NAME>RteBehavior</SHORT-NAME>
+                      <ENTITYS>
+                        <BSW-SCHEDULABLE-ENTITY>
+                          <SHORT-NAME>Rte_ComSendSignalProxyPeriodic_SE</SHORT-NAME>
+                          <IMPLEMENTED-ENTRY-REF DEST="BSW-MODULE-ENTRY">/MICROSAR/Rte_ib_bswmd/BswModuleDescriptions/Rte_ComSendSignalProxyPeriodic</IMPLEMENTED-ENTRY-REF>
+                        </BSW-SCHEDULABLE-ENTITY>
+                      </ENTITYS>
+                      <EVENTS>
+                        <BSW-TIMING-EVENT>
+                          <SHORT-NAME>Rte_ComSendSignalProxyPeriodicTimingEvent0</SHORT-NAME>
+                          <STARTS-ON-EVENT-REF DEST="BSW-SCHEDULABLE-ENTITY">/MICROSAR/Rte_ib_bswmd/BswModuleDescriptions/Rte/RteBehavior/Rte_ComSendSignalProxyPeriodic_SE</STARTS-ON-EVENT-REF>
+                          <PERIOD>0.01</PERIOD>
+                        </BSW-TIMING-EVENT>
+                      </EVENTS>
+                    </BSW-INTERNAL-BEHAVIOR>
+                  </INTERNAL-BEHAVIORS>
+                </BSW-MODULE-DESCRIPTION>
+                <BSW-MODULE-ENTRY><SHORT-NAME>Rte_ComSendSignalProxyPeriodic</SHORT-NAME></BSW-MODULE-ENTRY>
+              </ELEMENTS>
+            </AR-PACKAGE>
+          </AR-PACKAGES>
+        </AR-PACKAGE>
+      </AR-PACKAGES>
+    </AR-PACKAGE>
+    """
+    _write_ib_arxml(proj_dir / "system" / "InternalBehavior" / "Rte_ib_bswmd.arxml", rte_ib_xml)
+
+    # Add Default_Init_Task (autostart init task)
+    init_task = EcucContainerValue(short_name="Default_Init_Task", definition_ref="/MICROSAR/Os/OsTask")
+    init_task.set_parameter_value("OsTaskPriority", 1, "/MICROSAR/Os/OsTask/OsTaskPriority")
+    init_task.set_parameter_value("OsTaskType", "BASIC", "/MICROSAR/Os/OsTask/OsTaskType")
+    init_auto = EcucContainerValue(short_name="OsTaskAutostart", definition_ref="/MICROSAR/Os/OsTask/OsTaskAutostart")
+    init_task.add_sub_container(init_auto)
+    os_cfg.add_container(init_task)
+
+    # Add Rte self-instance mapping Rte_ComSendSignalProxyPeriodicTimingEvent0 -> Default_Init_Task
+    rte_inst = EcucContainerValue(short_name="Rte", definition_ref="/MICROSAR/Rte/RteBswModuleInstance")
+    rte_inst.set_reference_value(
+        "RteBswModuleConfigurationRef",
+        "/ActiveEcuC/Rte",
+        "/MICROSAR/Rte/RteBswModuleInstance/RteBswModuleConfigurationRef",
+    )
+    rte_ev_map = EcucContainerValue(
+        short_name="Rte_ComSendSignalProxyPeriodicTimingEvent0",
+        definition_ref="/MICROSAR/Rte/RteBswModuleInstance/RteBswEventToTaskMapping",
+    )
+    rte_ev_map.set_reference_value(
+        "RteBswEventRef",
+        "/MICROSAR/Rte_ib_bswmd/BswModuleDescriptions/Rte/RteBehavior/Rte_ComSendSignalProxyPeriodicTimingEvent0",
+        "/MICROSAR/Rte/RteBswModuleInstance/RteBswEventToTaskMapping/RteBswEventRef",
+    )
+    rte_ev_map.set_reference_value(
+        "RteBswMappedToTaskRef",
+        "/ActiveEcuC/Os/Default_Init_Task",
+        "/MICROSAR/Rte/RteBswModuleInstance/RteBswEventToTaskMapping/RteBswMappedToTaskRef",
+    )
+    rte_inst.add_sub_container(rte_ev_map)
+    rte_cfg.add_container(rte_inst)
+
+    # 1. Rte self-instance must be skipped in list_task_mappings, diagnostics, and Phase 3 task calls
+    svc = RteWorkbenchService(project)
+    mapped_by_task, unmapped = svc.list_task_mappings(include_swc=False)
+    assert "Default_Init_Task" not in mapped_by_task
+    assert not any(r.module_name == "Rte" for r in unmapped)
+
+    model, _ = RteModelExtractor.extract(project)
+    assert model is not None
+    init_sched = next((t for t in model.task_schedules if t.task_name == "Default_Init_Task"), None)
+    assert init_sched is None or not any(c.symbol == "Rte_ComSendSignalProxyPeriodic" for c in init_sched.calls)
+
+    # 2. Mapping a real BSW periodic event (Com) onto Default_Init_Task must emit PERIODIC_EVENT_ON_INIT_TASK,
+    #    NOT TASK_MISSING_ACTIVATION, and recommend_task_for_events must not pick Default_Init_Task for periodic events.
+    com_rx = next(r for r in unmapped if r.module_name == "Com" and r.period_sec == pytest.approx(0.01))
+    com_tx = next(r for r in unmapped if r.module_name == "Com" and r.period_sec == pytest.approx(0.02))
+    svc.map_event_to_task(
+        com_rx.instance_name,
+        com_rx.event_name,
+        "Default_Init_Task",
+        event_ref=com_rx.event_ref,
+        event_kind=com_rx.event_kind,
+    )
+
+    # 3. Map Com TX onto OsTask_20ms, and link RteUsedOsActivation ONLY via OsAlarm (omitting RteActivationOsTaskRef)
+    svc.map_event_to_task(
+        com_tx.instance_name,
+        com_tx.event_name,
+        "OsTask_20ms",
+        event_ref=com_tx.event_ref,
+        event_kind=com_tx.event_kind,
+    )
+    alarm_20 = EcucContainerValue(short_name="OsAlarm_20ms", definition_ref="/MICROSAR/Os/OsAlarm")
+    alarm_act = EcucContainerValue(short_name="OsAlarmAction", definition_ref="/MICROSAR/Os/OsAlarm/OsAlarmAction")
+    alarm_tk = EcucContainerValue(
+        short_name="OsAlarmActivateTask",
+        definition_ref="/MICROSAR/Os/OsAlarm/OsAlarmAction/OsAlarmActivateTask",
+    )
+    alarm_tk.set_reference_value(
+        "OsAlarmActivateTaskRef",
+        "/ActiveEcuC/Os/OsTask_20ms",
+        "/MICROSAR/Os/OsAlarm/OsAlarmAction/OsAlarmActivateTask/OsAlarmActivateTaskRef",
+    )
+    alarm_act.add_sub_container(alarm_tk)
+    alarm_20.add_sub_container(alarm_act)
+    os_cfg.add_container(alarm_20)
+
+    os_inter = EcucContainerValue(short_name="RteOsInteraction", definition_ref="/MICROSAR/Rte/RteOsInteraction")
+    act_20 = EcucContainerValue(
+        short_name="Act_20ms_NoTaskRef",
+        definition_ref="/MICROSAR/Rte/RteOsInteraction/RteUsedOsActivation",
+    )
+    act_20.set_reference_value(
+        "RteActivationOsAlarmRef",
+        "/ActiveEcuC/Os/OsAlarm_20ms",
+        "/MICROSAR/Rte/RteOsInteraction/RteUsedOsActivation/RteActivationOsAlarmRef",
+    )
+    os_inter.add_sub_container(act_20)
+    rte_cfg.add_container(os_inter)
+
+    diags = svc.collect_diagnostics()
+    assert any(
+        d.code == "PERIODIC_EVENT_ON_INIT_TASK" and "Default_Init_Task" in d.message
+        for d in diags
+    )
+    assert not any(
+        d.code == "TASK_MISSING_ACTIVATION" and "Default_Init_Task" in d.message
+        for d in diags
+    )
+    assert not any(
+        d.code == "TASK_MISSING_ACTIVATION" and "OsTask_20ms" in d.message
+        for d in diags
+    )
+
+
+

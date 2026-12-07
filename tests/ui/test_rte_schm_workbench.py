@@ -573,6 +573,31 @@ def test_p2_problems_view_jump_stage3_ui_and_memmap_closed_loop(qtbot, tmp_path,
     assert "缺激活源" in ext_item.text(5)
     assert "缺OsEvent" in ext_item.child(0).text(5)
 
+    # Init task with periodic BSW event renders '⚠️ Init任务挂定时' instead of '⚠️ 缺激活源'
+    init_task = EcucContainerValue(short_name="Default_Init_Task", definition_ref="/MICROSAR/Os/OsTask")
+    init_task.set_parameter_value("OsTaskPriority", 1, "/MICROSAR/Os/OsTask/OsTaskPriority")
+    init_task.set_parameter_value("OsTaskType", "BASIC", "/MICROSAR/Os/OsTask/OsTaskType")
+    init_task.add_sub_container(
+        EcucContainerValue(short_name="OsTaskAutostart", definition_ref="/MICROSAR/Os/OsTask/OsTaskAutostart")
+    )
+    os_cfg.add_container(init_task)
+    wb.service.add_bsw_instance("Dcm", populate_exclusive_areas=True)
+    dcm_inst_ev = next(r for r in wb.service.list_task_mappings(include_swc=False)[1] if r.module_name == "Dcm")
+    wb.service.map_event_to_task(
+        dcm_inst_ev.instance_name,
+        dcm_inst_ev.event_name,
+        "Default_Init_Task",
+        event_ref=dcm_inst_ev.event_ref,
+        event_kind=dcm_inst_ev.event_kind,
+    )
+    wb.task_tab.reload()
+    init_item = next(
+        wb.task_tab.mapped_tree.topLevelItem(i)
+        for i in range(wb.task_tab.mapped_tree.topLevelItemCount())
+        if wb.task_tab.mapped_tree.topLevelItem(i).text(0) == "Default_Init_Task"
+    )
+    assert "Init任务挂定时" in init_item.text(5)
+
     # View 5 surfaces Stage-3 scheduling diagnostics with solving buttons without blocking generation
     diag_codes = {
         wb.generate_tab.diag_table.item(r, 1).text()
