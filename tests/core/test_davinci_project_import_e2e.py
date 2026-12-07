@@ -308,9 +308,11 @@ def test_import_davinci_project_preserves_ecuc_values_mcal_and_report(tmp_path):
     assert not (os_pkg / "def").exists()
     assert not (os_pkg / "sources.json").exists()
     assert (proj_root / "modules" / "davinci" / "UnusedMod" / "module.json").is_file()
-    assert project.packages["Os"].manifest.implementation == (
-        tmp_path / "sip" / "Components" / "Os" / "Implementation"
-    ).resolve().as_posix()
+    assert project.packages["Os"].manifest.implementation is None
+    src_files = project.packages["Os"].manifest.origin.get("source_files", [])
+    assert src_files
+    assert all(not Path(sf).is_absolute() and tmp_path.as_posix() not in sf for sf in src_files)
+    assert any(lib.kind == "eb-plugins" and lib.path == "modules/eb" for lib in project.module_libraries)
 
     # 2. Derivative metadata recorded and persisted in .dpa
     assert project.derivative_uuid == "UUID-THA6206"
@@ -2703,6 +2705,63 @@ def test_extract_definition_path_blocks_xxe_entities(tmp_path):
     ).encode("utf-8")
     path = SipPackageWriter._extract_definition_path(xml_bytes, "Os")
     assert path is None or "EXPANDED_ENTITY" not in path
+
+
+def test_davinci_import_is_self_contained_after_deleting_source_trees(tmp_path):
+    """Deleting original DaVinci, SIP, and EB MCAL directories must not break the imported project."""
+    import shutil
+    from autosar_configurator.core.workspace_manager import WorkspaceManager
+
+    dpa_file, eb_root = _create_sample_sip_and_davinci(tmp_path)
+    sip_root = tmp_path / "sip"
+    ib_dir = dpa_file.parent / "Config" / "InternalBehavior"
+    ib_dir.mkdir(parents=True, exist_ok=True)
+    (ib_dir / "Com_ib_bswmd.arxml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<AUTOSAR xmlns="http://autosar.org/schema/r4.0"><AR-PACKAGES>'
+        '<AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>'
+        '<BSW-MODULE-DESCRIPTION><SHORT-NAME>Com</SHORT-NAME></BSW-MODULE-DESCRIPTION>'
+        '</ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>\n',
+        encoding="utf-8",
+    )
+    out_parent = tmp_path / "standalone_out"
+
+    wm = WorkspaceManager()
+    project, report = wm.import_davinci_project(
+        dpa_path=dpa_file,
+        target_dir=out_parent,
+        project_name="StandaloneApp",
+        mcal_source_dir=eb_root,
+    )
+    assert report.failed_modules == []
+    assert set(project.module_managers.keys()) == {"Os", "Com", "Dio"}
+
+    proj_root = out_parent / "StandaloneApp"
+    out_dpa = proj_root / "StandaloneApp.dpa"
+
+    # Verify .dpa and all module.json files contain no absolute paths to source SIP / DaVinci / EB dirs
+    dpa_text = out_dpa.read_text(encoding="utf-8")
+    for forbidden in (sip_root.resolve().as_posix(), dpa_file.parent.resolve().as_posix(), eb_root.resolve().as_posix()):
+        assert forbidden not in dpa_text
+    for mjson in (proj_root / "modules").rglob("module.json"):
+        m_text = mjson.read_text(encoding="utf-8")
+        for forbidden in (sip_root.resolve().as_posix(), dpa_file.parent.resolve().as_posix(), eb_root.resolve().as_posix()):
+            assert forbidden not in m_text
+
+    # Physically delete original DaVinci project, SIP tree, and EB MCAL tree
+    shutil.rmtree(sip_root)
+    if dpa_file.parent.exists():
+        shutil.rmtree(dpa_file.parent)
+    shutil.rmtree(eb_root)
+
+    # Reload imported project completely standalone
+    wm2 = WorkspaceManager()
+    reloaded, _ = wm2.load_project(out_dpa)
+    assert set(reloaded.module_managers.keys()) == {"Os", "Com", "Dio"}
+    assert reloaded.packages["Dio"].root.resolve().is_relative_to(proj_root.resolve())
+    assert reloaded.packages["Os"].root.resolve().is_relative_to(proj_root.resolve())
+    assert reloaded.external_models.count >= 1
+
 
 
 

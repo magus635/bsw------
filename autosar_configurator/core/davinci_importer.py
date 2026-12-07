@@ -3119,15 +3119,21 @@ class DaVinciProjectImporter:
                     impl_meta = SipMerger.extract_bsw_implementation_metadata(
                         group_files, module_name=pkg_mod_name
                     )
+                    rel_source_files: List[str] = []
+                    for f in group_files:
+                        try:
+                            rel_source_files.append(f.path.resolve().relative_to(dv.sip_root.resolve()).as_posix())
+                        except ValueError:
+                            rel_source_files.append(f.path.name)
                     pkg_out = SipPackageWriter.write_package(
                         module_name=pkg_mod_name,
                         definition_content=def_content or b"",
                         pre_config=value_docs.get("pre"),
                         rec_config=value_docs.get("rec"),
                         output_dir=davinci_import_dir,
-                        source_files=[str(f.path) for f in group_files],
+                        source_files=rel_source_files,
                         impl_metadata=impl_meta,
-                        implementation_dir=cls._detect_sip_implementation_dir(group_files),
+                        implementation_dir=None,
                         package_dir_name=pkg_dir_name,
                     )
                     written_pkg_dirs.add(pkg_out.name)
@@ -3191,9 +3197,58 @@ class DaVinciProjectImporter:
             mcal_src = Path(mcal_source_dir)
             eb_plugins_dir = cls._locate_eb_plugins_dir(mcal_src)
             if eb_plugins_dir is not None:
-                eb_survey = eb_import.survey_plugins(eb_plugins_dir)
+                src_eb_survey = eb_import.survey_plugins(eb_plugins_dir)
+                eb_lib_rel = project_paths.module_source_rel(
+                    new_project, project_paths.MODULE_SOURCE_EB
+                )
+                eb_import_dir = project_paths.module_source_dir(
+                    new_project, project_paths.MODULE_SOURCE_EB
+                )
+                eb_import_dir.mkdir(parents=True, exist_ok=True)
+                src_excluded = set(src_eb_survey.exclude)
+                copied_dirs: Set[str] = set()
+                for src_pkg in src_eb_survey.packages:
+                    if src_pkg.root.name in src_excluded:
+                        continue
+                    target_pkg_dir = eb_import_dir / src_pkg.root.name
+                    if src_pkg.root.resolve() == target_pkg_dir.resolve():
+                        copied_dirs.add(src_pkg.root.name)
+                        continue
+                    if (
+                        into_project is not None
+                        and on_conflict == "keep"
+                        and (
+                            src_pkg.manifest.module in new_project.module_managers
+                            or src_pkg.manifest.module in new_project.module_entries
+                        )
+                        and target_pkg_dir.exists()
+                    ):
+                        copied_dirs.add(src_pkg.root.name)
+                        continue
+                    try:
+                        shutil.copytree(src_pkg.root, target_pkg_dir, dirs_exist_ok=True, symlinks=True)
+                        copied_dirs.add(src_pkg.root.name)
+                    except (OSError, shutil.Error) as exc:
+                        report.warnings.append(f"复制 EB MCAL 插件目录失败 {src_pkg.root.name}：{exc}")
+
+                # Also copy Resource_* chip-property plugin dirs so chip resources stay self-contained
+                for child in sorted(eb_plugins_dir.iterdir(), key=lambda p: p.name):
+                    if not child.is_dir() or child.name in copied_dirs or child.name in src_excluded:
+                        continue
+                    if child.name.lower().startswith("resource") and (child / "resource").is_dir():
+                        target_res_dir = eb_import_dir / child.name
+                        if child.resolve() != target_res_dir.resolve():
+                            try:
+                                shutil.copytree(child, target_res_dir, dirs_exist_ok=True, symlinks=True)
+                            except (OSError, shutil.Error) as exc:
+                                report.warnings.append(f"复制 EB 资源插件目录失败 {child.name}：{exc}")
+
+                eb_survey = eb_import.survey_plugins(eb_import_dir)
+                # Preserve skipped plugin notices from the source survey
+                if src_eb_survey.skipped and not eb_survey.skipped:
+                    eb_survey.skipped = list(src_eb_survey.skipped)
                 eb_lib_ref = LibraryRef(
-                    path=eb_plugins_dir.resolve().as_posix(),
+                    path=eb_lib_rel,
                     kind="eb-plugins",
                     exclude=sorted(eb_survey.exclude),
                 )
@@ -3460,7 +3515,7 @@ class DaVinciProjectImporter:
             actual_name = mgr.module_def.short_name
             new_project.module_provenance[actual_name] = {
                 "origin": "davinci-import",
-                "source_epc": ecuc_file.as_posix() if ecuc_file else None,
+                "source_epc": None,
                 "imported_at": imported_at,
             }
             stats = cls._count_module_items(mgr.configuration)
