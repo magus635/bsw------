@@ -25,6 +25,7 @@ from ..core.hardware.tresos_properties_parser import TresosPropertiesParser, res
 
 # Setup logger
 logger = logging.getLogger(__name__)
+_UNSET = object()
 
 
 
@@ -109,6 +110,10 @@ class CodeGenerator:
         self.project_variants: List[str] = [v for v in (project_variants or []) if v]
         self.chip_definition = chip_definition
         self.memory_map_config = memory_map_config
+        self._chip_def_cache_key: Any = _UNSET
+        self._chip_def_cache_val: Any = None
+        self._memmap_cfg_cache_key: Any = _UNSET
+        self._memmap_cfg_cache_val: Any = None
 
         # Outcome of the last generate_all() call:
         # 'generated' | 'skipped' (no templates) | 'failed' | None (not run yet)
@@ -788,23 +793,24 @@ class CodeGenerator:
             return self.chip_definition
         if not self.selected_chip:
             return None
+        cache_key = (self.project_root, self.selected_chip)
+        if self._chip_def_cache_key == cache_key:
+            return self._chip_def_cache_val
         try:
+            chip = None
             if self.project_root is not None:
-                from ..core.hardware.project_chip_store import project_chip_path
+                from ..core.hardware.project_chip_store import ProjectChipStore
+                chip = ProjectChipStore(self.project_root).load(self.selected_chip)
+            if chip is None:
                 from ..core.hardware.chip_database import ChipDatabase
-                p_path = project_chip_path(self.project_root, self.selected_chip)
-                if p_path.is_file():
-                    db = ChipDatabase()
-                    chip = db._load_chip_from_yaml(p_path)
-                    if chip is not None:
-                        return chip
-            from ..core.hardware.chip_database import ChipDatabase
-            builtin_dir = Path(__file__).resolve().parent.parent / "data" / "chips"
-            db = ChipDatabase(builtin_dir)
-            return db.get_chip(self.selected_chip)
+                builtin_dir = Path(__file__).resolve().parent.parent / "data" / "chips"
+                chip = ChipDatabase(builtin_dir).get_chip(self.selected_chip)
         except Exception as e:
             logger.warning(f"Failed to resolve chip definition '{self.selected_chip}': {e}")
-            return None
+            chip = None
+        self._chip_def_cache_key = cache_key
+        self._chip_def_cache_val = chip
+        return chip
 
     def _resolve_memory_map_config(self) -> Optional[Any]:
         """Return explicit memory_map_config or lazily load project memorymap.json."""
@@ -812,14 +818,19 @@ class CodeGenerator:
             return self.memory_map_config
         if self.project_root is None:
             return None
+        cache_key = self.project_root
+        if self._memmap_cfg_cache_key == cache_key:
+            return self._memmap_cfg_cache_val
         try:
-            from ..core.memmap.config import CONFIG_FILE, INTEGRATION_DIR, LINKED_FILE_DIR, load as load_memmap
-            cfg_path = self.project_root / INTEGRATION_DIR / LINKED_FILE_DIR / CONFIG_FILE
-            if cfg_path.is_file():
-                return load_memmap(cfg_path)
+            from ..core.memmap.config import config_path, load_config
+            cfg_path = config_path(self.project_root)
+            cfg = load_config(cfg_path) if cfg_path.is_file() else None
         except Exception as e:
             logger.warning(f"Failed to load memory map config from '{self.project_root}': {e}")
-        return None
+            cfg = None
+        self._memmap_cfg_cache_key = cache_key
+        self._memmap_cfg_cache_val = cfg
+        return cfg
 
     def _prepare_context(self, variant: Optional[str] = None) -> Dict[str, Any]:
         """Prepare the complete generation context for template engines"""
