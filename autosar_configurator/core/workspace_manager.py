@@ -713,6 +713,7 @@ class WorkspaceProject:
         rec_files: Optional[List[Path]] = None,
         confirm=None,
         persist: bool = True,
+        discover_companion_files: bool = True,
     ) -> ConfigurationManager:
         """Package a standalone custom module definition into ``modules/custom/`` and load it.
 
@@ -727,10 +728,12 @@ class WorkspaceProject:
         if not def_src.is_file():
             raise FileNotFoundError(f"Module definition file not found: {def_src}")
 
-        from .packages.errors import PackageError
+        from lxml import etree
+        from .davinci_importer import SipMerger
+        from .packages.errors import PackageConflictError, PackageError
         from .packages.manifest import load_manifest, write_manifest
         from .packages.types import ModuleManifest, PackageFile
-        from .packages.value_index import index_value_collections
+        from .packages.value_index import index_value_collections, load_value_collection
 
         parser = EcucDefParser()
         parser.set_selector_values(_chip_selector_values(self))
@@ -740,6 +743,7 @@ class WorkspaceProject:
         raw_def = (module_def.ar_path or module_def.definition_ref or f"/{module_name}").strip()
         def_ar_path = raw_def if raw_def.startswith("/") else f"/{raw_def}"
         norm_def_ar_path = def_ar_path.rstrip("/")
+        std_ref = f"/AUTOSAR/EcucDefs/{module_name}"
 
         custom_root = project_paths.module_source_dir(self, project_paths.MODULE_SOURCE_CUSTOM)
         custom_root.mkdir(parents=True, exist_ok=True)
@@ -794,23 +798,219 @@ class WorkspaceProject:
                 shutil.copy2(src_resolved, dst)
             return f"config/{candidate}"
 
-        pkg_files.append(PackageFile(path=_copy_into_config(def_src, module_name)))
+        def _parse_arxml_root(arxml_path: Path):
+            xml_parser = etree.XMLParser(resolve_entities=False, no_network=True)
+            return etree.parse(str(arxml_path), xml_parser).getroot()
+
+        def _collect_impl_refs(arxml_path: Path) -> Tuple[Set[str], Set[str]]:
+            found_pre: Set[str] = set()
+            found_rec: Set[str] = set()
+            try:
+                root = _parse_arxml_root(arxml_path)
+            except (etree.XMLSyntaxError, OSError, ValueError):
+                return found_pre, found_rec
+            for elem in root.iter():
+                if not isinstance(elem.tag, str) or SipMerger._local(elem.tag) != "BSW-IMPLEMENTATION":
+                    continue
+                vsmd_refs = SipMerger._impl_vsmd_refs(elem)
+                if vsmd_refs:
+                    matches_def = any(
+                        r == norm_def_ar_path
+                        or r == std_ref
+                        or (norm_def_ar_path == std_ref and r.rsplit("/", 1)[-1] == module_name)
+                        for r in vsmd_refs
+                    )
+                    if not matches_def:
+                        continue
+                elif SipMerger._impl_module_name(elem) != module_name:
+                    continue
+                for child in elem.iter():
+                    if not isinstance(child.tag, str) or not child.text:
+                        continue
+                    c_tag = SipMerger._local(child.tag)
+                    norm_ref = child.text.strip().rstrip("/")
+                    if not norm_ref:
+                        continue
+                    if c_tag == "PRECONFIGURED-CONFIGURATION-REF":
+                        found_pre.add(norm_ref)
+                    elif c_tag == "RECOMMENDED-CONFIGURATION-REF":
+                        found_rec.add(norm_ref)
+            return found_pre, found_rec
+
+        def _collection_belongs(cfg) -> bool:
+            if cfg.definition_ref:
+                dref = cfg.definition_ref.strip().rstrip("/")
+                return (
+                    dref == norm_def_ar_path
+                    or dref == std_ref
+                    or (norm_def_ar_path == std_ref and dref.rsplit("/", 1)[-1] == module_name)
+                )
+            return cfg.short_name == module_name or cfg.short_name.startswith(f"{module_name}_")
+
+        def _sibling_has_module_def(arxml_path: Path) -> bool:
+            try:
+                root = _parse_arxml_root(arxml_path)
+            except (etree.XMLSyntaxError, OSError, ValueError):
+                return True
+            return any(
+                isinstance(elem.tag, str) and SipMerger._local(elem.tag) == "ECUC-MODULE-DEF"
+                for elem in root.iter()
+            )
+
+        def_rel = _copy_into_config(def_src, module_name)
+        pkg_files.append(PackageFile(path=def_rel))
 
         pre_paths: List[str] = []
-        for idx, pfile in enumerate(pre_files or ()):
-            stem = f"{module_name}_Pre" if idx == 0 else f"{module_name}_Pre_{idx + 1}"
-            rel = _copy_into_config(Path(pfile), stem)
-            pkg_files.append(PackageFile(path=rel))
-            source_files.append(Path(pfile).resolve().as_posix())
-            pre_paths.extend(index_value_collections(pkg_dir / rel).keys())
-
         rec_paths: List[str] = []
-        for idx, rfile in enumerate(rec_files or ()):
-            stem = f"{module_name}_Rec" if idx == 0 else f"{module_name}_Rec_{idx + 1}"
-            rel = _copy_into_config(Path(rfile), stem)
+        pre_refs: Set[str] = set()
+        rec_refs: Set[str] = set()
+        embedded_matched: Dict[str, List[Any]] = {}
+
+        if def_src.suffix.lower() == ".arxml":
+            pre_refs, rec_refs = _collect_impl_refs(pkg_dir / def_rel)
+            try:
+                def_collections = index_value_collections(pkg_dir / def_rel)
+            except (etree.XMLSyntaxError, OSError, ValueError):
+                def_collections = {}
+            embedded_matched = {
+                ar_path: cfgs
+                for ar_path, cfgs in def_collections.items()
+                if any(_collection_belongs(c) for c in cfgs)
+            }
+
+        sib_matched_by_file: Dict[Path, Dict[str, List[Any]]] = {}
+        if (
+            discover_companion_files
+            and pre_files is None
+            and rec_files is None
+            and def_src.suffix.lower() == ".arxml"
+        ):
+            for sib in sorted(def_src.parent.glob("*.arxml"), key=lambda p: p.name):
+                try:
+                    sib_resolved = sib.resolve()
+                except OSError:
+                    continue
+                if not sib_resolved.is_file() or sib_resolved == def_src:
+                    continue
+                if _sibling_has_module_def(sib_resolved):
+                    continue
+                try:
+                    sib_collections = index_value_collections(sib_resolved)
+                except (etree.XMLSyntaxError, OSError, ValueError):
+                    continue
+                matched = {
+                    ar_path: cfgs
+                    for ar_path, cfgs in sib_collections.items()
+                    if any(_collection_belongs(c) for c in cfgs)
+                }
+                if matched:
+                    s_pre, s_rec = _collect_impl_refs(sib_resolved)
+                    pre_refs.update(s_pre)
+                    rec_refs.update(s_rec)
+                    sib_matched_by_file[sib_resolved] = matched
+
+        all_candidate_ars: Set[str] = set(embedded_matched) | {
+            ar_path for matched in sib_matched_by_file.values() for ar_path in matched
+        }
+        has_auth_pre = any(ar_path in pre_refs for ar_path in all_candidate_ars)
+        has_auth_rec = any(ar_path in rec_refs for ar_path in all_candidate_ars)
+
+        def _classify_collection(ar_path: str, cfgs: List[Any]) -> Optional[str]:
+            if ar_path in pre_refs:
+                return "pre"
+            if ar_path in rec_refs:
+                return "rec"
+            inferred = SipMerger._infer_value_collection_role(cfgs[0].short_name)
+            if inferred == "pre" and not has_auth_pre:
+                return "pre"
+            if inferred == "rec" and not has_auth_rec:
+                return "rec"
+            return None
+
+        for ar_path, cfgs in sorted(embedded_matched.items()):
+            role = _classify_collection(ar_path, cfgs)
+            if role == "pre":
+                pre_paths.append(ar_path)
+            elif role == "rec":
+                rec_paths.append(ar_path)
+
+        ar_to_sibs: Dict[str, List[Tuple[Path, str]]] = {}
+        for sib_path, matched in sib_matched_by_file.items():
+            for ar_path, cfgs in matched.items():
+                role = _classify_collection(ar_path, cfgs)
+                if role in ("pre", "rec"):
+                    ar_to_sibs.setdefault(ar_path, []).append((sib_path, role))
+
+        accepted_sib_roles: Dict[Path, Set[str]] = {}
+        accepted_sib_ars: Dict[Path, List[Tuple[str, str]]] = {}
+        for ar_path, entries in sorted(ar_to_sibs.items()):
+            if len(entries) > 1:
+                try:
+                    load_value_collection([p for p, _ in entries], ar_path)
+                except PackageConflictError as exc:
+                    if ar_path in pre_refs or ar_path in rec_refs:
+                        raise
+                    _log_warning("跳过冲突的伴随配置文件 %s：%s", ar_path, exc)
+                    continue
+            for sib_path, role in entries:
+                accepted_sib_roles.setdefault(sib_path, set()).add(role)
+                accepted_sib_ars.setdefault(sib_path, []).append((ar_path, role))
+
+        for sib_path in sorted(accepted_sib_roles, key=lambda p: p.name):
+            roles = accepted_sib_roles[sib_path]
+            if roles == {"pre", "rec"}:
+                stem = f"{module_name}_PreRec"
+            elif "pre" in roles:
+                stem = f"{module_name}_Pre"
+            else:
+                stem = f"{module_name}_Rec"
+            rel = _copy_into_config(sib_path, stem)
             pkg_files.append(PackageFile(path=rel))
-            source_files.append(Path(rfile).resolve().as_posix())
-            rec_paths.extend(index_value_collections(pkg_dir / rel).keys())
+            source_files.append(sib_path.as_posix())
+            for ar_path, role in accepted_sib_ars[sib_path]:
+                if role == "pre":
+                    pre_paths.append(ar_path)
+                else:
+                    rec_paths.append(ar_path)
+
+        def _ingest_explicit_files(file_list: Optional[List[Path]], default_role: str) -> None:
+            stem_base = f"{module_name}_{'Pre' if default_role == 'pre' else 'Rec'}"
+            for idx, vfile in enumerate(file_list or ()):
+                stem = stem_base if idx == 0 else f"{stem_base}_{idx + 1}"
+                rel = _copy_into_config(Path(vfile), stem)
+                pkg_files.append(PackageFile(path=rel))
+                source_files.append(Path(vfile).resolve().as_posix())
+                cols = index_value_collections(pkg_dir / rel)
+                matched = {
+                    ar_path: cfgs
+                    for ar_path, cfgs in cols.items()
+                    if any(_collection_belongs(c) for c in cfgs)
+                }
+                effective = matched if matched else cols
+                inferred_roles = {
+                    SipMerger._infer_value_collection_role(cfgs[0].short_name)
+                    for cfgs in effective.values()
+                }
+                is_mixed = "pre" in inferred_roles and "rec" in inferred_roles
+                for ar_path, cfgs in effective.items():
+                    if ar_path in pre_refs:
+                        target_role = "pre"
+                    elif ar_path in rec_refs:
+                        target_role = "rec"
+                    elif is_mixed:
+                        target_role = (
+                            SipMerger._infer_value_collection_role(cfgs[0].short_name)
+                            or default_role
+                        )
+                    else:
+                        target_role = default_role
+                    if target_role == "pre":
+                        pre_paths.append(ar_path)
+                    else:
+                        rec_paths.append(ar_path)
+
+        _ingest_explicit_files(pre_files, "pre")
+        _ingest_explicit_files(rec_files, "rec")
 
         manifest = ModuleManifest(
             module=module_name,

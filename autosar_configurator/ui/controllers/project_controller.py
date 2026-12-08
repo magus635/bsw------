@@ -1260,7 +1260,10 @@ class ProjectController:
                 module_def = manager.module_def
             elif getattr(project, "format_version", 7) >= 8 and getattr(project, "path", None) is not None:
                 manager = project.add_custom_module_from_file(
-                    Path(file_path), confirm=self._confirm_merge)
+                    Path(file_path),
+                    confirm=self._confirm_merge,
+                    discover_companion_files=True,
+                )
                 module_def = manager.module_def
             else:
                 # Ensure parser has latest chip constraints before parsing
@@ -1299,8 +1302,15 @@ class ProjectController:
                     self.win, "Baseline Not Applied",
                     f"模块 {module_def.short_name} 的基线合并未完成，配置保持不变：\n"
                     f"{baseline_error}")
+            baseline_info = ""
+            pkg = (getattr(self.win.current_project, "packages", None) or {}).get(module_def.short_name)
+            if pkg is not None and getattr(pkg, "manifest", None) is not None:
+                n_pre = len(getattr(pkg.manifest, "pre", ()) or ())
+                n_rec = len(getattr(pkg.manifest, "rec", ()) or ())
+                if n_pre or n_rec:
+                    baseline_info = f" (Pre: {n_pre}, Rec: {n_rec})"
             self.win.statusbar.showMessage(
-                f"Added module: {module_def.short_name}{selectors}{self._ecu_resource_status()}", 3000)
+                f"Added module: {module_def.short_name}{baseline_info}{selectors}{self._ecu_resource_status()}", 3000)
         except Exception as e:
             QMessageBox.critical(self.win, "Error", f"Failed to add module:\n{str(e)}")
 

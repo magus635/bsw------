@@ -635,6 +635,9 @@ class SipScanner:
                 "pkg_prefixes": {
                     dp.rsplit("/", 1)[0] for m in metas for dp in m["def_paths"] if "/" in dp
                 },
+                "components": {
+                    comp for sf in sfiles if (comp := SipMerger._component_name(sf.path))
+                },
             }
             if has_def:
                 def_modules[mod_name] = info
@@ -654,6 +657,10 @@ class SipScanner:
                 }
                 for def_mod, dinfo in def_modules.items():
                     if orphan_prefixes & dinfo["pkg_prefixes"]:
+                        candidates.add(def_mod)
+            if not candidates and oinfo["components"]:
+                for def_mod, dinfo in def_modules.items():
+                    if oinfo["components"] & dinfo["components"]:
                         candidates.add(def_mod)
             if len(candidates) == 1:
                 target_mod = next(iter(candidates))
@@ -843,15 +850,21 @@ class SipScanner:
                                 break
                     _add_unique(cfg_modules, cfg_mod)
 
-            if def_modules:
-                return [(m, "def") for m in def_modules]
-            if impl_modules and not cfg_modules:
-                return [(m, "def") for m in impl_modules]
-            if cfg_modules:
-                # Preserve first-module attribution for config-only multi-module files
-                # (e.g. mutually-exclusive SLP4 overlays) so unrelated pre configs are not merged.
-                return [(cfg_modules[0], "config")]
-            return []
+            emitted: List[Tuple[str, str]] = []
+            seen_mods: Set[str] = set()
+            for m in def_modules:
+                if m not in seen_mods:
+                    emitted.append((m, "def"))
+                    seen_mods.add(m)
+            for m in impl_modules:
+                if m not in seen_mods:
+                    emitted.append((m, "def"))
+                    seen_mods.add(m)
+            for m in cfg_modules:
+                if m not in seen_mods:
+                    emitted.append((m, "config"))
+                    seen_mods.add(m)
+            return emitted
 
         except (etree.XMLSyntaxError, OSError, AttributeError):
             return []
@@ -1641,7 +1654,36 @@ class SipMerger:
                 SipMerger._merge_xml_container_value(tgt_containers, c)
 
     @staticmethod
-    def extract_value_collections(files: List[SipFile], module_name: str) -> Dict[str, bytes]:
+    def _infer_value_collection_role(short_name: str) -> Optional[str]:
+        """Conservatively infer 'pre' or 'rec' from an ECUC-MODULE-CONFIGURATION-VALUES SHORT-NAME."""
+        sn_lower = (short_name or "").strip().lower()
+        if not sn_lower:
+            return None
+        if (
+            sn_lower.endswith("_pre")
+            or "_pre_" in sn_lower
+            or sn_lower.endswith("preconfiguration")
+            or sn_lower.endswith("preconfig")
+        ):
+            return "pre"
+        if (
+            sn_lower.endswith("_rec")
+            or "_rec_" in sn_lower
+            or sn_lower.endswith("recconfiguration")
+            or sn_lower.endswith("recommendedconfiguration")
+            or sn_lower.endswith("recconfig")
+        ):
+            return "rec"
+        return None
+
+    @staticmethod
+    def extract_value_collections(
+        files: List[SipFile],
+        module_name: str,
+        *,
+        warnings: Optional[List[str]] = None,
+        skip_conflicting_unreferenced: bool = False,
+    ) -> Dict[str, bytes]:
         """Split the value collections of all files into Pre / Rec / other documents.
 
         Same-path ``ECUC-MODULE-CONFIGURATION-VALUES`` across multiple files (e.g.
@@ -1650,7 +1692,7 @@ class SipMerger:
         """
         pre_paths: Set[str] = set()
         rec_paths: Set[str] = set()
-        collections: Dict[str, Tuple[str, Any]] = {}
+        raw_collections: Dict[str, List[Tuple[str, Any, Path, str]]] = {}
         nsmap = None
         root_tag = None
 
@@ -1683,11 +1725,15 @@ class SipMerger:
                             continue
                         c_tag = SipMerger._local(child.tag)
                         if c_tag == "PRECONFIGURED-CONFIGURATION-REF" and child.text:
-                            pre_paths.add(child.text.strip())
+                            norm = child.text.strip().rstrip("/")
+                            if norm:
+                                pre_paths.add(norm)
                         elif c_tag == "RECOMMENDED-CONFIGURATION-REF" and child.text:
-                            rec_paths.add(child.text.strip())
+                            norm = child.text.strip().rstrip("/")
+                            if norm:
+                                rec_paths.add(norm)
 
-            # Collect and merge every value collection with its full AR path
+            # Collect all fragments per full AR path before role classification and merging
             for pkg in SipMerger._walk_packages(root):
                 pkg_path = SipMerger._package_path(pkg)
                 elements_el = next(
@@ -1712,24 +1758,55 @@ class SipMerger:
                         elif not (short == module_name or short.startswith(f"{module_name}_")):
                             continue
                     ar_path = f"{pkg_path}/{short}" if pkg_path else f"/{short}"
-                    if ar_path not in collections:
-                        collections[ar_path] = (pkg_path or f"/{module_name}", SipMerger._clone(elem))
-                    else:
-                        SipMerger._merge_xml_value_collection(collections[ar_path][1], elem)
+                    raw_collections.setdefault(ar_path, []).append(
+                        (pkg_path or f"/{module_name}", SipMerger._clone(elem), sip_file.path, short)
+                    )
 
-        if not collections or root_tag is None:
+        if not raw_collections or root_tag is None:
             return {}
 
+        has_auth_pre = any(p in raw_collections for p in pre_paths)
+        has_auth_rec = any(p in raw_collections for p in rec_paths)
+
         buckets: Dict[str, Dict[str, List[Any]]] = {"pre": {}, "rec": {}, "values": {}}
-        for ar_path in sorted(collections):
-            pkg_path, elem = collections[ar_path]
+        for ar_path in sorted(raw_collections):
+            fragments = raw_collections[ar_path]
+            pkg_path, merged_elem, _, short_name = fragments[0]
             if ar_path in pre_paths:
-                target_bucket = buckets["pre"]
+                role = "pre"
+                is_auth = True
             elif ar_path in rec_paths:
-                target_bucket = buckets["rec"]
+                role = "rec"
+                is_auth = True
             else:
-                target_bucket = buckets["values"]
-            target_bucket.setdefault(pkg_path, []).append(elem)
+                is_auth = False
+                inferred = SipMerger._infer_value_collection_role(short_name)
+                if inferred == "pre" and not has_auth_pre:
+                    role = "pre"
+                elif inferred == "rec" and not has_auth_rec:
+                    role = "rec"
+                else:
+                    role = "values"
+
+            try:
+                for _, frag_elem, _, _ in fragments[1:]:
+                    SipMerger._merge_xml_value_collection(merged_elem, frag_elem)
+            except SipMergeError as exc:
+                if is_auth or not skip_conflicting_unreferenced:
+                    raise
+                if warnings is not None:
+                    src_names = ", ".join(sorted({frag[2].name for frag in fragments}))
+                    warnings.append(
+                        f"SIP 模块 {module_name} 跳过冲突的非权威值集合 {ar_path}（来源：{src_names}）：{exc}"
+                    )
+                continue
+
+            if role == "values" and warnings is not None:
+                src_names = ", ".join(sorted({frag[2].name for frag in fragments}))
+                warnings.append(
+                    f"SIP 模块 {module_name} 发现未关联且无法归类为 Pre/Rec 的值集合 {ar_path}（来源：{src_names}），已跳过基线导入"
+                )
+            buckets[role].setdefault(pkg_path, []).append(merged_elem)
 
         result: Dict[str, bytes] = {}
         for role, grouped in buckets.items():
@@ -2969,6 +3046,22 @@ class DaVinciProjectImporter:
                     )
                     continue
 
+                from . import project_paths
+                from .baseline import session as baseline_session
+
+                pkg_mod_name = pkg.manifest.module or target
+                if (
+                    pkg_mod_name in new_project.module_managers
+                    or pkg_mod_name in new_project.module_entries
+                ):
+                    continue
+                if getattr(new_project, "path", None) is not None:
+                    orphan_cfg = project_paths.config_file(new_project, pkg_mod_name)
+                    if orphan_cfg.is_file():
+                        orphan_cfg.unlink(missing_ok=True)
+                        baseline_session.base_snapshot_path(new_project, pkg_mod_name).unlink(missing_ok=True)
+                        baseline_session.base_layers_path(new_project, pkg_mod_name).unlink(missing_ok=True)
+
                 try:
                     mgr = new_project.add_module_from_package(
                         pkg=pkg,
@@ -3112,7 +3205,14 @@ class DaVinciProjectImporter:
                         def_content = SipMerger.merge_definition(group_files, pkg_mod_name)
                         if not def_content and not def_files:
                             continue
-                        value_docs = SipMerger.extract_value_collections(group_files, pkg_mod_name)
+                        val_warnings: List[str] = []
+                        value_docs = SipMerger.extract_value_collections(
+                            group_files,
+                            pkg_mod_name,
+                            warnings=val_warnings,
+                            skip_conflicting_unreferenced=True,
+                        )
+                        report.warnings.extend(val_warnings)
                     except SipMergeError as exc:
                         report.warnings.append(f"SIP 模块 {pkg_dir_name} 合并冲突，已跳过：{exc}")
                         continue
@@ -3542,6 +3642,22 @@ class DaVinciProjectImporter:
                         })
                     if item.kind == MergeKind.PRE_FORCED:
                         pre_forced_keys.add(item.key)
+                if confirm is None and merge_res.has_changes:
+                    baseline_obj = new_project.baselines.get(actual_name)
+                    baseline_applied = (
+                        baseline_obj is not None and baseline_obj.base_config is not None
+                    )
+                    if not baseline_applied:
+                        actionable = sum(
+                            1
+                            for item in merge_res.items
+                            if item.kind in (MergeKind.PRE_FORCED, MergeKind.CREATE, MergeKind.ADOPT)
+                        )
+                        if actionable > 0:
+                            report.warnings.append(
+                                f"{actual_name}: 非交互导入（confirm=None）已跳过 {actionable} 项 Pre 基线合并，"
+                                f"且未建立 Pre 锁定"
+                            )
 
             # W12 verification 2: compare .dpa BswImplSwVersion against ingested package SW-VERSION
             def_key = pkg.manifest.definition.rstrip("/")

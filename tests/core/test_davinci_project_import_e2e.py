@@ -2763,6 +2763,28 @@ def test_davinci_import_is_self_contained_after_deleting_source_trees(tmp_path):
     assert reloaded.external_models.count >= 1
 
 
+def test_import_davinci_project_confirm_none_warns_when_pre_differs_from_active(tmp_path):
+    """Non-interactive import (confirm=None) must warn when Pre baseline changes were not applied."""
+    dpa_file, eb_root = _create_sample_sip_and_davinci(tmp_path)
+    pre_file = tmp_path / "sip" / "Components" / "Os" / "BSWMD" / "Os" / "THA6206_Sub" / "Os_THA_pre.arxml"
+    pre_file.write_text(
+        pre_file.read_text(encoding="utf-8").replace("<VALUE>2</VALUE>", "<VALUE>4</VALUE>"),
+        encoding="utf-8",
+    )
+
+    wm = WorkspaceManager()
+    _project, report = wm.import_davinci_project(
+        dpa_path=dpa_file,
+        target_dir=tmp_path / "out_confirm_none",
+        project_name="AppConfirmNone",
+        mcal_source_dir=eb_root,
+        confirm=None,
+    )
+
+    assert any("Os" in w and "Pre" in w for w in report.warnings)
+
+
+
 
 
 

@@ -96,3 +96,42 @@ def test_arxml_only_plugin_infers_chip_conditions(tmp_path):
         ("autosar/Foo_THA6206_LFBGA292.arxml", ["THA6206_LFBGA292"]),
         ("autosar/Foo_THA6412_BGA516.arxml", ["THA6412_BGA516"]),
     ]
+
+
+def test_plugin_infers_both_preconfig_and_recconfig(tmp_path):
+    """EB plugin.xml declaring both <preconfig> and <recconfig> populates manifest.pre,
+    manifest.rec, and adds both resource files to manifest.files."""
+    plugin_dir = tmp_path / "Bar_THA6_AS440"
+    (plugin_dir / "config").mkdir(parents=True)
+    (plugin_dir / "config" / "Bar.xdm").write_text("<datamodel/>", encoding="utf-8")
+    (plugin_dir / "config" / "BarPre.xdm").write_text("<datamodel/>", encoding="utf-8")
+    (plugin_dir / "config" / "BarRec.xdm").write_text("<datamodel/>", encoding="utf-8")
+    (plugin_dir / "plugin.xml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+  <extension point="dreisoft.tresos.launcher2.plugin.configuration">
+    <configuration>
+      <schema>
+        <resource id="res_BarDef" type="xdm" value="config/Bar.xdm"/>
+        <resource id="res_BarPre" type="xdm" value="config/BarPre.xdm"/>
+        <resource id="res_BarRec" type="xdm" value="config/BarRec.xdm"/>
+        <preconfig name="BarPreConfiguration" path="ASPath:/Vendor/BarPreConfiguration" resourceId="res_BarPre"/>
+        <recconfig name="BarRecConfiguration" path="ASPath:/Vendor/BarRecConfiguration" resourceId="res_BarRec"/>
+      </schema>
+      <data>
+        <schemaNode path="ASPath:/Vendor/Bar"/>
+      </data>
+    </configuration>
+  </extension>
+</plugin>
+""", encoding="utf-8")
+
+    manifest = infer_from_plugin_xml(plugin_dir)
+    assert manifest.definition == "/Vendor/Bar"
+    assert manifest.pre == ["/Vendor/BarPreConfiguration"]
+    assert manifest.rec == ["/Vendor/BarRecConfiguration"]
+    assert {pf.path for pf in manifest.files} == {
+        "config/Bar.xdm",
+        "config/BarPre.xdm",
+        "config/BarRec.xdm",
+    }
+

@@ -95,7 +95,15 @@ class DaVinciImportCLI:
                         continue
 
                     # Extract value collections (Pre/Rec) using IMPL-guided role assignment
-                    value_docs = SipMerger.extract_value_collections(all_files, pkg_mod_name)
+                    val_warnings: List[str] = []
+                    value_docs = SipMerger.extract_value_collections(
+                        all_files,
+                        pkg_mod_name,
+                        warnings=val_warnings,
+                        skip_conflicting_unreferenced=True,
+                    )
+                    for w in val_warnings:
+                        logger.warning("  %s", w)
                     pre_config = value_docs.get("pre")
                     rec_config = value_docs.get("rec")
                     impl_meta = SipMerger.extract_bsw_implementation_metadata(

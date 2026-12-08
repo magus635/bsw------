@@ -684,3 +684,107 @@ def test_ecuc_def_parser_supports_linker_symbol_multiline_and_add_info(tmp_path)
     assert params["SectionName"].param_type == EcucParameterType.LINKER_SYMBOL
     assert params["AdditionalCode"].param_type == EcucParameterType.MULTILINE_STRING
     assert params["ExtraDoc"].param_type == EcucParameterType.ADD_INFO
+
+
+def test_extract_value_collections_handles_trailing_slash_unreferenced_rec_and_overlay_conflicts(tmp_path):
+    """Trailing slashes on PRE/REC refs match; unreferenced _Rec promotes to rec when authoritative
+    rec is absent; conflicting unreferenced overlays warn & skip when skip_conflicting_unreferenced=True."""
+    from autosar_configurator.core.davinci_importer import SipFile, SipMergeError, SipMerger
+
+    def_xml = b"""<?xml version="1.0"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-DEF><SHORT-NAME>CanNm</SHORT-NAME></ECUC-MODULE-DEF>
+    <BSW-IMPLEMENTATION>
+      <SHORT-NAME>CanNm_Impl</SHORT-NAME>
+      <PRECONFIGURED-CONFIGURATION-REFS>
+        <PRECONFIGURED-CONFIGURATION-REF DEST="ECUC-MODULE-CONFIGURATION-VALUES">/MICROSAR/CanNm_Pre/</PRECONFIGURED-CONFIGURATION-REF>
+      </PRECONFIGURED-CONFIGURATION-REFS>
+    </BSW-IMPLEMENTATION>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>"""
+    pre_xml = b"""<?xml version="1.0"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>CanNm_Pre</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/CanNm</DEFINITION-REF>
+      <CONTAINERS><ECUC-CONTAINER-VALUE>
+        <SHORT-NAME>CanNmGlobalConfig</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/CanNm/CanNmGlobalConfig</DEFINITION-REF>
+      </ECUC-CONTAINER-VALUE></CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>"""
+    rec_xml = b"""<?xml version="1.0"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>CanNm_Rec</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/CanNm</DEFINITION-REF>
+      <CONTAINERS><ECUC-CONTAINER-VALUE>
+        <SHORT-NAME>CanNmChannelConfig</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/CanNm/CanNmGlobalConfig/CanNmChannelConfig</DEFINITION-REF>
+      </ECUC-CONTAINER-VALUE></CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>"""
+    extra_val_xml = b"""<?xml version="1.0"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>CanNm_CustomSnapshot</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/CanNm</DEFINITION-REF>
+      <CONTAINERS><ECUC-CONTAINER-VALUE>
+        <SHORT-NAME>CustomC</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/CanNm/CustomC</DEFINITION-REF>
+      </ECUC-CONTAINER-VALUE></CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>"""
+
+    warnings: list[str] = []
+    docs = SipMerger.extract_value_collections(
+        [
+            SipFile(path=Path("CanNm_bswmd.arxml"), module="CanNm", content=def_xml, role="def"),
+            SipFile(path=Path("CanNm_pre.arxml"), module="CanNm", content=pre_xml, role="config"),
+            SipFile(path=Path("CanNm_bswmd_rec.arxml"), module="CanNm", content=rec_xml, role="config"),
+            SipFile(path=Path("CanNm_other.arxml"), module="CanNm", content=extra_val_xml, role="config"),
+        ],
+        "CanNm",
+        warnings=warnings,
+    )
+    assert "pre" in docs and b"CanNm_Pre" in docs["pre"]
+    assert "rec" in docs and b"CanNm_Rec" in docs["rec"]
+    assert any("CanNm_CustomSnapshot" in w for w in warnings)
+
+    # Conflicting unreferenced overlays: strict by default, warn+skip when enabled
+    ov1 = pre_xml.replace(b"CanNm_Pre", b"CanNm_Pre_Alt").replace(
+        b"</CONTAINERS>",
+        b"<ECUC-CONTAINER-VALUE><SHORT-NAME>Ov</SHORT-NAME><PARAMETER-VALUES>"
+        b"<ECUC-TEXTUAL-PARAM-VALUE><DEFINITION-REF DEST=\"ECUC-STRING-PARAM-DEF\">/MICROSAR/CanNm/P</DEFINITION-REF>"
+        b"<VALUE>A</VALUE></ECUC-TEXTUAL-PARAM-VALUE></PARAMETER-VALUES></ECUC-CONTAINER-VALUE></CONTAINERS>",
+    )
+    ov2 = ov1.replace(b">A<", b">B<")
+    files_with_conflict = [
+        SipFile(path=Path("CanNm_bswmd.arxml"), module="CanNm", content=def_xml, role="def"),
+        SipFile(path=Path("CanNm_pre.arxml"), module="CanNm", content=pre_xml, role="config"),
+        SipFile(path=Path("CanNm_ov1.arxml"), module="CanNm", content=ov1, role="config"),
+        SipFile(path=Path("CanNm_ov2.arxml"), module="CanNm", content=ov2, role="config"),
+    ]
+    try:
+        SipMerger.extract_value_collections(files_with_conflict, "CanNm")
+        raise AssertionError("Expected SipMergeError when skip_conflicting_unreferenced=False")
+    except SipMergeError:
+        pass
+
+    conflict_warnings: list[str] = []
+    safe_docs = SipMerger.extract_value_collections(
+        files_with_conflict,
+        "CanNm",
+        warnings=conflict_warnings,
+        skip_conflicting_unreferenced=True,
+    )
+    assert "pre" in safe_docs and b"CanNm_Pre" in safe_docs["pre"]
+    assert any("CanNm_Pre_Alt" in w for w in conflict_warnings)
+

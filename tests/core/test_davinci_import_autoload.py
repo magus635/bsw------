@@ -278,3 +278,93 @@ def test_v8_save_and_reload_preserves_autoload_provenance(tmp_path):
     assert not failed
     assert reloaded.module_provenance["Nm"]["origin"] == "davinci-import-autoload"
     assert reloaded.module_provenance["Com"]["origin"] == "davinci-import"
+
+
+def test_autoload_loads_rec_from_multimodule_config_and_orphan_impl(tmp_path):
+    """Multi-module config-only ARXML (Nm_Rec + CanNm_Rec) and non-standard orphan
+    BSW-IMPLEMENTATION (NmAsr4_Impl under Components/Nm) must both attribute and load Pre/Rec."""
+    sip = tmp_path / "sip"
+    _write(sip / "Components" / "Com" / "BSWMD" / "Com_bswmd.arxml", _bswmd("Com", _COM_BODY))
+
+    nm_dir = sip / "Components" / "Nm" / "BSWMD"
+    _write(nm_dir / "Nm_bswmd.arxml", _bswmd("Nm", _NM_DEF_BODY))
+    _write(
+        nm_dir / "Nm_Impl.arxml",
+        _HEAD
+        + '<AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>'
+        '<BSW-IMPLEMENTATION><SHORT-NAME>NmAsr4_Impl</SHORT-NAME>'
+        '<PRECONFIGURED-CONFIGURATION-REFS>'
+        '<PRECONFIGURED-CONFIGURATION-REF DEST="ECUC-MODULE-CONFIGURATION-VALUES">/MICROSAR/Nm_Pre/</PRECONFIGURED-CONFIGURATION-REF>'
+        '</PRECONFIGURED-CONFIGURATION-REFS>'
+        '<RECOMMENDED-CONFIGURATION-REFS>'
+        '<RECOMMENDED-CONFIGURATION-REF DEST="ECUC-MODULE-CONFIGURATION-VALUES">/MICROSAR/Nm_Rec/</RECOMMENDED-CONFIGURATION-REF>'
+        '</RECOMMENDED-CONFIGURATION-REFS>'
+        '</BSW-IMPLEMENTATION></ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>',
+    )
+    _write(nm_dir / "Nm_Pre.arxml", _nm_pre())
+
+    cannm_dir = sip / "Components" / "CanNm" / "BSWMD"
+    _write(cannm_dir / "CanNm_bswmd.arxml", _bswmd("CanNm", _CANNM_DEF_BODY, _CANNM_IMPL))
+    _write(cannm_dir / "CanNm_Pre.arxml", _cannm_pre())
+
+    # Single shared config-only file containing BOTH CanNm_Rec and Nm_Rec
+    _write(
+        cannm_dir / "SharedNm_Rec.arxml",
+        _HEAD
+        + '<AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>'
+        '<ECUC-MODULE-CONFIGURATION-VALUES><SHORT-NAME>CanNm_Rec</SHORT-NAME>'
+        '<DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/CanNm</DEFINITION-REF>'
+        '<CONTAINERS><ECUC-CONTAINER-VALUE><SHORT-NAME>CanNmRecContainer</SHORT-NAME>'
+        '<DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/CanNm/CanNmRecContainer</DEFINITION-REF>'
+        '</ECUC-CONTAINER-VALUE></CONTAINERS>'
+        '</ECUC-MODULE-CONFIGURATION-VALUES>'
+        '<ECUC-MODULE-CONFIGURATION-VALUES><SHORT-NAME>Nm_Rec</SHORT-NAME>'
+        '<DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Nm</DEFINITION-REF>'
+        '<CONTAINERS><ECUC-CONTAINER-VALUE><SHORT-NAME>NmRecContainer</SHORT-NAME>'
+        '<DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/Nm/NmRecContainer</DEFINITION-REF>'
+        '</ECUC-CONTAINER-VALUE></CONTAINERS>'
+        '</ECUC-MODULE-CONFIGURATION-VALUES>'
+        '</ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>',
+    )
+
+    app = sip / "Applications" / "MyApp"
+    _write(app / "Config" / "ECUC" / "MyApp_Com_ecuc.arxml", _com_ecuc("Nm"))
+    _write(app / "MyApp.dpa", _dpa())
+
+    project, _report = WorkspaceManager().import_davinci_project(
+        dpa_path=app / "MyApp.dpa",
+        target_dir=tmp_path / "out",
+        project_name="App",
+    )
+
+    assert "Nm" in project.module_managers
+    assert "CanNm" in project.module_managers
+    nm_pkg = project.packages["Nm"]
+    cannm_pkg = project.packages["CanNm"]
+    assert "/MICROSAR/Nm_Pre" in nm_pkg.manifest.pre
+    assert "/MICROSAR/Nm_Rec" in nm_pkg.manifest.rec
+    assert "/MICROSAR/CanNm_Rec" in cannm_pkg.manifest.rec
+    assert any(c.short_name == "NmRecContainer" for c in project.module_managers["Nm"].configuration.containers)
+    assert any(c.short_name == "CanNmRecContainer" for c in project.module_managers["CanNm"].configuration.containers)
+
+
+def test_autoload_cleans_orphan_config_on_disk_so_pre_rec_still_adopt(tmp_path):
+    """If an unregistered config/Nm.arxml orphan exists on disk before autoload, it must not
+    prevent adopt_base() from applying SIP Pre/Rec to the autoloaded Nm module."""
+    out_root = tmp_path / "out" / "App" / "config"
+    out_root.mkdir(parents=True)
+    (out_root / "Nm.arxml").write_text(
+        _HEAD
+        + '<AR-PACKAGES><AR-PACKAGE><SHORT-NAME>ActiveEcuC</SHORT-NAME><ELEMENTS>'
+        '<ECUC-MODULE-CONFIGURATION-VALUES><SHORT-NAME>Nm</SHORT-NAME>'
+        '<DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Nm</DEFINITION-REF>'
+        '</ECUC-MODULE-CONFIGURATION-VALUES></ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>',
+        encoding="utf-8",
+    )
+
+    project, _report = _import(tmp_path, nm_pre=True)
+    assert "Nm" in project.module_managers
+    assert any(c.short_name == "NmGeneral" for c in project.module_managers["Nm"].configuration.containers)
+    assert "CanNm" in project.module_managers
+
+

@@ -933,3 +933,204 @@ def test_add_custom_module_multiple_variants_do_not_overwrite_each_other(tmp_pat
     assert sw.applied is True
     assert project.module_entries["CustomMod"].definition == "/VendorA/CustomMod"
 
+
+def test_add_custom_module_from_file_extracts_embedded_pre_and_rec(tmp_path):
+    """Embedded BSW-IMPLEMENTATION + _Pre/_Rec collections inside def_file must load into Pre (locked) & Rec."""
+    from autosar_configurator.core.baseline.origin import Origin
+    from autosar_configurator.core.packages.manifest import load_manifest
+
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    def_arxml = src_dir / "Nm_bswmd.arxml"
+    def_arxml.write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-DEF>
+      <SHORT-NAME>Nm</SHORT-NAME>
+      <CONTAINERS>
+        <ECUC-PARAM-CONF-CONTAINER-DEF>
+          <SHORT-NAME>NmGlobalConfig</SHORT-NAME>
+          <LOWER-MULTIPLICITY>1</LOWER-MULTIPLICITY><UPPER-MULTIPLICITY>1</UPPER-MULTIPLICITY>
+          <PARAMETERS>
+            <ECUC-BOOLEAN-PARAM-DEF><SHORT-NAME>NmDevErrorDetect</SHORT-NAME></ECUC-BOOLEAN-PARAM-DEF>
+            <ECUC-INTEGER-PARAM-DEF><SHORT-NAME>NmCycletimeMainFunction</SHORT-NAME></ECUC-INTEGER-PARAM-DEF>
+          </PARAMETERS>
+        </ECUC-PARAM-CONF-CONTAINER-DEF>
+      </CONTAINERS>
+    </ECUC-MODULE-DEF>
+    <BSW-IMPLEMENTATION>
+      <SHORT-NAME>Nm_Impl</SHORT-NAME>
+      <VENDOR-SPECIFIC-MODULE-DEF-REFS>
+        <VENDOR-SPECIFIC-MODULE-DEF-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Nm</VENDOR-SPECIFIC-MODULE-DEF-REF>
+      </VENDOR-SPECIFIC-MODULE-DEF-REFS>
+      <PRECONFIGURED-CONFIGURATION-REFS>
+        <PRECONFIGURED-CONFIGURATION-REF DEST="ECUC-MODULE-CONFIGURATION-VALUES">/MICROSAR/Nm_Pre</PRECONFIGURED-CONFIGURATION-REF>
+      </PRECONFIGURED-CONFIGURATION-REFS>
+      <RECOMMENDED-CONFIGURATION-REFS>
+        <RECOMMENDED-CONFIGURATION-REF DEST="ECUC-MODULE-CONFIGURATION-VALUES">/MICROSAR/Nm_Rec</RECOMMENDED-CONFIGURATION-REF>
+      </RECOMMENDED-CONFIGURATION-REFS>
+    </BSW-IMPLEMENTATION>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>Nm_Pre</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Nm</DEFINITION-REF>
+      <CONTAINERS><ECUC-CONTAINER-VALUE>
+        <SHORT-NAME>NmGlobalConfig</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/Nm/NmGlobalConfig</DEFINITION-REF>
+        <PARAMETER-VALUES><ECUC-NUMERICAL-PARAM-VALUE>
+          <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/Nm/NmGlobalConfig/NmDevErrorDetect</DEFINITION-REF>
+          <VALUE>true</VALUE>
+        </ECUC-NUMERICAL-PARAM-VALUE></PARAMETER-VALUES>
+      </ECUC-CONTAINER-VALUE></CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>Nm_Rec</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Nm</DEFINITION-REF>
+      <CONTAINERS><ECUC-CONTAINER-VALUE>
+        <SHORT-NAME>NmGlobalConfig</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/Nm/NmGlobalConfig</DEFINITION-REF>
+        <PARAMETER-VALUES><ECUC-NUMERICAL-PARAM-VALUE>
+          <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/Nm/NmGlobalConfig/NmCycletimeMainFunction</DEFINITION-REF>
+          <VALUE>10</VALUE>
+        </ECUC-NUMERICAL-PARAM-VALUE></PARAMETER-VALUES>
+      </ECUC-CONTAINER-VALUE></CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+
+    proj_dir = tmp_path / "ProjEmbedded"
+    project = WorkspaceManager().create_project("ProjEmbedded", proj_dir / "ProjEmbedded.dpa", format_version=8)
+    WorkspaceManager().save_project()
+
+    mgr = project.add_custom_module_from_file(def_arxml)
+    ctr = mgr.configuration.containers[0]
+    assert ctr.parameter_values["NmDevErrorDetect"].value is True
+    assert ctr.parameter_values["NmCycletimeMainFunction"].value == 10
+    assert mgr.value_origin(ctr, "NmDevErrorDetect") is Origin.PRE
+    assert mgr.value_origin(ctr, "NmCycletimeMainFunction") is Origin.REC
+
+    manifest = load_manifest(proj_dir / "modules" / "custom" / "Nm")
+    assert manifest.pre == ["/MICROSAR/Nm_Pre"]
+    assert manifest.rec == ["/MICROSAR/Nm_Rec"]
+
+
+def test_add_custom_module_from_file_discovers_sibling_and_splits_mixed_preo(tmp_path):
+    """Sibling *_pre.arxml / *_rec.arxml / mixed *_preo.arxml are auto-discovered without pulling
+    other modules/variants; explicitly passing mixed preo file still separates _Rec from _Pre."""
+    from autosar_configurator.core.baseline.origin import Origin
+    from autosar_configurator.core.packages.manifest import load_manifest
+
+    src_dir = tmp_path / "cannm_dir"
+    src_dir.mkdir()
+    def_arxml = src_dir / "CanNm_bswmd.arxml"
+    def_arxml.write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-DEF>
+      <SHORT-NAME>CanNm</SHORT-NAME>
+      <CONTAINERS>
+        <ECUC-PARAM-CONF-CONTAINER-DEF>
+          <SHORT-NAME>CanNmGlobalConfig</SHORT-NAME>
+          <LOWER-MULTIPLICITY>1</LOWER-MULTIPLICITY><UPPER-MULTIPLICITY>1</UPPER-MULTIPLICITY>
+          <PARAMETERS>
+            <ECUC-BOOLEAN-PARAM-DEF><SHORT-NAME>CanNmPreParam</SHORT-NAME></ECUC-BOOLEAN-PARAM-DEF>
+            <ECUC-INTEGER-PARAM-DEF><SHORT-NAME>CanNmRecParam</SHORT-NAME></ECUC-INTEGER-PARAM-DEF>
+            <ECUC-INTEGER-PARAM-DEF><SHORT-NAME>CanNmRecParam2</SHORT-NAME></ECUC-INTEGER-PARAM-DEF>
+          </PARAMETERS>
+        </ECUC-PARAM-CONF-CONTAINER-DEF>
+      </CONTAINERS>
+    </ECUC-MODULE-DEF>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+
+    # Sibling mixed preo file (CanNm_Pre + CanNm_Rec) + separate rec file + unrelated module/variant files
+    (src_dir / "CanNm_preo.arxml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>CanNm_Pre</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/CanNm</DEFINITION-REF>
+      <CONTAINERS><ECUC-CONTAINER-VALUE>
+        <SHORT-NAME>CanNmGlobalConfig</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/CanNm/CanNmGlobalConfig</DEFINITION-REF>
+        <PARAMETER-VALUES><ECUC-NUMERICAL-PARAM-VALUE>
+          <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/CanNm/CanNmGlobalConfig/CanNmPreParam</DEFINITION-REF>
+          <VALUE>true</VALUE>
+        </ECUC-NUMERICAL-PARAM-VALUE></PARAMETER-VALUES>
+      </ECUC-CONTAINER-VALUE></CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>CanNm_Rec</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/CanNm</DEFINITION-REF>
+      <CONTAINERS><ECUC-CONTAINER-VALUE>
+        <SHORT-NAME>CanNmGlobalConfig</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/CanNm/CanNmGlobalConfig</DEFINITION-REF>
+        <PARAMETER-VALUES><ECUC-NUMERICAL-PARAM-VALUE>
+          <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/CanNm/CanNmGlobalConfig/CanNmRecParam</DEFINITION-REF>
+          <VALUE>42</VALUE>
+        </ECUC-NUMERICAL-PARAM-VALUE></PARAMETER-VALUES>
+      </ECUC-CONTAINER-VALUE></CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+
+    (src_dir / "CanNm_bswmd_rec.arxml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>CanNm_Rec_Extra</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/CanNm</DEFINITION-REF>
+      <CONTAINERS><ECUC-CONTAINER-VALUE>
+        <SHORT-NAME>CanNmGlobalConfig</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/CanNm/CanNmGlobalConfig</DEFINITION-REF>
+        <PARAMETER-VALUES><ECUC-NUMERICAL-PARAM-VALUE>
+          <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/CanNm/CanNmGlobalConfig/CanNmRecParam2</DEFINITION-REF>
+          <VALUE>99</VALUE>
+        </ECUC-NUMERICAL-PARAM-VALUE></PARAMETER-VALUES>
+      </ECUC-CONTAINER-VALUE></CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+
+    # Unrelated sibling files that MUST NOT be pulled in
+    (src_dir / "OtherMod_bswmd.arxml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0"><AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+  <ECUC-MODULE-DEF><SHORT-NAME>OtherMod</SHORT-NAME></ECUC-MODULE-DEF>
+</ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>""", encoding="utf-8")
+    (src_dir / "CanNm_VendorB_Pre.arxml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0"><AR-PACKAGES><AR-PACKAGE><SHORT-NAME>VendorB</SHORT-NAME><ELEMENTS>
+  <ECUC-MODULE-CONFIGURATION-VALUES>
+    <SHORT-NAME>CanNm_Pre</SHORT-NAME>
+    <DEFINITION-REF DEST="ECUC-MODULE-DEF">/VendorB/CanNm</DEFINITION-REF>
+  </ECUC-MODULE-CONFIGURATION-VALUES>
+</ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>""", encoding="utf-8")
+
+    proj_dir = tmp_path / "ProjSibling"
+    project = WorkspaceManager().create_project("ProjSibling", proj_dir / "ProjSibling.dpa", format_version=8)
+    WorkspaceManager().save_project()
+
+    mgr = project.add_custom_module_from_file(def_arxml)
+    ctr = mgr.configuration.containers[0]
+    assert ctr.parameter_values["CanNmPreParam"].value is True
+    assert ctr.parameter_values["CanNmRecParam"].value == 42
+    assert ctr.parameter_values["CanNmRecParam2"].value == 99
+    assert mgr.value_origin(ctr, "CanNmPreParam") is Origin.PRE
+    assert mgr.value_origin(ctr, "CanNmRecParam") is Origin.REC
+    assert mgr.value_origin(ctr, "CanNmRecParam2") is Origin.REC
+
+    manifest = load_manifest(proj_dir / "modules" / "custom" / "CanNm")
+    assert manifest.pre == ["/MICROSAR/CanNm_Pre"]
+    assert "/MICROSAR/CanNm_Rec" in manifest.rec
+    assert "/MICROSAR/CanNm_Rec_Extra" in manifest.rec
+    assert "/VendorB/CanNm_Pre" not in manifest.pre
+    assert not any("OtherMod" in f.path for f in manifest.files)
+
+    # Explicit passing of mixed preo file must still separate _Rec from _Pre
+    proj2_dir = tmp_path / "ProjExplicit"
+    project2 = WorkspaceManager().create_project("ProjExplicit", proj2_dir / "ProjExplicit.dpa", format_version=8)
+    WorkspaceManager().save_project()
+    mgr2 = project2.add_custom_module_from_file(def_arxml, pre_files=[src_dir / "CanNm_preo.arxml"])
+    ctr2 = mgr2.configuration.containers[0]
+    assert mgr2.value_origin(ctr2, "CanNmPreParam") is Origin.PRE
+    assert mgr2.value_origin(ctr2, "CanNmRecParam") is Origin.REC
+
+

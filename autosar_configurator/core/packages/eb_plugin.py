@@ -46,7 +46,9 @@ def infer_from_plugin_xml(plugin_dir: Path) -> ModuleManifest:
     schema_resources: List[Tuple[str, str]] = []  # (res_id, value)
     resource_by_id: Dict[str, str] = {}
     preconfig_resource_ids: List[str] = []
+    recconfig_resource_ids: List[str] = []
     pre_paths: List[str] = []
+    rec_paths: List[str] = []
     definition_path: str = ""
 
     for ext in root.findall(".//extension[@point='dreisoft.tresos.launcher2.plugin.configuration']"):
@@ -65,14 +67,18 @@ def infer_from_plugin_xml(plugin_dir: Path) -> ModuleManifest:
                 if value and res_type == "xdm":
                     schema_resources.append((res_id, value))
 
-            for preconf in schema.findall("preconfig"):
-                res_id = preconf.get("resourceId")
-                if res_id:
-                    preconfig_resource_ids.append(res_id)
+            for tag_name, res_id_list, path_list in (
+                ("preconfig", preconfig_resource_ids, pre_paths),
+                ("recconfig", recconfig_resource_ids, rec_paths),
+            ):
+                for conf in schema.findall(tag_name):
+                    res_id = conf.get("resourceId")
+                    if res_id:
+                        res_id_list.append(res_id)
 
-                path = preconf.get("path")
-                if path and path.startswith("ASPath:"):
-                    pre_paths.append(path[7:])
+                    path = conf.get("path")
+                    if path and path.startswith("ASPath:"):
+                        path_list.append(path[7:])
 
         data_elem = config.find("data")
         if data_elem is not None:
@@ -82,8 +88,10 @@ def infer_from_plugin_xml(plugin_dir: Path) -> ModuleManifest:
                 if path and path.startswith("ASPath:"):
                     definition_path = path[7:]
 
-    # Also resolve any preconfig resourceId declared outside <schema>
-    if not all(rid in resource_by_id for rid in preconfig_resource_ids):
+    all_config_resource_ids = preconfig_resource_ids + recconfig_resource_ids
+
+    # Also resolve any preconfig/recconfig resourceId declared outside <schema>
+    if not all(rid in resource_by_id for rid in all_config_resource_ids):
         for res in root.findall(".//resource"):
             res_id = res.get("id")
             value = res.get("value")
@@ -95,7 +103,7 @@ def infer_from_plugin_xml(plugin_dir: Path) -> ModuleManifest:
 
     module = definition_path.rstrip("/").split("/")[-1]
 
-    preconfig_id_set: Set[str] = set(preconfig_resource_ids)
+    config_id_set: Set[str] = set(all_config_resource_ids)
     files: List[PackageFile] = []
     seen_paths: Set[str] = set()
 
@@ -105,14 +113,14 @@ def infer_from_plugin_xml(plugin_dir: Path) -> ModuleManifest:
             seen_paths.add(norm)
             files.append(PackageFile(path=norm, chips=chips or []))
 
-    # Non-preconfig schema xdm resources first, then preconfig resources
+    # Non-pre/rec schema xdm resources first, then preconfig/recconfig resources
     for res_id, res_path in schema_resources:
-        if not (res_id and res_id in preconfig_id_set):
+        if not (res_id and res_id in config_id_set):
             add_file(res_path)
     for res_id, res_path in schema_resources:
-        if res_id and res_id in preconfig_id_set:
+        if res_id and res_id in config_id_set:
             add_file(res_path)
-    for res_id in preconfig_resource_ids:
+    for res_id in all_config_resource_ids:
         res_path = resource_by_id.get(res_id)
         if res_path:
             add_file(res_path)
@@ -148,7 +156,7 @@ def infer_from_plugin_xml(plugin_dir: Path) -> ModuleManifest:
         definition=definition_path,
         files=files,
         pre=pre_paths,
-        rec=[],
+        rec=rec_paths,
         templates=templates,
         resources=resources,
         exchange_copies=sorted(exchange_copies),
