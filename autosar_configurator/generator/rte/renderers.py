@@ -403,6 +403,11 @@ def render_rte_type_h_stub() -> str:
         '# include "Rte.h"',
         '# include "Rte_Cfg.h"',
         "",
+        "# define RTE_STATE_UNINIT     (0U)",
+        "# define RTE_STATE_SCHM_START (1U)",
+        "# define RTE_STATE_SCHM_INIT  (2U)",
+        "# define RTE_STATE_INIT       (3U)",
+        "",
         "#endif /* RTE_TYPE_H */",
         "",
     ])

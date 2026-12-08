@@ -7,7 +7,8 @@ from textwrap import dedent
 
 import pytest
 
-from autosar_configurator.core.model.configuration_model import EcucModuleConfiguration
+from autosar_configurator.core.model.configuration_model import EcucContainerValue
+from autosar_configurator.core.parser.ecuc_def_parser import EcucDefParser
 from autosar_configurator.core.workspace_manager import WorkspaceManager
 from autosar_configurator.generator.platform_gen import (
     _rte_partition_sections,
@@ -17,19 +18,50 @@ from autosar_configurator.generator.rte import (
     BswIbIndex,
     RteModelExtractor,
     RteSchMGenerator,
-    SwcSystemIndex,
 )
 from autosar_configurator.ui.controllers.generation_controller import (
     _supplement_memmap_headers,
 )
-from tests.generator.test_rte_phase2_phase3 import (
-    _c,
-    _minimal_module_def_arxml,
-    _mr,
-    _p,
-    _r,
-    build_phase23_project,
-)
+from tests.generator.test_rte_phase2_phase3 import _minimal_module_def_arxml
+
+
+def _c(parent, name: str, dref: str, *, refs=None, params=None) -> EcucContainerValue:
+    """Local helper: build a container instance under ``parent`` (module config or container)."""
+    c = EcucContainerValue(
+        short_name=name,
+        definition_ref=dref,
+        def_dest_type="ECUC-PARAM-CONF-CONTAINER-DEF",
+    )
+    if hasattr(parent, "add_container"):
+        parent.add_container(c)
+    else:
+        parent.add_sub_container(c)
+    for pname, pval in (params or {}).items():
+        pdt, pv = (pval[0], pval[1]) if isinstance(pval, tuple) else ("BOOLEAN", pval)
+        c.set_parameter_value(pname, pv, f"{dref}/{pname}")
+        c.parameter_values[pname].dest_type = {
+            "INTEGER": "ECUC-INTEGER-PARAM-DEF",
+            "ENUMERATION": "ECUC-ENUMERATION-PARAM-DEF",
+            "BOOLEAN": "ECUC-BOOLEAN-PARAM-DEF",
+            "FLOAT": "ECUC-FLOAT-PARAM-DEF",
+        }.get(pdt, "ECUC-BOOLEAN-PARAM-DEF")
+    for rname, rref in (refs or {}).items():
+        c.set_reference_value(rname, rref, f"{dref}/{rname}", dest_type="ECUC-FOREIGN-REFERENCE-DEF")
+    return c
+
+
+def _p(c: EcucContainerValue, name: str, val, dt: str = "ECUC-BOOLEAN-PARAM-DEF"):
+    c.set_parameter_value(name, val, f"{c.definition_ref}/{name}")
+    c.parameter_values[name].dest_type = dt
+
+
+def _r(c: EcucContainerValue, name: str, ref: str, *, dt: str = "ECUC-REFERENCE-DEF", vdest: str = "ECUC-CONTAINER-VALUE"):
+    c.set_reference_value(name, ref, f"{c.definition_ref}/{name}", dest_type=dt, value_ref_dest=vdest)
+
+
+def _mr(c: EcucContainerValue, name: str, refs):
+    for idx, ref in enumerate(refs):
+        c.add_multi_reference_value(name, ref, f"{c.definition_ref}/{name}", idx)
 
 
 def _write_c99_stubs(stub_dir: Path, *, memmap_extra: str = "") -> None:
@@ -135,27 +167,37 @@ def _build_base_rte_project(tmp_path: Path, arxml_files: dict[str, str], extra_m
     proj_dir = tmp_path / "proj"
     ws = WorkspaceManager()
     project = ws.create_project("ParityProj", proj_dir)
-    for mod in ("Os", "Rte", *extra_modules):
-        project.add_module(mod, _minimal_module_def_arxml(mod))
+    bswmd_dir = tmp_path / "bswmds"
+    bswmd_dir.mkdir(parents=True, exist_ok=True)
 
-    os_cfg = EcucModuleConfiguration(module_name="Os")
-    app0 = _c("SystemApplication_OsCore0", "OsApplication")
-    t0 = _c("OsTask_Main", "OsTask", params={"OsTaskPriority": ("INTEGER", 10), "OsTaskType": ("ENUMERATION", "BASIC")})
-    app0.sub_containers.append(_r("OsAppTaskRef", "/Os/Os/OsTask_Main"))
-    os_cfg.containers.extend([_c("OsCore0", "OsCore"), app0, t0])
-    project.module_managers["Os"].configuration = os_cfg
+    def _add_mod(name: str):
+        p = bswmd_dir / f"{name}_bswmd.arxml"
+        p.write_bytes(_minimal_module_def_arxml(name, pkg_prefix="MICROSAR"))
+        module_def = EcucDefParser().parse_module_def_file(p)
+        assert module_def is not None, f"failed to parse {name} bswmd"
+        return project.add_module(module_def, p)
 
-    rte_cfg = EcucModuleConfiguration(module_name="Rte")
-    gen = _c("RteGeneration", "RteGeneration")
-    gen.parameter_values["RteVfbTraceEnabled"] = _p("RteVfbTraceEnabled", False, "BOOLEAN")
-    rte_cfg.containers.append(gen)
+    # Os
+    os_mgr = _add_mod("Os")
+    os_cfg = os_mgr.configuration
+    _c(os_cfg, "OsCore0", "/MICROSAR/Os/OsCore")
+    app0 = _c(os_cfg, "SystemApplication_OsCore0", "/MICROSAR/Os/OsApplication")
+    _r(app0, "OsAppTaskRef", "/ActiveEcuC/Os/OsTask_Main")
+    t0 = _c(os_cfg, "OsTask_Main", "/MICROSAR/Os/OsTask")
+    _p(t0, "OsTaskPriority", 10, "ECUC-INTEGER-PARAM-DEF")
+    _p(t0, "OsTaskType", "BASIC", "ECUC-ENUMERATION-PARAM-DEF")
+
+    # Rte
+    rte_mgr = _add_mod("Rte")
+    rte_cfg = rte_mgr.configuration
+    gen = _c(rte_cfg, "RteGeneration", "/MICROSAR/Rte/RteGeneration")
+    _p(gen, "RteVfbTraceEnabled", False, "ECUC-BOOLEAN-PARAM-DEF")
     for mod in extra_modules:
+        _add_mod(mod)
         if mod in ("Can", "Dio", "Mcu"):
             continue
-        rte_cfg.containers.append(
-            _c(mod, "RteBswModuleInstance", refs={"RteBswModuleConfigurationRef": f"/{mod}/{mod}"})
-        )
-    project.module_managers["Rte"].configuration = rte_cfg
+        bsw = _c(rte_cfg, mod, "/MICROSAR/Rte/RteBswModuleInstance")
+        _r(bsw, "RteBswModuleConfigurationRef", f"/ActiveEcuC/{mod}", dt="ECUC-FOREIGN-REFERENCE-DEF")
 
     for rel, xml in arxml_files.items():
         dst = proj_dir / "system" / rel
@@ -292,7 +334,8 @@ def test_fix1_union_typedef_and_external_type_emitter_filtering(tmp_path: Path):
         """),
         encoding="utf-8",
     )
-    _compile_c99(check_c, [stubs, out_dir / "Rte/include"])
+    generate_platform_artifacts(project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False, compiler="GCC")
+    _compile_c99(check_c, [stubs, out_dir / "Rte/include", out_dir / "MemMap/include"])
 
 
 def test_fix2_cs_errors_adt_limits_included_types_mappings_and_mode_macros(tmp_path: Path):
@@ -585,8 +628,8 @@ def test_fix2_cs_errors_adt_limits_included_types_mappings_and_mode_macros(tmp_p
 
     rte_cfg = project.module_managers["Rte"].configuration
     rte_cfg.containers.extend([
-        _c("Dcm", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/TopComp/Dcm"}),
-        _c("AppCtrl", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/TopComp/AppCtrl"}),
+        _c(rte_cfg, "Dcm", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/TopComp/Dcm"}),
+        _c(rte_cfg, "AppCtrl", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/TopComp/AppCtrl"}),
     ])
 
     out_dir = tmp_path / "gen"
@@ -632,22 +675,31 @@ def test_fix2_cs_errors_adt_limits_included_types_mappings_and_mode_macros(tmp_p
     _write_c99_stubs(stubs)
     (out_dir / "Rte/include/Dcm_MemMap.h").write_text("/* stub */\n", encoding="utf-8")
     (out_dir / "Rte/include/AppCtrl_MemMap.h").write_text("/* stub */\n", encoding="utf-8")
-    plat_rep = generate_platform_artifacts(project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False)
-    check_c = tmp_path / "check_swc.c"
-    check_c.write_text(
+    generate_platform_artifacts(project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False, compiler="GCC")
+    # Application headers guard against being included together, so each SWC is checked in its own TU.
+    dcm_c = tmp_path / "check_dcm.c"
+    dcm_c.write_text(
         dedent("""\
             #include "Os.h"
             #include "Rte_Dcm.h"
-            #include "Rte_AppCtrl.h"
             uint8 v1 = RTE_MODE_Dcm_DcmDiagnosticSessionControl_DEFAULT_SESSION;
             uint8 v2 = DCM_PENDING;
-            sint16 v3 = Sig_SignedTrq_adt_LowerLimit;
-            uint16 v4 = Sig_AcCurrent_adt_UpperLimit;
             Std_ReturnType err = RTE_E_DCMServices_E_NOT_OK;
         """),
         encoding="utf-8",
     )
-    _compile_c99(check_c, [stubs, out_dir / "Rte/include", out_dir / "MemMap/include"])
+    app_c = tmp_path / "check_app.c"
+    app_c.write_text(
+        dedent("""\
+            #include "Os.h"
+            #include "Rte_AppCtrl.h"
+            sint16 v3 = Sig_SignedTrq_adt_LowerLimit;
+            uint16 v4 = Sig_AcCurrent_adt_UpperLimit;
+        """),
+        encoding="utf-8",
+    )
+    _compile_c99(dcm_c, [stubs, out_dir / "Rte/include", out_dir / "Rte/include/Components", out_dir / "MemMap/include"])
+    _compile_c99(app_c, [stubs, out_dir / "Rte/include", out_dir / "Rte/include/Components", out_dir / "MemMap/include"])
 
 
 def test_fix3_memmap_sections_and_eb_template_supplement(tmp_path: Path):
@@ -671,7 +723,7 @@ def test_fix3_memmap_sections_and_eb_template_supplement(tmp_path: Path):
         extra_modules=("MemMap", "CanIf"),
     )
     project.module_managers["Rte"].configuration.containers.append(
-        _c("McuFsmInst", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/McuFsmComponent"})
+        _c(project.module_managers["Rte"].configuration, "McuFsmInst", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/McuFsmComponent"})
     )
 
     sections = _rte_partition_sections(project)
@@ -684,7 +736,7 @@ def test_fix3_memmap_sections_and_eb_template_supplement(tmp_path: Path):
     cfg_h.parent.mkdir(parents=True, exist_ok=True)
     cfg_h.write_text("/* EB template MemMap_Cfg.h */\n#define MEMMAP_CFG_SENTINEL 1\n", encoding="utf-8")
 
-    rep = _supplement_memmap_headers(project, out_dir, flat=False)
+    rep = _supplement_memmap_headers(project, out_dir, flat=False, compiler="GCC")
     rte_mm = out_dir / "MemMap/include/Rte_MemMap.h"
     canif_mm = out_dir / "MemMap/include/CanIf_MemMap.h"
     assert rte_mm in rep.generated_files
@@ -799,6 +851,15 @@ def test_fix4_mcal_settings_and_schm_header_autodiscovery_and_generation(tmp_pat
     assert "CommentedOut" not in can_bmd.exclusive_areas
     assert ("Can_MainFunction_Write", "Can_MainFunction_Write") in can_bmd.schedulable_entities
 
+    # Register Can as an RteBswModuleInstance with a task mapping so Rte.c is generated
+    # (MCAL modules are auto-discovered for SchM headers, but the Rte.c source needs a task).
+    rte_cfg = project.module_managers["Rte"].configuration
+    can_inst = _c(rte_cfg, "Can", "/MICROSAR/Rte/RteBswModuleInstance")
+    _r(can_inst, "RteBswModuleConfigurationRef", "/ActiveEcuC/Can", dt="ECUC-FOREIGN-REFERENCE-DEF")
+    map_inst = _c(can_inst, "Can_MainFunction_Write", "/MICROSAR/Rte/RteBswModuleInstance/RteBswEventToTaskMapping")
+    _r(map_inst, "RteBswMappedToTaskRef", "/ActiveEcuC/Os/OsTask_Main")
+    _r(map_inst, "RteBswEventRef", "/Events/Can_MainFunction_Write")
+
     model, report = RteModelExtractor.extract(project)
     assert report.ok, report.errors
     assert model is not None
@@ -832,7 +893,7 @@ def test_fix4_mcal_settings_and_schm_header_autodiscovery_and_generation(tmp_pat
     _write_c99_stubs(stubs)
     (out_dir / "Rte/include/Can_MemMap.h").write_text("/* stub */\n", encoding="utf-8")
     generate_platform_artifacts(
-        project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False
+        project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False, compiler="GCC"
     )
     _compile_c99(
         out_dir / "Rte/src/Rte.c",

@@ -60,7 +60,7 @@ def _has_project_overlay_templates(
     return has_project_overlay_templates(overlay_root, module_name, package_dir_name)
 
 
-def _supplement_memmap_headers(project: Any, output_dir: Path, *, flat: bool = False):
+def _supplement_memmap_headers(project: Any, output_dir: Path, *, flat: bool = False, compiler: str = "LlvmHighTec"):
     """Synthesize ``Rte_MemMap.h`` and batch ``<Mod>_MemMap.h`` alongside MemMap templates."""
     from ...generator.platform_gen import generate_platform_artifacts
 
@@ -72,6 +72,7 @@ def _supplement_memmap_headers(project: Any, output_dir: Path, *, flat: bool = F
         include_comstack=False,
         include_vbrs=False,
         force=False,
+        compiler=compiler,
     )
 
 
