@@ -241,6 +241,60 @@ class RteModelExtractor:
             seen_api_names.add(mod_model.api_name)
             bsw_modules.append(mod_model)
 
+        # Auto-discover function-mode SchM declarations for MCAL/integration modules not listed as RteBswModuleInstance
+        reg_ib_mods = getattr(resolved_ib, "registered_ib_modules", set()) or set()
+        for mod_name in sorted(resolved_ib.by_module_name.keys()):
+            if not mod_name or mod_name == "Rte" or mod_name in seen_api_names:
+                continue
+            cands = resolved_ib.by_module_name.get(mod_name) or []
+            ib_data = next(
+                (c for c in cands if getattr(c, "default_generate_function", False)),
+                None,
+            )
+            if ib_data is None:
+                continue
+            if not (ib_data.exclusive_areas or ib_data.schedulable_entities):
+                continue
+            provenance = (getattr(project, "module_provenance", None) or {}).get(mod_name)
+            has_loaded_cfg = (
+                mod_name in managers
+                and managers[mod_name].configuration is not None
+                and not (
+                    isinstance(provenance, dict)
+                    and provenance.get("origin") == "davinci-import-autoload"
+                    and not getattr(managers[mod_name].configuration, "is_modified", False)
+                )
+            )
+            is_registered = mod_name in reg_ib_mods
+            from_integ = bool(getattr(ib_data, "from_integration_header", False))
+            if not (has_loaded_cfg or is_registered or from_integ):
+                continue
+            entities = [
+                SchedulableEntityModel(short_name=entity_sn, entry_name=entry_name)
+                for entity_sn, entry_name in sorted(ib_data.schedulable_entities, key=lambda x: x[1])
+            ]
+            eas = [
+                ExclusiveAreaModel(short_name=ea_name, generate_function=True)
+                for ea_name in sorted(set(ib_data.exclusive_areas))
+            ]
+            mm_hdr = (
+                f"{mod_name}_MemMap.h"
+                if (mod_name in managers or mod_name in memmap_mods)
+                else "MemMap.h"
+            )
+            seen_api_names.add(mod_name)
+            bsw_modules.append(
+                BswModuleSchmModel(
+                    module_name=mod_name,
+                    api_name=mod_name,
+                    upper_prefix=mod_name.upper(),
+                    memmap_header=mm_hdr,
+                    schedulable_entities=entities,
+                    exclusive_areas=eas,
+                    requires_os_header=False,
+                )
+            )
+
         bsw_modules.sort(key=lambda m: m.api_name)
 
         is_pb_active, pb_specs = cls._resolve_pb_variants(
@@ -435,9 +489,16 @@ class RteModelExtractor:
             system_dir = project_paths.resolve(project, "system")
         except Exception:
             return BswIbIndex()
-        if not Path(system_dir).is_dir():
+        extra_dirs: List[Path] = []
+        try:
+            integ_dir = project_paths.resolve(project, "integration")
+            if Path(integ_dir).is_dir():
+                extra_dirs.append(Path(integ_dir))
+        except Exception:
+            pass
+        if not Path(system_dir).is_dir() and not extra_dirs:
             return BswIbIndex()
-        return BswIbIndex.load_directory(Path(system_dir))
+        return BswIbIndex.load_directory(Path(system_dir), extra_dirs=extra_dirs)
 
     @staticmethod
     def _collect_memmap_modules(memmap_mgr: Any) -> Set[str]:
@@ -641,12 +702,15 @@ class RteModelExtractor:
                 generate_function=gen_fn,
             )
 
+        default_gen_fn = bool(getattr(ib_data, "default_generate_function", False)) if ib_data is not None else False
         ib_ea_names = list(ib_data.exclusive_areas) if ib_data is not None else []
         all_ea_names = sorted(set(configured_eas.keys()) | set(ib_ea_names))
         exclusive_areas: List[ExclusiveAreaModel] = []
         for ea_name in all_ea_names:
             if ea_name in configured_eas:
                 exclusive_areas.append(configured_eas[ea_name])
+            elif default_gen_fn:
+                exclusive_areas.append(ExclusiveAreaModel(short_name=ea_name, generate_function=True))
             else:
                 report.warnings.append(
                     f"模块 '{api_name}' ExclusiveArea '{ea_name}' 仅在 InternalBehavior 中声明，"
@@ -1592,6 +1656,60 @@ class RteModelExtractor:
                 break
             cur = nxt
         return cur.category if cur is not None else ""
+
+    @staticmethod
+    def _resolve_primitive_c_type(swc_index: SwcSystemIndex, dt_obj: Optional[SwcDataType]) -> str:
+        cur = dt_obj
+        seen: Set[str] = set()
+        while cur is not None and cur.category == "TYPE_REFERENCE" and cur.impl_type_ref:
+            if cur.ar_path in seen:
+                break
+            seen.add(cur.ar_path)
+            nxt = swc_index.resolve_impl_type(cur.impl_type_ref)
+            if nxt is None:
+                leaf = _ar_leaf(cur.impl_type_ref)
+                return leaf or cur.native_decl or cur.short_name or "uint8"
+            cur = nxt
+        if cur is not None:
+            return cur.native_decl or cur.short_name or "uint8"
+        return "uint8"
+
+    @staticmethod
+    def _format_limit_literal(raw_val: Optional[str], prim_c_type: str) -> Optional[str]:
+        if raw_val is None:
+            return None
+        text = str(raw_val).strip()
+        if not text:
+            return None
+        upper = text.upper()
+        if upper in ("INF", "+INF", "-INF", "INFINITY", "+INFINITY", "-INFINITY", "NAN"):
+            return None
+        low = (prim_c_type or "").lower()
+        if "float" in low or "double" in low:
+            try:
+                float(text)
+            except ValueError:
+                return None
+            is_f64 = ("float64" in low) or ("double" in low)
+            body = text[:-1] if text.endswith(("f", "F")) else text
+            if "." not in body and "e" not in body.lower():
+                body = f"{body}.0"
+            return body if is_f64 else f"{body}F"
+        val: Optional[int] = None
+        try:
+            val = int(text, 0)
+        except ValueError:
+            try:
+                fval = float(text)
+                if fval.is_integer():
+                    val = int(fval)
+            except ValueError:
+                val = None
+        if val is None:
+            return text
+        if val < 0 or low.startswith("sint"):
+            return str(val)
+        return f"{val}U"
 
     @staticmethod
     def _ecuc_var_matches(c_obj: Any, pb_spec: Optional[_PbVariantEvalSpec]) -> bool:
@@ -2855,6 +2973,16 @@ class RteModelExtractor:
             calls: List[SwcClientCallModel] = []
             mode_points: List[SwcModePointModel] = []
             swc_ref_dts: List[SwcDataType] = []
+            swc_app_errors_map: Dict[str, int] = {}
+            swc_raw_type_refs: List[str] = []
+
+            for dt_ref in getattr(swc_type, "included_data_type_refs", []) or []:
+                swc_raw_type_refs.append(dt_ref)
+                inc_dt = swc_index.resolve_impl_type(dt_ref)
+                if inc_dt is not None:
+                    swc_ref_dts.append(inc_dt)
+                    if inc_dt.short_name not in _STD_PRIMITIVE_TYPES:
+                        referenced_type_names.add(inc_dt.short_name)
 
             for port in sorted(swc_type.ports.values(), key=lambda p: p.short_name):
                 iface = swc_index.interfaces_by_path.get(port.interface_ref.strip().rstrip("/")) if port.interface_ref else None
@@ -2877,6 +3005,8 @@ class RteModelExtractor:
                             else ((not wr_set) or ((port.short_name, de_name) in wr_set))
                         )
                         c_type = swc_index.resolve_c_type_name(de.type_ref, "uint8")
+                        if de.type_ref:
+                            swc_raw_type_refs.append(de.type_ref)
                         dt_obj = swc_index.resolve_impl_type(de.type_ref)
                         if dt_obj is not None:
                             swc_ref_dts.append(dt_obj)
@@ -3315,7 +3445,15 @@ class RteModelExtractor:
                         else:
                             reads.append(ep)
 
-                elif iface.kind == "CS" and port.direction == "R":
+                elif iface.kind == "CS":
+                    for err_name, err_code in getattr(iface, "application_errors", []) or []:
+                        swc_app_errors_map.setdefault(f"RTE_E_{iface.short_name}_{err_name}", err_code)
+                    for op in iface.operations.values():
+                        for arg in op.arguments:
+                            if arg.type_ref:
+                                swc_raw_type_refs.append(arg.type_ref)
+                    if port.direction != "R":
+                        continue
                     ac = None if proto_name in inactive_components else conn_by_req.get((proto_name, port.short_name))
                     prov_c = ac.provider_comp_name if ac else ""
                     prov_p = ac.provider_port_name if ac else ""
@@ -3645,34 +3783,86 @@ class RteModelExtractor:
             for sdt in swc_ref_dts:
                 _visit_compu_dt(sdt)
 
-            # Mode declaration groups referenced solely via MODE-REQUEST-TYPE-MAP (e.g. ESH_RunRequest on BswM)
+            # Mode declaration groups referenced solely via MODE-REQUEST-TYPE-MAP, DATA-TYPE-MAPPING-REFS, or INCLUDED-MODE-DECLARATION-GROUP-SETS
             existing_decl_mgs = {mp.mode_decl_group_name or mp.mode_group_name for mp in mode_points}
             extra_mode_groups: List[SwcModePointModel] = []
-            for sdt in swc_ref_dts:
+
+            def _append_extra_mg(mg_obj: Any, mode_dt: Optional[SwcDataType]) -> None:
+                if mg_obj is None or mg_obj.short_name in existing_decl_mgs:
+                    return
+                existing_decl_mgs.add(mg_obj.short_name)
+                mvals = (
+                    list(mg_obj.mode_values)
+                    if getattr(mg_obj, "mode_values", None)
+                    else [(m, idx) for idx, m in enumerate(mg_obj.modes)]
+                )
+                mc_name = (
+                    mode_dt.short_name
+                    if (mode_dt is not None and mode_dt.short_name)
+                    else f"Rte_ModeType_{mg_obj.short_name}"
+                )
+                if mode_dt is not None:
+                    swc_ref_dts.append(mode_dt)
+                    _visit_compu_dt(mode_dt)
+                    if mode_dt.short_name not in _STD_PRIMITIVE_TYPES:
+                        referenced_type_names.add(mode_dt.short_name)
+                extra_mode_groups.append(
+                    SwcModePointModel(
+                        component_name=proto_name,
+                        swc_type_name=swc_type.short_name,
+                        port_name="",
+                        mode_group_name=mg_obj.short_name,
+                        kind="TYPE_ONLY",
+                        initial_mode=mg_obj.initial_mode,
+                        modes=list(mg_obj.modes),
+                        mode_decl_group_name=mg_obj.short_name,
+                        mode_c_type=mc_name,
+                        mode_values=mvals,
+                        on_transition_value=getattr(mg_obj, "on_transition_value", None),
+                    )
+                )
+
+            for sdt in list(swc_ref_dts):
                 for mg_obj in impl_to_mode_groups.get(sdt.ar_path, []):
-                    if mg_obj.short_name in existing_decl_mgs:
+                    _append_extra_mg(mg_obj, sdt)
+            for dtm_ref in getattr(swc_type, "data_type_mapping_refs", []) or []:
+                for imp_ref, mg_ref in (getattr(swc_index, "mapping_set_mode_maps", {}) or {}).get(dtm_ref, []):
+                    mg_obj = swc_index.mode_groups_by_path.get(mg_ref)
+                    imp_dt = swc_index.resolve_impl_type(imp_ref) if imp_ref else None
+                    _append_extra_mg(mg_obj, imp_dt)
+            for mg_ref in getattr(swc_type, "included_mode_group_refs", []) or []:
+                mg_obj = swc_index.mode_groups_by_path.get(mg_ref)
+                imp_ref = swc_index.mode_request_type_map.get(mg_ref, "")
+                imp_dt = swc_index.resolve_impl_type(imp_ref) if imp_ref else None
+                _append_extra_mg(mg_obj, imp_dt)
+
+            # Collect ApplicationDataType DATA-CONSTR LowerLimit/UpperLimit macros
+            type_limits_pairs: List[Tuple[str, int, str, str]] = []
+            seen_lim_macros: Set[str] = set()
+            seen_raw_refs: Set[str] = set()
+            for tref in swc_raw_type_refs:
+                ntref = tref.strip().rstrip("/")
+                if not ntref or ntref in seen_raw_refs:
+                    continue
+                seen_raw_refs.add(ntref)
+                raw_dt = swc_index.types_by_path.get(ntref)
+                if raw_dt is None or raw_dt.category != "APPLICATION" or not raw_dt.data_constr_ref:
+                    continue
+                bounds = swc_index.data_constrs_by_path.get(raw_dt.data_constr_ref)
+                if bounds is None:
+                    continue
+                impl_dt = swc_index.resolve_impl_type(ntref)
+                prim_c = cls._resolve_primitive_c_type(swc_index, impl_dt)
+                for bound_idx, (suffix, raw_lim) in enumerate((("LowerLimit", bounds[0]), ("UpperLimit", bounds[1]))):
+                    lit = cls._format_limit_literal(raw_lim, prim_c)
+                    if lit is None:
                         continue
-                    existing_decl_mgs.add(mg_obj.short_name)
-                    mvals = (
-                        list(mg_obj.mode_values)
-                        if getattr(mg_obj, "mode_values", None)
-                        else [(m, idx) for idx, m in enumerate(mg_obj.modes)]
-                    )
-                    extra_mode_groups.append(
-                        SwcModePointModel(
-                            component_name=proto_name,
-                            swc_type_name=swc_type.short_name,
-                            port_name="",
-                            mode_group_name=mg_obj.short_name,
-                            kind="TYPE_ONLY",
-                            initial_mode=mg_obj.initial_mode,
-                            modes=list(mg_obj.modes),
-                            mode_decl_group_name=mg_obj.short_name,
-                            mode_c_type=sdt.short_name,
-                            mode_values=mvals,
-                            on_transition_value=getattr(mg_obj, "on_transition_value", None),
-                        )
-                    )
+                    mname = f"{raw_dt.short_name}_{suffix}"
+                    if mname not in seen_lim_macros:
+                        seen_lim_macros.add(mname)
+                        type_limits_pairs.append((raw_dt.short_name, bound_idx, mname, lit))
+            type_limits_pairs.sort(key=lambda item: (item[0], item[1]))
+            type_limits = [(mname, lit) for _base, _bidx, mname, lit in type_limits_pairs]
 
             swc_components.append(
                 SwcComponentModel(
@@ -3692,6 +3882,8 @@ class RteModelExtractor:
                     irvs=irv_models,
                     compu_literals=swc_lits,
                     extra_mode_type_groups=extra_mode_groups,
+                    app_errors=sorted(swc_app_errors_map.items()),
+                    type_limits=type_limits,
                     generate_memmap_file=generate_memmap_file,
                     implementation_ref=type_cfg.get("implementation_ref", ""),
                     calibration_support_enabled=bool(type_cfg.get("calibration_support_enabled", False)),
@@ -4264,6 +4456,24 @@ class RteModelExtractor:
                     cp.pb_slot_name = f"CData_{cp_owner}_{cp.short_name}"
                     cp.pb_variant_values = v_vals
 
+            merged_err_map: Dict[str, int] = dict(getattr(base_swc, "app_errors", []) or [])
+            merged_lim_map: Dict[str, str] = dict(getattr(base_swc, "type_limits", []) or [])
+            for _sp, vs in var_swcs:
+                if vs is None:
+                    continue
+                for err_m, err_c in getattr(vs, "app_errors", []) or []:
+                    merged_err_map.setdefault(err_m, err_c)
+                for lim_m, lim_v in getattr(vs, "type_limits", []) or []:
+                    merged_lim_map.setdefault(lim_m, lim_v)
+            base_swc.app_errors = sorted(merged_err_map.items())
+            base_swc.type_limits = [
+                (k, merged_lim_map[k])
+                for k in sorted(
+                    merged_lim_map,
+                    key=lambda s: (s.rsplit("_", 1)[0], 0 if s.endswith("_LowerLimit") else 1, s),
+                )
+            ]
+
             merged_swcs.append(base_swc)
 
         # Ensure uniform struct Rte_CDS_<SwcType> layout for multi-instantiated SWCs
@@ -4350,8 +4560,14 @@ class RteModelExtractor:
 
         needed: Dict[str, SwcDataType] = {}
 
+        def _is_external_emitter(dt: SwcDataType) -> bool:
+            em = (getattr(dt, "type_emitter", "") or "").strip()
+            return bool(em) and em.upper() != "RTE"
+
         def _visit(dt: Optional[SwcDataType]) -> None:
             if dt is None or dt.category == "APPLICATION" or dt.short_name in _STD_PRIMITIVE_TYPES:
+                return
+            if _is_external_emitter(dt):
                 return
             if dt.short_name in needed:
                 return
@@ -4366,9 +4582,9 @@ class RteModelExtractor:
         for name in sorted(seed_names):
             _visit(swc_index.types_by_name.get(name))
 
-        # Also include user-defined Developer STRUCTURE / ARRAY / VALUE / TYPE_REFERENCE definitions
+        # Also include user-defined Developer STRUCTURE / UNION / ARRAY / VALUE / TYPE_REFERENCE definitions
         for dt in swc_index.types_by_path.values():
-            if dt.category in ("VALUE", "TYPE_REFERENCE", "ARRAY", "STRUCTURE", "DATA_REFERENCE"):
+            if dt.category in ("VALUE", "TYPE_REFERENCE", "ARRAY", "STRUCTURE", "UNION", "DATA_REFERENCE"):
                 if (
                     "Developer/" in dt.source_file
                     or "ServiceComponents/" in dt.source_file

@@ -187,6 +187,8 @@ class SwcDataType:
     fields: List[StructFieldDef] = field(default_factory=list)
     compu_method_ref: str = ""
     compu_literals: List[Tuple[str, int]] = field(default_factory=list)
+    data_constr_ref: str = ""
+    type_emitter: str = ""
     source_file: str = ""
 
 
@@ -224,6 +226,7 @@ class PortInterfaceData:
     mode_group_ref: str = ""
     mode_group_name: str = ""
     mode_group_prototype_name: str = ""
+    application_errors: List[Tuple[str, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -331,6 +334,9 @@ class SwcTypeData:
     irvs: List[SwcIrvData] = field(default_factory=list)
     cal_params: List[SwcCalParamData] = field(default_factory=list)
     supports_multiple_instantiation: bool = False
+    included_data_type_refs: List[str] = field(default_factory=list)
+    data_type_mapping_refs: List[str] = field(default_factory=list)
+    included_mode_group_refs: List[str] = field(default_factory=list)
     source_file: str = ""
 
     @property
@@ -520,7 +526,10 @@ class SwcSystemIndex:
         self.types_by_name: Dict[str, SwcDataType] = {}
         self.app_to_impl_type: Dict[str, str] = {}
         self.mode_request_type_map: Dict[str, str] = {}
+        self.mapping_set_mode_maps: Dict[str, List[Tuple[str, str]]] = {}
+        self.mapping_set_data_maps: Dict[str, List[Tuple[str, str]]] = {}
         self.constants_by_path: Dict[str, str] = {}
+        self.data_constrs_by_path: Dict[str, Tuple[Optional[str], Optional[str]]] = {}
         self.compu_methods: Dict[str, List[Tuple[str, int]]] = {}
         self.compu_linear: Dict[str, Tuple[float, float, float]] = {}
         self.mode_groups_by_path: Dict[str, ModeGroupData] = {}
@@ -635,6 +644,8 @@ class SwcSystemIndex:
                 self._parse_impl_data_type(elem, source_label)
             elif tag in ("APPLICATION-PRIMITIVE-DATA-TYPE", "APPLICATION-RECORD-DATA-TYPE", "APPLICATION-ARRAY-DATA-TYPE"):
                 self._parse_app_data_type(elem, source_label)
+            elif tag == "DATA-TYPE-MAPPING-SET":
+                self._parse_data_type_mapping_set(elem)
             elif tag == "DATA-TYPE-MAP":
                 app_ref = _norm_path(_descendant_text(elem, "APPLICATION-DATA-TYPE-REF"))
                 imp_ref = _norm_path(_descendant_text(elem, "IMPLEMENTATION-DATA-TYPE-REF"))
@@ -650,6 +661,8 @@ class SwcSystemIndex:
                     self.mode_request_type_map[mg_ref] = imp_ref
             elif tag == "CONSTANT-SPECIFICATION":
                 self._parse_constant_spec(elem)
+            elif tag == "DATA-CONSTR":
+                self._parse_data_constr(elem)
             elif tag == "COMPU-METHOD":
                 self._parse_compu_method(elem)
             elif tag == "MODE-DECLARATION-GROUP":
@@ -1405,6 +1418,8 @@ class SwcSystemIndex:
 
         sw_props_el = next((ch for ch in elem if _local(ch.tag) == "SW-DATA-DEF-PROPS"), None)
         compu_ref = _norm_path(_descendant_text(sw_props_el, "COMPU-METHOD-REF")) if sw_props_el is not None else ""
+        constr_ref = _norm_path(_descendant_text(sw_props_el, "DATA-CONSTR-REF")) if sw_props_el is not None else ""
+        type_emitter = (_child_text(elem, "TYPE-EMITTER") or "").strip()
 
         dt = SwcDataType(
             ar_path=p,
@@ -1417,6 +1432,8 @@ class SwcSystemIndex:
             element_type_ref=elem_type_ref,
             fields=fields,
             compu_method_ref=compu_ref,
+            data_constr_ref=constr_ref,
+            type_emitter=type_emitter,
             source_file=source_file,
         )
         self.types_by_path[p] = dt
@@ -1429,11 +1446,13 @@ class SwcSystemIndex:
             return
         sw_props_el = next((ch for ch in elem if _local(ch.tag) == "SW-DATA-DEF-PROPS"), None)
         compu_ref = _norm_path(_descendant_text(sw_props_el, "COMPU-METHOD-REF")) if sw_props_el is not None else ""
+        constr_ref = _norm_path(_descendant_text(sw_props_el, "DATA-CONSTR-REF")) if sw_props_el is not None else ""
         dt = SwcDataType(
             ar_path=p,
             short_name=sn,
             category="APPLICATION",
             compu_method_ref=compu_ref,
+            data_constr_ref=constr_ref,
             source_file=source_file,
         )
         self.types_by_path[p] = dt
@@ -1446,6 +1465,40 @@ class SwcSystemIndex:
         val = _descendant_text(elem, "VALUE")
         if val is not None:
             self.constants_by_path[p] = val
+
+    def _parse_data_constr(self, elem: etree._Element) -> None:
+        p = _norm_path(_ar_path(elem))
+        if not p:
+            return
+        for ch in elem.iter():
+            if _local(ch.tag) == "INTERNAL-CONSTRS":
+                lo = _child_text(ch, "LOWER-LIMIT")
+                hi = _child_text(ch, "UPPER-LIMIT")
+                if lo is not None or hi is not None:
+                    self.data_constrs_by_path[p] = (lo, hi)
+                    return
+
+    def _parse_data_type_mapping_set(self, elem: etree._Element) -> None:
+        p = _norm_path(_ar_path(elem))
+        if not p:
+            return
+        mode_maps = self.mapping_set_mode_maps.setdefault(p, [])
+        data_maps = self.mapping_set_data_maps.setdefault(p, [])
+        for ch in elem.iter():
+            tag = _local(ch.tag)
+            if tag == "MODE-REQUEST-TYPE-MAP":
+                mg_ref = _norm_path(
+                    _descendant_text(ch, "MODE-GROUP-REF")
+                    or _descendant_text(ch, "MODE-DECLARATION-GROUP-REF")
+                )
+                imp_ref = _norm_path(_descendant_text(ch, "IMPLEMENTATION-DATA-TYPE-REF"))
+                if imp_ref and mg_ref and (imp_ref, mg_ref) not in mode_maps:
+                    mode_maps.append((imp_ref, mg_ref))
+            elif tag == "DATA-TYPE-MAP":
+                app_ref = _norm_path(_descendant_text(ch, "APPLICATION-DATA-TYPE-REF"))
+                imp_ref = _norm_path(_descendant_text(ch, "IMPLEMENTATION-DATA-TYPE-REF"))
+                if app_ref and imp_ref and (app_ref, imp_ref) not in data_maps:
+                    data_maps.append((app_ref, imp_ref))
 
     def _parse_compu_method(self, elem: etree._Element) -> None:
         p = _norm_path(_ar_path(elem))
@@ -1591,8 +1644,20 @@ class SwcSystemIndex:
                             args.append(CsArgumentDef(name=asn, type_ref=tref, direction=d))
                 has_err = next((ch for ch in op if _local(ch.tag) == "POSSIBLE-ERROR-REFS" and len(ch) > 0), None) is not None
                 ops[osn] = CsOperationDef(name=osn, ar_path=op_path, arguments=args, has_errors=has_err)
+        app_errors: List[Tuple[str, int]] = []
+        seen_errs: Set[str] = set()
+        pe_el = next((ch for ch in elem if _local(ch.tag) == "POSSIBLE-ERRORS"), None)
+        if pe_el is not None:
+            for err_el in pe_el:
+                if _local(err_el.tag) != "APPLICATION-ERROR":
+                    continue
+                esn = _child_text(err_el, "SHORT-NAME")
+                ecode = _child_int(err_el, "ERROR-CODE")
+                if esn and ecode is not None and esn not in seen_errs:
+                    seen_errs.add(esn)
+                    app_errors.append((esn, ecode))
         self.interfaces_by_path[p] = PortInterfaceData(
-            ar_path=p, short_name=sn, kind="CS", is_service=is_srv, operations=ops
+            ar_path=p, short_name=sn, kind="CS", is_service=is_srv, operations=ops, application_errors=app_errors
         )
 
     def _parse_mode_interface(self, elem: etree._Element) -> None:
@@ -1718,6 +1783,9 @@ class SwcSystemIndex:
         irvs: List[SwcIrvData] = []
         cal_params: List[SwcCalParamData] = []
         supports_multi = False
+        included_data_type_refs: List[str] = []
+        data_type_mapping_refs: List[str] = []
+        included_mode_group_refs: List[str] = []
 
         ib = next(
             (ch for ch in elem.iter() if _local(ch.tag) == "SWC-INTERNAL-BEHAVIOR"),
@@ -1725,6 +1793,30 @@ class SwcSystemIndex:
         )
         if ib is not None:
             supports_multi = (_child_text(ib, "SUPPORTS-MULTIPLE-INSTANTIATION") or "").strip().lower() == "true"
+
+            inc_dt_el = next((ch for ch in ib if _local(ch.tag) == "INCLUDED-DATA-TYPE-SETS"), None)
+            if inc_dt_el is not None:
+                for ref_el in inc_dt_el.iter():
+                    if _local(ref_el.tag) == "DATA-TYPE-REF" and ref_el.text and ref_el.text.strip():
+                        r = _norm_path(ref_el.text)
+                        if r and r not in included_data_type_refs:
+                            included_data_type_refs.append(r)
+
+            dtm_el = next((ch for ch in ib if _local(ch.tag) == "DATA-TYPE-MAPPING-REFS"), None)
+            if dtm_el is not None:
+                for ref_el in dtm_el:
+                    if _local(ref_el.tag) == "DATA-TYPE-MAPPING-REF" and ref_el.text and ref_el.text.strip():
+                        r = _norm_path(ref_el.text)
+                        if r and r not in data_type_mapping_refs:
+                            data_type_mapping_refs.append(r)
+
+            inc_mg_el = next((ch for ch in ib if _local(ch.tag) == "INCLUDED-MODE-DECLARATION-GROUP-SETS"), None)
+            if inc_mg_el is not None:
+                for ref_el in inc_mg_el.iter():
+                    if _local(ref_el.tag) == "MODE-DECLARATION-GROUP-REF" and ref_el.text and ref_el.text.strip():
+                        r = _norm_path(ref_el.text)
+                        if r and r not in included_mode_group_refs:
+                            included_mode_group_refs.append(r)
 
             for ea in ib.iter():
                 if _local(ea.tag) == "EXCLUSIVE-AREA":
@@ -1992,6 +2084,9 @@ class SwcSystemIndex:
             irvs=irvs,
             cal_params=cal_params,
             supports_multiple_instantiation=supports_multi,
+            included_data_type_refs=included_data_type_refs,
+            data_type_mapping_refs=data_type_mapping_refs,
+            included_mode_group_refs=included_mode_group_refs,
             source_file=source_file,
         )
         self.swc_types_by_path[p] = swc

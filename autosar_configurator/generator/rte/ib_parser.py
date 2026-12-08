@@ -3,7 +3,8 @@
 from dataclasses import dataclass, field
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+import re
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 from lxml import etree
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,9 @@ class BswIbModuleData:
     event_paths: List[str] = field(default_factory=list)
     events: List[BswIbEventData] = field(default_factory=list)
     source_file: str = ""
+    default_generate_function: bool = False
+    has_ib_arxml: bool = False
+    from_integration_header: bool = False
 
 
 @dataclass
@@ -93,6 +97,7 @@ class BswIbIndex:
         self._pending_entities: List[Tuple[BswIbModuleData, List[Tuple[str, Optional[str]]]]] = []
         self._pending_events: List[Tuple[BswIbModuleData, Dict[str, Tuple[str, Optional[str]]]]] = []
         self._all_entity_entries: Dict[str, Tuple[str, Optional[str]]] = {}
+        self.registered_ib_modules: Set[str] = set()
 
     def index_file(self, arxml_path: Path, rel_source: Optional[str] = None) -> None:
         """Parse a single ARXML file and register any BSW descriptions, entries, and impls."""
@@ -157,20 +162,179 @@ class BswIbIndex:
         self._pending_events.clear()
 
     @classmethod
-    def load_directory(cls, system_dir: Path) -> "BswIbIndex":
-        """Scan ``system_dir/**/*.arxml`` and build a finalized :class:`BswIbIndex`."""
+    def load_directory(
+        cls,
+        system_dir: Path,
+        *,
+        extra_dirs: Sequence[Path] = (),
+    ) -> "BswIbIndex":
+        """Scan ``system_dir`` (and optional ``extra_dirs``) for IB ARXML, MCAL Settings XML, and SchM headers."""
         index = cls()
         root_dir = Path(system_dir)
-        if not root_dir.is_dir():
-            return index
-        arxml_files = sorted(
-            (p for p in root_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".arxml"),
-            key=lambda p: p.relative_to(root_dir).as_posix(),
-        )
-        for path in arxml_files:
-            index.index_file(path, rel_source=path.relative_to(root_dir).as_posix())
+        if root_dir.is_dir():
+            arxml_files = sorted(
+                (p for p in root_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".arxml"),
+                key=lambda p: p.relative_to(root_dir).as_posix(),
+            )
+            for path in arxml_files:
+                fname_low = path.name.lower()
+                if fname_low.endswith("_ib_bswmd.arxml"):
+                    mod_stem = path.name[: -len("_ib_bswmd.arxml")].strip()
+                    if mod_stem:
+                        index.registered_ib_modules.add(mod_stem)
+                index.index_file(path, rel_source=path.relative_to(root_dir).as_posix())
+
+            xml_files = sorted(
+                (p for p in root_dir.rglob("Settings_*.xml") if p.is_file()),
+                key=lambda p: p.relative_to(root_dir).as_posix(),
+            )
+            for path in xml_files:
+                index.index_settings_xml(path, rel_source=path.relative_to(root_dir).as_posix())
+
+            hdr_files = sorted(
+                (p for p in root_dir.rglob("SchM_*.h") if p.is_file()),
+                key=lambda p: p.relative_to(root_dir).as_posix(),
+            )
+            for path in hdr_files:
+                index.index_schm_header(
+                    path,
+                    rel_source=path.relative_to(root_dir).as_posix(),
+                    from_integration=False,
+                )
+
+        for extra_dir in extra_dirs:
+            ed = Path(extra_dir)
+            if not ed.is_dir():
+                continue
+            for path in sorted((p for p in ed.rglob("Settings_*.xml") if p.is_file()), key=lambda p: p.as_posix()):
+                index.index_settings_xml(path, rel_source=path.relative_to(ed).as_posix())
+            for path in sorted((p for p in ed.rglob("SchM_*.h") if p.is_file()), key=lambda p: p.as_posix()):
+                index.index_schm_header(
+                    path,
+                    rel_source=path.relative_to(ed).as_posix(),
+                    from_integration=True,
+                )
+
         index.finalize()
         return index
+
+    def _get_or_create_module_data(self, mod_name: str, source_label: str) -> BswIbModuleData:
+        existing = self.by_module_name.get(mod_name, [])
+        if existing:
+            return existing[0]
+        bmd = BswIbModuleData(
+            ar_path=f"/AUTOSAR/{mod_name}/{mod_name}",
+            module_short_name=mod_name,
+            source_file=source_label,
+        )
+        self.by_module_name.setdefault(mod_name, []).append(bmd)
+        return bmd
+
+    def index_settings_xml(self, xml_path: Path, rel_source: Optional[str] = None) -> None:
+        """Parse Vector SIP ``Settings_*.xml`` containing ``<Synchronization>`` ExclusiveAreas & TimingEvents."""
+        source_label = rel_source or Path(xml_path).as_posix()
+        try:
+            text = Path(xml_path).read_text(encoding="utf-8", errors="ignore")
+        except OSError as exc:
+            logger.debug("Skipping unreadable Settings XML %s: %s", xml_path, exc)
+            return
+        if "<Synchronization" not in text:
+            return
+        parser = etree.XMLParser(resolve_entities=False, no_network=True)
+        for frag in re.findall(r"<Synchronization\b[^>]*>.*?</Synchronization>", text, flags=re.S):
+            try:
+                sroot = etree.fromstring(frag.encode("utf-8"), parser)
+            except (etree.XMLSyntaxError, ValueError):
+                continue
+            mod_name = _child_text(sroot, "ModuleName") or ""
+            if not mod_name:
+                continue
+            impl_name = (_child_text(sroot, "BswImplementationName") or "").strip().rstrip("/")
+            bmd = self._get_or_create_module_data(mod_name, source_label)
+            had_arxml_eas = bool(bmd.has_ib_arxml and bmd.exclusive_areas)
+            if not had_arxml_eas:
+                bmd.default_generate_function = True
+            for ea_el in sroot.iter():
+                if _local(ea_el.tag) == "ExclusiveArea":
+                    ean = (ea_el.get("name") or "").strip()
+                    if ean and ean not in bmd.exclusive_areas:
+                        bmd.exclusive_areas.append(ean)
+            existing_ents = {en for _sn, en in bmd.schedulable_entities}
+            for ev_el in sroot.iter():
+                if _local(ev_el.tag) == "Event":
+                    ename = (ev_el.get("entityName") or "").strip()
+                    if ename and ename not in existing_ents:
+                        existing_ents.add(ename)
+                        bmd.schedulable_entities.append((ename, ename))
+            if impl_name and impl_name not in self.impls_by_path:
+                beh_path = f"/THA6_AS440/{mod_name}/BswInternalBehavior"
+                self.impls_by_path[impl_name] = BswIbImplData(
+                    ar_path=impl_name,
+                    short_name=impl_name.rsplit("/", 1)[-1],
+                    behavior_ref=bmd.behavior_ar_path or beh_path,
+                )
+
+    def index_schm_header(
+        self,
+        header_path: Path,
+        rel_source: Optional[str] = None,
+        *,
+        from_integration: bool = False,
+    ) -> None:
+        """Parse function prototypes from ``SchM_<Mod>.h`` (ignoring comments and ``#define`` macros)."""
+        hp = Path(header_path)
+        m_hdr = re.match(r"^SchM_([A-Za-z0-9_]+)\.h$", hp.name)
+        if not m_hdr:
+            return
+        mod_name = m_hdr.group(1)
+        if mod_name.endswith("_Type"):
+            return
+        source_label = rel_source or hp.as_posix()
+        try:
+            raw_text = hp.read_text(encoding="utf-8", errors="ignore")
+        except OSError as exc:
+            logger.debug("Skipping unreadable SchM header %s: %s", hp, exc)
+            return
+
+        no_comments = re.sub(r"/\*.*?\*/|//[^\n]*", " ", raw_text, flags=re.S)
+        code_lines = [ln for ln in no_comments.splitlines() if not ln.lstrip().startswith("#")]
+        clean_text = "\n".join(code_lines)
+
+        ea_pattern = re.compile(
+            r"(?:(?:extern\s+)?void|FUNC\s*\(\s*void\s*,\s*[A-Za-z0-9_]+\s*\))\s+"
+            r"SchM_Enter_" + re.escape(mod_name) + r"_([A-Za-z0-9_]+)\s*\(\s*(?:void)?\s*\)\s*;"
+        )
+        found_eas: List[str] = []
+        for ea_name in ea_pattern.findall(clean_text):
+            if ea_name and ea_name not in found_eas:
+                found_eas.append(ea_name)
+
+        mf_pattern = re.compile(
+            r"(?:(?:extern\s+)?void|FUNC\s*\(\s*void\s*,\s*[A-Za-z0-9_]+\s*\))\s+"
+            r"(" + re.escape(mod_name) + r"_MainFunction(?:_[A-Za-z0-9_]+)?)\s*\(\s*(?:void)?\s*\)\s*;"
+        )
+        found_mfs: List[str] = []
+        for mf_name in mf_pattern.findall(clean_text):
+            if mf_name and mf_name not in found_mfs:
+                found_mfs.append(mf_name)
+
+        if not found_eas and not found_mfs:
+            return
+
+        bmd = self._get_or_create_module_data(mod_name, source_label)
+        had_arxml_eas = bool(bmd.has_ib_arxml and bmd.exclusive_areas)
+        if not had_arxml_eas or from_integration:
+            bmd.default_generate_function = True
+        if from_integration:
+            bmd.from_integration_header = True
+        for ea_name in found_eas:
+            if ea_name not in bmd.exclusive_areas:
+                bmd.exclusive_areas.append(ea_name)
+        existing_ents = {en for _sn, en in bmd.schedulable_entities}
+        for mf_name in found_mfs:
+            if mf_name not in existing_ents:
+                existing_ents.add(mf_name)
+                bmd.schedulable_entities.append((mf_name, mf_name))
 
     @staticmethod
     def _parse_bsw_impl(elem: etree._Element) -> Optional[BswIbImplData]:
@@ -293,6 +457,7 @@ class BswIbIndex:
             event_paths=event_paths,
             events=events_data,
             source_file=source_label,
+            has_ib_arxml=True,
         )
         self._pending_entities.append((bmd, raw_entities))
         self._pending_events.append((bmd, entity_map))

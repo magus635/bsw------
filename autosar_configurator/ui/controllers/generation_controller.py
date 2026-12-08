@@ -60,6 +60,21 @@ def _has_project_overlay_templates(
     return has_project_overlay_templates(overlay_root, module_name, package_dir_name)
 
 
+def _supplement_memmap_headers(project: Any, output_dir: Path, *, flat: bool = False):
+    """Synthesize ``Rte_MemMap.h`` and batch ``<Mod>_MemMap.h`` alongside MemMap templates."""
+    from ...generator.platform_gen import generate_platform_artifacts
+
+    return generate_platform_artifacts(
+        project,
+        Path(output_dir),
+        flat=flat,
+        include_memmap=True,
+        include_comstack=False,
+        include_vbrs=False,
+        force=False,
+    )
+
+
 def _run_rte_schm_generation(
     project: Any,
     output_dir: Path,
@@ -267,6 +282,12 @@ class GenerationController:
             variant_to_use = variant_name if variant_name else "Default"
             ok = generator.generate_all(Path(output_dir), variant=variant_to_use)
 
+            if ok and win.current_project is not None and mod_name == "MemMap":
+                try:
+                    _supplement_memmap_headers(win.current_project, Path(output_dir), flat=False)
+                except Exception:  # noqa: BLE001 - platform MemMap supplement must not abort module generation
+                    logger.exception("Platform MemMap header supplement failed")
+
             if not ok and generator.last_status == 'skipped':
                 if win.current_project is not None and mod_name in ("EcuC", "vBRS", "MemMap"):
                     from ...generator.platform_gen import generate_platform_artifacts
@@ -439,6 +460,11 @@ class GenerationController:
                         self.out_path, force=False, variant=variant_to_use, flat=self.flat)
 
                     if generated:
+                        if self.project is not None and self.name == "MemMap":
+                            try:
+                                _supplement_memmap_headers(self.project, self.out_path, flat=self.flat)
+                            except Exception:  # noqa: BLE001 - platform MemMap supplement must not abort MemMap module
+                                logger.exception("Platform MemMap header supplement failed")
                         status, detail = "GEN", ""
                     elif generator.last_status == 'skipped':
                         # Fall back to model-driven platform generators only when no EB templates exist.

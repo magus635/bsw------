@@ -3149,6 +3149,60 @@ class DaVinciProjectImporter:
             except OSError as exc:
                 report.warnings.append(f"复制外部模型文件失败 {src_file}: {exc}")
 
+        # Archive MCAL SchM/synchronization metadata (Settings_*.xml and sample SchM_*.h) into system/
+        def _copy_mcal_resource(src_file: Path, rel_dest: str) -> None:
+            dst_file = system_dir / rel_dest
+            try:
+                dst_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_file, dst_file)
+                if rel_dest not in report.external_model_files:
+                    report.external_model_files.append(rel_dest)
+            except OSError as exc:
+                report.warnings.append(f"复制 MCAL 同步资源失败 {src_file}: {exc}")
+
+        if dv.sip_root is not None and dv.sip_root.is_dir():
+            sip_comp_dir = dv.sip_root / "Components"
+            if sip_comp_dir.is_dir():
+                for src_file in sorted(sip_comp_dir.glob("Mcal_*/GeneratorMsr/Settings_*.xml")):
+                    if not src_file.is_file():
+                        continue
+                    try:
+                        if "<Synchronization" in src_file.read_text(encoding="utf-8", errors="ignore"):
+                            _copy_mcal_resource(src_file, f"McalSettings/{src_file.name}")
+                    except OSError as exc:
+                        report.warnings.append(f"读取 MCAL 设置失败 {src_file}: {exc}")
+            sip_tp_dir = dv.sip_root / "ThirdParty"
+            if sip_tp_dir.is_dir():
+                for mcal_pkg in sorted(sip_tp_dir.glob("Mcal_*")):
+                    if not mcal_pkg.is_dir():
+                        continue
+                    for src_file in sorted(mcal_pkg.rglob("SchM_*.h")):
+                        if (
+                            src_file.is_file()
+                            and not src_file.name.endswith("_Type.h")
+                            and "BSW" in src_file.parts
+                            and "SchM" in src_file.parts
+                        ):
+                            _copy_mcal_resource(src_file, f"McalSchM/{src_file.name}")
+
+        if mcal_source_dir is not None:
+            mcal_root = Path(mcal_source_dir)
+            if mcal_root.is_dir():
+                for src_file in sorted(mcal_root.rglob("Settings_*.xml")):
+                    if src_file.is_file():
+                        try:
+                            if "<Synchronization" in src_file.read_text(encoding="utf-8", errors="ignore"):
+                                _copy_mcal_resource(src_file, f"McalSettings/{src_file.name}")
+                        except OSError as exc:
+                            report.warnings.append(f"读取 MCAL 设置失败 {src_file}: {exc}")
+                for src_file in sorted(mcal_root.rglob("SchM_*.h")):
+                    if (
+                        src_file.is_file()
+                        and not src_file.name.endswith("_Type.h")
+                        and "SchM" in src_file.parts
+                    ):
+                        _copy_mcal_resource(src_file, f"McalSchM/{src_file.name}")
+
         try:
             new_project.load_external_models()
             report.external_model_elements = new_project.external_models.count

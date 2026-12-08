@@ -269,10 +269,13 @@ def _mode_c_type(mp: SwcModePointModel) -> str:
 def _mode_init_macro(mp: SwcModePointModel) -> str:
     if not mp.initial_mode:
         return "0U"
+    decl = getattr(mp, "mode_decl_group_name", "") or mp.mode_group_name
+    swc_name = getattr(mp, "swc_type_name", "") or ""
+    if swc_name and decl:
+        return f"RTE_MODE_{swc_name}_{decl}_{mp.initial_mode}"
     mc = _mode_c_type(mp)
     if mc and not mc.startswith("Rte_ModeType_"):
         return f"RTE_MODE_{mc}_{mp.initial_mode}"
-    decl = getattr(mp, "mode_decl_group_name", "") or mp.mode_group_name
     return f"RTE_MODE_{decl}_{mp.initial_mode}"
 
 
@@ -481,6 +484,8 @@ def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentMod
     merged_lits: List[Tuple[str, int]] = []
     seen_lit_syms: Set[str] = set()
     merged_extra_mgs: Dict[str, SwcModePointModel] = {}
+    merged_err_map: Dict[str, int] = {}
+    merged_lim_map: Dict[str, str] = {}
     inst_names: List[str] = []
     het_eas: Set[str] = set()
     for inst in instances:
@@ -546,6 +551,17 @@ def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentMod
                 merged_lits.append((sym, val))
         for emg in getattr(inst, "extra_mode_type_groups", []) or []:
             merged_extra_mgs.setdefault(emg.mode_decl_group_name or emg.mode_group_name, emg)
+        for err_m, err_c in getattr(inst, "app_errors", []) or []:
+            merged_err_map.setdefault(err_m, err_c)
+        for lim_m, lim_v in getattr(inst, "type_limits", []) or []:
+            merged_lim_map.setdefault(lim_m, lim_v)
+    merged_limits = [
+        (k, merged_lim_map[k])
+        for k in sorted(
+            merged_lim_map,
+            key=lambda s: (s.rsplit("_", 1)[0], 0 if s.endswith("_LowerLimit") else 1, s),
+        )
+    ]
     all_inst_names = sorted({*(getattr(first, "instance_names", []) or []), *inst_names})
     return SwcComponentModel(
         instance_name=first.instance_name,
@@ -564,6 +580,8 @@ def _merge_swc_models(instances: Sequence[SwcComponentModel]) -> SwcComponentMod
         irvs=list(seen_irvs.values()),
         compu_literals=merged_lits,
         extra_mode_type_groups=list(merged_extra_mgs.values()),
+        app_errors=sorted(merged_err_map.items()),
+        type_limits=merged_limits,
         generate_memmap_file=any(getattr(inst, "generate_memmap_file", True) for inst in instances),
         implementation_ref=first.implementation_ref,
         calibration_support_enabled=any(getattr(inst, "calibration_support_enabled", False) for inst in instances),
@@ -803,9 +821,14 @@ def render_swc_type_h(swc: SwcComponentModel) -> str:
         "",
     ])
 
+    type_limits = list(getattr(swc, "type_limits", []) or [])
     compu_lits = list(getattr(swc, "compu_literals", []) or [])
-    if compu_lits:
+    if type_limits or compu_lits:
         lines.append("# ifndef RTE_CORE")
+        for sym, lit_val in type_limits:
+            lines.append(f"#  ifndef {sym}")
+            lines.append(f"#   define {sym} ({lit_val})")
+            lines.append("#  endif")
         for sym, lit_val in compu_lits:
             lines.append(f"#  ifndef {sym}")
             lines.append(f"#   define {sym} ({lit_val}U)")
@@ -813,6 +836,7 @@ def render_swc_type_h(swc: SwcComponentModel) -> str:
         lines.extend(["# endif /* RTE_CORE */", ""])
 
     seen_decl_groups: Set[str] = set()
+    qual_owner = swc.swc_type_name or ""
     for mp in list(swc.mode_points) + list(getattr(swc, "extra_mode_type_groups", []) or []):
         decl_mg = getattr(mp, "mode_decl_group_name", "") or mp.mode_group_name
         if not decl_mg or decl_mg in seen_decl_groups:
@@ -820,6 +844,7 @@ def render_swc_type_h(swc: SwcComponentModel) -> str:
         seen_decl_groups.add(decl_mg)
         mc = _mode_c_type(mp)
         base_t = mc if (mc and not mc.startswith("Rte_ModeType_")) else "uint8"
+        qual_pfx = f"{qual_owner}_{decl_mg}" if qual_owner else ""
         lines.extend([
             f"# ifndef RTE_MODETYPE_{decl_mg}",
             f"#  define RTE_MODETYPE_{decl_mg}",
@@ -830,8 +855,8 @@ def render_swc_type_h(swc: SwcComponentModel) -> str:
         if not mvals:
             mvals = [(m, idx) for idx, m in enumerate(mp.modes)]
         for mname, mval in mvals:
-            if mc and not mc.startswith("Rte_ModeType_"):
-                lines.append(f"# define RTE_MODE_{mc}_{mname} ({mval}U)")
+            if qual_pfx:
+                lines.append(f"# define RTE_MODE_{qual_pfx}_{mname} ({mval}U)")
             lines.append(f"# ifndef RTE_MODE_{decl_mg}_{mname}")
             lines.append(f"#  define RTE_MODE_{decl_mg}_{mname} ({mval}U)")
             lines.append("# endif")
@@ -840,8 +865,8 @@ def render_swc_type_h(swc: SwcComponentModel) -> str:
             if getattr(mp, "on_transition_value", None) is not None
             else len(mvals)
         )
-        if mc and not mc.startswith("Rte_ModeType_"):
-            lines.append(f"# define RTE_TRANSITION_{mc} ({trans_val}U)")
+        if qual_pfx:
+            lines.append(f"# define RTE_TRANSITION_{qual_pfx} ({trans_val}U)")
         lines.append(f"# ifndef RTE_TRANSITION_{decl_mg}")
         lines.append(f"#  define RTE_TRANSITION_{decl_mg} ({trans_val}U)")
         lines.append("# endif")
@@ -1626,6 +1651,18 @@ def render_swc_h(
             f'# include "{memmap_hdr}"',
             "",
         ])
+
+    app_errors = list(getattr(swc, "app_errors", []) or [])
+    if app_errors:
+        lines.extend([
+            "# ifndef RTE_CORE",
+            "/* Application errors */",
+        ])
+        for err_macro, err_code in app_errors:
+            lines.append(f"#  ifndef {err_macro}")
+            lines.append(f"#   define {err_macro} ({err_code}U)")
+            lines.append("#  endif")
+        lines.extend(["# endif /* !defined(RTE_CORE) */", ""])
 
     lines.extend([
         "# ifdef __cplusplus",

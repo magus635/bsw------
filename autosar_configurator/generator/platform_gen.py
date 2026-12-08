@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import logging
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -657,6 +657,36 @@ def _rte_partition_sections(project: Any) -> List[Tuple[str, str, str]]:
         ])
     for task in task_names:
         sections.append((f"{task.upper()}_CODE", "text", ".MSR_CODE"))
+
+    rte_cfg = _cfg_for(project, "Rte")
+    swc_idx = _load_swc_index_optional(project)
+    swc_type_names: List[str] = []
+    seen_swcs: Set[str] = set()
+
+    def _add_swc_sec(raw_name: str) -> None:
+        ident = _sanitize_c_ident(raw_name, "")
+        if ident and ident.upper() not in seen_swcs:
+            seen_swcs.add(ident.upper())
+            swc_type_names.append(ident)
+
+    for inst in _iter_by_def(rte_cfg, "RteSwComponentInstance"):
+        ref_v = getattr(inst, "reference_values", {}).get("RteSoftwareComponentInstanceRef")
+        iref = str(getattr(ref_v, "value_ref", "") or "").strip().rstrip("/") if ref_v else ""
+        proto_name = _ar_leaf(iref) or getattr(inst, "short_name", "") or ""
+        resolved_name = ""
+        if swc_idx is not None:
+            swc_t = swc_idx.resolve_swc_type_for_instance(iref, proto_name)
+            if swc_t is not None and swc_t.short_name:
+                resolved_name = swc_t.short_name
+        _add_swc_sec(resolved_name or proto_name)
+
+    if swc_idx is not None:
+        for swc_sn in sorted(getattr(swc_idx, "swc_types_by_name", {}) or {}):
+            _add_swc_sec(swc_sn)
+
+    for swc_name in sorted(swc_type_names):
+        sections.append((f"{swc_name.upper()}_APPL_CODE", "text", ".MSR_CODE"))
+
     return sections
 
 
