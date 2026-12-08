@@ -1,5 +1,13 @@
 # Gotchas
 
+## 2026-12-08
+
+- Fixture helpers that attach objects to a parent must not have their return values appended again. Assert instance counts before extraction so output deduplication cannot conceal an invalid test input.
+- Do not add unrelated mappings or configuration just to make a regression pass: preserve the original triggering scenario and fix the production condition instead.
+- Required generated constants must remain available when user-maintained or legacy headers are preserved. Test both fresh output and regeneration with existing headers, including force mode.
+- A C99 header syntax check does not validate generated initializer code or linkage. Compile the generated translation units and link the complete generated source set when the defect is missing function implementations.
+- Do not run whole-file formatting on historically unformatted files for a targeted fix. Avoid git stash/checkout for comparisons or cleanup; use git show for baselines and exact edits to preserve concurrent work.
+
 ## 2026-11-03
 
 - AUTOSAR memory mapping explanations must distinguish module START/STOP macros, compiler input sections, linker output sections, and physical regions. Show MemMap-level many-to-one mapping before linker grouping; do not imply module-specific input section names are required.

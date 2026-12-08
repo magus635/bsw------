@@ -143,6 +143,8 @@ def _write_c99_stubs(stub_dir: Path, *, memmap_extra: str = "") -> None:
             #define OsTask_Main ((TaskType)0U)
             static inline void SuspendAllInterrupts(void) {}
             static inline void ResumeAllInterrupts(void) {}
+            static inline void SuspendOSInterrupts(void) {}
+            static inline void ResumeOSInterrupts(void) {}
             static inline uint8 GetCoreID(void) { return 0U; }
             static inline void ShutdownOS(uint8 err) { (void)err; }
             #endif
@@ -585,7 +587,18 @@ def test_fix2_cs_errors_adt_limits_included_types_mappings_and_mode_macros(tmp_p
                               </INCLUDED-DATA-TYPE-SETS>
                               <RUNNABLES>
                                 <RUNNABLE-ENTITY><SHORT-NAME>Dcm_Main</SHORT-NAME><SYMBOL>Dcm_MainFunction</SYMBOL></RUNNABLE-ENTITY>
+                                <RUNNABLE-ENTITY><SHORT-NAME>GetSecurityAttemptCounter</SHORT-NAME><SYMBOL>Dcm_GetSecurityAttemptCounter</SYMBOL></RUNNABLE-ENTITY>
                               </RUNNABLES>
+                              <EVENTS>
+                                <OPERATION-INVOKED-EVENT>
+                                  <SHORT-NAME>InvokeGetSecurityAttemptCounter</SHORT-NAME>
+                                  <START-ON-EVENT-REF DEST="RUNNABLE-ENTITY">/Swcs/Dcm/DcmBehavior/GetSecurityAttemptCounter</START-ON-EVENT-REF>
+                                  <OPERATION-IREF>
+                                    <CONTEXT-P-PORT-REF DEST="P-PORT-PROTOTYPE">/Swcs/Dcm/PpDcmServices</CONTEXT-P-PORT-REF>
+                                    <TARGET-PROVIDED-OPERATION-REF DEST="CLIENT-SERVER-OPERATION">/PortInterfaces/DCMServices/GetSecurityAttemptCounter</TARGET-PROVIDED-OPERATION-REF>
+                                  </OPERATION-IREF>
+                                </OPERATION-INVOKED-EVENT>
+                              </EVENTS>
                             </SWC-INTERNAL-BEHAVIOR>
                           </INTERNAL-BEHAVIORS>
                         </SERVICE-SW-COMPONENT-TYPE>
@@ -594,6 +607,7 @@ def test_fix2_cs_errors_adt_limits_included_types_mappings_and_mode_macros(tmp_p
                           <PORTS>
                             <R-PORT-PROTOTYPE><SHORT-NAME>RpDcm</SHORT-NAME><REQUIRED-INTERFACE-TREF DEST="CLIENT-SERVER-INTERFACE">/PortInterfaces/DCMServices</REQUIRED-INTERFACE-TREF></R-PORT-PROTOTYPE>
                             <R-PORT-PROTOTYPE><SHORT-NAME>RpMetrics</SHORT-NAME><REQUIRED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/PortInterfaces/SrMetrics</REQUIRED-INTERFACE-TREF></R-PORT-PROTOTYPE>
+                            <R-PORT-PROTOTYPE><SHORT-NAME>RpSession</SHORT-NAME><REQUIRED-INTERFACE-TREF DEST="MODE-SWITCH-INTERFACE">/PortInterfaces/DcmSessionIf</REQUIRED-INTERFACE-TREF></R-PORT-PROTOTYPE>
                           </PORTS>
                           <INTERNAL-BEHAVIORS>
                             <SWC-INTERNAL-BEHAVIOR>
@@ -616,6 +630,11 @@ def test_fix2_cs_errors_adt_limits_included_types_mappings_and_mode_macros(tmp_p
                               <PROVIDER-IREF><CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/Swcs/TopComp/Dcm</CONTEXT-COMPONENT-REF><TARGET-P-PORT-REF DEST="P-PORT-PROTOTYPE">/Swcs/Dcm/PpDcmServices</TARGET-P-PORT-REF></PROVIDER-IREF>
                               <REQUESTER-IREF><CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/Swcs/TopComp/AppCtrl</CONTEXT-COMPONENT-REF><TARGET-R-PORT-REF DEST="R-PORT-PROTOTYPE">/Swcs/AppCtrl/RpDcm</TARGET-R-PORT-REF></REQUESTER-IREF>
                             </ASSEMBLY-SW-CONNECTOR>
+                            <ASSEMBLY-SW-CONNECTOR>
+                              <SHORT-NAME>SessionConn</SHORT-NAME>
+                              <PROVIDER-IREF><CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/Swcs/TopComp/Dcm</CONTEXT-COMPONENT-REF><TARGET-P-PORT-REF DEST="P-PORT-PROTOTYPE">/Swcs/Dcm/PpSession</TARGET-P-PORT-REF></PROVIDER-IREF>
+                              <REQUESTER-IREF><CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/Swcs/TopComp/AppCtrl</CONTEXT-COMPONENT-REF><TARGET-R-PORT-REF DEST="R-PORT-PROTOTYPE">/Swcs/AppCtrl/RpSession</TARGET-R-PORT-REF></REQUESTER-IREF>
+                            </ASSEMBLY-SW-CONNECTOR>
                           </CONNECTORS>
                         </COMPOSITION-SW-COMPONENT-TYPE>
                       </ELEMENTS>
@@ -627,10 +646,21 @@ def test_fix2_cs_errors_adt_limits_included_types_mappings_and_mode_macros(tmp_p
     )
 
     rte_cfg = project.module_managers["Rte"].configuration
-    rte_cfg.containers.extend([
-        _c(rte_cfg, "Dcm", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/TopComp/Dcm"}),
-        _c(rte_cfg, "AppCtrl", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/TopComp/AppCtrl"}),
-    ])
+    _c(rte_cfg, "Dcm", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/TopComp/Dcm"})
+    _c(rte_cfg, "AppCtrl", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/TopComp/AppCtrl"})
+
+    assert [c.short_name for c in rte_cfg.containers] == ["RteGeneration", "Dcm", "AppCtrl"]
+    model, extraction_report = RteModelExtractor.extract(project)
+    assert extraction_report.ok, extraction_report.errors
+    assert model is not None
+    assert len(model.swc_components) == 2
+    swcs = {s.swc_type_name: s for s in model.swc_components}
+    provider = next(mp for mp in swcs["Dcm"].mode_points if mp.port_name == "PpSession")
+    consumer = next(mp for mp in swcs["AppCtrl"].mode_points if mp.port_name == "RpSession")
+    assert provider.kind == "SWITCH"
+    assert consumer.kind == "ACCESS"
+    assert provider.has_state_machine and consumer.has_state_machine
+    assert provider.state_var_name and provider.state_var_name == consumer.state_var_name
 
     out_dir = tmp_path / "gen"
     report = RteSchMGenerator(project, include_phase2_3=True).generate(out_dir, flat=False)
@@ -698,8 +728,15 @@ def test_fix2_cs_errors_adt_limits_included_types_mappings_and_mode_macros(tmp_p
         """),
         encoding="utf-8",
     )
-    _compile_c99(dcm_c, [stubs, out_dir / "Rte/include", out_dir / "Rte/include/Components", out_dir / "MemMap/include"])
-    _compile_c99(app_c, [stubs, out_dir / "Rte/include", out_dir / "Rte/include/Components", out_dir / "MemMap/include"])
+    include_dirs = [stubs, out_dir / "Rte/include", comp_dir, out_dir / "MemMap/include"]
+    partition_c = out_dir / "Rte/src/Rte_SystemApplication_OsCore0.c"
+    partition_text = partition_c.read_text(encoding="utf-8")
+    assert (
+        f"{provider.state_var_name} = RTE_MODE_Dcm_DcmDiagnosticSessionControl_DEFAULT_SESSION;"
+        in partition_text
+    )
+    for source in (dcm_c, app_c, partition_c, out_dir / "Rte/src/Rte.c"):
+        _compile_c99(source, include_dirs)
 
 
 def test_fix3_memmap_sections_and_eb_template_supplement(tmp_path: Path):
@@ -722,9 +759,11 @@ def test_fix3_memmap_sections_and_eb_template_supplement(tmp_path: Path):
         },
         extra_modules=("MemMap", "CanIf"),
     )
-    project.module_managers["Rte"].configuration.containers.append(
-        _c(project.module_managers["Rte"].configuration, "McuFsmInst", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/McuFsmComponent"})
-    )
+    _c(project.module_managers["Rte"].configuration, "McuFsmInst", "RteSwComponentInstance", refs={"RteSoftwareComponentInstanceRef": "/Swcs/McuFsmComponent"})
+
+    assert [c.short_name for c in project.module_managers["Rte"].configuration.containers] == [
+        "RteGeneration", "MemMap", "CanIf", "McuFsmInst",
+    ]
 
     sections = _rte_partition_sections(project)
     sec_names = {s[0] for s in sections}
@@ -760,7 +799,14 @@ def test_fix3_memmap_sections_and_eb_template_supplement(tmp_path: Path):
     _compile_c99(check_mm, [stubs, out_dir / "MemMap/include"])
 
 
-def test_fix4_mcal_settings_and_schm_header_autodiscovery_and_generation(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("legacy_stub", "force"),
+    [(False, False), (True, False), (True, True)],
+    ids=["fresh", "preserved-legacy-stub", "forced-preserved-legacy-stub"],
+)
+def test_fix4_mcal_settings_and_schm_header_autodiscovery_and_generation(
+    tmp_path: Path, legacy_stub: bool, force: bool,
+):
     project, proj_dir = _build_base_rte_project(
         tmp_path,
         {
@@ -851,25 +897,44 @@ def test_fix4_mcal_settings_and_schm_header_autodiscovery_and_generation(tmp_pat
     assert "CommentedOut" not in can_bmd.exclusive_areas
     assert ("Can_MainFunction_Write", "Can_MainFunction_Write") in can_bmd.schedulable_entities
 
-    # Register Can as an RteBswModuleInstance with a task mapping so Rte.c is generated
-    # (MCAL modules are auto-discovered for SchM headers, but the Rte.c source needs a task).
-    rte_cfg = project.module_managers["Rte"].configuration
-    can_inst = _c(rte_cfg, "Can", "/MICROSAR/Rte/RteBswModuleInstance")
-    _r(can_inst, "RteBswModuleConfigurationRef", "/ActiveEcuC/Can", dt="ECUC-FOREIGN-REFERENCE-DEF")
-    map_inst = _c(can_inst, "Can_MainFunction_Write", "/MICROSAR/Rte/RteBswModuleInstance/RteBswEventToTaskMapping")
-    _r(map_inst, "RteBswMappedToTaskRef", "/ActiveEcuC/Os/OsTask_Main")
-    _r(map_inst, "RteBswEventRef", "/Events/Can_MainFunction_Write")
-
+    # No explicit BSW instance, SWC, or task mapping may enable C generation here.
+    assert [c.short_name for c in project.module_managers["Rte"].configuration.containers] == ["RteGeneration"]
     model, report = RteModelExtractor.extract(project)
     assert report.ok, report.errors
     assert model is not None
     bsw_by_name = {b.api_name: b for b in model.bsw_modules}
     assert {"Can", "Mcu", "CustomDrv"} <= set(bsw_by_name)
     assert "Sent" not in bsw_by_name
+    assert not model.swc_components
+    assert not model.task_schedules
+    assert not model.is_postbuild_selectable
+    assert all(ea.generate_function for b in bsw_by_name.values() for ea in b.exclusive_areas)
 
     out_dir = tmp_path / "gen"
-    gen_rep = RteSchMGenerator(project, include_phase2_3=True).generate(out_dir, flat=False)
+    type_h = out_dir / "Rte/include/Rte_Type.h"
+    legacy_text = dedent("""\
+        /* Preserved legacy RTE type stub with user additions. */
+        #ifndef RTE_TYPE_H
+        #define RTE_TYPE_H
+        #include "Rte.h"
+        #include "Rte_Cfg.h"
+        typedef uint8 UserPreservedType;
+        #endif
+    """)
+    if legacy_stub:
+        type_h.parent.mkdir(parents=True, exist_ok=True)
+        type_h.write_text(legacy_text, encoding="utf-8")
+    generator = RteSchMGenerator(project, include_phase2_3=True)
+    gen_rep = generator.generate(out_dir, flat=False, force=force)
     assert gen_rep.ok, gen_rep.errors
+    if legacy_stub:
+        assert type_h in gen_rep.preserved_files
+        assert type_h.read_bytes() == legacy_text.encode("utf-8")
+        cfg_h = (out_dir / "Rte/include/Rte_Cfg.h").read_text(encoding="utf-8")
+        for name, value in (("UNINIT", 0), ("SCHM_START", 1), ("SCHM_INIT", 2), ("INIT", 3)):
+            assert f"# define RTE_STATE_{name} " in cfg_h
+            definition = next(line for line in cfg_h.splitlines() if line.startswith(f"# define RTE_STATE_{name} "))
+            assert definition.endswith(f"({value}U)")
     assert (out_dir / "Rte/include/SchM_Can.h").is_file()
     assert (out_dir / "Rte/include/SchM_Mcu.h").is_file()
     assert (out_dir / "Rte/include/SchM_CustomDrv.h").is_file()
@@ -895,7 +960,71 @@ def test_fix4_mcal_settings_and_schm_header_autodiscovery_and_generation(tmp_pat
     generate_platform_artifacts(
         project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False, compiler="GCC"
     )
-    _compile_c99(
-        out_dir / "Rte/src/Rte.c",
-        [stubs, out_dir / "Rte/include", out_dir / "MemMap/include"],
+    include_dirs = [stubs, out_dir / "Rte/include", out_dir / "MemMap/include"]
+    _compile_c99(out_dir / "Rte/src/Rte.c", include_dirs)
+
+    # Link actual MCAL callers, not just syntax-check the declarations/definitions.
+    caller_c = tmp_path / "check_mcal_link.c"
+    caller_c.write_text(
+        dedent("""\
+            #include "SchM_Can.h"
+            #include "SchM_Mcu.h"
+            #include "SchM_CustomDrv.h"
+            int main(void)
+            {
+              SchM_Enter_Can_TxProcessing();
+              SchM_Exit_Can_TxProcessing();
+              SchM_Enter_Can_DisableControllerInterrupts();
+              SchM_Exit_Can_DisableControllerInterrupts();
+              SchM_Enter_Can_WriteMsgObj();
+              SchM_Exit_Can_WriteMsgObj();
+              SchM_Enter_Mcu_InitClock();
+              SchM_Exit_Mcu_InitClock();
+              SchM_Enter_CustomDrv_Lock();
+              SchM_Exit_CustomDrv_Lock();
+              return 0;
+            }
+        """),
+        encoding="utf-8",
     )
+    compiler = shutil.which("clang") or shutil.which("cc")
+    assert compiler is not None  # _compile_c99 already skips when unavailable.
+    executable = tmp_path / "check_mcal_link"
+    command = [compiler, "-std=c99", "-Wall", "-Wextra", "-Werror"]
+    for directory in include_dirs:
+        command.extend(["-I", str(directory)])
+    command.extend([
+        str(out_dir / "Rte/src/Rte.c"),
+        str(out_dir / "Rte/src/Rte_SystemApplication_OsCore0.c"),
+        str(caller_c), "-o", str(executable),
+    ])
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    result = subprocess.run([str(executable)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+
+    before = {path: path.read_bytes() for path in (out_dir / "Rte").rglob("*") if path.is_file()}
+    repeated = generator.generate(out_dir, flat=False)
+    assert repeated.ok, repeated.errors
+    assert not repeated.generated_files
+    assert {path: path.read_bytes() for path in (out_dir / "Rte").rglob("*") if path.is_file()} == before
+
+
+@pytest.mark.parametrize("macro_ea", [False, True], ids=["empty", "macro-only"])
+def test_bsw_headers_without_function_areas_do_not_generate_c(tmp_path: Path, macro_ea: bool):
+    project, _ = _build_base_rte_project(tmp_path, {}, extra_modules=("Can",))
+    if macro_ea:
+        rte_cfg = project.module_managers["Rte"].configuration
+        can_inst = _c(rte_cfg, "Can", "/MICROSAR/Rte/RteBswModuleInstance", refs={
+            "RteBswModuleConfigurationRef": "/ActiveEcuC/Can",
+        })
+        _c(can_inst, "Lock", "/MICROSAR/Rte/RteBswModuleInstance/RteBswExclusiveAreaImpl", refs={
+            "RteBswExclusiveAreaRef": "/Can/Lock",
+        })
+    out_dir = tmp_path / "gen"
+    report = RteSchMGenerator(project, include_phase2_3=True).generate(out_dir, flat=False)
+    assert report.ok, report.errors
+    assert not (out_dir / "Rte/src").exists()
+    if macro_ea:
+        header = (out_dir / "Rte/include/SchM_Can.h").read_text(encoding="utf-8")
+        assert "# define SchM_Enter_Can_Lock() SuspendAllInterrupts()" in header

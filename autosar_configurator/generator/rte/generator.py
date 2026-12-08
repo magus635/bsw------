@@ -374,7 +374,12 @@ class RteSchMGenerator:
     @staticmethod
     def _build_c_sources(model: RteProjectModel, report: Optional[Any] = None) -> Dict[str, str]:
         is_pb = bool(getattr(model, "is_postbuild_selectable", False))
-        if not model.swc_components and not model.task_schedules and not is_pb:
+        has_function_eas = any(
+            ea.generate_function
+            for bsw in model.bsw_modules
+            for ea in bsw.exclusive_areas
+        )
+        if not model.swc_components and not model.task_schedules and not is_pb and not has_function_eas:
             return {}
         sources: Dict[str, str] = {"Rte.c": render_rte_c(model, report=report)}
         if is_pb:

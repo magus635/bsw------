@@ -285,6 +285,12 @@ def render_rte_cfg_h(_model: RteProjectModel) -> str:
         "# define RTE_CFG_H",
         "",
         '# include "Std_Types.h"',
+        "",
+        "/* Lifecycle constants must also reach preserved legacy Rte_Type.h stubs. */",
+        "# define RTE_STATE_UNINIT     (0U)",
+        "# define RTE_STATE_SCHM_START (1U)",
+        "# define RTE_STATE_SCHM_INIT  (2U)",
+        "# define RTE_STATE_INIT       (3U)",
     ])
     if getattr(_model, "is_postbuild_selectable", False):
         n_vars = len(getattr(_model, "pb_variants", []) or [])
