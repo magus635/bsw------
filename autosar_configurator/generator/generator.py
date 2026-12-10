@@ -14,6 +14,7 @@ Improvements:
 import hashlib
 import json
 import logging
+import re
 from typing import Dict, Any, List, Tuple, Optional
 from pathlib import Path
 from ..core.model.configuration_model import EcucModuleConfiguration, EcucContainerValue
@@ -57,6 +58,10 @@ class CodeGenerator:
     # for the same configuration and templates (2: definition ENABLE conditions,
     # 3: EB value semantics - Double numbers, string variables, XPath 1.0 comparison)
     GENERATOR_VERSION = 3
+
+    # Legacy module-specific Python precomputed template variables that have been
+    # removed; fail fast instead of letting XPath silently evaluate them to None.
+    REMOVED_TEMPLATE_DATA_VARS: Tuple[str, ...] = ("ComMData", "PduRData", "CanIfData")
 
     def __init__(self, module_def: EcucModuleDef, configuration: EcucModuleConfiguration,
                  project_template_dir: Optional[Path] = None,
@@ -1038,6 +1043,33 @@ class CodeGenerator:
         )
         return priority_paths + fallback_paths
 
+    @classmethod
+    def _find_removed_template_data_vars(
+        cls, template_content: str, context: Dict[str, Any]
+    ) -> List[str]:
+        """Detect references to removed Python precomputed variables without local bindings."""
+        # Ignore EB comments so documentation notes mentioning legacy names do not fail generation.
+        stripped = re.sub(r"\[!/\*.*?\*/!\]", "", template_content, flags=re.DOTALL)
+        directives = re.findall(r"\[!(.*?)!\]", stripped, flags=re.DOTALL)
+        if not directives:
+            return []
+
+        removed: List[str] = []
+        for var_name in cls.REMOVED_TEMPLATE_DATA_VARS:
+            if var_name in context:
+                continue
+            ref_pattern = rf"\${re.escape(var_name)}\b"
+            if not any(re.search(ref_pattern, directive) for directive in directives):
+                continue
+            local_def_pattern = (
+                rf"^\s*(?:VAR\s+['\"]{re.escape(var_name)}['\"]"
+                rf"|MACRO\b[^!]*['\"]{re.escape(var_name)}['\"])"
+            )
+            if any(re.search(local_def_pattern, directive, flags=re.DOTALL) for directive in directives):
+                continue
+            removed.append(var_name)
+        return removed
+
     def _render_single_file(self, t_info: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
         """Render one template into text without writing to disk.
 
@@ -1068,6 +1100,17 @@ class CodeGenerator:
         if template_content:
             # Automatic engine selection: EB syntax [! ... !] vs Standard
             if "[!" in template_content:
+                removed_vars = self._find_removed_template_data_vars(template_content, context)
+                if removed_vars:
+                    vars_desc = ", ".join(f"${v}" for v in removed_vars)
+                    tpl_ref = original_path or template_name
+                    err_msg = (
+                        f"Template '{tpl_ref}' references removed precomputed variable(s) "
+                        f"{vars_desc}; migrate this template to standard EB XPath expressions"
+                    )
+                    logger.error(err_msg)
+                    return None, err_msg
+
                 logger.debug(f"Detected EB syntax in {template_name}, using EBTemplateEngine")
                 priority_paths, fallback_paths = self._split_include_search_paths(
                     module_name, template_source_dir

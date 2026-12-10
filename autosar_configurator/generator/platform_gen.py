@@ -135,55 +135,37 @@ def _cfg_for(project: Any, module_name: str) -> Optional[Any]:
 # ComStack_Cfg.h (from EcuC/EcucPduCollection)
 # ----------------------------------------------------------------------
 
-_INT_ENUM_MAP = {
-    "UINT8": "uint8",
-    "UINT16": "uint16",
-    "UINT32": "uint32",
-}
-
-
 def render_comstack_cfg_h(project: Any) -> Optional[str]:
     """Render ``ComStack_Cfg.h`` from ``EcuC/EcucPduCollection``."""
     ecuc_cfg = _cfg_for(project, "EcuC")
     if ecuc_cfg is None:
         return None
-    pdu_coll = _first_by_def(ecuc_cfg, "EcucPduCollection")
-    id_enum = str(_param_val(pdu_coll, "PduIdTypeEnum", "UINT8") or "UINT8").strip().upper()
-    len_enum = str(_param_val(pdu_coll, "PduLengthTypeEnum", "UINT16") or "UINT16").strip().upper()
-    id_c = _INT_ENUM_MAP.get(id_enum)
-    if id_c is None:
-        logger.warning("Unsupported PduIdTypeEnum '%s'; falling back to uint8", id_enum)
-        id_c = "uint8"
-        id_comment = f"PduIdTypeEnum = {id_enum} (unsupported; fallback uint8)"
-    else:
-        id_comment = f"PduIdTypeEnum = {id_enum}"
-    len_c = _INT_ENUM_MAP.get(len_enum)
-    if len_c is None:
-        logger.warning("Unsupported PduLengthTypeEnum '%s'; falling back to uint16", len_enum)
-        len_c = "uint16"
-        len_comment = f"PduLengthTypeEnum = {len_enum} (unsupported; fallback uint16)"
-    else:
-        len_comment = f"PduLengthTypeEnum = {len_enum}"
-
+    pdu_coll = next(
+        (container for container in ecuc_cfg.containers
+         if _ar_leaf(container.definition_ref) == "EcucPduCollection"),
+        None,
+    )
     lines = [
-        "/**********************************************************************************************************************",
-        " *  FILE DESCRIPTION",
-        " *  -------------------------------------------------------------------------------------------------------------------",
-        " *              File: ComStack_Cfg.h",
-        " *            Module: EcuC",
-        " *         Generator: AUTOSAR BSW Configurator (Platform Generator)",
-        " *********************************************************************************************************************/",
+        "/* AUTOSAR BSW Configurator generated EcuC configuration. */",
+        "",
         "#if !defined (COMSTACK_CFG_H)",
         "#define COMSTACK_CFG_H",
         "",
-        '#include "Std_Types.h"',
-        "",
-        f"typedef {id_c} PduIdType;   /**< {id_comment} */",
-        f"typedef {len_c} PduLengthType;   /**< {len_comment} */",
-        "",
-        "#endif  /* COMSTACK_CFG_H */",
-        "",
     ]
+    if pdu_coll is not None:
+        module_def = getattr(project.module_managers["EcuC"], "module_def", None)
+        pdu_def = module_def.get_container_def("EcucPduCollection") if module_def is not None else None
+        param_defs = pdu_def.parameters if pdu_def is not None else {}
+        for type_name, allowed in (
+            ("PduIdType", ("UINT8", "UINT16")),
+            ("PduLengthType", ("UINT8", "UINT16", "UINT32")),
+        ):
+            name = f"{type_name}Enum"
+            value = _param_val(pdu_coll, name, getattr(param_defs.get(name), "default_value", None))
+            if value not in allowed:
+                raise ValueError(f"EcucPduCollection/{name} must be one of {', '.join(allowed)}, got {value!r}")
+            lines.extend([f"typedef {value.lower()} {type_name};   /**< EcucPduCollection/{name} */", ""])
+    lines.extend(["#endif  /* COMSTACK_CFG_H */", ""])
     return "\n".join(lines)
 
 

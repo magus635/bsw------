@@ -752,7 +752,7 @@ class Renderer:
         ]
 
         for pattern in patterns:
-            match = re.match(pattern, content.strip())
+            match = re.match(pattern, content.strip(), re.DOTALL)
             if match:
                 break
 
@@ -1832,7 +1832,7 @@ class Renderer:
         # For node:* / ecuC:* functions, arguments should be resolved as NODES
         # (not unwrapped to scalar values) so that node:name() can get .short_name
         # and node:value() can get .get_value() properly.
-        is_node_func = func_name.startswith('node:') or func_name.startswith('ecuC:')
+        is_node_func = func_name.startswith(('node:', 'ecuC:')) or func_name == 'as:name'
         if is_node_func and self._xpath_engine:
             evaluated_args = []
             for arg in args:

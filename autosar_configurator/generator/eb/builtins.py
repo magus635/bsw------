@@ -73,6 +73,7 @@ class BuiltinFunctions:
             'node:name': self.node_name,
             'node:path': self.node_path,
             'node:ref': self.node_ref,
+            'node:refs': self.node_refs,
             'node:exists': self.node_exists,
             'node:exist': self.node_exists,  # alias used by some vendor templates
             'node:containsValue': self.node_contains_value,
@@ -92,6 +93,7 @@ class BuiltinFunctions:
             
             # Model functions
             'as:modconf': self.as_modconf,
+            'as:name': self.as_name,
             'as:container': self.as_container,
             
             # Number functions
@@ -129,6 +131,7 @@ class BuiltinFunctions:
             'text:split': self.string_split,
             'text:concat': self.text_concat,
             'text:join': self.string_join,
+            'text:order': self.text_order,
             'text:tolower': self.string_lower,
             'text:toupper': self.string_upper,
             'text:replace': self.string_replace,
@@ -526,6 +529,22 @@ class BuiltinFunctions:
         res = xdm_val if xdm_val else node.short_name
         return res
     
+    def node_refs(self, nodes: Any) -> List['ConfigurationNode']:
+        """Resolve each reference in a Tresos node set, retaining its order."""
+        if not isinstance(nodes, list):
+            nodes = [nodes]
+        return [target for node in nodes if (target := self.node_ref(node)) is not None]
+
+    def as_name(self, node: Optional['ConfigurationNode'] = None) -> str:
+        """Return the configured AUTOSAR short name of a node or its singleton container."""
+        if isinstance(node, list):
+            node = node[0] if node else None
+        if getattr(node, 'is_wrapper', False):
+            if len(node.children) != 1:
+                return ''
+            node = node.children[0]
+        return getattr(node, 'short_name', '')
+
     def node_path(self, node: Optional['ConfigurationNode'] = None) -> str:
         """Get the absolute path of a node"""
         if node is None:
@@ -1504,6 +1523,14 @@ class BuiltinFunctions:
             return separator.join(str(x) for x in items)
         # If not a list, just return as string
         return str(items) if items is not None else ''
+
+    def text_order(self, values: Any, direction: int = 0) -> List[str]:
+        """Sort a Tresos string list in ascending or descending lexical order."""
+        if values is None:
+            return []
+        if not isinstance(values, list):
+            values = [values]
+        return sorted((self.to_string(value) for value in values), reverse=self.num_i(direction) < 0)
 
     def string_trim(self, s: str) -> str:
         """Trim whitespace from string"""

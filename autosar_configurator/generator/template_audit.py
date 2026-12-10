@@ -278,7 +278,13 @@ def audit_project_templates(
                 mod_status[mod_name] = (tpl_dir_name, "ERROR", f"{type(exc).__name__}: {exc}")
 
         if include_platform_gen:
-            plat_rep = generate_platform_artifacts(proj, out_root, flat=False, force=True)
+            ecuc_status = mod_status.get("EcuC")
+            include_comstack = "ComStack_Cfg.h" not in gen_by_name and (
+                ecuc_status is None or ecuc_status[1] != "ERROR"
+            )
+            plat_rep = generate_platform_artifacts(
+                proj, out_root, flat=False, force=True, include_comstack=include_comstack,
+            )
             for p in plat_rep.generated_files:
                 rel = p.relative_to(out_root)
                 owner = rel.parts[0] if len(rel.parts) > 1 else ("vBRS" if p.name.startswith("Makefile") else "Platform")
