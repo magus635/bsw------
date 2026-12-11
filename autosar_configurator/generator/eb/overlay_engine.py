@@ -133,13 +133,21 @@ class OverlayEngine:
         self._active_overrides = merged_overrides
 
         module_name = module_def.short_name
-        
+        cfg_def_ref = getattr(configuration, 'definition_ref', None) if configuration else None
+        ar_path = getattr(module_def, 'ar_path', None)
+        if cfg_def_ref and not cfg_def_ref.startswith('/AUTOSAR/EcucDefs/'):
+            root_def_ref = cfg_def_ref
+        elif ar_path:
+            root_def_ref = ar_path
+        else:
+            root_def_ref = cfg_def_ref or module_def.definition_ref
+
         # Create module root node
         root = ConfigurationNode(
             short_name=module_name,
             node_type='module',
             path=f"/{module_name}",
-            definition_ref=module_def.definition_ref
+            definition_ref=root_def_ref
         )
 
         # Add module-level parameters (v:var in XDM directly on the module root).
@@ -541,6 +549,32 @@ class OverlayEngine:
                     definition_ref=param_val.definition_ref
                 )
                 node.add_child(p_node)
+
+            # Add multi-valued parameters (e.g., ComUserCbkHeaderFile) when definition is missing
+            multi_params = getattr(config_instance, 'multi_parameter_values', {}) or {}
+            for param_name, param_list in multi_params.items():
+                wrapper_node = ConfigurationNode(
+                    short_name=param_name,
+                    node_type='container',
+                    path=f"{path}/{param_name}",
+                    definition_ref=param_list[0].definition_ref if param_list else '',
+                    is_wrapper=True
+                )
+                for param_val in sorted(param_list, key=lambda p: p.index if p.index is not None else 0):
+                    idx = param_val.index if param_val.index is not None else 0
+                    ov_val, has_ov = self._lookup_indexed_variant_override(
+                        config_instance, path, param_name, idx, is_ref=False
+                    )
+                    child_node = ConfigurationNode(
+                        short_name=str(idx),
+                        node_type='parameter',
+                        path=f"{path}/{param_name}/{idx}",
+                        value=ov_val if has_ov else param_val.value,
+                        definition_ref=param_val.definition_ref,
+                        index=idx
+                    )
+                    wrapper_node.add_child(child_node)
+                node.add_child(wrapper_node)
             
             # Add references from config
             for ref_name, ref_val in config_instance.reference_values.items():

@@ -237,6 +237,69 @@ def test_cansm_csl_single_and_multi_channel(tmp_path):
         )
 
 
+def test_cansm_uses_java_millisecond_cycles_and_reference_ids(tmp_path):
+    definition, configuration, all_configs = _build_cansm_configs(multi_channel=False)
+    general, config = configuration.containers
+    network = config.sub_containers[0]
+    _p(general, "CanSMDevErrorDetect", False, "ECUC-BOOLEAN-PARAM-DEF")
+    _p(general, "CanSMSafeBswChecks", True, "ECUC-BOOLEAN-PARAM-DEF")
+    _p(config, "CanSMModeRequestRepetitionTime", 0.101, "ECUC-FLOAT-PARAM-DEF")
+    _p(network, "CanSMBorTimeL1", 0.0109, "ECUC-FLOAT-PARAM-DEF")
+    _p(network, "CanSMBorTimeL2", 2.551, "ECUC-FLOAT-PARAM-DEF")
+    del network.reference_values["CanSMTransceiverId"]
+    controller = all_configs["CanIf"][1].containers[0].sub_containers[0]
+    comm_channel = all_configs["ComM"][1].containers[0].sub_containers[0]
+    _p(controller, "CanIfCtrlId", 3)
+    _p(comm_channel, "ComMChannelId", 7)
+
+    gen = CodeGenerator(definition, configuration, project_template_dir=_TEMPLATE_PACK,
+                        all_configurations=all_configs)
+
+    assert gen.generate_all(tmp_path), gen.last_error
+    header = (tmp_path / "CanSM/include/CanSM_Cfg.h").read_text(encoding="utf-8")
+    lines = {" ".join(line.split()) for line in header.splitlines()}
+    for macro in (
+        "#define CANSM_DEV_ERROR_DETECT STD_ON",
+        "#define CANSM_DEV_ERROR_REPORT STD_OFF",
+        "#define CanSM_GetModeRequestRepetitionTimeOfPCConfig() 11u",
+        "#define CANSM_EQ2_BORTIMEL1OFCHANNELCONFIG 1u",
+        "#define CANSM_EQ2_BORTIMEL2OFCHANNELCONFIG 256u",
+        "#define CANSM_EQ2_CONTROLLERIDOFCHANNELCONFIG 3u",
+        "#define CANSM_EQ2_NETWORKHANDLEOFCHANNELCONFIG 7u",
+        "#define CANSM_EQ2_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG TRUE",
+    ):
+        assert macro in lines
+    assert "typedef uint16 CanSM_BorTimeL2OfChannelConfigType;" in header
+
+
+def test_cansm_partial_network_config_tracks_transceiver_channels(tmp_path):
+    definition, configuration, all_configs = _build_cansm_configs(multi_channel=True)
+    canif = all_configs["CanIf"][1]
+    trcv = canif.containers[1].sub_containers[0]
+    public = _c(canif, "CanIfPublicCfg", "/MICROSAR/CanIf/CanIfPublicCfg")
+    _p(public, "CanIfPnWakeupTxPduFilterSupport", True, "ECUC-BOOLEAN-PARAM-DEF")
+    trcv_def = EcucModuleDef("CanTrcv", definition_ref="/MICROSAR/CanTrcv")
+    trcv_cfg = EcucModuleConfiguration("CanTrcv", definition_ref="/MICROSAR/CanTrcv")
+    cfg_set = _c(trcv_cfg, "CanTrcvConfigSet", "/MICROSAR/CanTrcv/CanTrcvConfigSet")
+    channel = _c(cfg_set, "CanTrcvChannel", f"{cfg_set.definition_ref}/CanTrcvChannel")
+    _p(channel, "CanTrcvChannelUsed", True, "ECUC-BOOLEAN-PARAM-DEF")
+    _p(channel, "CanTrcvHwPnSupport", True, "ECUC-BOOLEAN-PARAM-DEF")
+    _r(trcv, "CanIfTrcvCanTrcvRef", channel.get_path())
+    all_configs["CanTrcv"] = (trcv_def, trcv_cfg)
+    gen = CodeGenerator(definition, configuration, project_template_dir=_TEMPLATE_PACK,
+                        all_configurations=all_configs)
+
+    assert gen.generate_all(tmp_path), gen.last_error
+    inc = tmp_path / "CanSM/include"
+    header = (inc / "CanSM_Cfg.h").read_text(encoding="utf-8")
+    assert "boolean Partial_Network_Trcv_SupportOfChannelConfig;" in header
+    assert "#define CANSM_EQ2_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG TRUE" in header
+    assert "#define CANSM_EQ2_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG TRUE" in header
+    stubs = tmp_path / "stubs"
+    _write_common_stubs(stubs)
+    _clang_check([tmp_path / "CanSM/src/CanSM_Lcfg.c"], [inc, stubs])
+
+
 def test_ecum_csl_generation_and_clang(tmp_path):
     stubs = tmp_path / "stubs"
     _write_common_stubs(stubs)

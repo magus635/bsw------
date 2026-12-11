@@ -7,12 +7,16 @@ import subprocess
 import pytest
 
 from autosar_configurator.core.model.configuration_model import EcucContainerValue, EcucModuleConfiguration
-from autosar_configurator.core.model.definition_model import EcucModuleDef
+from autosar_configurator.core.model.definition_model import EcucContainerDef, EcucModuleDef
 from autosar_configurator.generator import CodeGenerator, audit_project_templates
 
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _TEMPLATE_PACK = _REPO_ROOT / "template_packs" / "davinci"
+_SA5_TEMPLATES = Path(r"D:\ARM\bsw\StartApplication5\templates")
+_MOTOR_ECUC = Path(r"D:\ARM\bsw\StartApplication_Motor\StartApplication\Config\ECUC")
+_MOTOR_GENDATA = Path(r"D:\ARM\bsw\StartApplication_Motor\StartApplication\Appl\GenData")
+_SA5_DAVINCI = Path(r"D:\ARM\bsw\StartApplication5\modules\davinci")
 _REAL_DPA = Path("/Users/qlwang/Desktop/test3/StartApplication1/StartApplication1.dpa")
 _REAL_GENDATA = Path("/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData")
 
@@ -473,8 +477,10 @@ def test_pdur_csl_generation_and_clang(tmp_path):
         "PduR": (pdur_def, pdur_cfg),
     }
 
+    if not (_SA5_TEMPLATES / "PduR").exists():
+        pytest.skip("StartApplication5 pure-EB PduR templates unavailable")
     out_dir = tmp_path / "out_pdur"
-    gen = CodeGenerator(pdur_def, pdur_cfg, project_template_dir=_TEMPLATE_PACK, all_configurations=all_cfgs)
+    gen = CodeGenerator(pdur_def, pdur_cfg, project_template_dir=_SA5_TEMPLATES, all_configurations=all_cfgs)
     assert gen.generate_all(out_dir, force=True) is True
 
     inc_dir = out_dir / "PduR" / "include"
@@ -520,6 +526,57 @@ def test_pdur_csl_generation_and_clang(tmp_path):
     _clang_check([src_dir / "PduR_Lcfg.c", src_dir / "PduR_PBcfg.c"], [inc_dir, stubs])
 
 
+def test_pdur_data_resolves_routing_and_callback_handle_spaces(tmp_path):
+    if not (_SA5_TEMPLATES / "PduR").exists():
+        pytest.skip("StartApplication5 pure-EB PduR templates unavailable")
+    shared = _build_shared_modules()
+    cantp_def, cantp_cfg = _build_cantp(shared["pdus"])
+    pdur_def, pdur_cfg = _build_pdur(shared["pdus"])
+    general = pdur_cfg.containers[0]
+    _c(general, "PduRGeneration", f"{general.definition_ref}/PduRGeneration")
+    routing_tables = pdur_cfg.containers[-1]
+    lock = _c(routing_tables, "RoutingLock", f"{routing_tables.definition_ref}/PduRLock")
+    area = _c(lock, "RoutingExclusiveArea", f"{lock.definition_ref}/PduRExclusiveArea")
+    _p(area, "PduRExclusiveAreaId", 0)
+    for module in pdur_cfg.containers[1:-1]:
+        _r(module, "PduRBswModuleRef", f"/ActiveEcuC/{module.short_name}")
+    for route in routing_tables.sub_containers[0].sub_containers:
+        _r(route, "PduRLockRef", lock.get_path())
+        dest = route.sub_containers[1]
+        _p(dest, "PduRDestPduRoutingType", "API_FORWARDING", "ECUC-ENUMERATION-PARAM-DEF")
+        if route.short_name == "Path_IfTx":
+            _p(dest, "PduRTransmissionConfirmation", True, "ECUC-BOOLEAN-PARAM-DEF")
+
+    modules = {name: shared[name] for name in ("EcuC", "CanIf", "Com", "Dcm")}
+    modules["CanTp"] = (cantp_def, cantp_cfg)
+    modules["PduR"] = (pdur_def, pdur_cfg)
+    modules["vSet"] = (EcucModuleDef("vSet"), EcucModuleConfiguration("vSet", "/MICROSAR/vSet"))
+
+    out_ok = tmp_path / "ok"
+    gen = CodeGenerator(pdur_def, pdur_cfg, project_template_dir=_SA5_TEMPLATES, all_configurations=modules)
+    assert gen.generate_all(out_ok, force=True) is True, gen.last_errors
+
+    lcfg_h = (out_ok / "PduR" / "include" / "PduR_Lcfg.h").read_text(encoding="utf-8")
+    lcfg_c = (out_ok / "PduR" / "src" / "PduR_Lcfg.c").read_text(encoding="utf-8")
+
+    assert "((PduR_RmSrcRomIdxOfTx2LoType)((((PduR_RmSrcRomIdxOfTx2LoType)(Index)) + 3u)))" in lcfg_h
+    assert "#define PDUR_EQ2_RMGDESTROMIDXOFTXIF2UP" in lcfg_h
+    assert "return (PduR_RmGDestRomIdxOfTxIf2UpType) 3u;" in lcfg_h
+    assert "return (PduR_RmGDestRomIdxOfTxTp2SrcType) 4u;" in lcfg_h
+    assert "CONST(PduR_RmDestRomType, PDUR_CONST) PduR_RmDestRom[5] = {" in lcfg_c
+    assert "ComConf_ComIPdu_Com_TxPdu" in lcfg_c
+    assert "CanIfConf_CanIfTxPduCfg_CanIfTx_ComMsg" in lcfg_c
+    assert "CONST(PduR_RxTp2SrcType, PDUR_CONST) PduR_RxTp2Src[2] = {" in lcfg_c
+    assert "0u" in lcfg_c and "1u" in lcfg_c
+
+    dest = routing_tables.sub_containers[0].sub_containers[0].sub_containers[1]
+    _r(dest, "PduRQueueRef", f"{routing_tables.get_path()}/RxQueue")
+    out_err = tmp_path / "err"
+    gen_err = CodeGenerator(pdur_def, pdur_cfg, project_template_dir=_SA5_TEMPLATES, all_configurations=modules)
+    assert gen_err.generate_all(out_err, force=True) is False
+    assert any("unbuffered API forwarding" in e for e in gen_err.last_errors)
+
+
 @pytest.mark.skipif(not _REAL_DPA.exists() or not _REAL_GENDATA.exists(), reason="Real reference project unavailable")
 def test_startapplication1_cantp_pdur_parity():
     report = audit_project_templates(
@@ -538,11 +595,19 @@ def test_startapplication1_cantp_pdur_parity():
     assert cantp.define_ref_total > 0 and cantp.define_match_total / cantp.define_ref_total >= 0.95
     assert cantp.sym_match_total == cantp.sym_ref_total
 
-    pdur = by_mod["PduR"]
-    assert pdur.status == "OK" and not pdur.unexpanded_files
-    assert pdur.matched_ref_count == 10
-    assert pdur.define_ref_total > 0 and pdur.define_match_total / pdur.define_ref_total >= 0.95
-    assert pdur.sym_match_total == pdur.sym_ref_total
+    if (_SA5_TEMPLATES / "PduR").exists():
+        pdur_report = audit_project_templates(
+            _REAL_DPA,
+            ref_gendata_dir=_REAL_GENDATA,
+            template_pack_dir=_SA5_TEMPLATES,
+            include_platform_gen=False,
+            include_rte_phase2_3=False,
+        )
+        pdur = {m.module_name: m for m in pdur_report.module_results}["PduR"]
+        assert pdur.status == "OK" and not pdur.unexpanded_files
+        assert pdur.matched_ref_count == 10
+        assert pdur.define_ref_total > 0 and pdur.define_match_total / pdur.define_ref_total >= 0.95
+        assert pdur.sym_match_total == pdur.sym_ref_total
 
 
 def test_cantp_multi_tx_sdu_canfd_and_zero_rx_sdu(tmp_path):
@@ -612,3 +677,157 @@ def test_cantp_multi_tx_sdu_canfd_and_zero_rx_sdu(tmp_path):
     lcfg_c2 = (out2 / "CanTp" / "src" / "CanTp_Lcfg.c").read_text(encoding="utf-8")
     assert "[0]" not in lcfg_h2
     assert "[0]" not in lcfg_c2
+
+
+def test_pdur_startapplication_motor_parity(tmp_path):
+    """Pure-EB PduR templates must match StartApplication_Motor Java GenData across all 10 files (REAL_DEF & EMPTY_DEF)."""
+    import re
+    from lxml import etree
+    from autosar_configurator.core.parser.arxml_parser import ArxmlParser
+    from autosar_configurator.core.parser.ecuc_def_parser import EcucDefParser
+
+    if not (_SA5_TEMPLATES / "PduR").exists() or not _MOTOR_ECUC.exists() or not _MOTOR_GENDATA.exists():
+        pytest.skip("StartApplication_Motor or pure-EB PduR templates unavailable")
+
+    expected_files = {
+        "PduR_CanIf.h", "PduR_CanTp.h", "PduR_Cfg.h", "PduR_Com.h", "PduR_Dcm.h",
+        "PduR_Lcfg.h", "PduR_PBcfg.h", "PduR_Types.h", "PduR_Lcfg.c", "PduR_PBcfg.c",
+    }
+
+    def _norm_tokens(txt: str):
+        no_cmt = re.sub(r"/\*.*?\*/", "", txt, flags=re.S)
+        no_cmt = re.sub(r"//[^\n]*", "", no_cmt)
+        res = []
+        for line in no_cmt.splitlines():
+            s = re.sub(r"\s+", " ", line).strip()
+            s = re.sub(r"\s+([,;\)\]}])", r"\1", s)
+            s = re.sub(r"([\(\[{])\s+", r"\1", s)
+            if s:
+                res.append(s)
+        return res
+
+    bswmd_defs = {}
+    if _SA5_DAVINCI.exists():
+        def_parser = EcucDefParser()
+        for mname in ("PduR", "CanIf", "CanTp", "Com", "Dcm", "EcuC", "vSet"):
+            cand = _SA5_DAVINCI / mname / "config" / f"{mname}.arxml"
+            if cand.exists():
+                mdef = def_parser.parse_module_def_file(cand)
+                if mdef is not None:
+                    bswmd_defs[mdef.short_name] = mdef
+
+    parser = ArxmlParser()
+    raw_cfgs = {}
+    for p in sorted(_MOTOR_ECUC.glob("*.arxml")):
+        try:
+            ms = parser.parse_all_module_configurations(etree.parse(str(p)).getroot())
+        except Exception:
+            continue
+        for m in ms:
+            raw_cfgs[m.short_name] = m
+
+    modes = [("EMPTY_DEF", {})]
+    if "PduR" in bswmd_defs:
+        modes.insert(0, ("REAL_DEF", bswmd_defs))
+
+    for mode, defs in modes:
+        all_cfgs = {
+            name: (defs.get(name) or EcucModuleDef(name, definition_ref=cfg.definition_ref), cfg)
+            for name, cfg in raw_cfgs.items()
+        }
+        pdef, pcfg = all_cfgs["PduR"]
+        out_dir = tmp_path / mode
+        gen = CodeGenerator(pdef, pcfg, project_template_dir=_SA5_TEMPLATES, all_configurations=all_cfgs)
+        assert gen.generate_all(out_dir, force=True) is True, (mode, gen.last_errors)
+
+        gen_files = {p.name: p for p in (out_dir / "PduR").rglob("*") if p.is_file()}
+        assert set(gen_files.keys()) == expected_files
+        for fn, gp in gen_files.items():
+            g_txt = gp.read_text(encoding="utf-8")
+            r_txt = (_MOTOR_GENDATA / fn).read_text(encoding="utf-8")
+            assert "[!" not in g_txt and "!]" not in g_txt, f"Unexpanded EB tag in {mode}/{fn}"
+            assert _norm_tokens(g_txt) == _norm_tokens(r_txt), f"Parity mismatch in {mode}/{fn}"
+
+
+def test_pdur_wrapped_bswmd_tree(tmp_path):
+    """Ensure pure-EB PduR templates traverse BSWMD-wrapped single-instance containers with non-/AUTOSAR/EcucDefs paths."""
+    if not (_SA5_TEMPLATES / "PduR").exists():
+        pytest.skip("StartApplication5 pure-EB PduR templates unavailable")
+
+    def _cdef(parent, name: str, upper: int = 1):
+        cdef = EcucContainerDef(
+            short_name=name,
+            definition_ref=f"{parent.definition_ref}/{name}",
+            lower_multiplicity=0,
+            upper_multiplicity=upper,
+        )
+        if isinstance(parent, EcucModuleDef):
+            parent.add_container(cdef)
+        else:
+            parent.add_sub_container(cdef)
+        return cdef
+
+    shared = _build_shared_modules()
+    cantp_def, cantp_cfg = _build_cantp(shared["pdus"])
+    pdur_def, pdur_cfg = _build_pdur(shared["pdus"])
+
+    # Wrap single-instance containers via upper_multiplicity=1 BSWMDs on every participating module
+    wrapped_pdur_def = EcucModuleDef("PduR", definition_ref="/MICROSAR/PduR")
+    _cdef(wrapped_pdur_def, "PduRGeneral", upper=1)
+    _cdef(wrapped_pdur_def, "PduRBswModules", upper=-1)
+    rts_def = _cdef(wrapped_pdur_def, "PduRRoutingTables", upper=1)
+    rt_def = _cdef(rts_def, "PduRRoutingTable", upper=1)
+    rp_def = _cdef(rt_def, "PduRRoutingPath", upper=-1)
+    _cdef(rp_def, "PduRSrcPdu", upper=1)
+    _cdef(rp_def, "PduRDestPdu", upper=-1)
+
+    ecuc_def = EcucModuleDef("EcuC", definition_ref="/MICROSAR/EcuC")
+    ecuc_gen = _cdef(ecuc_def, "EcucGeneral", upper=1)
+    _ = ecuc_gen
+    ecuc_pdu = _cdef(ecuc_def, "EcucPduCollection", upper=1)
+    _cdef(ecuc_pdu, "Pdu", upper=-1)
+
+    com_def = EcucModuleDef("Com", definition_ref="/MICROSAR/Com")
+    com_cfg_def = _cdef(com_def, "ComConfig", upper=1)
+    _cdef(com_cfg_def, "ComIPdu", upper=-1)
+
+    canif_def = EcucModuleDef("CanIf", definition_ref="/MICROSAR/CanIf")
+    canif_init = _cdef(canif_def, "CanIfInitCfg", upper=1)
+    _cdef(canif_init, "CanIfTxPduCfg", upper=-1)
+
+    cantp_wdef = EcucModuleDef("CanTp", definition_ref="/MICROSAR/CanTp")
+    ctp_cfg_def = _cdef(cantp_wdef, "CanTpConfig", upper=1)
+    ctp_ch_def = _cdef(ctp_cfg_def, "CanTpChannel", upper=-1)
+    _cdef(ctp_ch_def, "CanTpTxNSdu", upper=-1)
+
+    dcm_def = EcucModuleDef("Dcm", definition_ref="/MICROSAR/Dcm")
+    dcm_cs = _cdef(dcm_def, "DcmConfigSet", upper=1)
+    dcm_dsl = _cdef(dcm_cs, "DcmDsl", upper=1)
+    dcm_prot = _cdef(dcm_dsl, "DcmDslProtocol", upper=1)
+    dcm_row = _cdef(dcm_prot, "DcmDslProtocolRow", upper=-1)
+    dcm_conn = _cdef(dcm_row, "DcmDslConnection", upper=-1)
+    dcm_main = _cdef(dcm_conn, "DcmDslMainConnection", upper=1)
+    _cdef(dcm_main, "DcmDslProtocolRx", upper=-1)
+    _cdef(dcm_main, "DcmDslProtocolTx", upper=-1)
+
+    all_cfgs = {
+        "EcuC": (ecuc_def, shared["EcuC"][1]),
+        "Com": (com_def, shared["Com"][1]),
+        "CanIf": (canif_def, shared["CanIf"][1]),
+        "Dcm": (dcm_def, shared["Dcm"][1]),
+        "CanTp": (cantp_wdef, cantp_cfg),
+        "PduR": (wrapped_pdur_def, pdur_cfg),
+        "vSet": (EcucModuleDef("vSet", definition_ref="/MICROSAR/vSet"), EcucModuleConfiguration("vSet", "/MICROSAR/vSet")),
+    }
+
+    gen = CodeGenerator(wrapped_pdur_def, pdur_cfg, project_template_dir=_SA5_TEMPLATES, all_configurations=all_cfgs)
+    assert gen.generate_all(tmp_path, force=True) is True, gen.last_errors
+
+    cfg_h = (tmp_path / "PduR" / "include" / "PduR_Cfg.h").read_text(encoding="utf-8")
+    lcfg_h = (tmp_path / "PduR" / "include" / "PduR_Lcfg.h").read_text(encoding="utf-8")
+    lcfg_c = (tmp_path / "PduR" / "src" / "PduR_Lcfg.c").read_text(encoding="utf-8")
+    for txt in (cfg_h, lcfg_h, lcfg_c):
+        assert "[!" not in txt and "!]" not in txt
+    assert "PduR_MmRom[4]" in lcfg_c
+    assert "PduR_RmDestRom[5]" in lcfg_c
+    assert "DcmConf_DcmDslProtocolTx_Dcm_TxResp" in lcfg_c
