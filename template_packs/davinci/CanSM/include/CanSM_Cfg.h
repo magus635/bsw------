@@ -41,92 +41,9 @@
 [!IF "ecu:has('CanSM.Compiler')"!][!//
 [!VAR "cansmCompiler" = "ecu:get('CanSM.Compiler')"!][!//
 [!ENDIF!][!//
-[!VAR "mainPeriod" = "0.01"!][!//
-[!IF "node:exists(CanSMGeneral/CanSMMainFunctionTimePeriod) and (number(node:value(CanSMGeneral/CanSMMainFunctionTimePeriod)) > 0)"!][!//
-[!VAR "mainPeriod" = "number(node:value(CanSMGeneral/CanSMMainFunctionTimePeriod))"!][!//
-[!ENDIF!][!//
-[!VAR "repMax" = "num:i(10)"!][!//
-[!IF "node:exists(CanSMConfiguration/CanSMModeRequestRepetitionMax)"!][!//
-[!VAR "repMax" = "num:i(node:value(CanSMConfiguration/CanSMModeRequestRepetitionMax))"!][!//
-[!ENDIF!][!//
-[!VAR "repTimeTicks" = "num:i(10)"!][!//
-[!IF "node:exists(CanSMConfiguration/CanSMModeRequestRepetitionTime)"!][!//
-[!VAR "repTimeTicks" = "num:i(round(number(node:value(CanSMConfiguration/CanSMModeRequestRepetitionTime)) div $mainPeriod))"!][!//
-[!ENDIF!][!//
-[!VAR "devErrDetect" = "'STD_ON'"!][!//
-[!IF "node:exists(CanSMGeneral/CanSMDevErrorDetect) and (node:value(CanSMGeneral/CanSMDevErrorDetect) != 'true')"!][!//
-[!VAR "devErrDetect" = "'STD_OFF'"!][!//
-[!ENDIF!][!//
-[!VAR "numChannels" = "num:i(0)"!][!//
-[!IF "node:exists(CanSMConfiguration/CanSMManagerNetwork)"!][!//
-[!VAR "numChannels" = "num:i(count(CanSMConfiguration/CanSMManagerNetwork/*))"!][!//
-[!ENDIF!][!//
-[!VAR "effChannels" = "$numChannels"!][!//
-[!IF "$effChannels < 1"!][!//
-[!VAR "effChannels" = "num:i(1)"!][!//
-[!ENDIF!][!//
-[!VAR "anyTrcv" = "'false'"!][!//
-[!VAR "anyPolling" = "'false'"!][!//
-[!VAR "singleBorCnt" = "num:i(5)"!][!//
-[!VAR "singleBorL1" = "num:i(100)"!][!//
-[!VAR "singleBorL2" = "num:i(300)"!][!//
-[!VAR "singleBorTx" = "num:i(500)"!][!//
-[!VAR "singleCtrlId" = "num:i(0)"!][!//
-[!VAR "singleNetHandle" = "num:i(0)"!][!//
-[!VAR "singleTrcvId" = "num:i(0)"!][!//
-[!VAR "singleHasTrcv" = "'false'"!][!//
-[!VAR "singlePolling" = "'false'"!][!//
-[!VAR "chIdx" = "num:i(0)"!][!//
-[!IF "node:exists(CanSMConfiguration/CanSMManagerNetwork)"!][!//
-[!LOOP "CanSMConfiguration/CanSMManagerNetwork/*"!][!//
-[!VAR "chBorCnt" = "num:i(5)"!][!//
-[!IF "node:exists(CanSMBorCounterL1ToL2)"!][!VAR "chBorCnt" = "num:i(node:value(CanSMBorCounterL1ToL2))"!][!ENDIF!][!//
-[!VAR "chBorL1" = "num:i(100)"!][!//
-[!IF "node:exists(CanSMBorTimeL1)"!][!VAR "chBorL1" = "num:i(round(number(node:value(CanSMBorTimeL1)) div $mainPeriod))"!][!ENDIF!][!//
-[!VAR "chBorL2" = "num:i(300)"!][!//
-[!IF "node:exists(CanSMBorTimeL2)"!][!VAR "chBorL2" = "num:i(round(number(node:value(CanSMBorTimeL2)) div $mainPeriod))"!][!ENDIF!][!//
-[!VAR "chBorTx" = "num:i(500)"!][!//
-[!IF "node:exists(CanSMBorTimeTxEnsured)"!][!VAR "chBorTx" = "num:i(round(number(node:value(CanSMBorTimeTxEnsured)) div $mainPeriod))"!][!ENDIF!][!//
-[!VAR "chPoll" = "'false'"!][!//
-[!IF "node:exists(CanSMBorTxConfirmationPolling) and (node:value(CanSMBorTxConfirmationPolling) = 'true')"!][!//
-[!VAR "chPoll" = "'true'"!][!//
-[!VAR "anyPolling" = "'true'"!][!//
-[!ENDIF!][!//
-[!VAR "chCtrlId" = "num:i($chIdx)"!][!//
-[!IF "node:exists(CanSMController/*[1]/CanSMControllerId) and (node:refvalid(CanSMController/*[1]/CanSMControllerId) = 'true')"!][!//
-[!IF "node:exists(node:ref(CanSMController/*[1]/CanSMControllerId)/CanIfCtrlId)"!][!//
-[!VAR "chCtrlId" = "num:i(node:value(node:ref(CanSMController/*[1]/CanSMControllerId)/CanIfCtrlId))"!][!//
-[!ENDIF!][!//
-[!ENDIF!][!//
-[!VAR "chNetHandle" = "num:i($chIdx)"!][!//
-[!IF "node:exists(CanSMComMNetworkHandleRef) and (node:refvalid(CanSMComMNetworkHandleRef) = 'true')"!][!//
-[!IF "node:exists(node:ref(CanSMComMNetworkHandleRef)/ComMChannelId)"!][!//
-[!VAR "chNetHandle" = "num:i(node:value(node:ref(CanSMComMNetworkHandleRef)/ComMChannelId))"!][!//
-[!ENDIF!][!//
-[!ENDIF!][!//
-[!VAR "chHasTrcv" = "'false'"!][!//
-[!VAR "chTrcvId" = "num:i(0)"!][!//
-[!IF "node:exists(CanSMTransceiverId) and (node:refvalid(CanSMTransceiverId) = 'true')"!][!//
-[!VAR "chHasTrcv" = "'true'"!][!//
-[!VAR "anyTrcv" = "'true'"!][!//
-[!IF "node:exists(node:ref(CanSMTransceiverId)/CanIfTrcvId)"!][!//
-[!VAR "chTrcvId" = "num:i(node:value(node:ref(CanSMTransceiverId)/CanIfTrcvId))"!][!//
-[!ENDIF!][!//
-[!ENDIF!][!//
-[!IF "$chIdx = 0"!][!//
-[!VAR "singleBorCnt" = "$chBorCnt"!][!//
-[!VAR "singleBorL1" = "$chBorL1"!][!//
-[!VAR "singleBorL2" = "$chBorL2"!][!//
-[!VAR "singleBorTx" = "$chBorTx"!][!//
-[!VAR "singleCtrlId" = "$chCtrlId"!][!//
-[!VAR "singleNetHandle" = "$chNetHandle"!][!//
-[!VAR "singleTrcvId" = "$chTrcvId"!][!//
-[!VAR "singleHasTrcv" = "$chHasTrcv"!][!//
-[!VAR "singlePolling" = "$chPoll"!][!//
-[!ENDIF!][!//
-[!VAR "chIdx" = "num:i($chIdx + 1)"!][!//
-[!ENDLOOP!][!//
-[!ENDIF!][!//
+[!INCLUDE "CanSM_Config.m"!][!//
+[!VAR "devErrReport" = "node:fallback(CanSMGeneral/CanSMDevErrorDetect, 'true') = 'true'"!][!//
+[!VAR "devErrDetect" = "$devErrReport = 'true' or node:fallback(CanSMGeneral/CanSMSafeBswChecks, 'true') = 'true'"!][!//
 /**********************************************************************************************************************
  *  COPYRIGHT
  *  -------------------------------------------------------------------------------------------------------------------
@@ -178,10 +95,10 @@
  ----------------------------------------------------------------------------- */
 
 #ifndef CANSM_DEV_ERROR_DETECT
-#define CANSM_DEV_ERROR_DETECT [!"$devErrDetect"!]
+#define CANSM_DEV_ERROR_DETECT [!IF "$devErrDetect = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
 #endif
 #ifndef CANSM_DEV_ERROR_REPORT
-#define CANSM_DEV_ERROR_REPORT [!"$devErrDetect"!]
+#define CANSM_DEV_ERROR_REPORT [!IF "$devErrReport = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
 #endif
 [!IF "$dummyKind = 'SelfAssignment'"!][!//
 #ifndef CANSM_USE_DUMMY_STATEMENT
@@ -320,11 +237,11 @@
 #define CanSM_IsBor_Tx_Confirmation_PollingOfChannelConfig(Index)
 [!ENDIF!][!//
 [!ENDIF!][!//
-#define CanSM_IsPartial_Network_Trcv_SupportOfChannelConfig(Index)
-#define CanSM_IsPartial_Network_Wakeup_FilterOfChannelConfig(Index)
+#define CanSM_IsPartial_Network_Trcv_SupportOfChannelConfig(Index) [!IF "$anyPn = 'true' and $allPn = 'true'"!](((TRUE)) != FALSE)[!ELSEIF "$anyPn = 'true'"!]((CanSM_GetChannelConfigOfPCConfig()[(Index)].Partial_Network_Trcv_SupportOfChannelConfig) != FALSE)[!ENDIF!]
+#define CanSM_IsPartial_Network_Wakeup_FilterOfChannelConfig(Index) [!IF "$pnWakeupFilter = 'true'"!](((TRUE)) != FALSE)[!ENDIF!]
 #define CanSM_IsProdErrorDetect_BusOff_OfChannelConfig(Index)
 #define CanSM_IsProdErrorDetect_ModeRequest_OfChannelConfig(Index)
-#define CanSM_IsTrcv_InActive_AtAll_NonPNCannelsOfChannelConfig(Index)
+#define CanSM_IsTrcv_InActive_AtAll_NonPNCannelsOfChannelConfig(Index) [!IF "$anyTrcvInactive = 'true' and $allTrcvInactive = 'true'"!](((TRUE)) != FALSE)[!ELSEIF "$anyTrcvInactive = 'true'"!]((CanSM_GetChannelConfigOfPCConfig()[(Index)].Trcv_InActive_AtAll_NonPNCannelsOfChannelConfig) != FALSE)[!ENDIF!]
 #define CanSM_GetChannelVarRecord(Index)                                                            (CanSM_GetChannelVarRecordOfPCConfig()[(Index)])
 /**
   \}
@@ -413,13 +330,13 @@
 #define CanSM_HasDemEventId_BusOff_OfChannelConfig()                                                (TRUE != FALSE)
 #define CanSM_HasDemEventId_ModeRequest_OfChannelConfig()                                           (TRUE != FALSE)
 #define CanSM_HasNetworkHandleOfChannelConfig()                                                     (TRUE != FALSE)
-#define CanSM_HasPartial_Network_Trcv_SupportOfChannelConfig()
-#define CanSM_HasPartial_Network_Wakeup_FilterOfChannelConfig()
+#define CanSM_HasPartial_Network_Trcv_SupportOfChannelConfig() [!IF "$anyPn = 'true'"!](TRUE != FALSE)[!ENDIF!]
+#define CanSM_HasPartial_Network_Wakeup_FilterOfChannelConfig() [!IF "$pnWakeupFilter = 'true'"!](TRUE != FALSE)[!ENDIF!]
 #define CanSM_HasProdErrorDetect_BusOff_OfChannelConfig()
 #define CanSM_HasProdErrorDetect_ModeRequest_OfChannelConfig()
 #define CanSM_HasTransceiverIdOfChannelConfig()[!IF "$anyTrcv = 'true'"!]                                                     (TRUE != FALSE)[!ENDIF!]
 #define CanSM_HasTransceiver_Channel_SupportOfChannelConfig()[!IF "$anyTrcv = 'true'"!]                                       (TRUE != FALSE)[!ENDIF!]
-#define CanSM_HasTrcv_InActive_AtAll_NonPNCannelsOfChannelConfig()
+#define CanSM_HasTrcv_InActive_AtAll_NonPNCannelsOfChannelConfig() [!IF "$anyTrcvInactive = 'true'"!](TRUE != FALSE)[!ENDIF!]
 #define CanSM_HasChannelVarRecord()                                                                 (TRUE != FALSE)
 #define CanSM_HasFinalMagicNumber()
 #define CanSM_HasInitDataHashCode()
@@ -504,13 +421,13 @@
 #define CANSM_DEMEVENTID_BUSOFF_OFCHANNELCONFIG                                                     STD_ON
 #define CANSM_DEMEVENTID_MODEREQUEST_OFCHANNELCONFIG                                                STD_ON
 #define CANSM_NETWORKHANDLEOFCHANNELCONFIG                                                          STD_ON
-#define CANSM_PARTIAL_NETWORK_TRCV_SUPPORTOFCHANNELCONFIG                                           STD_OFF
-#define CANSM_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG                                          STD_OFF
+#define CANSM_PARTIAL_NETWORK_TRCV_SUPPORTOFCHANNELCONFIG [!IF "$anyPn = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
+#define CANSM_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG [!IF "$pnWakeupFilter = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
 #define CANSM_PRODERRORDETECT_BUSOFF_OFCHANNELCONFIG                                                STD_OFF
 #define CANSM_PRODERRORDETECT_MODEREQUEST_OFCHANNELCONFIG                                           STD_OFF
 #define CANSM_TRANSCEIVERIDOFCHANNELCONFIG                                                          [!IF "$anyTrcv = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
 #define CANSM_TRANSCEIVER_CHANNEL_SUPPORTOFCHANNELCONFIG                                            [!IF "$anyTrcv = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
-#define CANSM_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG                                       STD_OFF
+#define CANSM_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG [!IF "$anyTrcvInactive = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
 #define CANSM_CHANNELVARRECORD                                                                      STD_ON
 #define CANSM_FINALMAGICNUMBER                                                                      STD_OFF
 #define CANSM_INITDATAHASHCODE                                                                      STD_OFF
@@ -537,9 +454,9 @@
   \{
 */
 #define CANSM_NO_BORCOUNTERL1TOL2OFCHANNELCONFIG                                                    255u
-#define CANSM_NO_BORTIMEL1OFCHANNELCONFIG                                                           255u
-#define CANSM_NO_BORTIMEL2OFCHANNELCONFIG                                                           65535u
-#define CANSM_NO_BORTIMETXENSUREDOFCHANNELCONFIG                                                    65535u
+#define CANSM_NO_BORTIMEL1OFCHANNELCONFIG [!IF "$maxBorL1 >= 255"!]65535u[!ELSE!]255u[!ENDIF!]
+#define CANSM_NO_BORTIMEL2OFCHANNELCONFIG [!IF "$maxBorL2 >= 255"!]65535u[!ELSE!]255u[!ENDIF!]
+#define CANSM_NO_BORTIMETXENSUREDOFCHANNELCONFIG [!IF "$maxBorTx >= 255"!]65535u[!ELSE!]255u[!ENDIF!]
 #define CANSM_NO_CONTROLLERIDOFCHANNELCONFIG                                                        255u
 #define CANSM_NO_NETWORKHANDLEOFCHANNELCONFIG                                                       255u
 #define CANSM_NO_TRANSCEIVERIDOFCHANNELCONFIG                                                       255u
@@ -562,13 +479,13 @@
 #define CANSM_ISDEF_DEMEVENTID_BUSOFF_OFCHANNELCONFIG                                               STD_OFF
 #define CANSM_ISDEF_DEMEVENTID_MODEREQUEST_OFCHANNELCONFIG                                          STD_OFF
 #define CANSM_ISDEF_NETWORKHANDLEOFCHANNELCONFIG                                                    STD_OFF
-#define CANSM_ISDEF_PARTIAL_NETWORK_TRCV_SUPPORTOFCHANNELCONFIG                                     STD_OFF
-#define CANSM_ISDEF_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG                                    STD_OFF
+#define CANSM_ISDEF_PARTIAL_NETWORK_TRCV_SUPPORTOFCHANNELCONFIG [!IF "$anyPn = 'true' and $allPn = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
+#define CANSM_ISDEF_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG [!IF "$pnWakeupFilter = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
 #define CANSM_ISDEF_PRODERRORDETECT_BUSOFF_OFCHANNELCONFIG                                          STD_OFF
 #define CANSM_ISDEF_PRODERRORDETECT_MODEREQUEST_OFCHANNELCONFIG                                     STD_OFF
 #define CANSM_ISDEF_TRANSCEIVERIDOFCHANNELCONFIG                                                    STD_OFF
 #define CANSM_ISDEF_TRANSCEIVER_CHANNEL_SUPPORTOFCHANNELCONFIG                                      STD_OFF
-#define CANSM_ISDEF_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG                                 STD_OFF
+#define CANSM_ISDEF_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG [!IF "$anyTrcvInactive = 'true' and $allTrcvInactive = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
 #define CANSM_ISDEF_CHANNELCONFIGOFPCCONFIG                                                         STD_ON
 #define CANSM_ISDEF_CHANNELVARRECORDOFPCCONFIG                                                      STD_ON
 #define CANSM_ISDEF_FINALMAGICNUMBEROFPCCONFIG                                                      STD_OFF
@@ -583,13 +500,13 @@
 #define CANSM_ISDEF_DEMEVENTID_BUSOFF_OFCHANNELCONFIG                                               STD_ON
 #define CANSM_ISDEF_DEMEVENTID_MODEREQUEST_OFCHANNELCONFIG                                          STD_ON
 #define CANSM_ISDEF_NETWORKHANDLEOFCHANNELCONFIG                                                    STD_ON
-#define CANSM_ISDEF_PARTIAL_NETWORK_TRCV_SUPPORTOFCHANNELCONFIG                                     STD_OFF
-#define CANSM_ISDEF_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG                                    STD_OFF
+#define CANSM_ISDEF_PARTIAL_NETWORK_TRCV_SUPPORTOFCHANNELCONFIG [!IF "$anyPn = 'true' and $allPn = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
+#define CANSM_ISDEF_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG [!IF "$pnWakeupFilter = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
 #define CANSM_ISDEF_PRODERRORDETECT_BUSOFF_OFCHANNELCONFIG                                          STD_OFF
 #define CANSM_ISDEF_PRODERRORDETECT_MODEREQUEST_OFCHANNELCONFIG                                     STD_OFF
 #define CANSM_ISDEF_TRANSCEIVERIDOFCHANNELCONFIG                                                    [!IF "$singleHasTrcv = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
 #define CANSM_ISDEF_TRANSCEIVER_CHANNEL_SUPPORTOFCHANNELCONFIG                                      [!IF "$singleHasTrcv = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
-#define CANSM_ISDEF_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG                                 STD_OFF
+#define CANSM_ISDEF_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG [!IF "$anyTrcvInactive = 'true' and $allTrcvInactive = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
 #define CANSM_ISDEF_CHANNELCONFIGOFPCCONFIG                                                         STD_ON
 #define CANSM_ISDEF_CHANNELVARRECORDOFPCCONFIG                                                      STD_ON
 #define CANSM_ISDEF_FINALMAGICNUMBEROFPCCONFIG                                                      STD_OFF
@@ -614,13 +531,13 @@
 #define CANSM_EQ2_DEMEVENTID_BUSOFF_OFCHANNELCONFIG
 #define CANSM_EQ2_DEMEVENTID_MODEREQUEST_OFCHANNELCONFIG
 #define CANSM_EQ2_NETWORKHANDLEOFCHANNELCONFIG
-#define CANSM_EQ2_PARTIAL_NETWORK_TRCV_SUPPORTOFCHANNELCONFIG
-#define CANSM_EQ2_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG
+#define CANSM_EQ2_PARTIAL_NETWORK_TRCV_SUPPORTOFCHANNELCONFIG [!IF "$anyPn = 'true' and $allPn = 'true'"!]TRUE[!ENDIF!]
+#define CANSM_EQ2_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG [!IF "$pnWakeupFilter = 'true'"!]TRUE[!ENDIF!]
 #define CANSM_EQ2_PRODERRORDETECT_BUSOFF_OFCHANNELCONFIG
 #define CANSM_EQ2_PRODERRORDETECT_MODEREQUEST_OFCHANNELCONFIG
 #define CANSM_EQ2_TRANSCEIVERIDOFCHANNELCONFIG
 #define CANSM_EQ2_TRANSCEIVER_CHANNEL_SUPPORTOFCHANNELCONFIG
-#define CANSM_EQ2_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG
+#define CANSM_EQ2_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG [!IF "$anyTrcvInactive = 'true' and $allTrcvInactive = 'true'"!]TRUE[!ENDIF!]
 [!ELSE!][!//
 #define CANSM_EQ2_BORCOUNTERL1TOL2OFCHANNELCONFIG                                                   [!"$singleBorCnt"!]u
 #define CANSM_EQ2_BORTIMEL1OFCHANNELCONFIG                                                          [!"$singleBorL1"!]u
@@ -631,13 +548,13 @@
 #define CANSM_EQ2_DEMEVENTID_BUSOFF_OFCHANNELCONFIG                                                 0xFFu
 #define CANSM_EQ2_DEMEVENTID_MODEREQUEST_OFCHANNELCONFIG                                            0xFFu
 #define CANSM_EQ2_NETWORKHANDLEOFCHANNELCONFIG                                                      [!"$singleNetHandle"!]u
-#define CANSM_EQ2_PARTIAL_NETWORK_TRCV_SUPPORTOFCHANNELCONFIG
-#define CANSM_EQ2_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG
+#define CANSM_EQ2_PARTIAL_NETWORK_TRCV_SUPPORTOFCHANNELCONFIG [!IF "$anyPn = 'true' and $allPn = 'true'"!]TRUE[!ENDIF!]
+#define CANSM_EQ2_PARTIAL_NETWORK_WAKEUP_FILTEROFCHANNELCONFIG [!IF "$pnWakeupFilter = 'true'"!]TRUE[!ENDIF!]
 #define CANSM_EQ2_PRODERRORDETECT_BUSOFF_OFCHANNELCONFIG
 #define CANSM_EQ2_PRODERRORDETECT_MODEREQUEST_OFCHANNELCONFIG
 #define CANSM_EQ2_TRANSCEIVERIDOFCHANNELCONFIG[!IF "$singleHasTrcv = 'true'"!]                                                      [!"$singleTrcvId"!]u[!ENDIF!]
 #define CANSM_EQ2_TRANSCEIVER_CHANNEL_SUPPORTOFCHANNELCONFIG[!IF "$singleHasTrcv = 'true'"!]                                        TRUE[!ENDIF!]
-#define CANSM_EQ2_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG
+#define CANSM_EQ2_TRCV_INACTIVE_ATALL_NONPNCANNELSOFCHANNELCONFIG [!IF "$anyTrcvInactive = 'true' and $allTrcvInactive = 'true'"!]TRUE[!ENDIF!]
 [!ENDIF!][!//
 #define CANSM_EQ2_CHANNELCONFIGOFPCCONFIG                                                           CanSM_ChannelConfig
 #define CANSM_EQ2_CHANNELVARRECORDOFPCCONFIG                                                        CanSM_ChannelVarRecord
@@ -710,15 +627,15 @@ typedef CanSM_ChannelConfigIterType CanSM_ChannelVarRecordIterType;
   \{
 */
 typedef uint8 CanSM_BorCounterL1ToL2OfChannelConfigType;
-typedef uint8 CanSM_BorTimeL1OfChannelConfigType;
-typedef uint16 CanSM_BorTimeL2OfChannelConfigType;
-typedef uint16 CanSM_BorTimeTxEnsuredOfChannelConfigType;
+typedef [!IF "$maxBorL1 >= 255"!]uint16[!ELSE!]uint8[!ENDIF!] CanSM_BorTimeL1OfChannelConfigType;
+typedef [!IF "$maxBorL2 >= 255"!]uint16[!ELSE!]uint8[!ENDIF!] CanSM_BorTimeL2OfChannelConfigType;
+typedef [!IF "$maxBorTx >= 255"!]uint16[!ELSE!]uint8[!ENDIF!] CanSM_BorTimeTxEnsuredOfChannelConfigType;
 typedef uint8 CanSM_ControllerIdOfChannelConfigType;
 typedef uint8 CanSM_NetworkHandleOfChannelConfigType;
 typedef uint8 CanSM_TransceiverIdOfChannelConfigType;
 typedef boolean CanSM_Transceiver_Channel_SupportOfChannelConfigType;
 typedef uint8 CanSM_ModeRequestRepetitionMaxType;
-typedef uint8 CanSM_ModeRequestRepetitionTimeType;
+typedef [!IF "$repTimeTicks > 255"!]uint16[!ELSE!]uint8[!ENDIF!] CanSM_ModeRequestRepetitionTimeType;
 /**
   \}
 */
@@ -749,6 +666,12 @@ typedef struct sCanSM_ChannelConfigType
 [!IF "$anyTrcv = 'true'"!][!//
   CanSM_TransceiverIdOfChannelConfigType TransceiverIdOfChannelConfig;
   CanSM_Transceiver_Channel_SupportOfChannelConfigType Transceiver_Channel_SupportOfChannelConfig;
+[!ENDIF!][!//
+[!IF "$anyPn = 'true' and $allPn = 'false'"!][!//
+  boolean Partial_Network_Trcv_SupportOfChannelConfig;
+[!ENDIF!][!//
+[!IF "$anyTrcvInactive = 'true' and $allTrcvInactive = 'false'"!][!//
+  boolean Trcv_InActive_AtAll_NonPNCannelsOfChannelConfig;
 [!ENDIF!][!//
 } CanSM_ChannelConfigType;
 [!ELSE!][!//

@@ -1,14 +1,27 @@
-[!AUTOSPACING!]
-[!/* Vector MICROSAR PduR_PBcfg.c CSL Template */!]
+[!INCLUDE "../PduR_Common.m"!][!//
+[!CALL "PduR_InitModel"!][!//
+/**********************************************************************************************************************
+ *  FILE DESCRIPTION
+ *  -------------------------------------------------------------------------------------------------------------------
+ *              File: PduR_PBcfg.c
+ *   Generation Time: [!"$g_GenTime"!]
+ *            Module: PduR
+ *         Generator: AUTOSAR Configurator EB Template Engine
+ *********************************************************************************************************************/
+
 #define PDUR_PBCFGSOURCE
 
-#include "PduR_PBcfg.h"
-[!LOOP "node:order(as:modconf('PduR')[1]/*[node:exists(PduRLowerModule)], '@name')"!][!//
-[!IF "@name = 'Com'"!]
-#include "Com_Cbk.h"
-[!ELSEIF "@name = 'Dcm'"!]
-#include "Dcm_Cbk.h"
-[!ELSE!]
-#include "[!"@name"!].h"
-[!ENDIF!]
-[!ENDLOOP!]
+/**********************************************************************************************************************
+ * INCLUDES
+ *********************************************************************************************************************/
+# include "PduR_PBcfg.h"
+
+
+/* include headers with symbolic name values */
+[!LOOP "text:split($g_ModuleHeaders, '~')"!][!//
+#include "[!"."!]"
+[!ENDLOOP!][!//
+
+/**********************************************************************************************************************
+ * END OF FILE: PduR_PBcfg.c
+ *********************************************************************************************************************/
