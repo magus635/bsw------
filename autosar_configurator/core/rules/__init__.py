@@ -42,6 +42,11 @@ from .system_services_rules import (
     SystemServicesValidationRule,
 )
 
+from .pdu_capacity_rules import (
+    PduIdTypeValidationRule,
+    PduLengthTypeValidationRule,
+)
+
 __all__ = [
     'TypeValidationRule',
     'RangeValidationRule',
@@ -56,5 +61,7 @@ __all__ = [
     'RteSchmValidationRule',
     'CommunicationValidationRule',
     'SystemServicesValidationRule',
+    'PduIdTypeValidationRule',
+    'PduLengthTypeValidationRule',
 ]
 

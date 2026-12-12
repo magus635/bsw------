@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import logging
 from pathlib import Path
 import re
+import tempfile
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 logger = logging.getLogger(__name__)
@@ -132,41 +133,70 @@ def _cfg_for(project: Any, module_name: str) -> Optional[Any]:
 
 
 # ----------------------------------------------------------------------
-# ComStack_Cfg.h (from EcuC/EcucPduCollection)
+# ComStack_Cfg.h (template-driven, rule-recovered from EcuC_AsrEcuC JET)
 # ----------------------------------------------------------------------
 
 def render_comstack_cfg_h(project: Any) -> Optional[str]:
-    """Render ``ComStack_Cfg.h`` from ``EcuC/EcucPduCollection``."""
+    """Render ``ComStack_Cfg.h`` through the project's EcuC template source.
+
+    Preserves the DaVinci behavior recovered from ``ComStackCfgHJet``:
+    the file is always emitted with its prefix, guard and suffix; the two
+    PduIdType/PduLengthType typedefs appear only when ``EcucPduCollection``
+    exists.  No ``Std_Types.h`` include is added (matches the reference
+    consumption convention).  Unsupported enum values fail via the template
+    ``[!ERROR!]`` path instead of silently falling back.
+
+    Returns the rendered header text when a bound EcuC template source produced
+    it, or ``None`` when EcuC is not loaded or no permitted template source is
+    bound (callers treat this as skipped, matching the generator's existing
+    no-template semantics).
+    """
     ecuc_cfg = _cfg_for(project, "EcuC")
     if ecuc_cfg is None:
         return None
-    pdu_coll = next(
-        (container for container in ecuc_cfg.containers
-         if _ar_leaf(container.definition_ref) == "EcucPduCollection"),
-        None,
+    mgr = (getattr(project, "module_managers", {}) or {}).get("EcuC")
+    module_def = getattr(mgr, "module_def", None) if mgr is not None else None
+    if module_def is None:
+        return None
+
+    from ..core import project_paths
+    overlay_root, pkg_tpl = project_paths.template_sources(project, "EcuC")
+
+    from .generator import CodeGenerator
+    generator = CodeGenerator(
+        module_def,
+        ecuc_cfg,
+        project_template_dir=overlay_root,
+        package_template_dir=pkg_tpl,
+        all_configurations={
+            k: (m.module_def, m.configuration)
+            for k, m in (getattr(project, "module_managers", {}) or {}).items()
+            if m.configuration is not None
+        },
+        ecu_resources=getattr(project, "ecu_resources", None),
+        selected_chip=getattr(project, "selected_chip", None),
+        project_root=project_paths.project_root(project),
+        package_dir_name=project_paths.package_dir_name(project, "EcuC"),
+        project_variants=getattr(project, "project_variants", None),
     )
-    lines = [
-        "/* AUTOSAR BSW Configurator generated EcuC configuration. */",
-        "",
-        "#if !defined (COMSTACK_CFG_H)",
-        "#define COMSTACK_CFG_H",
-        "",
-    ]
-    if pdu_coll is not None:
-        module_def = getattr(project.module_managers["EcuC"], "module_def", None)
-        pdu_def = module_def.get_container_def("EcucPduCollection") if module_def is not None else None
-        param_defs = pdu_def.parameters if pdu_def is not None else {}
-        for type_name, allowed in (
-            ("PduIdType", ("UINT8", "UINT16")),
-            ("PduLengthType", ("UINT8", "UINT16", "UINT32")),
-        ):
-            name = f"{type_name}Enum"
-            value = _param_val(pdu_coll, name, getattr(param_defs.get(name), "default_value", None))
-            if value not in allowed:
-                raise ValueError(f"EcucPduCollection/{name} must be one of {', '.join(allowed)}, got {value!r}")
-            lines.extend([f"typedef {value.lower()} {type_name};   /**< EcucPduCollection/{name} */", ""])
-    lines.extend(["#endif  /* COMSTACK_CFG_H */", ""])
-    return "\n".join(lines)
+
+    with tempfile.TemporaryDirectory() as td:
+        out_root = Path(td)
+        ok = generator.generate_all(out_root, flat=True)
+        if not ok:
+            if getattr(generator, "last_status", None) == "skipped":
+                return None
+            raise RuntimeError(
+                f"ComStack template rendering failed: {generator.last_error or 'unknown error'}"
+            )
+        # The bound EcuC template source may provide the module's own templates
+        # (e.g. EcuC_Cfg.h) without declaring ComStack_Cfg.h.  Without a ComStack
+        # template there is no rule-recovered source, so report skipped (None)
+        # exactly like any other module without a template; never synthesize it.
+        cs_file = out_root / "include" / "ComStack_Cfg.h"
+        if not cs_file.is_file():
+            return None
+        return cs_file.read_text(encoding="utf-8")
 
 
 # ----------------------------------------------------------------------
