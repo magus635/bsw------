@@ -186,7 +186,9 @@ def render_comstack_cfg_h(project: Any) -> Optional[str]:
         if not ok:
             if getattr(generator, "last_status", None) == "skipped":
                 return None
-            raise RuntimeError(
+            # Preserve the platform API's ValueError contract for invalid
+            # ComStack configuration, even though validation now runs in a template.
+            raise ValueError(
                 f"ComStack template rendering failed: {generator.last_error or 'unknown error'}"
             )
         # The bound EcuC template source may provide the module's own templates

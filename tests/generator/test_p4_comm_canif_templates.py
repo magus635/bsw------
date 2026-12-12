@@ -1,18 +1,31 @@
 """Tests for P4-2 Batch 2 MICROSAR CSL EB templates (ComM & CanIf) and parity audit."""
 
+import re
 from pathlib import Path
 import shutil
 import subprocess
 
+from lxml import etree
 import pytest
 
 from autosar_configurator.core.model.configuration_model import EcucContainerValue, EcucModuleConfiguration
-from autosar_configurator.core.model.definition_model import EcucModuleDef
+from autosar_configurator.core.model.definition_model import (
+    EcucContainerDef,
+    EcucModuleDef,
+    EcucParameterDef,
+    EcucParameterType,
+)
+from autosar_configurator.core.parser.arxml_parser import ArxmlParser
+from autosar_configurator.core.parser.ecuc_def_parser import EcucDefParser
 from autosar_configurator.generator import CodeGenerator, audit_project_templates
 
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _TEMPLATE_PACK = _REPO_ROOT / "template_packs" / "davinci"
+_SA5_TEMPLATES = Path(r"D:\ARM\bsw\StartApplication5\templates")
+_MOTOR_ECUC = Path(r"D:\ARM\bsw\StartApplication_Motor\StartApplication\Config\ECUC")
+_MOTOR_GENDATA = Path(r"D:\ARM\bsw\StartApplication_Motor\StartApplication\Appl\GenData")
+_SA5_DAVINCI = Path(r"D:\ARM\bsw\StartApplication5\modules\davinci")
 _REAL_DPA = Path("/Users/qlwang/Desktop/test3/StartApplication1/StartApplication1.dpa")
 _REAL_GENDATA = Path("/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData")
 
@@ -75,6 +88,7 @@ def _write_stubs(inc_dir: Path) -> None:
         "typedef uint8 PduIdType;\n"
         "typedef uint16 PduLengthType;\n"
         "typedef uint8 NetworkHandleType;\n"
+        "typedef uint16 PNCHandleType;\n"
         "typedef struct { uint8 *SduDataPtr; PduLengthType SduLength; } PduInfoType;\n"
         "#endif\n",
         encoding="utf-8",
@@ -146,6 +160,12 @@ def _write_stubs(inc_dir: Path) -> None:
         "#ifndef COMM_TYPES_H\n#define COMM_TYPES_H\n"
         '#include "ComStack_Types.h"\n'
         '#include "ComM_GenTypes.h"\n'
+        "#define COMM_BUS_TYPE_CAN 0u\n"
+        "#define COMM_BUS_TYPE_LIN 3u\n"
+        "#define COMM_FULL_COM_NETWORK_REQUESTED 2u\n"
+        "#define COMM_FULL_COM_READY_SLEEP 3u\n"
+        "#define COMM_GATEWAY_TYPE_NONE 2u\n"
+        "typedef uint8 ComM_BusType;\n"
         "typedef uint8 ComM_StateType;\n"
         "typedef uint8 ComM_PncModeType;\n"
         "typedef uint8 ComM_InitStatusType;\n#endif\n",
@@ -164,6 +184,13 @@ def _write_stubs(inc_dir: Path) -> None:
         encoding="utf-8",
     )
     (inc_dir / "CanSM.h").write_text("/* stub CanSM */\n", encoding="utf-8")
+    (inc_dir / "LinSM.h").write_text(
+        '#include "ComStack_Types.h"\n'
+        '#include "Rte_ComM_Type.h"\n'
+        'Std_ReturnType LinSM_GetCurrentComMode(NetworkHandleType Channel, ComM_ModeType *ComMode);\n'
+        'Std_ReturnType LinSM_RequestComMode(NetworkHandleType Channel, ComM_ModeType ComMode);\n',
+        encoding="utf-8",
+    )
     (inc_dir / "ComM_MemMap.h").write_text("/* stub ComM memmap */\n", encoding="utf-8")
 
 
@@ -322,7 +349,312 @@ def test_canif_csl_generation_and_clang(tmp_path):
     _clang_check([src_dir / "CanIf_Lcfg.c", src_dir / "CanIf_PBcfg.c"], [inc_dir, stubs])
 
 
+def test_canif_precompile_range_and_shared_cantp_callback(tmp_path):
+    def create(parent, definition, name=None, **parameters):
+        container = _c(parent, name or definition, f"{parent.definition_ref}/{definition}")
+        for parameter, value in parameters.items():
+            _p(container, parameter, value)
+        return container
+
+    canif_def = EcucModuleDef("CanIf", definition_ref="/MICROSAR/CanIf")
+    canif = EcucModuleConfiguration("CanIf", "/MICROSAR/CanIf")
+    ecuc_def = EcucModuleDef("EcuC", definition_ref="/MICROSAR/EcuC")
+    ecuc = EcucModuleConfiguration("EcuC", "/MICROSAR/EcuC")
+    cantp_def = EcucModuleDef("CanTp", definition_ref="/MICROSAR/CanTp")
+    cantp = EcucModuleConfiguration("CanTp", "/MICROSAR/CanTp")
+    vset_def = EcucModuleDef("vSet", definition_ref="/MICROSAR/vSet")
+    vset = EcucModuleConfiguration("vSet", "/MICROSAR/vSet")
+    modules = {
+        "CanIf": (canif_def, canif),
+        "EcuC": (ecuc_def, ecuc),
+        "CanTp": (cantp_def, cantp),
+        "vSet": (vset_def, vset),
+    }
+    collection = create(ecuc, "EcucPduCollection")
+    rx_pdu = create(collection, "Pdu", "RxFrame")
+    range_pdu = create(collection, "Pdu", "RangeFrame")
+    tx_pdu = create(collection, "Pdu", "TxFrame")
+    channel = create(create(cantp, "CanTpConfig"), "CanTpChannel")
+    receiver = create(channel, "CanTpRxNSdu")
+    transmitter = create(channel, "CanTpTxNSdu")
+    rx_npdu = create(receiver, "CanTpRxNPdu", "RxData", CanTpRxNPduId=0)
+    rx_fc = create(transmitter, "CanTpRxFcNPdu", "FlowControl", CanTpRxFcNPduId=0)
+    rx_range = create(receiver, "CanTpRxNPdu", "RangeData", CanTpRxNPduId=1)
+    tx_npdu = create(transmitter, "CanTpTxNPdu")
+    _r(rx_npdu, "CanTpRxNPduRef", rx_pdu.get_path())
+    _r(rx_fc, "CanTpRxFcNPduRef", rx_pdu.get_path())
+    _r(rx_range, "CanTpRxNPduRef", range_pdu.get_path())
+    _r(tx_npdu, "CanTpTxNPduRef", tx_pdu.get_path())
+
+    create(canif, "CanIfPublicCfg", CanIfPublicTxBuffering=True, CanIfPublicHandleTypeEnum="UINT8")
+    create(canif, "CanIfPrivateCfg", CanIfPrivateSoftwareFilterType="LINEAR",
+           CanIfSupportExtendedIds=True, CanIfTxBufferPrioByCanIdSupport=True)
+    create(canif, "CanIfDispatchCfg", CanIfDispatchUserCtrlBusOffUL="CAN_SM",
+           CanIfDispatchUserCtrlBusOffName="CanSM_ControllerBusOff",
+           CanIfDispatchUserCtrlModeIndicationUL="CAN_SM",
+           CanIfDispatchUserCtrlModeIndicationName="CanSM_ControllerModeIndication")
+    driver = create(canif, "CanIfCtrlDrvCfg", CanIfCtrlDrvArVersion="CAN_DRV_EQC_AR_431")
+    controller = create(driver, "CanIfCtrlCfg", CanIfCtrlId=0)
+    init = create(canif, "CanIfInitCfg")
+    hoh = create(init, "CanIfInitHohCfg")
+    hrh = create(hoh, "CanIfHrhCfg", CanIfHrhSoftwareFilter=True)
+    hth = create(hoh, "CanIfHthCfg")
+    buffer = create(init, "CanIfBufferCfg", CanIfTxBufferHandlingType="PRIO_BY_CANID")
+    _r(hrh, "CanIfHrhCanCtrlIdRef", controller.get_path())
+    _r(hrh, "CanIfHrhIdSymRef", "/ActiveEcuC/Can/CanConfigSet/Hrh")
+    _r(hth, "CanIfHthCanCtrlIdRef", controller.get_path())
+    _r(hth, "CanIfHthIdSymRef", "/ActiveEcuC/Can/CanConfigSet/Hth")
+    _r(buffer, "CanIfBufferHthRef", hth.get_path())
+    exact = create(init, "CanIfRxPduCfg", "Exact", CanIfRxPduCanId=0x510, CanIfRxPduDlc=8,
+                   CanIfRxPduCanIdType="STANDARD_CAN", CanIfRxPduUserRxIndicationUL="CAN_TP",
+                   CanIfRxPduUserRxIndicationName="CanTp_RxIndication")
+    ranged = create(init, "CanIfRxPduCfg", "Ranged", CanIfRxPduDlc=8,
+                    CanIfRxPduCanIdType="STANDARD_CAN", CanIfRxPduUserRxIndicationUL="CAN_TP",
+                    CanIfRxPduUserRxIndicationName="CanTp_RxIndication")
+    create(ranged, "CanIfRxPduCanIdRange", CanIfRxPduCanIdRangeLowerCanId=0x400,
+           CanIfRxPduCanIdRangeUpperCanId=0x43F)
+    for item, pdu in ((exact, rx_pdu), (ranged, range_pdu)):
+        _r(item, "CanIfRxPduHrhIdRef", hrh.get_path())
+        _r(item, "CanIfRxPduRef", pdu.get_path())
+    tx = create(init, "CanIfTxPduCfg", CanIfTxPduCanId=0x120, CanIfTxPduDlc=8,
+                CanIfTxPduCanIdType="STANDARD_CAN", CanIfTxPduUserTxConfirmationUL="CAN_TP",
+                CanIfTxPduUserTxConfirmationName="CanTp_TxConfirmation")
+    _r(tx, "CanIfTxPduBufferRef", buffer.get_path())
+    _r(tx, "CanIfTxPduRef", tx_pdu.get_path())
+
+    out_dir = tmp_path / "canif_range_out"
+    gen = CodeGenerator(
+        canif_def,
+        canif,
+        project_template_dir=_TEMPLATE_PACK,
+        all_configurations=modules,
+    )
+    assert gen.generate_all(out_dir, force=True) is True, gen.last_errors
+
+    lcfg_c = (out_dir / "CanIf" / "src" / "CanIf_Lcfg.c").read_text(encoding="utf-8")
+    assert "0x6000043Fu" in lcfg_c and "0x0400u" in lcfg_c
+    assert "CanTpConf_CanTpRxNPdu_RangeData" in lcfg_c
+    assert "CanTpConf_CanTpRxNPdu_RxData" in lcfg_c
+    assert "CANIF_RxBasicCANMailbox" in lcfg_c
+    assert "1u  /* RxPduId */" in lcfg_c
+    assert "0u  /* /ActiveEcuC/Can/CanConfigSet/Hth */" in lcfg_c
+
+    _p(rx_fc, "CanTpRxFcNPduId", 2)
+    gen_err = CodeGenerator(
+        canif_def,
+        canif,
+        project_template_dir=_TEMPLATE_PACK,
+        all_configurations=modules,
+    )
+    assert gen_err.generate_all(tmp_path / "canif_err_out", force=True) is False
+    assert any("requires one CanTp Rx API handle" in e for e in gen_err.last_errors)
+
+
+def test_canif_startapplication_motor_parity(tmp_path):
+    import re
+    from lxml import etree
+    from autosar_configurator.core.parser.arxml_parser import ArxmlParser
+
+    ecuc_dir = Path(r"D:\ARM\bsw\StartApplication_Motor\StartApplication\Config\ECUC")
+    ref_dir = Path(r"D:\ARM\bsw\StartApplication_Motor\StartApplication\Appl\GenData")
+    if not ecuc_dir.exists() or not ref_dir.exists():
+        pytest.skip("StartApplication_Motor reference project not available")
+
+    parser = ArxmlParser()
+    mod_names = {"CanIf", "Can", "CanTrcv", "CanTp", "PduR", "CanNm", "CanSM", "EcuC", "vSet"}
+    all_cfgs = {}
+    for p in sorted(ecuc_dir.glob("*.arxml")):
+        try:
+            ms = parser.parse_all_module_configurations(etree.parse(str(p)).getroot())
+        except Exception:
+            continue
+        for m in ms:
+            if m.short_name in mod_names:
+                all_cfgs[m.short_name] = (EcucModuleDef(m.short_name, definition_ref=m.definition_ref), m)
+
+    canif_def, canif_cfg = all_cfgs["CanIf"]
+    gen = CodeGenerator(
+        canif_def,
+        canif_cfg,
+        project_template_dir=_TEMPLATE_PACK,
+        all_configurations=all_cfgs,
+    )
+    assert gen.generate_all(tmp_path, force=True) is True, gen.last_errors
+
+    def _norm_tokens(txt: str):
+        no_cmt = re.sub(r"/\*.*?\*/", "", txt, flags=re.S)
+        res = []
+        for line in no_cmt.splitlines():
+            s = re.sub(r"\s+", " ", line).strip()
+            s = re.sub(r"\s+([,;\)\]}])", r"\1", s)
+            s = re.sub(r"([\(\[{])\s+", r"\1", s)
+            if s:
+                res.append(s)
+        return res
+
+    gen_files = {p.name: p for p in (tmp_path / "CanIf").rglob("*") if p.is_file()}
+    assert set(gen_files.keys()) == {"CanIf_Can.h", "CanIf_CanTrcv.h", "CanIf_Cfg.h", "CanIf_Lcfg.c", "CanIf_PBcfg.c"}
+    for fn, gp in gen_files.items():
+        g_txt = gp.read_text(encoding="utf-8")
+        r_txt = (ref_dir / fn).read_text(encoding="utf-8")
+        assert "[!" not in g_txt and "!]" not in g_txt, f"Unexpanded EB tag in {fn}"
+        assert _norm_tokens(g_txt) == _norm_tokens(r_txt), f"Mismatch in {fn}"
+
+
+def test_canif_wrapped_bswmd_tree(tmp_path):
+    """Ensure CanIf templates handle BSWMD-wrapped single-instance containers."""
+    def _cdef(parent, name: str, upper: int = 1):
+        prefix = parent.definition_ref
+        cdef = EcucContainerDef(
+            short_name=name,
+            definition_ref=f"{prefix}/{name}",
+            lower_multiplicity=0,
+            upper_multiplicity=upper,
+        )
+        if isinstance(parent, EcucModuleDef):
+            parent.add_container(cdef)
+        else:
+            parent.add_sub_container(cdef)
+        return cdef
+
+    canif_def = EcucModuleDef("CanIf", definition_ref="/AUTOSAR/EcucDefs/CanIf")
+    _cdef(canif_def, "CanIfPublicCfg", upper=1)
+    _cdef(canif_def, "CanIfPrivateCfg", upper=1)
+    _cdef(canif_def, "CanIfDispatchCfg", upper=1)
+    ctrl_drv_def = _cdef(canif_def, "CanIfCtrlDrvCfg", upper=-1)
+    _cdef(ctrl_drv_def, "CanIfCtrlCfg", upper=-1)
+    trcv_drv_def = _cdef(canif_def, "CanIfTrcvDrvCfg", upper=-1)
+    _cdef(trcv_drv_def, "CanIfTrcvCfg", upper=-1)
+
+    init_def = _cdef(canif_def, "CanIfInitCfg", upper=1)
+    init_def.add_sub_container(
+        EcucContainerDef(
+            short_name="CanIfInitRefCfgSet",
+            definition_ref=f"{init_def.definition_ref}/CanIfInitRefCfgSet",
+            lower_multiplicity=1,
+            upper_multiplicity=1,
+        )
+    )
+    hoh_def = _cdef(init_def, "CanIfInitHohCfg", upper=1)
+    _cdef(hoh_def, "CanIfHrhCfg", upper=-1)
+    _cdef(hoh_def, "CanIfHthCfg", upper=-1)
+    _cdef(init_def, "CanIfBufferCfg", upper=-1)
+    rx_def = _cdef(init_def, "CanIfRxPduCfg", upper=-1)
+    range_def = _cdef(rx_def, "CanIfRxPduCanIdRange", upper=1)
+    range_def.parameters["CanIfRxPduCanIdRangeLowerCanId"] = EcucParameterDef(
+        short_name="CanIfRxPduCanIdRangeLowerCanId",
+        param_type=EcucParameterType.INTEGER,
+        definition_ref=f"{range_def.definition_ref}/CanIfRxPduCanIdRangeLowerCanId",
+    )
+    range_def.parameters["CanIfRxPduCanIdRangeUpperCanId"] = EcucParameterDef(
+        short_name="CanIfRxPduCanIdRangeUpperCanId",
+        param_type=EcucParameterType.INTEGER,
+        definition_ref=f"{range_def.definition_ref}/CanIfRxPduCanIdRangeUpperCanId",
+    )
+    _cdef(init_def, "CanIfTxPduCfg", upper=-1)
+
+    canif = EcucModuleConfiguration("CanIf", "/MICROSAR/CanIf")
+    pub = _c(canif, "CanIfPublicCfg", "/MICROSAR/CanIf/CanIfPublicCfg")
+    _p(pub, "CanIfPublicTxBuffering", True, "ECUC-BOOLEAN-PARAM-DEF")
+    _p(pub, "CanIfPublicHandleTypeEnum", "UINT8", "ECUC-ENUMERATION-PARAM-DEF")
+    priv = _c(canif, "CanIfPrivateCfg", "/MICROSAR/CanIf/CanIfPrivateCfg")
+    _p(priv, "CanIfPrivateSoftwareFilterType", "LINEAR", "ECUC-ENUMERATION-PARAM-DEF")
+    _p(priv, "CanIfSupportExtendedIds", True, "ECUC-BOOLEAN-PARAM-DEF")
+    _p(priv, "CanIfTxBufferPrioByCanIdSupport", True, "ECUC-BOOLEAN-PARAM-DEF")
+    _p(priv, "CanIfTransceiverHandling", True, "ECUC-BOOLEAN-PARAM-DEF")
+    disp = _c(canif, "CanIfDispatchCfg", "/MICROSAR/CanIf/CanIfDispatchCfg")
+    _p(disp, "CanIfDispatchUserCtrlBusOffUL", "CAN_SM", "ECUC-ENUMERATION-PARAM-DEF")
+    _p(disp, "CanIfDispatchUserCtrlBusOffName", "CanSM_ControllerBusOff", "ECUC-FUNCTION-NAME-DEF")
+    _p(disp, "CanIfDispatchUserCtrlModeIndicationUL", "CAN_SM", "ECUC-ENUMERATION-PARAM-DEF")
+    _p(disp, "CanIfDispatchUserCtrlModeIndicationName", "CanSM_ControllerModeIndication", "ECUC-FUNCTION-NAME-DEF")
+
+    drv = _c(canif, "CanIfCtrlDrvCfg_Wrapped", "/MICROSAR/CanIf/CanIfCtrlDrvCfg")
+    _p(drv, "CanIfCtrlDrvArVersion", "CAN_DRV_EQC_AR_431", "ECUC-ENUMERATION-PARAM-DEF")
+    ctrl = _c(drv, "CT_Wrapped", "/MICROSAR/CanIf/CanIfCtrlDrvCfg/CanIfCtrlCfg")
+    _p(ctrl, "CanIfCtrlId", 0)
+
+    trcv_drv = _c(canif, "CanIfTrcvDrvCfg_U12", "/MICROSAR/CanIf/CanIfTrcvDrvCfg")
+    trcv = _c(trcv_drv, "CanIfTrcvCfg", "/MICROSAR/CanIf/CanIfTrcvDrvCfg/CanIfTrcvCfg")
+    _p(trcv, "CanIfTrcvId", 0)
+    _r(trcv, "CanIfTrcvCanTrcvRef", "/ActiveEcuC/CanTrcv/CanTrcvConfigSet/CanTrcvChannel_0")
+
+    trcv_def = EcucModuleDef(
+        "CanTrcv",
+        definition_ref="/AUTOSAR/EcucDefs/CanTrcv",
+        ar_path="/MICROSAR/CanTrcv_Tle9255/CanTrcv",
+    )
+    trcv_cfg = EcucModuleConfiguration("CanTrcv", definition_ref="/MICROSAR/CanTrcv_Tle9255/CanTrcv")
+    trcv_cs = _c(trcv_cfg, "CanTrcvConfigSet", "/MICROSAR/CanTrcv_Tle9255/CanTrcv/CanTrcvConfigSet")
+    _c(trcv_cs, "CanTrcvChannel_0", "/MICROSAR/CanTrcv_Tle9255/CanTrcv/CanTrcvConfigSet/CanTrcvChannel")
+
+    init = _c(canif, "CanIfInitCfg", "/MICROSAR/CanIf/CanIfInitCfg")
+    hoh = _c(init, "CanIfInitHohCfg", "/MICROSAR/CanIf/CanIfInitCfg/CanIfInitHohCfg")
+    hrh = _c(hoh, "HRH_Wrapped", "/MICROSAR/CanIf/CanIfInitCfg/CanIfInitHohCfg/CanIfHrhCfg")
+    _p(hrh, "CanIfHrhSoftwareFilter", True, "ECUC-BOOLEAN-PARAM-DEF")
+    _r(hrh, "CanIfHrhCanCtrlIdRef", ctrl.get_path())
+    _r(hrh, "CanIfHrhIdSymRef", "/ActiveEcuC/Can/CanConfigSet/HRH_Wrapped")
+    hth = _c(hoh, "HTH_Wrapped", "/MICROSAR/CanIf/CanIfInitCfg/CanIfInitHohCfg/CanIfHthCfg")
+    _r(hth, "CanIfHthCanCtrlIdRef", ctrl.get_path())
+    _r(hth, "CanIfHthIdSymRef", "/ActiveEcuC/Can/CanConfigSet/HTH_Wrapped")
+    buf = _c(init, "BUF_Wrapped", "/MICROSAR/CanIf/CanIfInitCfg/CanIfBufferCfg")
+    _p(buf, "CanIfTxBufferHandlingType", "PRIO_BY_CANID", "ECUC-ENUMERATION-PARAM-DEF")
+    _r(buf, "CanIfBufferHthRef", hth.get_path())
+
+    rx1 = _c(init, "Rx_Exact", "/MICROSAR/CanIf/CanIfInitCfg/CanIfRxPduCfg")
+    _p(rx1, "CanIfRxPduCanId", 0x123)
+    _p(rx1, "CanIfRxPduDlc", 8)
+    _p(rx1, "CanIfRxPduCanIdType", "STANDARD_CAN", "ECUC-ENUMERATION-PARAM-DEF")
+    _p(rx1, "CanIfRxPduUserRxIndicationUL", "PDUR", "ECUC-ENUMERATION-PARAM-DEF")
+    _p(rx1, "CanIfRxPduUserRxIndicationName", "PduR_CanIfRxIndication", "ECUC-FUNCTION-NAME-DEF")
+    _r(rx1, "CanIfRxPduHrhIdRef", hrh.get_path())
+
+    rx2 = _c(init, "Rx_Range", "/MICROSAR/CanIf/CanIfInitCfg/CanIfRxPduCfg")
+    _p(rx2, "CanIfRxPduDlc", 8)
+    _p(rx2, "CanIfRxPduCanIdType", "STANDARD_CAN", "ECUC-ENUMERATION-PARAM-DEF")
+    _p(rx2, "CanIfRxPduUserRxIndicationUL", "PDUR", "ECUC-ENUMERATION-PARAM-DEF")
+    _p(rx2, "CanIfRxPduUserRxIndicationName", "PduR_CanIfRxIndication", "ECUC-FUNCTION-NAME-DEF")
+    _r(rx2, "CanIfRxPduHrhIdRef", hrh.get_path())
+    rx2_rng = _c(rx2, "CanIfRxPduCanIdRange", "/MICROSAR/CanIf/CanIfInitCfg/CanIfRxPduCfg/CanIfRxPduCanIdRange")
+    _p(rx2_rng, "CanIfRxPduCanIdRangeLowerCanId", 0x300)
+    _p(rx2_rng, "CanIfRxPduCanIdRangeUpperCanId", 0x31F)
+
+    for idx, (name, cid) in enumerate((("Tx_A", 0x224), ("Tx_B", 0x225))):
+        tx = _c(init, name, "/MICROSAR/CanIf/CanIfInitCfg/CanIfTxPduCfg")
+        _p(tx, "CanIfTxPduCanId", cid)
+        _p(tx, "CanIfTxPduDlc", 8)
+        _p(tx, "CanIfTxPduCanIdType", "STANDARD_CAN", "ECUC-ENUMERATION-PARAM-DEF")
+        _p(tx, "CanIfTxPduUserTxConfirmationUL", "PDUR", "ECUC-ENUMERATION-PARAM-DEF")
+        _p(tx, "CanIfTxPduUserTxConfirmationName", "PduR_CanIfTxConfirmation", "ECUC-FUNCTION-NAME-DEF")
+        _r(tx, "CanIfTxPduBufferRef", buf.get_path())
+
+    gen = CodeGenerator(
+        canif_def,
+        canif,
+        project_template_dir=_TEMPLATE_PACK,
+        all_configurations={"CanIf": (canif_def, canif), "CanTrcv": (trcv_def, trcv_cfg)},
+    )
+    assert gen.generate_all(tmp_path, force=True) is True, gen.last_errors
+
+    can_trcv_h = (tmp_path / "CanIf" / "include" / "CanIf_CanTrcv.h").read_text(encoding="utf-8")
+    cfg_h = (tmp_path / "CanIf" / "include" / "CanIf_Cfg.h").read_text(encoding="utf-8")
+    lcfg_c = (tmp_path / "CanIf" / "src" / "CanIf_Lcfg.c").read_text(encoding="utf-8")
+    assert '#include "CanTrcv_30_Tle9255.h"' in can_trcv_h
+    assert "#define CanTrcv_SetOpMode" in cfg_h and "CanTrcv_30_Tle9255_SetOpMode" in cfg_h
+    assert "CanIf_30_Tle9255_TrcvModeIndication" in cfg_h
+    assert "CanIf_MailBoxConfig[2]" in lcfg_c
+    assert "CanIf_RxPduConfig[2]" in lcfg_c
+    assert "CanIf_TxPduConfig[2]" in lcfg_c
+    assert "CanIf_TxPduQueueIndex[2]" in lcfg_c
+    assert "0x0123u" in lcfg_c
+    assert "0x0300u" in lcfg_c and "0x6000031Fu" in lcfg_c
+    assert "0x0224u" in lcfg_c and "0x0225u" in lcfg_c
+    assert "CANIF_RxBasicCANMailbox" in lcfg_c
+    assert "CANIF_TxBasicCANMailbox" in lcfg_c
+
+
 def test_comm_csl_generation_and_clang(tmp_path):
+    if not (_SA5_TEMPLATES / "ComM").exists():
+        pytest.skip("StartApplication5 ComM templates not available")
     stubs = tmp_path / "stubs"
     _write_stubs(stubs)
 
@@ -345,7 +677,7 @@ def test_comm_csl_generation_and_clang(tmp_path):
         gen = CodeGenerator(
             comm_def,
             comm_cfg,
-            project_template_dir=_TEMPLATE_PACK,
+            project_template_dir=_SA5_TEMPLATES,
             all_configurations={"ComM": (comm_def, comm_cfg)},
         )
         assert gen.generate_all(out_dir, force=True) is True
@@ -377,14 +709,61 @@ def test_comm_csl_generation_and_clang(tmp_path):
         _clang_check([src_dir / "ComM_Lcfg.c"], [inc_dir, stubs])
 
 
+def test_comm_user_request_bytes_and_bus_dispatch(tmp_path):
+    if not (_SA5_TEMPLATES / "ComM").exists():
+        pytest.skip("StartApplication5 ComM templates not available")
+    stubs = tmp_path / "stubs"
+    _write_stubs(stubs)
+    definition = EcucModuleDef("ComM", definition_ref="/MICROSAR/ComM")
+    configuration = EcucModuleConfiguration("ComM", definition_ref=definition.definition_ref)
+    general = _c(configuration, "ComMGeneral", f"{definition.definition_ref}/ComMGeneral")
+    _p(general, "ComMEcuGroupClassification", 3)
+    _p(general, "ComMSynchronousWakeUp", True, "ECUC-BOOLEAN-PARAM-DEF")
+    config = _c(configuration, "ComMConfigSet", f"{definition.definition_ref}/ComMConfigSet")
+    users = []
+    for handle in range(9):
+        user = _c(config, f"User{handle}", f"{config.definition_ref}/ComMUser")
+        _p(user, "ComMUserIdentifier", handle)
+        users.append(user)
+
+    for handle, bus, mode, attachments in ((0, "CAN", "FULL", reversed(users)), (1, "LIN", "NONE", users[:1])):
+        channel = _c(config, bus, f"{config.definition_ref}/ComMChannel")
+        _p(channel, "ComMChannelId", handle)
+        _p(channel, "ComMBusType", f"COMM_BUS_TYPE_{bus}", "ECUC-ENUMERATION-PARAM-DEF")
+        network = _c(channel, "Nm", f"{channel.definition_ref}/ComMNetworkManagement")
+        _p(network, "ComMNmVariant", mode, "ECUC-ENUMERATION-PARAM-DEF")
+        for user in attachments:
+            link = _c(channel, user.short_name, f"{channel.definition_ref}/ComMUserPerChannel")
+            _r(link, "ComMUserChannel", user.get_path())
+
+    generator = CodeGenerator(definition, configuration, project_template_dir=_SA5_TEMPLATES)
+    assert generator.generate_all(tmp_path), generator.last_error
+    source = tmp_path / "ComM/src/ComM_Lcfg.c"
+    includes = tmp_path / "ComM/include"
+    result = source.read_text(encoding="utf-8")
+    norm_result = "\n".join(_comm_norm_tokens(result))
+    assert "CanSM_GetCurrentComMode, CanSM_RequestComMode" in norm_result
+    assert "LinSM_GetCurrentComMode, LinSM_RequestComMode" in norm_result
+    assert "ComM_ChannelPb[2] = {\n{ 2u, 0u },\n{ 3u, 2u }" in norm_result
+    assert "ComM_User[9] = {\n{ FALSE, 2u, 0u },\n{ FALSE, 3u, 2u }" in norm_result
+    # User0 uses the second CAN request byte and the first LIN request byte.
+    assert "ComM_UserByteMask[10] = {\n{ 0u, 0xFEu, 0x01u, 1u },\n{ 1u, 0xFEu, 0x01u, 2u },\n{ 0u, 0x7Fu, 0x80u, 0u }" in norm_result
+    assert "ComM_UserReqFullCom[3]" in result
+    assert "ComM_EcuMWakeUpIndicated[1]" in result
+    assert "ComM_NmStartUpIndicated[1]" in result
+    assert "ComM_ECUGroupClassInit = 0x0;" in result
+    _clang_check([source], [includes, stubs])
+
+
 def test_real_startapplication_comm_canif_parity():
     if not _REAL_DPA.exists() or not _REAL_GENDATA.exists():
         pytest.skip("Read-only StartApplication1 reference project not available")
 
+    tpl_dir = _SA5_TEMPLATES if _SA5_TEMPLATES.exists() else _TEMPLATE_PACK
     rep = audit_project_templates(
         _REAL_DPA,
         ref_gendata_dir=_REAL_GENDATA,
-        template_pack_dir=_TEMPLATE_PACK,
+        template_pack_dir=tpl_dir,
         include_platform_gen=False,
         include_rte_phase2_3=False,
     )
@@ -401,3 +780,168 @@ def test_real_startapplication_comm_canif_parity():
     assert comm.matched_ref_count == 5
     assert comm.define_ref_total > 0 and comm.define_match_total / comm.define_ref_total >= 0.95
     assert comm.sym_match_total == comm.sym_ref_total
+
+
+def _comm_norm_tokens(text: str):
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    out = []
+    for raw in text.splitlines():
+        s = re.sub(r"//.*", "", raw).strip()
+        if not s:
+            continue
+        if "Generated at:" in raw or "Configuration Tool:" in raw:
+            continue
+        out.append(re.sub(r"\s+", " ", s))
+    return out
+
+
+def test_comm_startapplication_motor_parity(tmp_path):
+    if not (_SA5_TEMPLATES / "ComM").exists() or not _MOTOR_ECUC.exists() or not _MOTOR_GENDATA.exists():
+        pytest.skip("StartApplication_Motor or StartApplication5 ComM templates not available")
+
+    parser = ArxmlParser()
+    configs = {}
+    for p in sorted(_MOTOR_ECUC.glob("*.arxml")):
+        try:
+            root = etree.parse(str(p)).getroot()
+            for mod_cfg in parser.parse_all_module_configurations(root):
+                if mod_cfg.short_name:
+                    configs[mod_cfg.short_name] = mod_cfg
+        except Exception:
+            pass
+
+    def _load_bswmd(mod_name: str) -> EcucModuleDef:
+        cfg_dir = _SA5_DAVINCI / mod_name / "config"
+        if cfg_dir.exists():
+            for cand in sorted(cfg_dir.glob("*.arxml")):
+                if cand.name.endswith("_Pre.arxml") or cand.name.endswith("_Rec.arxml"):
+                    continue
+                try:
+                    mdef = EcucDefParser().parse_module_def_file(cand)
+                    if mdef is not None:
+                        return mdef
+                except Exception:
+                    pass
+        return EcucModuleDef(short_name=mod_name, definition_ref=f"/AUTOSAR/EcucDefs/{mod_name}")
+
+    files = ["ComM_Cfg.h", "ComM_GenTypes.h", "ComM_Lcfg.h", "ComM_Private_Cfg.h", "ComM_Lcfg.c"]
+    for label, use_real_def in (("real_def", True), ("empty_def", False)):
+        all_cfgs = {
+            mod: (
+                _load_bswmd(mod) if use_real_def else EcucModuleDef(short_name=mod, definition_ref=f"/AUTOSAR/EcucDefs/{mod}"),
+                cfg,
+            )
+            for mod, cfg in configs.items()
+        }
+        comm_def, comm_cfg = all_cfgs["ComM"]
+        out_dir = tmp_path / label
+        gen = CodeGenerator(
+            comm_def,
+            comm_cfg,
+            project_template_dir=_SA5_TEMPLATES,
+            all_configurations=all_cfgs,
+        )
+        assert gen.generate_all(out_dir) is True, gen.last_errors
+        for fname in files:
+            matches = list(out_dir.rglob(fname))
+            assert len(matches) == 1
+            gen_txt = matches[0].read_text(encoding="utf-8")
+            ref_txt = (_MOTOR_GENDATA / fname).read_text(encoding="utf-8")
+            assert not re.search(r"\[!.*?!\]", gen_txt)
+            assert _comm_norm_tokens(gen_txt) == _comm_norm_tokens(ref_txt), f"Mismatch in {fname} ({label})"
+
+
+def test_comm_wrapped_bswmd_tree(tmp_path):
+    if not (_SA5_TEMPLATES / "ComM").exists():
+        pytest.skip("StartApplication5 ComM templates not available")
+
+    def _build_comm_def(pnc_default: bool = False) -> EcucModuleDef:
+        mdef = EcucModuleDef("ComM", definition_ref="/Vendor/Wrapped/ComM")
+        gen_def = EcucContainerDef("ComMGeneral", definition_ref="/Vendor/Wrapped/ComM/ComMGeneral", lower_multiplicity=1, upper_multiplicity=1)
+        gen_def.add_parameter(EcucParameterDef("ComMDevErrorDetect", EcucParameterType.BOOLEAN, default_value=True))
+        gen_def.add_parameter(EcucParameterDef("ComMEcuGroupClassification", EcucParameterType.INTEGER, default_value=3))
+        gen_def.add_parameter(EcucParameterDef("ComMModeLimitationEnabled", EcucParameterType.BOOLEAN, default_value=True))
+        gen_def.add_parameter(EcucParameterDef("ComMPncSupport", EcucParameterType.BOOLEAN, default_value=pnc_default))
+        sub_gen = EcucContainerDef("ComMGeneration", definition_ref="/Vendor/Wrapped/ComM/ComMGeneral/ComMGeneration", lower_multiplicity=1, upper_multiplicity=1)
+        gen_def.add_sub_container(sub_gen)
+        mdef.add_container(gen_def)
+
+        cs_def = EcucContainerDef("ComMConfigSet", definition_ref="/Vendor/Wrapped/ComM/ComMConfigSet", lower_multiplicity=1, upper_multiplicity=1)
+        ch_def = EcucContainerDef("ComMChannel", definition_ref="/Vendor/Wrapped/ComM/ComMConfigSet/ComMChannel", lower_multiplicity=1, upper_multiplicity=-1)
+        ch_def.add_parameter(EcucParameterDef("ComMChannelId", EcucParameterType.INTEGER))
+        ch_def.add_parameter(EcucParameterDef("ComMBusType", EcucParameterType.ENUMERATION, default_value="COMM_BUS_TYPE_CAN"))
+        ch_def.add_parameter(EcucParameterDef("ComMMainFunctionPeriod", EcucParameterType.FLOAT, default_value=0.02))
+        nm_def = EcucContainerDef("ComMNetworkManagement", definition_ref="/Vendor/Wrapped/ComM/ComMConfigSet/ComMChannel/ComMNetworkManagement", lower_multiplicity=1, upper_multiplicity=1)
+        nm_def.add_parameter(EcucParameterDef("ComMNmVariant", EcucParameterType.ENUMERATION, default_value="NONE"))
+        ch_def.add_sub_container(nm_def)
+        upc_def = EcucContainerDef("ComMUserPerChannel", definition_ref="/Vendor/Wrapped/ComM/ComMConfigSet/ComMChannel/ComMUserPerChannel", lower_multiplicity=0, upper_multiplicity=-1)
+        ch_def.add_sub_container(upc_def)
+        usr_def = EcucContainerDef("ComMUser", definition_ref="/Vendor/Wrapped/ComM/ComMConfigSet/ComMUser", lower_multiplicity=1, upper_multiplicity=-1)
+        usr_def.add_parameter(EcucParameterDef("ComMUserIdentifier", EcucParameterType.INTEGER))
+        cs_def.add_sub_container(ch_def)
+        cs_def.add_sub_container(usr_def)
+        mdef.add_container(cs_def)
+        return mdef
+
+    vset_def = EcucModuleDef("vSet", definition_ref="/Vendor/Wrapped/vSet")
+    vset_gen_def = EcucContainerDef("vSetGeneral", definition_ref="/Vendor/Wrapped/vSet/vSetGeneral", lower_multiplicity=1, upper_multiplicity=1)
+    vset_plat_def = EcucContainerDef("vSetPlatform", definition_ref="/Vendor/Wrapped/vSet/vSetGeneral/vSetPlatform", lower_multiplicity=1, upper_multiplicity=1)
+    vset_gen_def.add_sub_container(vset_plat_def)
+    vset_def.add_container(vset_gen_def)
+    vset_cfg = EcucModuleConfiguration("vSet", definition_ref=vset_def.definition_ref)
+    vset_gen = _c(vset_cfg, "vSetGeneral", vset_gen_def.definition_ref)
+    vset_plat = _c(vset_gen, "vSetPlatform", vset_plat_def.definition_ref)
+    _p(vset_plat, "vSetCpuByteOrder", "LOW_BYTE_FIRST", "ECUC-ENUMERATION-PARAM-DEF")
+
+    ecuc_def = EcucModuleDef("EcuC", definition_ref="/Vendor/Wrapped/EcuC")
+    ecuc_gen_def = EcucContainerDef("EcucGeneral", definition_ref="/Vendor/Wrapped/EcuC/EcucGeneral", lower_multiplicity=1, upper_multiplicity=1)
+    ecuc_def.add_container(ecuc_gen_def)
+    ecuc_cfg = EcucModuleConfiguration("EcuC", definition_ref=ecuc_def.definition_ref)
+    _c(ecuc_cfg, "EcucGeneral", ecuc_gen_def.definition_ref)
+
+    dcm_def = EcucModuleDef("Dcm", definition_ref="/Vendor/Wrapped/Dcm")
+    dcm_cfg = EcucModuleConfiguration("Dcm", definition_ref=dcm_def.definition_ref)
+
+    comm_def = _build_comm_def(pnc_default=False)
+    comm_cfg = EcucModuleConfiguration("ComM", definition_ref=comm_def.definition_ref)
+    gen_c = _c(comm_cfg, "ComMGeneral", f"{comm_def.definition_ref}/ComMGeneral")
+    _c(gen_c, "ComMGeneration", f"{comm_def.definition_ref}/ComMGeneral/ComMGeneration")
+    cs = _c(comm_cfg, "ComMConfigSet", f"{comm_def.definition_ref}/ComMConfigSet")
+    usr = _c(cs, "Usr0", f"{comm_def.definition_ref}/ComMConfigSet/ComMUser")
+    _p(usr, "ComMUserIdentifier", 0)
+    ch = _c(cs, "Ch0", f"{comm_def.definition_ref}/ComMConfigSet/ComMChannel")
+    _p(ch, "ComMChannelId", 0)
+    _c(ch, "Nm", f"{comm_def.definition_ref}/ComMConfigSet/ComMChannel/ComMNetworkManagement")
+    upc = _c(ch, "Upc0", f"{comm_def.definition_ref}/ComMConfigSet/ComMChannel/ComMUserPerChannel")
+    _r(upc, "ComMUserChannel", usr.get_path())
+
+    all_cfgs = {
+        "ComM": (comm_def, comm_cfg),
+        "vSet": (vset_def, vset_cfg),
+        "EcuC": (ecuc_def, ecuc_cfg),
+        "Dcm": (dcm_def, dcm_cfg),
+    }
+    gen = CodeGenerator(comm_def, comm_cfg, project_template_dir=_SA5_TEMPLATES, all_configurations=all_cfgs)
+    ok_dir = tmp_path / "wrapped_ok"
+    assert gen.generate_all(ok_dir) is True, gen.last_errors
+    lcfg_c = (ok_dir / "ComM" / "src" / "ComM_Lcfg.c").read_text(encoding="utf-8")
+    assert "ComM_Channel[1]" in lcfg_c
+    assert "ComM_User[1]" in lcfg_c
+    assert "ComM_UserReqFullCom[1]" in lcfg_c
+    for p in (ok_dir / "ComM").rglob("*"):
+        if p.is_file():
+            assert not re.search(r"\[!.*?!\]", p.read_text(encoding="utf-8"))
+
+    # Enabling ComMPncSupport must trigger explicit validation error
+    comm_cfg_pnc = EcucModuleConfiguration("ComM", definition_ref=comm_def.definition_ref)
+    gen_pnc = _c(comm_cfg_pnc, "ComMGeneral", f"{comm_def.definition_ref}/ComMGeneral")
+    _p(gen_pnc, "ComMPncSupport", True, "ECUC-BOOLEAN-PARAM-DEF")
+    cs_pnc = _c(comm_cfg_pnc, "ComMConfigSet", f"{comm_def.definition_ref}/ComMConfigSet")
+    u_pnc = _c(cs_pnc, "Usr0", f"{comm_def.definition_ref}/ComMConfigSet/ComMUser")
+    _p(u_pnc, "ComMUserIdentifier", 0)
+    c_pnc = _c(cs_pnc, "Ch0", f"{comm_def.definition_ref}/ComMConfigSet/ComMChannel")
+    _p(c_pnc, "ComMChannelId", 0)
+    all_cfgs["ComM"] = (comm_def, comm_cfg_pnc)
+    gen_fail = CodeGenerator(comm_def, comm_cfg_pnc, project_template_dir=_SA5_TEMPLATES, all_configurations=all_cfgs)
+    assert gen_fail.generate_all(tmp_path / "wrapped_fail") is False
+    assert any("ComMPncSupport" in err for err in gen_fail.last_errors)

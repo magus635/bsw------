@@ -1,106 +1,80 @@
-[!SELECT "as:modconf('ComM')[1]"!][!//
-[!IF "not(node:exists(ComMGeneral))"!][!ERROR "ComMGeneral container missing in ComM configuration"!][!ENDIF!][!//
-[!VAR "dummyKind" = "'SelfAssignment'"!][!//
-[!IF "node:exists(as:modconf('vSet')[1]/vSetGeneral/vSetDummyStatementKind)"!][!//
-[!VAR "dummyKind" = "node:value(as:modconf('vSet')[1]/vSetGeneral/vSetDummyStatementKind)"!][!//
-[!ELSEIF "node:exists(as:modconf('EcuC')[1]/EcucGeneral)"!][!//
-[!IF "node:exists(as:modconf('EcuC')[1]/EcucGeneral/DummyStatement) and node:value(as:modconf('EcuC')[1]/EcucGeneral/DummyStatement) = 'false'"!][!//
-[!VAR "dummyKind" = "'None'"!][!//
-[!ELSEIF "node:exists(as:modconf('EcuC')[1]/EcucGeneral/DummyStatementKind)"!][!VAR "dummyKind" = "node:value(as:modconf('EcuC')[1]/EcucGeneral/DummyStatementKind)"!][!//
-[!ENDIF!][!//
-[!ENDIF!][!//
-[!VAR "atomicBitAccess" = "'STD_OFF'"!][!//
-[!IF "node:exists(as:modconf('EcuC')[1]/EcucGeneral/AtomicBitAccessInBitfield) and node:value(as:modconf('EcuC')[1]/EcucGeneral/AtomicBitAccessInBitfield) = 'true'"!][!VAR "atomicBitAccess" = "'STD_ON'"!][!ENDIF!][!//
-[!VAR "atomicVarAccess" = "'32u'"!][!//
-[!IF "node:exists(as:modconf('EcuC')[1]/EcucGeneral/AtomicVariableAccess)"!][!//
-[!VAR "avaVal" = "node:value(as:modconf('EcuC')[1]/EcucGeneral/AtomicVariableAccess)"!][!//
-[!IF "$avaVal = 'Atomic8BitAccess'"!][!VAR "atomicVarAccess" = "'8u'"!][!//
-[!ELSEIF "$avaVal = 'Atomic16BitAccess'"!][!VAR "atomicVarAccess" = "'16u'"!][!//
-[!ELSEIF "$avaVal = 'Atomic32BitAccess'"!][!VAR "atomicVarAccess" = "'32u'"!][!//
-[!ELSEIF "$avaVal = 'Atomic64BitAccess'"!][!VAR "atomicVarAccess" = "'64u'"!][!ENDIF!][!//
-[!ENDIF!][!//
-[!VAR "bitOrder" = "'LSB_to_MSB'"!][!//
-[!IF "node:exists(as:modconf('vSet')[1]/vSetPlatform/vSetBitOrder)"!][!VAR "bitOrder" = "node:value(as:modconf('vSet')[1]/vSetPlatform/vSetBitOrder)"!][!//
-[!ELSEIF "node:exists(as:modconf('EcuC')[1]/EcucGeneral/BitOrder)"!][!VAR "bitOrder" = "node:value(as:modconf('EcuC')[1]/EcucGeneral/BitOrder)"!][!ENDIF!][!//
-[!VAR "commProcessor" = "'COMM_PROCESSOR_TONGXIN_THA6206'"!][!//
-[!IF "ecu:has('ComM.Processor')"!][!VAR "commProcessor" = "ecu:get('ComM.Processor')"!][!ENDIF!][!//
-[!VAR "commCompiler" = "'COMM_COMP_LLVMHIGHTEC'"!][!//
-[!IF "ecu:has('ComM.Compiler')"!][!VAR "commCompiler" = "ecu:get('ComM.Compiler')"!][!ENDIF!][!//
-[!VAR "devErr" = "'STD_ON'"!][!//
-[!IF "node:exists(ComMGeneral/ComMDevErrorDetect) and node:value(ComMGeneral/ComMDevErrorDetect) != 'true'"!][!VAR "devErr" = "'STD_OFF'"!][!ENDIF!][!//
-[!VAR "modeLim" = "'STD_ON'"!][!//
-[!IF "node:exists(ComMGeneral/ComMModeLimitationEnabled) and node:value(ComMGeneral/ComMModeLimitationEnabled) != 'true'"!][!VAR "modeLim" = "'STD_OFF'"!][!ENDIF!][!//
-[!VAR "wuInhib" = "'STD_OFF'"!][!//
-[!IF "node:exists(ComMGeneral/ComMWakeupInhibitionEnabled) and node:value(ComMGeneral/ComMWakeupInhibitionEnabled) = 'true'"!][!VAR "wuInhib" = "'STD_ON'"!][!ENDIF!][!//
-[!VAR "pncSup" = "'STD_OFF'"!][!//
-[!IF "node:exists(ComMGeneral/ComMPncSupport) and node:value(ComMGeneral/ComMPncSupport) = 'true'"!][!VAR "pncSup" = "'STD_ON'"!][!ENDIF!][!//
-[!VAR "syncWu" = "'STD_OFF'"!][!//
-[!IF "node:exists(ComMGeneral/ComMSynchronousWakeUp) and node:value(ComMGeneral/ComMSynchronousWakeUp) = 'true'"!][!VAR "syncWu" = "'STD_ON'"!][!ENDIF!][!//
-[!VAR "numChannels" = "num:i(count(ComMConfigSet/ComMChannel/*))"!][!//
-[!IF "$numChannels < 1"!][!VAR "numChannels" = "num:i(1)"!][!ENDIF!][!//
-[!VAR "numUsers" = "num:i(count(ComMConfigSet/ComMUser/*))"!][!//
-[!VAR "effUsers" = "$numUsers"!][!//
-[!IF "$effUsers < 1"!][!VAR "effUsers" = "num:i(1)"!][!ENDIF!][!//
+[!INCLUDE "../ComM_Common.m"!][!CALL "ComM_InitModel"!][!//
+/**********************************************************************************************************************
+ *  FILE DESCRIPTION
+ *  -------------------------------------------------------------------------------------------------------------------
+ *              File: ComM_Cfg.h
+ *   Generation Time: [!"$g_GenTime"!]
+ *            Module: ComM
+ *         Generator: AUTOSAR Configurator EB Template Engine
+ *********************************************************************************************************************/
+
 #if !defined(COMM_CFG_H)
 #define COMM_CFG_H
+
+/* -----------------------------------------------------------------------------
+    &&&~ INCLUDES
+ ----------------------------------------------------------------------------- */
 
 #include "ComM_Types.h"
 #include "Com_Types.h"
 #include "Os.h"
+/* -----------------------------------------------------------------------------
+    &&&~ CONFIGURATION DEFINES
+ ----------------------------------------------------------------------------- */
 
-[!IF "$dummyKind = 'SelfAssignment'"!][!//
+[!IF "$g_DummyKind = 'SelfAssignment'"!][!//
 #ifndef COMM_USE_DUMMY_STATEMENT
-#define COMM_USE_DUMMY_STATEMENT STD_ON
+#define COMM_USE_DUMMY_STATEMENT STD_ON /* /MICROSAR/vSet/vSetGeneral/vSetDummyStatementKind */
 #endif
 #ifndef COMM_DUMMY_STATEMENT
-#define COMM_DUMMY_STATEMENT(v) (v)=(v)
+#define COMM_DUMMY_STATEMENT(v) (v)=(v) /* PRQA S 3453 */ /* MD_MSR_FctLikeMacro */  /* /MICROSAR/vSet/vSetGeneral/vSetDummyStatementKind */
 #endif
 #ifndef COMM_DUMMY_STATEMENT_CONST
-#define COMM_DUMMY_STATEMENT_CONST(v) (void)(v)
+#define COMM_DUMMY_STATEMENT_CONST(v) (void)(v) /* PRQA S 3453 */ /* MD_MSR_FctLikeMacro */  /* /MICROSAR/vSet/vSetGeneral/vSetDummyStatementKind */
 #endif
-[!ELSEIF "$dummyKind = 'VoidCast'"!][!//
+[!ELSEIF "$g_DummyKind = 'VoidCast'"!][!//
 #ifndef COMM_USE_DUMMY_STATEMENT
-#define COMM_USE_DUMMY_STATEMENT STD_ON
+#define COMM_USE_DUMMY_STATEMENT STD_ON /* /MICROSAR/vSet/vSetGeneral/vSetDummyStatementKind */
 #endif
 #ifndef COMM_DUMMY_STATEMENT
-#define COMM_DUMMY_STATEMENT(v) (void)(v)
+#define COMM_DUMMY_STATEMENT(v) (void)(v) /* PRQA S 3453 */ /* MD_MSR_FctLikeMacro */  /* /MICROSAR/vSet/vSetGeneral/vSetDummyStatementKind */
 #endif
 #ifndef COMM_DUMMY_STATEMENT_CONST
-#define COMM_DUMMY_STATEMENT_CONST(v) (void)(v)
+#define COMM_DUMMY_STATEMENT_CONST(v) (void)(v) /* PRQA S 3453 */ /* MD_MSR_FctLikeMacro */  /* /MICROSAR/vSet/vSetGeneral/vSetDummyStatementKind */
 #endif
 [!ELSE!][!//
 #ifndef COMM_USE_DUMMY_STATEMENT
-#define COMM_USE_DUMMY_STATEMENT STD_OFF
+#define COMM_USE_DUMMY_STATEMENT STD_OFF /* /MICROSAR/vSet/vSetGeneral/vSetDummyStatementKind */
 #endif
 #ifndef COMM_DUMMY_STATEMENT
-#define COMM_DUMMY_STATEMENT(v)
+#define COMM_DUMMY_STATEMENT(v) /* PRQA S 3453 */ /* MD_MSR_FctLikeMacro */  /* /MICROSAR/vSet/vSetGeneral/vSetDummyStatementKind */
 #endif
 #ifndef COMM_DUMMY_STATEMENT_CONST
-#define COMM_DUMMY_STATEMENT_CONST(v)
+#define COMM_DUMMY_STATEMENT_CONST(v) /* PRQA S 3453 */ /* MD_MSR_FctLikeMacro */  /* /MICROSAR/vSet/vSetGeneral/vSetDummyStatementKind */
 #endif
 [!ENDIF!][!//
 #ifndef COMM_ATOMIC_BIT_ACCESS_IN_BITFIELD
-#define COMM_ATOMIC_BIT_ACCESS_IN_BITFIELD [!"$atomicBitAccess"!]
+#define COMM_ATOMIC_BIT_ACCESS_IN_BITFIELD [!"$g_AtomicBitAccess"!] /* /MICROSAR/EcuC/EcucGeneral/AtomicBitAccessInBitfield */
 #endif
 #ifndef COMM_ATOMIC_VARIABLE_ACCESS
-#define COMM_ATOMIC_VARIABLE_ACCESS [!"$atomicVarAccess"!]
+#define COMM_ATOMIC_VARIABLE_ACCESS [!"$g_AtomicVarAccess"!] /* /MICROSAR/EcuC/EcucGeneral/AtomicVariableAccess */
 #endif
-#ifndef [!"$commProcessor"!]
-#define [!"$commProcessor"!]
+#ifndef [!"$g_ProcessorDefine"!]
+#define [!"$g_ProcessorDefine"!]
 #endif
-#ifndef [!"$commCompiler"!]
-#define [!"$commCompiler"!]
+#ifndef [!"$g_CompilerDefine"!]
+#define [!"$g_CompilerDefine"!]
 #endif
 #ifndef COMM_GEN_GENERATOR_MSR
 #define COMM_GEN_GENERATOR_MSR
 #endif
-[!IF "$bitOrder = 'MSB_to_LSB'"!][!//
+[!IF "$g_BitOrder = 'MSB_to_LSB'"!][!//
 #ifndef COMM_CPUTYPE_BITORDER_MSB2LSB
-#define COMM_CPUTYPE_BITORDER_MSB2LSB
+#define COMM_CPUTYPE_BITORDER_MSB2LSB /* /MICROSAR/vSet/vSetPlatform/vSetBitOrder */
 #endif
 [!ELSE!][!//
 #ifndef COMM_CPUTYPE_BITORDER_LSB2MSB
-#define COMM_CPUTYPE_BITORDER_LSB2MSB
+#define COMM_CPUTYPE_BITORDER_LSB2MSB /* /MICROSAR/vSet/vSetPlatform/vSetBitOrder */
 #endif
 [!ENDIF!][!//
 #ifndef COMM_CONFIGURATION_VARIANT_PRECOMPILE
@@ -120,21 +94,25 @@
 #endif
 
 #ifndef COMM_DEV_ERROR_DETECT
-#define COMM_DEV_ERROR_DETECT [!"$devErr"!]
+#define COMM_DEV_ERROR_DETECT [!"$g_DevErrorDetect"!]
 #endif
 #ifndef COMM_DEV_ERROR_REPORT
-#define COMM_DEV_ERROR_REPORT [!"$devErr"!]
+#define COMM_DEV_ERROR_REPORT [!"$g_DevErrorReport"!]
 #endif
 
-#define COMM_VERSION_INFO_API                                             [!IF "node:exists(ComMGeneral/ComMVersionInfoApi) and node:value(ComMGeneral/ComMVersionInfoApi) = 'true'"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
-#define COMM_MODE_LIMITATION                                              [!"$modeLim"!]
-#define COMM_WAKEUP_INHIBITION                                            [!"$wuInhib"!]
-#define COMM_PNC_SUPPORT                                                  [!"$pncSup"!]
+#define COMM_VERSION_INFO_API                                             [!"$g_VersionInfoApi"!]
+
+#define COMM_MODE_LIMITATION                                              [!"$g_SwModeLimitation"!]
+#define COMM_WAKEUP_INHIBITION                                            [!"$g_SwWakeupInhibition"!]
+
+#define COMM_PNC_SUPPORT                                                  STD_OFF
 #define COMM_PNC_ACTIVE_COORD                                             STD_OFF
 #define COMM_PNC_PS_TIMER                                                 0u
 #define COMM_ACTIVE_PNC                                                   0u
 #define COMM_PNC_EXTENDED_FUNCTIONALITY_ENABLED                           STD_OFF
+
 #define COMM_SYNCHRONIZED_PNC_SHUTDOWN_ENABLED                            STD_OFF
+
 #define COMM_PNC_TO_CHANNEL_ROUTING_LIMITATION_ENABLED                    STD_OFF
 #define COMM_PNC_PASSIVE_GW_SUPPORT                                       STD_OFF
 #define COMM_PNC_EXISTS_COORD_PNC_WITH_GW_PASSIVE_AND_MANAGED_CHANNELS    STD_OFF
@@ -144,165 +122,191 @@
 #define COMM_PNC_MAX_NUMBER_OF_EIRA_RX                                    0u
 #define COMM_PNC_CHECK_ENABLED_AT_RUNTIME                                 STD_OFF
 #define COMM_PNC_0_VECTOR_AVOIDANCE                                       STD_OFF
+
 #define COMM_NM_GW_EXT_ENABLED                                            STD_OFF
-#define COMM_KEEP_AWAKE_CHANNELS_SUPPORT                                  STD_ON
+#define COMM_KEEP_AWAKE_CHANNELS_SUPPORT                                  [!"$g_SwKeepAwakeChannels"!]
 #define COMM_BUS_TYPE_INTERNAL_PRESENT                                    STD_OFF
 #define COMM_BUS_TYPE_FR_PRESENT                                          STD_OFF
-#define COMM_BUS_TYPE_LIN_PRESENT                                         STD_OFF
-#define COMM_EXISTS_ONLY_NONE_NMTYPEOFCHANNEL                             STD_ON
+#define COMM_BUS_TYPE_LIN_PRESENT                                         [!"$g_SwBusTypeLinPresent"!]
+#define COMM_EXISTS_ONLY_NONE_NMTYPEOFCHANNEL                             [!"$g_SwOnlyNoneNmType"!]
+
 #define COMM_FULL_COMM_REQUEST_NOTIF                                      STD_OFF
-#define COMM_MAX_NUMBER_OF_USERS                                          [!"$effUsers"!]u
-#define COMM_DCM_INDICATION                                               STD_ON
+#define COMM_MAX_NUMBER_OF_USERS                                          [!"$g_UserCount"!]u
+#define COMM_DCM_INDICATION                                               [!"$g_SwDcmIndication"!]
 #define COMM_USERMODENOTIFUNC_PNC_USER_ONLY                               STD_ON
 #define COMM_EXISTS_USER_WITH_SINGLE_PNC                                  STD_OFF
-#define COMM_SYNCHRONOUS_WAKE_UP                                          [!"$syncWu"!]
+
+#define COMM_SYNCHRONOUS_WAKE_UP                                          [!"$g_SwSynchronousWakeUp"!]
 #define COMM_EXTENDED_RAM_CHECK                                           STD_OFF
-#define COMM_NM_VARIANT_FULL_PRESENT                                     STD_OFF
+
+#define COMM_NM_VARIANT_FULL_PRESENT                                     [!"$g_SwNmVariantFullPresent"!]
+
 #define COMM_NVM_SUPPORT                                                  STD_OFF
+
 #define COMM_MULTIPARTITION                                               STD_OFF
 #define COMM_EXISTS_CHANNEL_ON_MASTER_PARTITION                           STD_ON
 #define COMM_EXISTS_USER_ON_SATELLITE_PARTITION                           STD_OFF
 #define COMM_EXISTS_USER_ON_MASTER_PARTITION                              STD_ON
+
+
 #define COMM_ALL_CHANNEL_USER_REQUESTERS_SIZE                             0u
+
+
 #define COMM_MASTER_PARTITION_IDX                       0u
 #define COMM_SINGLEPARTITION                            0u
-#define COMM_NO_SYMBOLICNAMEVALUE                       65535u
 
-/* Symbolic Name Values: Users & Channels */
-[!IF "node:exists(ComMConfigSet/ComMUser)"!][!//
-[!LOOP "node:order(ComMConfigSet/ComMUser/*, 'ComMUserIdentifier')"!][!//
-#define ComMConf_ComMUser_[!"node:name(.)"!] [!"num:i(node:value(ComMUserIdentifier))"!]u
+#define COMM_NO_SYMBOLICNAMEVALUE                       65535u
+/* -----------------------------------------------------------------------------
+    &&&~ USER HANDLES
+ ----------------------------------------------------------------------------- */
+
+[!LOOP "text:split($g_UserOrder, '~')"!][!//
+#define ComMConf_ComMUser_[!"text:split(., '|')[2]"!] [!"text:split(., '|')[1]"!]u 
 [!ENDLOOP!][!//
-[!ENDIF!][!//
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!//
-[!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-#define ComMConf_ComMChannel_[!"node:name(.)"!] [!"num:i(node:value(ComMChannelId))"!]u
+
+
+/* -----------------------------------------------------------------------------
+    &&&~ CHANNEL HANDLES
+ ----------------------------------------------------------------------------- */
+
+[!LOOP "text:split($g_ChanOrder, '~')"!][!//
+#define ComMConf_ComMChannel_[!"text:split(., '|')[2]"!] [!"text:split(., '|')[1]"!]u 
 [!ENDLOOP!][!//
-[!ENDIF!][!//
+
+
+/* -----------------------------------------------------------------------------
+    &&&~ PNC HANDLES
+ ----------------------------------------------------------------------------- */
+
 
 
 /**********************************************************************************************************************
   CONFIGURATION CLASS: PRE_COMPILE
   SECTION: GLOBAL CONSTANT MACROS
 **********************************************************************************************************************/
+/** 
+  \defgroup  ComMPCDataSwitches  ComM Data Switches  (PRE_COMPILE)
+  \brief  These defines are used to deactivate data and their processing.
+  \{
+*/ 
 #define COMM_ACTIVECOMMODE                                                                          STD_ON
-#define COMM_ACTIVEPNCCOMMODE                                                                       STD_OFF
+#define COMM_ACTIVEPNCCOMMODE                                                                       STD_OFF  /**< PNC Support is disabled */
 #define COMM_BUSCOMMODEREQ                                                                          STD_ON
-#define COMM_BUSCOMMODEREQFRSHUTDOWN                                                                STD_OFF
-#define COMM_BUSPNCCOMMODEREQ                                                                       STD_OFF
-#define COMM_BUSSLEEPMODEINDICATED                                                                  STD_OFF
+#define COMM_BUSCOMMODEREQFRSHUTDOWN                                                                STD_OFF  /**< Fr support is not present */
+#define COMM_BUSPNCCOMMODEREQ                                                                       STD_OFF  /**< PNC Support is disabled */
+#define COMM_BUSSLEEPMODEINDICATED                                                                  [!"$g_SwBusSleepModeIndicated"!]  /**< NM variant LINSLAVE is not present */
 #define COMM_BUSSMSTATE                                                                             STD_ON
-#define COMM_BUSTYPEFR                                                                              STD_OFF
-#define COMM_CHANNEL                                                                                STD_ON
-#define COMM_BUSTYPEOFCHANNEL                                                                       STD_ON
-#define COMM_GETCURRENTBUSSMMODEAPIOFCHANNEL                                                        STD_ON
+#define COMM_BUSTYPEFR                                                                              STD_OFF  /**< Fr support is not present */
+#define COMM_CHANNEL                                                                                [!"$g_SwChannel"!]
+#define COMM_BUSTYPEOFCHANNEL                                                                       [!"$g_Sw_Ch_BusType"!]
+#define COMM_GETCURRENTBUSSMMODEAPIOFCHANNEL                                                        [!"$g_Sw_Ch_GetApi"!]
 #define COMM_GWTYPEOFCHANNEL                                                                        STD_ON
-#define COMM_INHIBITIONINITVALUEOFCHANNEL                                                           STD_ON
-#define COMM_INVALIDHNDOFCHANNEL                                                                    STD_OFF
-#define COMM_J1939SUPPORTOFCHANNEL                                                                  STD_OFF
-#define COMM_MAINFUNCTIONNEEDSSYNCOFCHANNEL                                                         STD_OFF
+#define COMM_INHIBITIONINITVALUEOFCHANNEL                                                           [!"$g_Sw_Ch_Inhib"!]
+#define COMM_INVALIDHNDOFCHANNEL                                                                    STD_OFF  /**< the value of ComM_InvalidHndOfChannel is always 'false' due to this, the array is deactivated. */
+#define COMM_J1939SUPPORTOFCHANNEL                                                                  STD_OFF  /**< the value of ComM_J1939SupportOfChannel is always 'false' due to this, the array is deactivated. */
+#define COMM_MAINFUNCTIONNEEDSSYNCOFCHANNEL                                                         STD_OFF  /**< Configuration is single partition. */
 #define COMM_MANAGINGCHANNELIDOFCHANNEL                                                             STD_ON
-#define COMM_MANAGINGCHANNELOFCHANNEL                                                               STD_OFF
-#define COMM_MANAGINGUSEROFCHANNEL                                                                  STD_OFF
-#define COMM_MINFULLCOMTIMEOFCHANNEL                                                                STD_OFF
-#define COMM_NMLIGHTDURATIONOFCHANNEL                                                               STD_OFF
-#define COMM_NMLIGHTSILENTDURATIONOFCHANNEL                                                         STD_OFF
-#define COMM_NMSUPPORTOFCHANNEL                                                                     STD_OFF
-#define COMM_NMTYPEOFCHANNEL                                                                        STD_ON
+#define COMM_MANAGINGCHANNELOFCHANNEL                                                               STD_OFF  /**< the value of ComM_ManagingChannelOfChannel is always 'false' due to this, the array is deactivated. */
+#define COMM_MANAGINGUSEROFCHANNEL                                                                  STD_OFF  /**< the value of ComM_ManagingUserOfChannel is always 'COMM_NO_MANAGINGUSEROFCHANNEL' due to this, the array is deactivated. */
+#define COMM_MINFULLCOMTIMEOFCHANNEL                                                                [!"$g_Sw_Ch_MinTime"!]  /**< the value of ComM_MinFullComTimeOfChannel is always '0' due to this, the array is deactivated. */
+#define COMM_NMLIGHTDURATIONOFCHANNEL                                                               [!"$g_Sw_Ch_NmLight"!]  /**< the value of ComM_NmLightDurationOfChannel is always '0' due to this, the array is deactivated. */
+#define COMM_NMLIGHTSILENTDURATIONOFCHANNEL                                                         [!"$g_Sw_Ch_NmSilent"!]  /**< the value of ComM_NmLightSilentDurationOfChannel is always '0' due to this, the array is deactivated. */
+#define COMM_NMSUPPORTOFCHANNEL                                                                     [!"$g_Sw_Ch_NmSupp"!]  /**< the value of ComM_NmSupportOfChannel is always 'false' due to this, the array is deactivated. */
+#define COMM_NMTYPEOFCHANNEL                                                                        [!"$g_Sw_Ch_NmType"!]
 #define COMM_PARTITIONCONFIGIDXOFCHANNEL                                                            STD_ON
-#define COMM_PASSIVEORLINSLAVEOFCHANNEL                                                             STD_OFF
-#define COMM_PNCNMREQUESTOFCHANNEL                                                                  STD_OFF
-#define COMM_REQUESTBUSSMMODEAPIOFCHANNEL                                                           STD_ON
-#define COMM_RESETAFTERFORCINGNOCOMMOFCHANNEL                                                       STD_OFF
-#define COMM_SILENTSUPPORTOFCHANNEL                                                                 STD_OFF
-#define COMM_WAKEUPSTATEOFCHANNEL                                                                   STD_ON
-#define COMM_CHANNELPB                                                                              STD_ON
-#define COMM_INVALIDHNDOFCHANNELPB                                                                  STD_OFF
-#define COMM_PNCLIMITATIONENDIDXOFCHANNELPB                                                         STD_OFF
-#define COMM_PNCLIMITATIONSTARTIDXOFCHANNELPB                                                       STD_OFF
-#define COMM_PNCLIMITATIONUSEDOFCHANNELPB                                                           STD_OFF
-#define COMM_PNCPBINDENDIDXOFCHANNELPB                                                              STD_OFF
-#define COMM_PNCPBINDSTARTIDXOFCHANNELPB                                                            STD_OFF
-#define COMM_PNCPBINDUSEDOFCHANNELPB                                                                STD_OFF
-#define COMM_USERREQFULLCOMENDIDXOFCHANNELPB                                                        STD_ON
-#define COMM_USERREQFULLCOMSTARTIDXOFCHANNELPB                                                      STD_ON
-#define COMM_USERREQFULLCOMUSEDOFCHANNELPB                                                          STD_ON
+#define COMM_PASSIVEORLINSLAVEOFCHANNEL                                                             [!"$g_Sw_Ch_PassLin"!]  /**< the value of ComM_PassiveOrLinSlaveOfChannel is always 'false' due to this, the array is deactivated. */
+#define COMM_PNCNMREQUESTOFCHANNEL                                                                  STD_OFF  /**< the value of ComM_PncNmRequestOfChannel is always 'false' due to this, the array is deactivated. */
+#define COMM_REQUESTBUSSMMODEAPIOFCHANNEL                                                           [!"$g_Sw_Ch_ReqApi"!]
+#define COMM_RESETAFTERFORCINGNOCOMMOFCHANNEL                                                       STD_OFF  /**< the value of ComM_ResetAfterForcingNoCommOfChannel is always 'false' due to this, the array is deactivated. */
+#define COMM_SILENTSUPPORTOFCHANNEL                                                                 [!"$g_Sw_Ch_SilSupp"!]  /**< the value of ComM_SilentSupportOfChannel is always 'false' due to this, the array is deactivated. */
+#define COMM_WAKEUPSTATEOFCHANNEL                                                                   [!"$g_Sw_Ch_Wakeup"!]
+#define COMM_CHANNELPB                                                                              [!"$g_SwChannelPb"!]
+#define COMM_INVALIDHNDOFCHANNELPB                                                                  STD_OFF  /**< the value of ComM_InvalidHndOfChannelPb is always 'false' due to this, the array is deactivated. */
+#define COMM_PNCLIMITATIONENDIDXOFCHANNELPB                                                         STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCLIMITATIONSTARTIDXOFCHANNELPB                                                       STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCLIMITATIONUSEDOFCHANNELPB                                                           STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCPBINDENDIDXOFCHANNELPB                                                              STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCPBINDSTARTIDXOFCHANNELPB                                                            STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCPBINDUSEDOFCHANNELPB                                                                STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_USERREQFULLCOMENDIDXOFCHANNELPB                                                        [!"$g_Sw_ChPb_End"!]
+#define COMM_USERREQFULLCOMSTARTIDXOFCHANNELPB                                                      [!"$g_Sw_ChPb_Start"!]
+#define COMM_USERREQFULLCOMUSEDOFCHANNELPB                                                          [!"$g_Sw_ChPb_Used"!]
 #define COMM_COMALLOWED                                                                             STD_ON
-#define COMM_COORDPNCWITHGWPASSIVEANDMANAGEDCHANNELS                                                STD_OFF
-#define COMM_DCMINDICATION                                                                          STD_ON
-#define COMM_DCMREQUESTACTIVE                                                                       STD_ON
+#define COMM_COORDPNCWITHGWPASSIVEANDMANAGEDCHANNELS                                                STD_OFF  /**< Coordinated Pnc with GW Passive and Managed channels not supported */
+#define COMM_DCMINDICATION                                                                          [!"$g_SwDcmIndication"!]
+#define COMM_DCMREQUESTACTIVE                                                                       [!"$g_SwDcmRequestActive"!]
 #define COMM_ECUMWAKEUPINDICATED                                                                    STD_ON
-#define COMM_EIRATXSIGNALINDIRECTION                                                                STD_OFF
-#define COMM_EXTENDEDRAMCHECK                                                                       STD_OFF
-#define COMM_FINALMAGICNUMBER                                                                       STD_OFF
-#define COMM_FORWARDNMGATEWAY                                                                       STD_OFF
-#define COMM_FORWARDSYNCHRONIZEDPNCSHUTDOWNINDICATED                                                STD_OFF
-#define COMM_FRSHUTDOWN                                                                             STD_OFF
-#define COMM_FULLCOMREQUESTERS                                                                      STD_OFF
-#define COMM_FULLCOMMREQUESTNOTIF                                                                   STD_OFF
-#define COMM_FULLNMTYPEOFCHANNEL                                                                    STD_OFF
+#define COMM_EIRATXSIGNALINDIRECTION                                                                STD_OFF  /**< the struct is deactivated because all elements are deactivated in all variants. */
+#define COMM_EXTENDEDRAMCHECK                                                                       STD_OFF  /**< Extended Ram Check is not supported */
+#define COMM_FINALMAGICNUMBER                                                                       STD_OFF  /**< the module configuration does not support flashing of data. */
+#define COMM_FORWARDNMGATEWAY                                                                       STD_OFF  /**< This shall only be considered if NmGateway and MultiPartition are enabled, and if there exists at least one Channel EcuMWakeUp source */
+#define COMM_FORWARDSYNCHRONIZEDPNCSHUTDOWNINDICATED                                                STD_OFF  /**< Synchronized PNC Shutdown is disabled or no Intermediate PNC Coordinator exists. */
+#define COMM_FRSHUTDOWN                                                                             STD_OFF  /**< Fr support is not present */
+#define COMM_FULLCOMREQUESTERS                                                                      STD_OFF  /**< Deactivated because no channel had ComMFullCommRequestNoficiation enabled */
+#define COMM_FULLCOMMREQUESTNOTIF                                                                   STD_OFF  /**< Full Comm Request Notif is not supported */
+#define COMM_FULLNMTYPEOFCHANNEL                                                                    [!"$g_SwFullNmType"!]  /**< No Channel with NmVariant FULL configured. */
 #define COMM_INHIBITION                                                                             STD_ON
-#define COMM_INITDATAHASHCODE                                                                       STD_OFF
+#define COMM_INITDATAHASHCODE                                                                       STD_OFF  /**< the module configuration does not support flashing of data. */
 #define COMM_INITSTATUS                                                                             STD_ON
-#define COMM_KEEPAWAKECHANNELS                                                                      STD_ON
-#define COMM_LASTSTATECHANGE                                                                        STD_OFF
-#define COMM_LIGHTNMTYPEOFCHANNEL                                                                   STD_OFF
-#define COMM_LINSLAVENMTYPEOFCHANNEL                                                                STD_OFF
-#define COMM_MINFULLCOMMODETIMER                                                                    STD_OFF
-#define COMM_MODELIMITATION                                                                         [!"$modeLim"!]
-#define COMM_NMGWEXT                                                                                STD_OFF
-#define COMM_NMLIGHTTIMER                                                                           STD_OFF
+#define COMM_KEEPAWAKECHANNELS                                                                      [!"$g_SwKeepAwakeChannels"!]
+#define COMM_LASTSTATECHANGE                                                                        STD_OFF  /**< No user mode Notification configured. */
+#define COMM_LIGHTNMTYPEOFCHANNEL                                                                   [!"$g_SwLightNmType"!]  /**< Only Nm type Light is not supported */
+#define COMM_LINSLAVENMTYPEOFCHANNEL                                                                [!"$g_SwLinslaveNmType"!]  /**< NM variant LINSLAVE is not present */
+#define COMM_MINFULLCOMMODETIMER                                                                    [!"$g_SwMinFullComModeTimer"!]  /**< Min Full Com Timer is disabled */
+#define COMM_MODELIMITATION                                                                         [!"$g_SwModeLimitation"!]
+#define COMM_NMGWEXT                                                                                STD_OFF  /**< NmGwExt is not supported */
+#define COMM_NMLIGHTTIMER                                                                           [!"$g_SwNmLightTimer"!]  /**< Nm Light and Nm Light Silent Timers are disabled */
 #define COMM_NMSTARTUPINDICATED                                                                     STD_ON
-#define COMM_NONENMTYPEOFCHANNEL                                                                    STD_ON
-#define COMM_NOTIFYPNCSTATECHANGE                                                                   STD_OFF
-#define COMM_NVMSTOREREQ                                                                            STD_OFF
-#define COMM_ONLYNONENMTYPEOFCHANNEL                                                                STD_ON
+#define COMM_NONENMTYPEOFCHANNEL                                                                    [!"$g_SwNoneNmType"!]
+#define COMM_NOTIFYPNCSTATECHANGE                                                                   STD_OFF  /**< No user mode Notification configured. */
+#define COMM_NVMSTOREREQ                                                                            STD_OFF  /**< NvM support is disabled */
+#define COMM_ONLYNONENMTYPEOFCHANNEL                                                                [!"$g_SwOnlyNoneNmType"!]
 #define COMM_PARTITIONIDENTIFIERS                                                                   STD_ON
 #define COMM_PCPARTITIONCONFIGIDXOFPARTITIONIDENTIFIERS                                             STD_ON
 #define COMM_PARTITIONSNVOFPARTITIONIDENTIFIERS                                                     STD_ON
-#define COMM_PNC                                                                                    STD_OFF
-#define COMM_CLEARMASKOFPNC                                                                         STD_OFF
-#define COMM_COORDINATEDOFPNC                                                                       STD_OFF
-#define COMM_INTERMEDIATEPNCCOORDINATOROFPNC                                                        STD_OFF
-#define COMM_PNCIDOFPNC                                                                             STD_OFF
-#define COMM_SETMASKOFPNC                                                                           STD_OFF
-#define COMM_SYSTEMUSEROFPNC                                                                        STD_OFF
-#define COMM_TOPLEVELPNCCOORDINATOROFPNC                                                            STD_OFF
-#define COMM_WAKEUPENABLEDOFPNC                                                                     STD_OFF
-#define COMM_PNC0VECTORAVOIDANCE                                                                    STD_OFF
-#define COMM_PNCCHANNELMAPPING                                                                      STD_OFF
-#define COMM_PNCCHECKENABLEDATRUNTIME                                                               STD_OFF
-#define COMM_PNCEIRARX                                                                              STD_OFF
-#define COMM_PNCEIRARXCOUNT                                                                         STD_OFF
-#define COMM_PNCEXTENDEDFUNCTIONALITY                                                               STD_OFF
-#define COMM_PNCGWTYPEACTIVE                                                                        STD_OFF
-#define COMM_PNCGWTYPENONE                                                                          STD_OFF
-#define COMM_PNCGWTYPEPASSIVE                                                                       STD_OFF
-#define COMM_PNCLIMITATION                                                                          STD_OFF
-#define COMM_PNCPSLEEPTIMER                                                                         STD_OFF
-#define COMM_PNCPB                                                                                  STD_OFF
-#define COMM_PNCCHANNELMAPPINGENDIDXOFPNCPB                                                         STD_OFF
-#define COMM_PNCCHANNELMAPPINGSTARTIDXOFPNCPB                                                       STD_OFF
-#define COMM_PNCCHANNELMAPPINGUSEDOFPNCPB                                                           STD_OFF
-#define COMM_PNCSIGNALINDENDIDXOFPNCPB                                                              STD_OFF
-#define COMM_PNCSIGNALINDSTARTIDXOFPNCPB                                                            STD_OFF
-#define COMM_PNCSIGNALINDUSEDOFPNCPB                                                                STD_OFF
-#define COMM_SIGNALBYTEINDEXOFPNCPB                                                                 STD_OFF
-#define COMM_USERREQPNCFULLCOMENDIDXOFPNCPB                                                         STD_OFF
-#define COMM_USERREQPNCFULLCOMSTARTIDXOFPNCPB                                                       STD_OFF
-#define COMM_PNCPBIND                                                                               STD_OFF
-#define COMM_PNCSIGNAL                                                                              STD_OFF
-#define COMM_BUSTYPEIDOFPNCSIGNAL                                                                   STD_OFF
-#define COMM_CHANNELIDXOFPNCSIGNAL                                                                  STD_OFF
-#define COMM_CHANNELUSEDOFPNCSIGNAL                                                                 STD_OFF
-#define COMM_TYPEOFPNCSIGNAL                                                                        STD_OFF
-#define COMM_PNCSIGNALIND                                                                           STD_OFF
-#define COMM_PNCSIGNALVALUES                                                                        STD_OFF
-#define COMM_PNCTOCHANNELROUTINGSTATE                                                               STD_OFF
-#define COMM_PNCWITHOUTCHANNELS                                                                     STD_OFF
+#define COMM_PNC                                                                                    STD_OFF  /**< the struct is deactivated because all elements are deactivated in all variants. */
+#define COMM_CLEARMASKOFPNC                                                                         STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_COORDINATEDOFPNC                                                                       STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_INTERMEDIATEPNCCOORDINATOROFPNC                                                        STD_OFF  /**< Synchronized PNC Shutdown is disabled. */
+#define COMM_PNCIDOFPNC                                                                             STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_SETMASKOFPNC                                                                           STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_SYSTEMUSEROFPNC                                                                        STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_TOPLEVELPNCCOORDINATOROFPNC                                                            STD_OFF  /**< Synchronized PNC Shutdown is disabled. */
+#define COMM_WAKEUPENABLEDOFPNC                                                                     STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_PNC0VECTORAVOIDANCE                                                                    STD_OFF  /**< Pnc 0 Vector Avoidance is not supported */
+#define COMM_PNCCHANNELMAPPING                                                                      STD_OFF  /**< the array is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_PNCCHECKENABLEDATRUNTIME                                                               STD_OFF  /**< Pnc Check Enabled At Runtime is not supported */
+#define COMM_PNCEIRARX                                                                              STD_OFF  /**< Pnc Eira Rx is not supported */
+#define COMM_PNCEIRARXCOUNT                                                                         STD_OFF  /**< Pnc Eira Rx is not supported */
+#define COMM_PNCEXTENDEDFUNCTIONALITY                                                               STD_OFF  /**< Pnc Extended Functionality is not supported */
+#define COMM_PNCGWTYPEACTIVE                                                                        STD_OFF  /**< Pnc Gw type Active is not supported */
+#define COMM_PNCGWTYPENONE                                                                          STD_OFF  /**< Pnc Gateway Type None is not supported */
+#define COMM_PNCGWTYPEPASSIVE                                                                       STD_OFF  /**< Configuration does not have Pnc Passive Gw Support. */
+#define COMM_PNCLIMITATION                                                                          STD_OFF  /**< the array is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_PNCPSLEEPTIMER                                                                         STD_OFF  /**< PNC Support is disabled */
+#define COMM_PNCPB                                                                                  STD_OFF  /**< the struct is deactivated because all elements are deactivated in all variants. */
+#define COMM_PNCCHANNELMAPPINGENDIDXOFPNCPB                                                         STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCCHANNELMAPPINGSTARTIDXOFPNCPB                                                       STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCCHANNELMAPPINGUSEDOFPNCPB                                                           STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCSIGNALINDENDIDXOFPNCPB                                                              STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCSIGNALINDSTARTIDXOFPNCPB                                                            STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCSIGNALINDUSEDOFPNCPB                                                                STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_SIGNALBYTEINDEXOFPNCPB                                                                 STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_USERREQPNCFULLCOMENDIDXOFPNCPB                                                         STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_USERREQPNCFULLCOMSTARTIDXOFPNCPB                                                       STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCPBIND                                                                               STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCSIGNAL                                                                              STD_OFF  /**< the struct is deactivated because all elements are deactivated in all variants. */
+#define COMM_BUSTYPEIDOFPNCSIGNAL                                                                   STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_CHANNELIDXOFPNCSIGNAL                                                                  STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_CHANNELUSEDOFPNCSIGNAL                                                                 STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_TYPEOFPNCSIGNAL                                                                        STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_PNCSIGNALIND                                                                           STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PNCSIGNALVALUES                                                                        STD_OFF  /**< the array is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_PNCTOCHANNELROUTINGSTATE                                                               STD_OFF  /**< Pnc To Channel Routing Limitation is disabled. */
+#define COMM_PNCWITHOUTCHANNELS                                                                     STD_OFF  /**< PNC without channels not supported */
 #define COMM_POSTINITIALIZED                                                                        STD_ON
-#define COMM_RESETREQUIRED                                                                          STD_OFF
-#define COMM_SIMULATEDSMMODE                                                                        STD_OFF
+#define COMM_RESETREQUIRED                                                                          STD_OFF  /**< NoResetAfterForcingNoCom is not present */
+#define COMM_SIMULATEDSMMODE                                                                        STD_OFF  /**< No channel of type 'internal' is present */
 #define COMM_SIZEOFACTIVECOMMODE                                                                    STD_ON
 #define COMM_SIZEOFACTIVEPNCCOMMODE                                                                 STD_ON
 #define COMM_SIZEOFBUSCOMMODEREQ                                                                    STD_ON
@@ -358,7 +362,6 @@
 #define COMM_SIZEOFPNCWITHOUTCHANNELS                                                               STD_ON
 #define COMM_SIZEOFPOSTINITIALIZED                                                                  STD_ON
 #define COMM_SIZEOFRESETREQUIRED                                                                    STD_ON
-#define COMM_SIZEOFSIMULATEDSMMODEOFPCPARTITIONCONFIG                                               STD_ON
 #define COMM_SIZEOFSIMULATEDSMMODE                                                                  STD_ON
 #define COMM_SIZEOFSTATECHANGE                                                                      STD_ON
 #define COMM_SIZEOFSYNCHRONOUSWAKEUP                                                                STD_ON
@@ -371,102 +374,102 @@
 #define COMM_SIZEOFUSERREQPNCFULLCOM                                                                STD_ON
 #define COMM_SIZEOFUSERWITHSINGLEPNC                                                                STD_ON
 #define COMM_SIZEOFWAKEUPINHIBITION                                                                 STD_ON
-#define COMM_STATECHANGE                                                                            STD_OFF
-#define COMM_SYNCHRONOUSWAKEUP                                                                      [!"$syncWu"!]
-#define COMM_USER                                                                                   STD_ON
+#define COMM_STATECHANGE                                                                            STD_OFF  /**< No user mode Notification configured. */
+#define COMM_SYNCHRONOUSWAKEUP                                                                      [!"$g_SwSynchronousWakeUp"!]  /**< Synchronous WakeUp is disabled. */
+#define COMM_USER                                                                                   [!"$g_SwUser"!]
 #define COMM_PARTITIONCONFIGIDXOFUSER                                                               STD_ON
-#define COMM_PNCUSEROFUSER                                                                          STD_ON
-#define COMM_USERBYTEMASKENDIDXOFUSER                                                               STD_ON
-#define COMM_USERBYTEMASKSTARTIDXOFUSER                                                             STD_ON
-#define COMM_USERBYTEMASKUSEDOFUSER                                                                 STD_ON
-#define COMM_USERPNCBYTEMASKENDIDXOFUSER                                                            STD_OFF
-#define COMM_USERPNCBYTEMASKLENGTHOFUSER                                                            STD_OFF
-#define COMM_USERPNCBYTEMASKSTARTIDXOFUSER                                                          STD_OFF
-#define COMM_USERPNCBYTEMASKUSEDOFUSER                                                              STD_OFF
-#define COMM_USERBYTEMASK                                                                           STD_ON
-#define COMM_CHANNELOFUSERBYTEMASK                                                                  STD_ON
-#define COMM_CLEARMASKOFUSERBYTEMASK                                                                STD_ON
-#define COMM_SETMASKOFUSERBYTEMASK                                                                  STD_ON
-#define COMM_USERREQFULLCOMIDXOFUSERBYTEMASK                                                        STD_ON
-#define COMM_USERMODENOTIFUNC                                                                       STD_OFF
+#define COMM_PNCUSEROFUSER                                                                          [!"$g_Sw_Usr_Pnc"!]
+#define COMM_USERBYTEMASKENDIDXOFUSER                                                               [!"$g_Sw_Usr_End"!]
+#define COMM_USERBYTEMASKSTARTIDXOFUSER                                                             [!"$g_Sw_Usr_Start"!]
+#define COMM_USERBYTEMASKUSEDOFUSER                                                                 [!"$g_Sw_Usr_Used"!]
+#define COMM_USERPNCBYTEMASKENDIDXOFUSER                                                            STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_USERPNCBYTEMASKLENGTHOFUSER                                                            STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_USERPNCBYTEMASKSTARTIDXOFUSER                                                          STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_USERPNCBYTEMASKUSEDOFUSER                                                              STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_USERBYTEMASK                                                                           [!"$g_SwUserByteMask"!]
+#define COMM_CHANNELOFUSERBYTEMASK                                                                  [!"$g_Sw_Ubm_Ch"!]
+#define COMM_CLEARMASKOFUSERBYTEMASK                                                                [!"$g_Sw_Ubm_Clr"!]
+#define COMM_SETMASKOFUSERBYTEMASK                                                                  [!"$g_Sw_Ubm_Set"!]
+#define COMM_USERREQFULLCOMIDXOFUSERBYTEMASK                                                        [!"$g_Sw_Ubm_Idx"!]
+#define COMM_USERMODENOTIFUNC                                                                       STD_OFF  /**< No user mode Notification configured. */
 #define COMM_USERMODENOTIFICATIONONLYFORPNCUSERS                                                    STD_ON
-#define COMM_USERPNCBYTEMASK                                                                        STD_OFF
-#define COMM_CLEARMASKOFUSERPNCBYTEMASK                                                             STD_OFF
-#define COMM_PNCIDOFUSERPNCBYTEMASK                                                                 STD_OFF
-#define COMM_PNCIDXOFUSERPNCBYTEMASK                                                                STD_OFF
-#define COMM_SETMASKOFUSERPNCBYTEMASK                                                               STD_OFF
-#define COMM_USERREQPNCFULLCOMIDXOFUSERPNCBYTEMASK                                                  STD_OFF
-#define COMM_USERREQFULLCOM                                                                         STD_ON
-#define COMM_USERREQPNCFULLCOM                                                                      STD_OFF
-#define COMM_USERWITHSINGLEPNC                                                                      STD_OFF
-#define COMM_WAKEUPINHIBITION                                                                       STD_OFF
+#define COMM_USERPNCBYTEMASK                                                                        STD_OFF  /**< the struct is deactivated because all elements are deactivated in all variants. */
+#define COMM_CLEARMASKOFUSERPNCBYTEMASK                                                             STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_PNCIDOFUSERPNCBYTEMASK                                                                 STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_PNCIDXOFUSERPNCBYTEMASK                                                                STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_SETMASKOFUSERPNCBYTEMASK                                                               STD_OFF  /**< the structure element is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_USERREQPNCFULLCOMIDXOFUSERPNCBYTEMASK                                                  STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_USERREQFULLCOM                                                                         [!"$g_SwUserReqFullCom"!]
+#define COMM_USERREQPNCFULLCOM                                                                      STD_OFF  /**< the array is deactivated because the size is 0 in all variants and the piece of data is in the configuration class: PRE_COMPILE */
+#define COMM_USERWITHSINGLEPNC                                                                      STD_OFF  /**< User With Single Pnc not supported */
+#define COMM_WAKEUPINHIBITION                                                                       [!"$g_SwWakeupInhibition"!]  /**< Wakeup Inhibition is not supported */
 #define COMM_PCCONFIG                                                                               STD_ON
-#define COMM_FINALMAGICNUMBEROFPCCONFIG                                                             STD_OFF
-#define COMM_INITDATAHASHCODEOFPCCONFIG                                                             STD_OFF
+#define COMM_FINALMAGICNUMBEROFPCCONFIG                                                             STD_OFF  /**< the module configuration does not support flashing of data. */
+#define COMM_INITDATAHASHCODEOFPCCONFIG                                                             STD_OFF  /**< the module configuration does not support flashing of data. */
 #define COMM_PCPARTITIONCONFIGOFPCCONFIG                                                            STD_ON
 #define COMM_PARTITIONIDENTIFIERSOFPCCONFIG                                                         STD_ON
 #define COMM_SIZEOFPARTITIONIDENTIFIERSOFPCCONFIG                                                   STD_ON
 #define COMM_PCPARTITIONCONFIG                                                                      STD_ON
 #define COMM_ACTIVECOMMODEOFPCPARTITIONCONFIG                                                       STD_ON
-#define COMM_ACTIVEPNCCOMMODEOFPCPARTITIONCONFIG                                                    STD_OFF
-#define COMM_BUSCOMMODEREQFRSHUTDOWNOFPCPARTITIONCONFIG                                             STD_OFF
+#define COMM_ACTIVEPNCCOMMODEOFPCPARTITIONCONFIG                                                    STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_BUSCOMMODEREQFRSHUTDOWNOFPCPARTITIONCONFIG                                             STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
 #define COMM_BUSCOMMODEREQOFPCPARTITIONCONFIG                                                       STD_ON
-#define COMM_BUSPNCCOMMODEREQOFPCPARTITIONCONFIG                                                    STD_OFF
-#define COMM_BUSSLEEPMODEINDICATEDOFPCPARTITIONCONFIG                                               STD_OFF
+#define COMM_BUSPNCCOMMODEREQOFPCPARTITIONCONFIG                                                    STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_BUSSLEEPMODEINDICATEDOFPCPARTITIONCONFIG                                               [!"$g_SwBusSleepModeIndicated"!]  /**< the array is deactivated because all elements should be deactivated in all variants. */
 #define COMM_BUSSMSTATEOFPCPARTITIONCONFIG                                                          STD_ON
-#define COMM_BUSTYPEFROFPCPARTITIONCONFIG                                                           STD_OFF
-#define COMM_CHANNELOFPCPARTITIONCONFIG                                                             STD_ON
-#define COMM_CHANNELPBOFPCPARTITIONCONFIG                                                           STD_ON
+#define COMM_BUSTYPEFROFPCPARTITIONCONFIG                                                           STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_CHANNELOFPCPARTITIONCONFIG                                                             [!"$g_SwChannel"!]
+#define COMM_CHANNELPBOFPCPARTITIONCONFIG                                                           [!"$g_SwChannelPb"!]
 #define COMM_COMALLOWEDOFPCPARTITIONCONFIG                                                          STD_ON
-#define COMM_COORDPNCWITHGWPASSIVEANDMANAGEDCHANNELSOFPCPARTITIONCONFIG                             STD_OFF
-#define COMM_DCMINDICATIONOFPCPARTITIONCONFIG                                                       STD_ON
-#define COMM_DCMREQUESTACTIVEOFPCPARTITIONCONFIG                                                    STD_ON
+#define COMM_COORDPNCWITHGWPASSIVEANDMANAGEDCHANNELSOFPCPARTITIONCONFIG                             STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_DCMINDICATIONOFPCPARTITIONCONFIG                                                       [!"$g_SwDcmIndication"!]
+#define COMM_DCMREQUESTACTIVEOFPCPARTITIONCONFIG                                                    [!"$g_SwDcmRequestActive"!]
 #define COMM_ECUMWAKEUPINDICATEDOFPCPARTITIONCONFIG                                                 STD_ON
-#define COMM_EIRATXSIGNALINDIRECTIONOFPCPARTITIONCONFIG                                             STD_OFF
-#define COMM_EXTENDEDRAMCHECKOFPCPARTITIONCONFIG                                                    STD_OFF
-#define COMM_FORWARDNMGATEWAYOFPCPARTITIONCONFIG                                                    STD_OFF
-#define COMM_FORWARDSYNCHRONIZEDPNCSHUTDOWNINDICATEDOFPCPARTITIONCONFIG                             STD_OFF
-#define COMM_FRSHUTDOWNOFPCPARTITIONCONFIG                                                          STD_OFF
-#define COMM_FULLCOMREQUESTERSOFPCPARTITIONCONFIG                                                   STD_OFF
-#define COMM_FULLCOMMREQUESTNOTIFOFPCPARTITIONCONFIG                                                STD_OFF
-#define COMM_FULLNMTYPEOFCHANNELOFPCPARTITIONCONFIG                                                 STD_OFF
+#define COMM_EIRATXSIGNALINDIRECTIONOFPCPARTITIONCONFIG                                             STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_EXTENDEDRAMCHECKOFPCPARTITIONCONFIG                                                    STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_FORWARDNMGATEWAYOFPCPARTITIONCONFIG                                                    STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_FORWARDSYNCHRONIZEDPNCSHUTDOWNINDICATEDOFPCPARTITIONCONFIG                             STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_FRSHUTDOWNOFPCPARTITIONCONFIG                                                          STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_FULLCOMREQUESTERSOFPCPARTITIONCONFIG                                                   STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_FULLCOMMREQUESTNOTIFOFPCPARTITIONCONFIG                                                STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_FULLNMTYPEOFCHANNELOFPCPARTITIONCONFIG                                                 [!"$g_SwFullNmType"!]  /**< the array is deactivated because all elements should be deactivated in all variants. */
 #define COMM_INHIBITIONOFPCPARTITIONCONFIG                                                          STD_ON
 #define COMM_INITSTATUSOFPCPARTITIONCONFIG                                                          STD_ON
-#define COMM_KEEPAWAKECHANNELSOFPCPARTITIONCONFIG                                                   STD_ON
-#define COMM_LASTSTATECHANGEOFPCPARTITIONCONFIG                                                     STD_OFF
-#define COMM_LIGHTNMTYPEOFCHANNELOFPCPARTITIONCONFIG                                                STD_OFF
-#define COMM_LINSLAVENMTYPEOFCHANNELOFPCPARTITIONCONFIG                                             STD_OFF
-#define COMM_MINFULLCOMMODETIMEROFPCPARTITIONCONFIG                                                 STD_OFF
-#define COMM_MODELIMITATIONOFPCPARTITIONCONFIG                                                      STD_ON
-#define COMM_NMGWEXTOFPCPARTITIONCONFIG                                                             STD_OFF
-#define COMM_NMLIGHTTIMEROFPCPARTITIONCONFIG                                                        STD_OFF
+#define COMM_KEEPAWAKECHANNELSOFPCPARTITIONCONFIG                                                   [!"$g_SwKeepAwakeChannels"!]
+#define COMM_LASTSTATECHANGEOFPCPARTITIONCONFIG                                                     STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_LIGHTNMTYPEOFCHANNELOFPCPARTITIONCONFIG                                                [!"$g_SwLightNmType"!]  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_LINSLAVENMTYPEOFCHANNELOFPCPARTITIONCONFIG                                             [!"$g_SwLinslaveNmType"!]  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_MINFULLCOMMODETIMEROFPCPARTITIONCONFIG                                                 [!"$g_SwMinFullComModeTimer"!]  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_MODELIMITATIONOFPCPARTITIONCONFIG                                                      [!"$g_SwModeLimitation"!]
+#define COMM_NMGWEXTOFPCPARTITIONCONFIG                                                             STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_NMLIGHTTIMEROFPCPARTITIONCONFIG                                                        [!"$g_SwNmLightTimer"!]  /**< the array is deactivated because all elements should be deactivated in all variants. */
 #define COMM_NMSTARTUPINDICATEDOFPCPARTITIONCONFIG                                                  STD_ON
-#define COMM_NONENMTYPEOFCHANNELOFPCPARTITIONCONFIG                                                 STD_ON
-#define COMM_NOTIFYPNCSTATECHANGEOFPCPARTITIONCONFIG                                                STD_OFF
-#define COMM_NVMSTOREREQOFPCPARTITIONCONFIG                                                         STD_OFF
-#define COMM_ONLYNONENMTYPEOFCHANNELOFPCPARTITIONCONFIG                                             STD_ON
-#define COMM_PNC0VECTORAVOIDANCEOFPCPARTITIONCONFIG                                                 STD_OFF
-#define COMM_PNCCHANNELMAPPINGOFPCPARTITIONCONFIG                                                   STD_OFF
-#define COMM_PNCCHECKENABLEDATRUNTIMEOFPCPARTITIONCONFIG                                            STD_OFF
-#define COMM_PNCEIRARXCOUNTOFPCPARTITIONCONFIG                                                      STD_OFF
-#define COMM_PNCEIRARXOFPCPARTITIONCONFIG                                                           STD_OFF
-#define COMM_PNCEXTENDEDFUNCTIONALITYOFPCPARTITIONCONFIG                                            STD_OFF
-#define COMM_PNCGWTYPEACTIVEOFPCPARTITIONCONFIG                                                     STD_OFF
-#define COMM_PNCGWTYPENONEOFPCPARTITIONCONFIG                                                       STD_OFF
-#define COMM_PNCGWTYPEPASSIVEOFPCPARTITIONCONFIG                                                    STD_OFF
-#define COMM_PNCLIMITATIONOFPCPARTITIONCONFIG                                                       STD_OFF
-#define COMM_PNCOFPCPARTITIONCONFIG                                                                 STD_OFF
-#define COMM_PNCPSLEEPTIMEROFPCPARTITIONCONFIG                                                      STD_OFF
-#define COMM_PNCPBINDOFPCPARTITIONCONFIG                                                            STD_OFF
-#define COMM_PNCPBOFPCPARTITIONCONFIG                                                               STD_OFF
-#define COMM_PNCSIGNALINDOFPCPARTITIONCONFIG                                                        STD_OFF
-#define COMM_PNCSIGNALOFPCPARTITIONCONFIG                                                           STD_OFF
-#define COMM_PNCSIGNALVALUESOFPCPARTITIONCONFIG                                                     STD_OFF
-#define COMM_PNCTOCHANNELROUTINGSTATEOFPCPARTITIONCONFIG                                            STD_OFF
-#define COMM_PNCWITHOUTCHANNELSOFPCPARTITIONCONFIG                                                  STD_OFF
+#define COMM_NONENMTYPEOFCHANNELOFPCPARTITIONCONFIG                                                 [!"$g_SwNoneNmType"!]
+#define COMM_NOTIFYPNCSTATECHANGEOFPCPARTITIONCONFIG                                                STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_NVMSTOREREQOFPCPARTITIONCONFIG                                                         STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_ONLYNONENMTYPEOFCHANNELOFPCPARTITIONCONFIG                                             [!"$g_SwOnlyNoneNmType"!]
+#define COMM_PNC0VECTORAVOIDANCEOFPCPARTITIONCONFIG                                                 STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCCHANNELMAPPINGOFPCPARTITIONCONFIG                                                   STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCCHECKENABLEDATRUNTIMEOFPCPARTITIONCONFIG                                            STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCEIRARXCOUNTOFPCPARTITIONCONFIG                                                      STD_OFF  /**< Pnc Eira Rx is not supported */
+#define COMM_PNCEIRARXOFPCPARTITIONCONFIG                                                           STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCEXTENDEDFUNCTIONALITYOFPCPARTITIONCONFIG                                            STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCGWTYPEACTIVEOFPCPARTITIONCONFIG                                                     STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCGWTYPENONEOFPCPARTITIONCONFIG                                                       STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCGWTYPEPASSIVEOFPCPARTITIONCONFIG                                                    STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCLIMITATIONOFPCPARTITIONCONFIG                                                       STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCOFPCPARTITIONCONFIG                                                                 STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCPSLEEPTIMEROFPCPARTITIONCONFIG                                                      STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCPBINDOFPCPARTITIONCONFIG                                                            STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCPBOFPCPARTITIONCONFIG                                                               STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCSIGNALINDOFPCPARTITIONCONFIG                                                        STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCSIGNALOFPCPARTITIONCONFIG                                                           STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCSIGNALVALUESOFPCPARTITIONCONFIG                                                     STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCTOCHANNELROUTINGSTATEOFPCPARTITIONCONFIG                                            STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_PNCWITHOUTCHANNELSOFPCPARTITIONCONFIG                                                  STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
 #define COMM_POSTINITIALIZEDOFPCPARTITIONCONFIG                                                     STD_ON
-#define COMM_RESETREQUIREDOFPCPARTITIONCONFIG                                                       STD_OFF
-#define COMM_SIMULATEDSMMODEOFPCPARTITIONCONFIG                                                     STD_OFF
+#define COMM_RESETREQUIREDOFPCPARTITIONCONFIG                                                       STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_SIMULATEDSMMODEOFPCPARTITIONCONFIG                                                     STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
 #define COMM_SIZEOFACTIVECOMMODEOFPCPARTITIONCONFIG                                                 STD_ON
 #define COMM_SIZEOFACTIVEPNCCOMMODEOFPCPARTITIONCONFIG                                              STD_ON
 #define COMM_SIZEOFBUSCOMMODEREQFRSHUTDOWNOFPCPARTITIONCONFIG                                       STD_ON
@@ -521,6 +524,7 @@
 #define COMM_SIZEOFPNCWITHOUTCHANNELSOFPCPARTITIONCONFIG                                            STD_ON
 #define COMM_SIZEOFPOSTINITIALIZEDOFPCPARTITIONCONFIG                                               STD_ON
 #define COMM_SIZEOFRESETREQUIREDOFPCPARTITIONCONFIG                                                 STD_ON
+#define COMM_SIZEOFSIMULATEDSMMODEOFPCPARTITIONCONFIG                                               STD_ON
 #define COMM_SIZEOFSTATECHANGEOFPCPARTITIONCONFIG                                                   STD_ON
 #define COMM_SIZEOFSYNCHRONOUSWAKEUPOFPCPARTITIONCONFIG                                             STD_ON
 #define COMM_SIZEOFUSERBYTEMASKOFPCPARTITIONCONFIG                                                  STD_ON
@@ -532,18 +536,26 @@
 #define COMM_SIZEOFUSERREQPNCFULLCOMOFPCPARTITIONCONFIG                                             STD_ON
 #define COMM_SIZEOFUSERWITHSINGLEPNCOFPCPARTITIONCONFIG                                             STD_ON
 #define COMM_SIZEOFWAKEUPINHIBITIONOFPCPARTITIONCONFIG                                              STD_ON
-#define COMM_STATECHANGEOFPCPARTITIONCONFIG                                                         STD_OFF
-#define COMM_SYNCHRONOUSWAKEUPOFPCPARTITIONCONFIG                                                   STD_OFF
-#define COMM_USERBYTEMASKOFPCPARTITIONCONFIG                                                        STD_ON
-#define COMM_USERMODENOTIFUNCOFPCPARTITIONCONFIG                                                    STD_OFF
+#define COMM_STATECHANGEOFPCPARTITIONCONFIG                                                         STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_SYNCHRONOUSWAKEUPOFPCPARTITIONCONFIG                                                   [!"$g_SwSynchronousWakeUp"!]  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_USERBYTEMASKOFPCPARTITIONCONFIG                                                        [!"$g_SwUserByteMask"!]
+#define COMM_USERMODENOTIFUNCOFPCPARTITIONCONFIG                                                    STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
 #define COMM_USERMODENOTIFICATIONONLYFORPNCUSERSOFPCPARTITIONCONFIG                                 STD_ON
-#define COMM_USEROFPCPARTITIONCONFIG                                                                STD_ON
-#define COMM_USERPNCBYTEMASKOFPCPARTITIONCONFIG                                                     STD_OFF
-#define COMM_USERREQFULLCOMOFPCPARTITIONCONFIG                                                      STD_ON
-#define COMM_USERREQPNCFULLCOMOFPCPARTITIONCONFIG                                                   STD_OFF
-#define COMM_USERWITHSINGLEPNCOFPCPARTITIONCONFIG                                                   STD_OFF
-#define COMM_WAKEUPINHIBITIONOFPCPARTITIONCONFIG                                                    STD_OFF
+#define COMM_USEROFPCPARTITIONCONFIG                                                                [!"$g_SwUser"!]
+#define COMM_USERPNCBYTEMASKOFPCPARTITIONCONFIG                                                     STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_USERREQFULLCOMOFPCPARTITIONCONFIG                                                      [!"$g_SwUserReqFullCom"!]
+#define COMM_USERREQPNCFULLCOMOFPCPARTITIONCONFIG                                                   STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_USERWITHSINGLEPNCOFPCPARTITIONCONFIG                                                   STD_OFF  /**< the array is deactivated because all elements should be deactivated in all variants. */
+#define COMM_WAKEUPINHIBITIONOFPCPARTITIONCONFIG                                                    [!"$g_SwWakeupInhibition"!]  /**< the array is deactivated because all elements should be deactivated in all variants. */
+/** 
+  \}
+*/ 
 
+/** 
+  \defgroup  ComMPCMinNumericValueDefines  ComM Min Numeric Value Defines (PRE_COMPILE)
+  \brief  These defines are used to implement against the minimum value in numerical based data.
+  \{
+*/ 
 #define COMM_MIN_FULLCOMREQUESTERS                                                                  0u
 #define COMM_MIN_MINFULLCOMMODETIMER                                                                0u
 #define COMM_MIN_NMLIGHTTIMER                                                                       0u
@@ -555,6 +567,15 @@
 #define COMM_MIN_STATECHANGE                                                                        0u
 #define COMM_MIN_USERREQFULLCOM                                                                     0u
 #define COMM_MIN_USERREQPNCFULLCOM                                                                  0u
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPCMaxNumericValueDefines  ComM Max Numeric Value Defines (PRE_COMPILE)
+  \brief  These defines are used to implement against the maximum value in numerical based data.
+  \{
+*/ 
 #define COMM_MAX_FULLCOMREQUESTERS                                                                  65535u
 #define COMM_MAX_MINFULLCOMMODETIMER                                                                65535u
 #define COMM_MAX_NMLIGHTTIMER                                                                       65535u
@@ -566,36 +587,60 @@
 #define COMM_MAX_STATECHANGE                                                                        255u
 #define COMM_MAX_USERREQFULLCOM                                                                     255u
 #define COMM_MAX_USERREQPNCFULLCOM                                                                  255u
+/** 
+  \}
+*/ 
 
+/** 
+  \defgroup  ComMPCNoReferenceDefines  ComM No Reference Defines (PRE_COMPILE)
+  \brief  These defines are used to indicate unused indexes in data relations.
+  \{
+*/ 
 #define COMM_NO_MANAGINGCHANNELIDOFCHANNEL                                                          255u
 #define COMM_NO_MANAGINGUSEROFCHANNEL                                                               255u
 #define COMM_NO_PNCLIMITATIONENDIDXOFCHANNELPB                                                      255u
 #define COMM_NO_PNCLIMITATIONSTARTIDXOFCHANNELPB                                                    255u
 #define COMM_NO_PNCPBINDENDIDXOFCHANNELPB                                                           255u
 #define COMM_NO_PNCPBINDSTARTIDXOFCHANNELPB                                                         255u
-#define COMM_NO_USERREQFULLCOMENDIDXOFCHANNELPB                                                     255u
-#define COMM_NO_USERREQFULLCOMSTARTIDXOFCHANNELPB                                                   255u
+#define COMM_NO_USERREQFULLCOMENDIDXOFCHANNELPB                                                     [!"$g_Sentinel_UserReqFullComSpan"!]
+#define COMM_NO_USERREQFULLCOMSTARTIDXOFCHANNELPB                                                   [!"$g_Sentinel_UserReqFullComSpan"!]
 #define COMM_NO_PNCCHANNELMAPPINGENDIDXOFPNCPB                                                      255u
 #define COMM_NO_PNCCHANNELMAPPINGSTARTIDXOFPNCPB                                                    255u
 #define COMM_NO_PNCSIGNALINDENDIDXOFPNCPB                                                           255u
 #define COMM_NO_PNCSIGNALINDSTARTIDXOFPNCPB                                                         255u
 #define COMM_NO_CHANNELIDXOFPNCSIGNAL                                                               255u
-#define COMM_NO_USERBYTEMASKENDIDXOFUSER                                                            255u
-#define COMM_NO_USERBYTEMASKSTARTIDXOFUSER                                                          255u
+#define COMM_NO_USERBYTEMASKENDIDXOFUSER                                                            [!"$g_Sentinel_UserByteMaskSpan"!]
+#define COMM_NO_USERBYTEMASKSTARTIDXOFUSER                                                          [!"$g_Sentinel_UserByteMaskSpan"!]
 #define COMM_NO_USERPNCBYTEMASKENDIDXOFUSER                                                         255u
 #define COMM_NO_USERPNCBYTEMASKSTARTIDXOFUSER                                                       255u
+/** 
+  \}
+*/ 
 
+/** 
+  \defgroup  ComMPCEnumExistsDefines  ComM Enum Exists Defines (PRE_COMPILE)
+  \brief  These defines can be used to deactivate enumeration based code sequences if the enumeration value does not exist in the configuration data.
+  \{
+*/ 
 #define COMM_EXISTS_NOT_USED_IN_THIS_VARIANT_NMTYPEOFCHANNEL                                        STD_OFF
-#define COMM_EXISTS_FULL_NMTYPEOFCHANNEL                                                            STD_OFF
-#define COMM_EXISTS_PASSIVE_NMTYPEOFCHANNEL                                                         STD_OFF
-#define COMM_EXISTS_LIGHT_NMTYPEOFCHANNEL                                                           STD_OFF
-#define COMM_EXISTS_NONE_NMTYPEOFCHANNEL                                                            STD_ON
-#define COMM_EXISTS_LINSLAVE_NMTYPEOFCHANNEL                                                        STD_OFF
+#define COMM_EXISTS_FULL_NMTYPEOFCHANNEL                                                            [!"$g_SwExistsFullNm"!]
+#define COMM_EXISTS_PASSIVE_NMTYPEOFCHANNEL                                                         [!"$g_SwExistsPassiveNm"!]
+#define COMM_EXISTS_LIGHT_NMTYPEOFCHANNEL                                                           [!"$g_SwExistsLightNm"!]
+#define COMM_EXISTS_NONE_NMTYPEOFCHANNEL                                                            [!"$g_SwExistsNoneNm"!]
+#define COMM_EXISTS_LINSLAVE_NMTYPEOFCHANNEL                                                        [!"$g_SwExistsLinslaveNm"!]
 #define COMM_EXISTS_EIRA_RX_TYPEOFPNCSIGNAL                                                         STD_OFF
 #define COMM_EXISTS_EIRA_TX_TYPEOFPNCSIGNAL                                                         STD_OFF
 #define COMM_EXISTS_ERA_RX_TYPEOFPNCSIGNAL                                                          STD_OFF
 #define COMM_EXISTS_NOT_USED_IN_THIS_VARIANT_TYPEOFPNCSIGNAL                                        STD_OFF
+/** 
+  \}
+*/ 
 
+/** 
+  \defgroup  ComMPCEnumDefines  ComM Enum Defines (PRE_COMPILE)
+  \brief  These defines are the enumeration values of enumeration based CONST and VAR data.
+  \{
+*/ 
 #define COMM_NOT_USED_IN_THIS_VARIANT_NMTYPEOFCHANNEL                                               0x00u
 #define COMM_FULL_NMTYPEOFCHANNEL                                                                   0x01u
 #define COMM_PASSIVE_NMTYPEOFCHANNEL                                                                0x02u
@@ -606,30 +651,38 @@
 #define COMM_EIRA_TX_TYPEOFPNCSIGNAL                                                                0x01u
 #define COMM_ERA_RX_TYPEOFPNCSIGNAL                                                                 0x02u
 #define COMM_NOT_USED_IN_THIS_VARIANT_TYPEOFPNCSIGNAL                                               0x03u
+/** 
+  \}
+*/ 
 
+/** 
+  \defgroup  ComMPCIsReducedToDefineDefines  ComM Is Reduced To Define Defines (PRE_COMPILE)
+  \brief  If all values in a CONST array or an element in a CONST array of structs are equal, the define is STD_ON else STD_OFF.
+  \{
+*/ 
 #define COMM_ISDEF_BUSTYPEFR                                                                        STD_OFF
-#define COMM_ISDEF_BUSTYPEOFCHANNEL                                                                 STD_ON
+#define COMM_ISDEF_BUSTYPEOFCHANNEL                                                                 [!"$g_IsDef_Ch_BusType"!]
 #define COMM_ISDEF_GETCURRENTBUSSMMODEAPIOFCHANNEL                                                  STD_OFF
 #define COMM_ISDEF_GWTYPEOFCHANNEL                                                                  STD_ON
-#define COMM_ISDEF_INHIBITIONINITVALUEOFCHANNEL                                                     STD_ON
+#define COMM_ISDEF_INHIBITIONINITVALUEOFCHANNEL                                                     [!"$g_IsDef_Ch_Inhib"!]
 #define COMM_ISDEF_INVALIDHNDOFCHANNEL                                                              STD_OFF
 #define COMM_ISDEF_J1939SUPPORTOFCHANNEL                                                            STD_OFF
 #define COMM_ISDEF_MAINFUNCTIONNEEDSSYNCOFCHANNEL                                                   STD_OFF
 #define COMM_ISDEF_MANAGINGCHANNELIDOFCHANNEL                                                       STD_ON
 #define COMM_ISDEF_MANAGINGCHANNELOFCHANNEL                                                         STD_OFF
 #define COMM_ISDEF_MANAGINGUSEROFCHANNEL                                                            STD_OFF
-#define COMM_ISDEF_MINFULLCOMTIMEOFCHANNEL                                                          STD_OFF
-#define COMM_ISDEF_NMLIGHTDURATIONOFCHANNEL                                                         STD_OFF
-#define COMM_ISDEF_NMLIGHTSILENTDURATIONOFCHANNEL                                                   STD_OFF
-#define COMM_ISDEF_NMSUPPORTOFCHANNEL                                                               STD_OFF
-#define COMM_ISDEF_NMTYPEOFCHANNEL                                                                  STD_ON
+#define COMM_ISDEF_MINFULLCOMTIMEOFCHANNEL                                                          [!"$g_IsDef_Ch_MinTime"!]
+#define COMM_ISDEF_NMLIGHTDURATIONOFCHANNEL                                                         [!"$g_IsDef_Ch_NmLight"!]
+#define COMM_ISDEF_NMLIGHTSILENTDURATIONOFCHANNEL                                                   [!"$g_IsDef_Ch_NmSilent"!]
+#define COMM_ISDEF_NMSUPPORTOFCHANNEL                                                               [!"$g_IsDef_Ch_NmSupp"!]
+#define COMM_ISDEF_NMTYPEOFCHANNEL                                                                  [!"$g_IsDef_Ch_NmType"!]
 #define COMM_ISDEF_PARTITIONCONFIGIDXOFCHANNEL                                                      STD_ON
-#define COMM_ISDEF_PASSIVEORLINSLAVEOFCHANNEL                                                       STD_OFF
+#define COMM_ISDEF_PASSIVEORLINSLAVEOFCHANNEL                                                       [!"$g_IsDef_Ch_PassLin"!]
 #define COMM_ISDEF_PNCNMREQUESTOFCHANNEL                                                            STD_OFF
 #define COMM_ISDEF_REQUESTBUSSMMODEAPIOFCHANNEL                                                     STD_OFF
 #define COMM_ISDEF_RESETAFTERFORCINGNOCOMMOFCHANNEL                                                 STD_OFF
-#define COMM_ISDEF_SILENTSUPPORTOFCHANNEL                                                           STD_OFF
-#define COMM_ISDEF_WAKEUPSTATEOFCHANNEL                                                             STD_ON
+#define COMM_ISDEF_SILENTSUPPORTOFCHANNEL                                                           [!"$g_IsDef_Ch_SilSupp"!]
+#define COMM_ISDEF_WAKEUPSTATEOFCHANNEL                                                             [!"$g_IsDef_Ch_Wakeup"!]
 #define COMM_ISDEF_INVALIDHNDOFCHANNELPB                                                            STD_OFF
 #define COMM_ISDEF_PNCLIMITATIONENDIDXOFCHANNELPB                                                   STD_OFF
 #define COMM_ISDEF_PNCLIMITATIONSTARTIDXOFCHANNELPB                                                 STD_OFF
@@ -637,21 +690,21 @@
 #define COMM_ISDEF_PNCPBINDENDIDXOFCHANNELPB                                                        STD_OFF
 #define COMM_ISDEF_PNCPBINDSTARTIDXOFCHANNELPB                                                      STD_OFF
 #define COMM_ISDEF_PNCPBINDUSEDOFCHANNELPB                                                          STD_OFF
-#define COMM_ISDEF_USERREQFULLCOMENDIDXOFCHANNELPB                                                  [!IF "$numChannels = 1"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
-#define COMM_ISDEF_USERREQFULLCOMSTARTIDXOFCHANNELPB                                                [!IF "$numChannels = 1"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
-#define COMM_ISDEF_USERREQFULLCOMUSEDOFCHANNELPB                                                    STD_ON
+#define COMM_ISDEF_USERREQFULLCOMENDIDXOFCHANNELPB                                                  [!"$g_IsDef_ChPb_End"!]
+#define COMM_ISDEF_USERREQFULLCOMSTARTIDXOFCHANNELPB                                                [!"$g_IsDef_ChPb_Start"!]
+#define COMM_ISDEF_USERREQFULLCOMUSEDOFCHANNELPB                                                    [!"$g_IsDef_ChPb_Used"!]
 #define COMM_ISDEF_COORDPNCWITHGWPASSIVEANDMANAGEDCHANNELS                                          STD_OFF
-#define COMM_ISDEF_DCMINDICATION                                                                    STD_ON
+#define COMM_ISDEF_DCMINDICATION                                                                    [!"$g_SwDcmIndication"!]
 #define COMM_ISDEF_EXTENDEDRAMCHECK                                                                 STD_OFF
 #define COMM_ISDEF_FULLCOMMREQUESTNOTIF                                                             STD_OFF
-#define COMM_ISDEF_FULLNMTYPEOFCHANNEL                                                              STD_OFF
-#define COMM_ISDEF_KEEPAWAKECHANNELS                                                                STD_ON
-#define COMM_ISDEF_LIGHTNMTYPEOFCHANNEL                                                             STD_OFF
-#define COMM_ISDEF_LINSLAVENMTYPEOFCHANNEL                                                          STD_OFF
-#define COMM_ISDEF_MODELIMITATION                                                                   STD_ON
+#define COMM_ISDEF_FULLNMTYPEOFCHANNEL                                                              [!"$g_SwFullNmType"!]
+#define COMM_ISDEF_KEEPAWAKECHANNELS                                                                [!"$g_SwKeepAwakeChannels"!]
+#define COMM_ISDEF_LIGHTNMTYPEOFCHANNEL                                                             [!"$g_SwLightNmType"!]
+#define COMM_ISDEF_LINSLAVENMTYPEOFCHANNEL                                                          [!"$g_SwLinslaveNmType"!]
+#define COMM_ISDEF_MODELIMITATION                                                                   [!"$g_SwModeLimitation"!]
 #define COMM_ISDEF_NMGWEXT                                                                          STD_OFF
-#define COMM_ISDEF_NONENMTYPEOFCHANNEL                                                              STD_ON
-#define COMM_ISDEF_ONLYNONENMTYPEOFCHANNEL                                                          STD_ON
+#define COMM_ISDEF_NONENMTYPEOFCHANNEL                                                              [!"$g_SwNoneNmType"!]
+#define COMM_ISDEF_ONLYNONENMTYPEOFCHANNEL                                                          [!"$g_SwOnlyNoneNmType"!]
 #define COMM_ISDEF_PCPARTITIONCONFIGIDXOFPARTITIONIDENTIFIERS                                       STD_OFF
 #define COMM_ISDEF_PARTITIONSNVOFPARTITIONIDENTIFIERS                                               STD_OFF
 #define COMM_ISDEF_CLEARMASKOFPNC                                                                   STD_OFF
@@ -686,20 +739,20 @@
 #define COMM_ISDEF_TYPEOFPNCSIGNAL                                                                  STD_OFF
 #define COMM_ISDEF_PNCSIGNALIND                                                                     STD_OFF
 #define COMM_ISDEF_PNCWITHOUTCHANNELS                                                               STD_OFF
-#define COMM_ISDEF_SYNCHRONOUSWAKEUP                                                                STD_OFF
+#define COMM_ISDEF_SYNCHRONOUSWAKEUP                                                                [!"$g_SwSynchronousWakeUp"!]
 #define COMM_ISDEF_PARTITIONCONFIGIDXOFUSER                                                         STD_ON
-#define COMM_ISDEF_PNCUSEROFUSER                                                                    STD_OFF
-#define COMM_ISDEF_USERBYTEMASKENDIDXOFUSER                                                         [!IF "$effUsers = 1"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
-#define COMM_ISDEF_USERBYTEMASKSTARTIDXOFUSER                                                       [!IF "$effUsers = 1"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
-#define COMM_ISDEF_USERBYTEMASKUSEDOFUSER                                                           STD_ON
+#define COMM_ISDEF_PNCUSEROFUSER                                                                    [!"$g_IsDef_Usr_Pnc"!]
+#define COMM_ISDEF_USERBYTEMASKENDIDXOFUSER                                                         [!"$g_IsDef_Usr_End"!]
+#define COMM_ISDEF_USERBYTEMASKSTARTIDXOFUSER                                                       [!"$g_IsDef_Usr_Start"!]
+#define COMM_ISDEF_USERBYTEMASKUSEDOFUSER                                                           [!"$g_IsDef_Usr_Used"!]
 #define COMM_ISDEF_USERPNCBYTEMASKENDIDXOFUSER                                                      STD_OFF
 #define COMM_ISDEF_USERPNCBYTEMASKLENGTHOFUSER                                                      STD_OFF
 #define COMM_ISDEF_USERPNCBYTEMASKSTARTIDXOFUSER                                                    STD_OFF
 #define COMM_ISDEF_USERPNCBYTEMASKUSEDOFUSER                                                        STD_OFF
-#define COMM_ISDEF_CHANNELOFUSERBYTEMASK                                                            [!IF "$numChannels = 1"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
-#define COMM_ISDEF_CLEARMASKOFUSERBYTEMASK                                                          STD_ON
-#define COMM_ISDEF_SETMASKOFUSERBYTEMASK                                                            STD_ON
-#define COMM_ISDEF_USERREQFULLCOMIDXOFUSERBYTEMASK                                                  [!IF "$effUsers = 1"!]STD_ON[!ELSE!]STD_OFF[!ENDIF!]
+#define COMM_ISDEF_CHANNELOFUSERBYTEMASK                                                            [!"$g_IsDef_Ubm_Ch"!]
+#define COMM_ISDEF_CLEARMASKOFUSERBYTEMASK                                                          [!"$g_IsDef_Ubm_Clr"!]
+#define COMM_ISDEF_SETMASKOFUSERBYTEMASK                                                            [!"$g_IsDef_Ubm_Set"!]
+#define COMM_ISDEF_USERREQFULLCOMIDXOFUSERBYTEMASK                                                  [!"$g_IsDef_Ubm_Idx"!]
 #define COMM_ISDEF_USERMODENOTIFUNC                                                                 STD_OFF
 #define COMM_ISDEF_USERMODENOTIFICATIONONLYFORPNCUSERS                                              STD_ON
 #define COMM_ISDEF_CLEARMASKOFUSERPNCBYTEMASK                                                       STD_OFF
@@ -708,7 +761,7 @@
 #define COMM_ISDEF_SETMASKOFUSERPNCBYTEMASK                                                         STD_OFF
 #define COMM_ISDEF_USERREQPNCFULLCOMIDXOFUSERPNCBYTEMASK                                            STD_OFF
 #define COMM_ISDEF_USERWITHSINGLEPNC                                                                STD_OFF
-#define COMM_ISDEF_WAKEUPINHIBITION                                                                 STD_OFF
+#define COMM_ISDEF_WAKEUPINHIBITION                                                                 [!"$g_SwWakeupInhibition"!]
 #define COMM_ISDEF_PCPARTITIONCONFIGOFPCCONFIG                                                      STD_ON
 #define COMM_ISDEF_PARTITIONIDENTIFIERSOFPCCONFIG                                                   STD_ON
 #define COMM_ISDEF_ACTIVECOMMODEOFPCPARTITIONCONFIG                                                 STD_ON
@@ -781,109 +834,117 @@
 #define COMM_ISDEF_USERREQPNCFULLCOMOFPCPARTITIONCONFIG                                             STD_ON
 #define COMM_ISDEF_USERWITHSINGLEPNCOFPCPARTITIONCONFIG                                             STD_ON
 #define COMM_ISDEF_WAKEUPINHIBITIONOFPCPARTITIONCONFIG                                              STD_ON
+/** 
+  \}
+*/ 
 
-#define COMM_EQ2_BUSTYPEFR
-#define COMM_EQ2_BUSTYPEOFCHANNEL                                                                   COMM_BUS_TYPE_CAN
-#define COMM_EQ2_GETCURRENTBUSSMMODEAPIOFCHANNEL
+/** 
+  \defgroup  ComMPCEqualsAlwaysToDefines  ComM Equals Always To Defines (PRE_COMPILE)
+  \brief  If all values in a CONST array or an element in a CONST array of structs are equal, the define contains the always equals value.
+  \{
+*/ 
+#define COMM_EQ2_BUSTYPEFR                                                                          
+#define COMM_EQ2_BUSTYPEOFCHANNEL                                                                   [!"$g_Eq2_Ch_BusType"!]
+#define COMM_EQ2_GETCURRENTBUSSMMODEAPIOFCHANNEL                                                    
 #define COMM_EQ2_GWTYPEOFCHANNEL                                                                    COMM_GATEWAY_TYPE_NONE
-#define COMM_EQ2_INHIBITIONINITVALUEOFCHANNEL                                                       0x00u
-#define COMM_EQ2_INVALIDHNDOFCHANNEL
-#define COMM_EQ2_J1939SUPPORTOFCHANNEL
-#define COMM_EQ2_MAINFUNCTIONNEEDSSYNCOFCHANNEL
+#define COMM_EQ2_INHIBITIONINITVALUEOFCHANNEL                                                       [!"$g_Eq2_Ch_Inhib"!]
+#define COMM_EQ2_INVALIDHNDOFCHANNEL                                                                
+#define COMM_EQ2_J1939SUPPORTOFCHANNEL                                                              
+#define COMM_EQ2_MAINFUNCTIONNEEDSSYNCOFCHANNEL                                                     
 #define COMM_EQ2_MANAGINGCHANNELIDOFCHANNEL                                                         255u
-#define COMM_EQ2_MANAGINGCHANNELOFCHANNEL
-#define COMM_EQ2_MANAGINGUSEROFCHANNEL
-#define COMM_EQ2_MINFULLCOMTIMEOFCHANNEL
-#define COMM_EQ2_NMLIGHTDURATIONOFCHANNEL
-#define COMM_EQ2_NMLIGHTSILENTDURATIONOFCHANNEL
-#define COMM_EQ2_NMSUPPORTOFCHANNEL
-#define COMM_EQ2_NMTYPEOFCHANNEL                                                                    COMM_NONE_NMTYPEOFCHANNEL
+#define COMM_EQ2_MANAGINGCHANNELOFCHANNEL                                                           
+#define COMM_EQ2_MANAGINGUSEROFCHANNEL                                                              
+#define COMM_EQ2_MINFULLCOMTIMEOFCHANNEL                                                            [!"$g_Eq2_Ch_MinTime"!]
+#define COMM_EQ2_NMLIGHTDURATIONOFCHANNEL                                                           [!"$g_Eq2_Ch_NmLight"!]
+#define COMM_EQ2_NMLIGHTSILENTDURATIONOFCHANNEL                                                     [!"$g_Eq2_Ch_NmSilent"!]
+#define COMM_EQ2_NMSUPPORTOFCHANNEL                                                                 [!"$g_Eq2_Ch_NmSupp"!]
+#define COMM_EQ2_NMTYPEOFCHANNEL                                                                    [!"$g_Eq2_Ch_NmType"!]
 #define COMM_EQ2_PARTITIONCONFIGIDXOFCHANNEL                                                        0u
-#define COMM_EQ2_PASSIVEORLINSLAVEOFCHANNEL
-#define COMM_EQ2_PNCNMREQUESTOFCHANNEL
-#define COMM_EQ2_REQUESTBUSSMMODEAPIOFCHANNEL
-#define COMM_EQ2_RESETAFTERFORCINGNOCOMMOFCHANNEL
-#define COMM_EQ2_SILENTSUPPORTOFCHANNEL
-#define COMM_EQ2_WAKEUPSTATEOFCHANNEL                                                               COMM_FULL_COM_NETWORK_REQUESTED
-#define COMM_EQ2_INVALIDHNDOFCHANNELPB
-#define COMM_EQ2_PNCLIMITATIONENDIDXOFCHANNELPB
-#define COMM_EQ2_PNCLIMITATIONSTARTIDXOFCHANNELPB
-#define COMM_EQ2_PNCLIMITATIONUSEDOFCHANNELPB
-#define COMM_EQ2_PNCPBINDENDIDXOFCHANNELPB
-#define COMM_EQ2_PNCPBINDSTARTIDXOFCHANNELPB
-#define COMM_EQ2_PNCPBINDUSEDOFCHANNELPB
-#define COMM_EQ2_USERREQFULLCOMENDIDXOFCHANNELPB                                                    1u
-#define COMM_EQ2_USERREQFULLCOMSTARTIDXOFCHANNELPB                                                  0u
-#define COMM_EQ2_USERREQFULLCOMUSEDOFCHANNELPB                                                      TRUE
-#define COMM_EQ2_COORDPNCWITHGWPASSIVEANDMANAGEDCHANNELS
-#define COMM_EQ2_DCMINDICATION                                                                      TRUE
-#define COMM_EQ2_EXTENDEDRAMCHECK
-#define COMM_EQ2_FULLCOMMREQUESTNOTIF
-#define COMM_EQ2_FULLNMTYPEOFCHANNEL
-#define COMM_EQ2_KEEPAWAKECHANNELS                                                                  TRUE
-#define COMM_EQ2_LIGHTNMTYPEOFCHANNEL
-#define COMM_EQ2_LINSLAVENMTYPEOFCHANNEL
-#define COMM_EQ2_MODELIMITATION                                                                     TRUE
-#define COMM_EQ2_NMGWEXT
-#define COMM_EQ2_NONENMTYPEOFCHANNEL                                                                TRUE
-#define COMM_EQ2_ONLYNONENMTYPEOFCHANNEL                                                            TRUE
-#define COMM_EQ2_PCPARTITIONCONFIGIDXOFPARTITIONIDENTIFIERS
-#define COMM_EQ2_PARTITIONSNVOFPARTITIONIDENTIFIERS
-#define COMM_EQ2_CLEARMASKOFPNC
-#define COMM_EQ2_COORDINATEDOFPNC
-#define COMM_EQ2_INTERMEDIATEPNCCOORDINATOROFPNC
-#define COMM_EQ2_PNCIDOFPNC
-#define COMM_EQ2_SETMASKOFPNC
-#define COMM_EQ2_SYSTEMUSEROFPNC
-#define COMM_EQ2_TOPLEVELPNCCOORDINATOROFPNC
-#define COMM_EQ2_WAKEUPENABLEDOFPNC
-#define COMM_EQ2_PNC0VECTORAVOIDANCE
-#define COMM_EQ2_PNCCHANNELMAPPING
-#define COMM_EQ2_PNCCHECKENABLEDATRUNTIME
-#define COMM_EQ2_PNCEIRARX
-#define COMM_EQ2_PNCEXTENDEDFUNCTIONALITY
-#define COMM_EQ2_PNCGWTYPEACTIVE
-#define COMM_EQ2_PNCGWTYPENONE
-#define COMM_EQ2_PNCGWTYPEPASSIVE
-#define COMM_EQ2_PNCCHANNELMAPPINGENDIDXOFPNCPB
-#define COMM_EQ2_PNCCHANNELMAPPINGSTARTIDXOFPNCPB
-#define COMM_EQ2_PNCCHANNELMAPPINGUSEDOFPNCPB
-#define COMM_EQ2_PNCSIGNALINDENDIDXOFPNCPB
-#define COMM_EQ2_PNCSIGNALINDSTARTIDXOFPNCPB
-#define COMM_EQ2_PNCSIGNALINDUSEDOFPNCPB
-#define COMM_EQ2_SIGNALBYTEINDEXOFPNCPB
-#define COMM_EQ2_USERREQPNCFULLCOMENDIDXOFPNCPB
-#define COMM_EQ2_USERREQPNCFULLCOMSTARTIDXOFPNCPB
-#define COMM_EQ2_PNCPBIND
-#define COMM_EQ2_BUSTYPEIDOFPNCSIGNAL
-#define COMM_EQ2_CHANNELIDXOFPNCSIGNAL
-#define COMM_EQ2_CHANNELUSEDOFPNCSIGNAL
-#define COMM_EQ2_TYPEOFPNCSIGNAL
-#define COMM_EQ2_PNCSIGNALIND
-#define COMM_EQ2_PNCWITHOUTCHANNELS
-#define COMM_EQ2_SYNCHRONOUSWAKEUP
+#define COMM_EQ2_PASSIVEORLINSLAVEOFCHANNEL                                                         [!"$g_Eq2_Ch_PassLin"!]
+#define COMM_EQ2_PNCNMREQUESTOFCHANNEL                                                              
+#define COMM_EQ2_REQUESTBUSSMMODEAPIOFCHANNEL                                                       
+#define COMM_EQ2_RESETAFTERFORCINGNOCOMMOFCHANNEL                                                   
+#define COMM_EQ2_SILENTSUPPORTOFCHANNEL                                                             [!"$g_Eq2_Ch_SilSupp"!]
+#define COMM_EQ2_WAKEUPSTATEOFCHANNEL                                                               [!"$g_Eq2_Ch_Wakeup"!]
+#define COMM_EQ2_INVALIDHNDOFCHANNELPB                                                              
+#define COMM_EQ2_PNCLIMITATIONENDIDXOFCHANNELPB                                                     
+#define COMM_EQ2_PNCLIMITATIONSTARTIDXOFCHANNELPB                                                   
+#define COMM_EQ2_PNCLIMITATIONUSEDOFCHANNELPB                                                       
+#define COMM_EQ2_PNCPBINDENDIDXOFCHANNELPB                                                          
+#define COMM_EQ2_PNCPBINDSTARTIDXOFCHANNELPB                                                        
+#define COMM_EQ2_PNCPBINDUSEDOFCHANNELPB                                                            
+#define COMM_EQ2_USERREQFULLCOMENDIDXOFCHANNELPB                                                    [!"$g_Eq2_ChPb_End"!]
+#define COMM_EQ2_USERREQFULLCOMSTARTIDXOFCHANNELPB                                                  [!"$g_Eq2_ChPb_Start"!]
+#define COMM_EQ2_USERREQFULLCOMUSEDOFCHANNELPB                                                      [!"$g_Eq2_ChPb_Used"!]
+#define COMM_EQ2_COORDPNCWITHGWPASSIVEANDMANAGEDCHANNELS                                            
+#define COMM_EQ2_DCMINDICATION                                                                      [!"$g_Eq2_DcmIndication"!]
+#define COMM_EQ2_EXTENDEDRAMCHECK                                                                   
+#define COMM_EQ2_FULLCOMMREQUESTNOTIF                                                               
+#define COMM_EQ2_FULLNMTYPEOFCHANNEL                                                                [!"$g_Eq2_FullNmType"!]
+#define COMM_EQ2_KEEPAWAKECHANNELS                                                                  [!"$g_Eq2_KeepAwakeChannels"!]
+#define COMM_EQ2_LIGHTNMTYPEOFCHANNEL                                                               [!"$g_Eq2_LightNmType"!]
+#define COMM_EQ2_LINSLAVENMTYPEOFCHANNEL                                                            [!"$g_Eq2_LinslaveNmType"!]
+#define COMM_EQ2_MODELIMITATION                                                                     [!"$g_Eq2_ModeLimitation"!]
+#define COMM_EQ2_NMGWEXT                                                                            
+#define COMM_EQ2_NONENMTYPEOFCHANNEL                                                                [!"$g_Eq2_NoneNmType"!]
+#define COMM_EQ2_ONLYNONENMTYPEOFCHANNEL                                                            [!"$g_Eq2_OnlyNoneNmType"!]
+#define COMM_EQ2_PCPARTITIONCONFIGIDXOFPARTITIONIDENTIFIERS                                         
+#define COMM_EQ2_PARTITIONSNVOFPARTITIONIDENTIFIERS                                                 
+#define COMM_EQ2_CLEARMASKOFPNC                                                                     
+#define COMM_EQ2_COORDINATEDOFPNC                                                                   
+#define COMM_EQ2_INTERMEDIATEPNCCOORDINATOROFPNC                                                    
+#define COMM_EQ2_PNCIDOFPNC                                                                         
+#define COMM_EQ2_SETMASKOFPNC                                                                       
+#define COMM_EQ2_SYSTEMUSEROFPNC                                                                    
+#define COMM_EQ2_TOPLEVELPNCCOORDINATOROFPNC                                                        
+#define COMM_EQ2_WAKEUPENABLEDOFPNC                                                                 
+#define COMM_EQ2_PNC0VECTORAVOIDANCE                                                                
+#define COMM_EQ2_PNCCHANNELMAPPING                                                                  
+#define COMM_EQ2_PNCCHECKENABLEDATRUNTIME                                                           
+#define COMM_EQ2_PNCEIRARX                                                                          
+#define COMM_EQ2_PNCEXTENDEDFUNCTIONALITY                                                           
+#define COMM_EQ2_PNCGWTYPEACTIVE                                                                    
+#define COMM_EQ2_PNCGWTYPENONE                                                                      
+#define COMM_EQ2_PNCGWTYPEPASSIVE                                                                   
+#define COMM_EQ2_PNCCHANNELMAPPINGENDIDXOFPNCPB                                                     
+#define COMM_EQ2_PNCCHANNELMAPPINGSTARTIDXOFPNCPB                                                   
+#define COMM_EQ2_PNCCHANNELMAPPINGUSEDOFPNCPB                                                       
+#define COMM_EQ2_PNCSIGNALINDENDIDXOFPNCPB                                                          
+#define COMM_EQ2_PNCSIGNALINDSTARTIDXOFPNCPB                                                        
+#define COMM_EQ2_PNCSIGNALINDUSEDOFPNCPB                                                            
+#define COMM_EQ2_SIGNALBYTEINDEXOFPNCPB                                                             
+#define COMM_EQ2_USERREQPNCFULLCOMENDIDXOFPNCPB                                                     
+#define COMM_EQ2_USERREQPNCFULLCOMSTARTIDXOFPNCPB                                                   
+#define COMM_EQ2_PNCPBIND                                                                           
+#define COMM_EQ2_BUSTYPEIDOFPNCSIGNAL                                                               
+#define COMM_EQ2_CHANNELIDXOFPNCSIGNAL                                                              
+#define COMM_EQ2_CHANNELUSEDOFPNCSIGNAL                                                             
+#define COMM_EQ2_TYPEOFPNCSIGNAL                                                                    
+#define COMM_EQ2_PNCSIGNALIND                                                                       
+#define COMM_EQ2_PNCWITHOUTCHANNELS                                                                 
+#define COMM_EQ2_SYNCHRONOUSWAKEUP                                                                  [!"$g_Eq2_SynchronousWakeUp"!]
 #define COMM_EQ2_PARTITIONCONFIGIDXOFUSER                                                           0u
-#define COMM_EQ2_PNCUSEROFUSER
-#define COMM_EQ2_USERBYTEMASKENDIDXOFUSER                                                           1u
-#define COMM_EQ2_USERBYTEMASKSTARTIDXOFUSER                                                         0u
-#define COMM_EQ2_USERBYTEMASKUSEDOFUSER                                                             TRUE
-#define COMM_EQ2_USERPNCBYTEMASKENDIDXOFUSER
-#define COMM_EQ2_USERPNCBYTEMASKLENGTHOFUSER
-#define COMM_EQ2_USERPNCBYTEMASKSTARTIDXOFUSER
-#define COMM_EQ2_USERPNCBYTEMASKUSEDOFUSER
-#define COMM_EQ2_CHANNELOFUSERBYTEMASK                                                              0u
-#define COMM_EQ2_CLEARMASKOFUSERBYTEMASK                                                            0xFEu
-#define COMM_EQ2_SETMASKOFUSERBYTEMASK                                                              0x01u
-#define COMM_EQ2_USERREQFULLCOMIDXOFUSERBYTEMASK                                                    0u
-#define COMM_EQ2_USERMODENOTIFUNC
+#define COMM_EQ2_PNCUSEROFUSER                                                                      [!"$g_Eq2_Usr_Pnc"!]
+#define COMM_EQ2_USERBYTEMASKENDIDXOFUSER                                                           [!"$g_Eq2_Usr_End"!]
+#define COMM_EQ2_USERBYTEMASKSTARTIDXOFUSER                                                         [!"$g_Eq2_Usr_Start"!]
+#define COMM_EQ2_USERBYTEMASKUSEDOFUSER                                                             [!"$g_Eq2_Usr_Used"!]
+#define COMM_EQ2_USERPNCBYTEMASKENDIDXOFUSER                                                        
+#define COMM_EQ2_USERPNCBYTEMASKLENGTHOFUSER                                                        
+#define COMM_EQ2_USERPNCBYTEMASKSTARTIDXOFUSER                                                      
+#define COMM_EQ2_USERPNCBYTEMASKUSEDOFUSER                                                          
+#define COMM_EQ2_CHANNELOFUSERBYTEMASK                                                              [!"$g_Eq2_Ubm_Ch"!]
+#define COMM_EQ2_CLEARMASKOFUSERBYTEMASK                                                            [!"$g_Eq2_Ubm_Clr"!]
+#define COMM_EQ2_SETMASKOFUSERBYTEMASK                                                              [!"$g_Eq2_Ubm_Set"!]
+#define COMM_EQ2_USERREQFULLCOMIDXOFUSERBYTEMASK                                                    [!"$g_Eq2_Ubm_Idx"!]
+#define COMM_EQ2_USERMODENOTIFUNC                                                                   
 #define COMM_EQ2_USERMODENOTIFICATIONONLYFORPNCUSERS                                                TRUE
-#define COMM_EQ2_CLEARMASKOFUSERPNCBYTEMASK
-#define COMM_EQ2_PNCIDOFUSERPNCBYTEMASK
-#define COMM_EQ2_PNCIDXOFUSERPNCBYTEMASK
-#define COMM_EQ2_SETMASKOFUSERPNCBYTEMASK
-#define COMM_EQ2_USERREQPNCFULLCOMIDXOFUSERPNCBYTEMASK
-#define COMM_EQ2_USERWITHSINGLEPNC
-#define COMM_EQ2_WAKEUPINHIBITION
+#define COMM_EQ2_CLEARMASKOFUSERPNCBYTEMASK                                                         
+#define COMM_EQ2_PNCIDOFUSERPNCBYTEMASK                                                             
+#define COMM_EQ2_PNCIDXOFUSERPNCBYTEMASK                                                            
+#define COMM_EQ2_SETMASKOFUSERPNCBYTEMASK                                                           
+#define COMM_EQ2_USERREQPNCFULLCOMIDXOFUSERPNCBYTEMASK                                              
+#define COMM_EQ2_USERWITHSINGLEPNC                                                                  
+#define COMM_EQ2_WAKEUPINHIBITION                                                                   [!"$g_Eq2_WakeupInhibition"!]
 #define COMM_EQ2_PCPARTITIONCONFIGOFPCCONFIG                                                        ComM_PCPartitionConfig
 #define COMM_EQ2_PARTITIONIDENTIFIERSOFPCCONFIG                                                     ComM_PartitionIdentifiers
 #define COMM_EQ2_ACTIVECOMMODEOFPCPARTITIONCONFIG                                                   ComM_ActiveComMode.raw
@@ -956,817 +1017,1675 @@
 #define COMM_EQ2_USERREQPNCFULLCOMOFPCPARTITIONCONFIG                                               ComM_UserReqPncFullCom
 #define COMM_EQ2_USERWITHSINGLEPNCOFPCPARTITIONCONFIG                                               ComM_UserWithSinglePnc
 #define COMM_EQ2_WAKEUPINHIBITIONOFPCPARTITIONCONFIG                                                ComM_WakeupInhibition
+/** 
+  \}
+*/ 
 
-#define ComM_ActivePncComMode                                                                       ((ComM_ActivePncComModePtrType)(NULL_PTR))
-#define ComM_BusComModeReqFrShutdown                                                                ((ComM_BusComModeReqFrShutdownPtrType)(NULL_PTR))
-#define ComM_BusPncComModeReq                                                                       ((ComM_BusPncComModeReqPtrType)(NULL_PTR))
-#define ComM_BusSleepModeIndicated                                                                  ((ComM_BusSleepModeIndicatedPtrType)(NULL_PTR))
-#define ComM_BusTypeFr                                                                              ((ComM_BusTypeFrPtrType)(NULL_PTR))
-#define ComM_ChannelPb                                                                              ((ComM_ChannelPbPtrType)(NULL_PTR))
-#define ComM_CoordPncWithGwPassiveAndManagedChannels                                                ((ComM_CoordPncWithGwPassiveAndManagedChannelsPtrType)(NULL_PTR))
-#define ComM_EiraTxSignalIndirection                                                                ((ComM_EiraTxSignalIndirectionPtrType)(NULL_PTR))
-#define ComM_ExtendedRamCheck                                                                       ((ComM_ExtendedRamCheckPtrType)(NULL_PTR))
-#define ComM_ForwardNmGateway                                                                       ((ComM_ForwardNmGatewayPtrType)(NULL_PTR))
-#define ComM_ForwardSynchronizedPncShutdownIndicated                                                ((ComM_ForwardSynchronizedPncShutdownIndicatedPtrType)(NULL_PTR))
-#define ComM_FrShutdown                                                                             ((ComM_FrShutdownPtrType)(NULL_PTR))
-#define ComM_FullComRequesters                                                                      ((ComM_FullComRequestersPtrType)(NULL_PTR))
-#define ComM_FullCommRequestNotif                                                                   ((ComM_FullCommRequestNotifPtrType)(NULL_PTR))
-#define ComM_FullNmTypeOfChannel                                                                    ((ComM_FullNmTypeOfChannelPtrType)(NULL_PTR))
-#define ComM_LastStateChange                                                                        ((ComM_LastStateChangePtrType)(NULL_PTR))
-#define ComM_LightNmTypeOfChannel                                                                   ((ComM_LightNmTypeOfChannelPtrType)(NULL_PTR))
-#define ComM_LinslaveNmTypeOfChannel                                                                ((ComM_LinslaveNmTypeOfChannelPtrType)(NULL_PTR))
-#define ComM_MinFullComModeTimer                                                                    ((ComM_MinFullComModeTimerPtrType)(NULL_PTR))
-#define ComM_NmGwExt                                                                                ((ComM_NmGwExtPtrType)(NULL_PTR))
-#define ComM_NmLightTimer                                                                           ((ComM_NmLightTimerPtrType)(NULL_PTR))
-#define ComM_NotifyPncStateChange                                                                   ((ComM_NotifyPncStateChangePtrType)(NULL_PTR))
-#define ComM_NvMStoreReq                                                                            ((ComM_NvMStoreReqPtrType)(NULL_PTR))
-#define ComM_Pnc                                                                                    ((ComM_PncPtrType)(NULL_PTR))
-#define ComM_Pnc0VectorAvoidance                                                                    ((ComM_Pnc0VectorAvoidancePtrType)(NULL_PTR))
-#define ComM_PncChannelMapping                                                                      ((ComM_PncChannelMappingPtrType)(NULL_PTR))
-#define ComM_PncCheckEnabledAtRuntime                                                               ((ComM_PncCheckEnabledAtRuntimePtrType)(NULL_PTR))
-#define ComM_PncEiraRx                                                                              ((ComM_PncEiraRxPtrType)(NULL_PTR))
-#define ComM_PncExtendedFunctionality                                                               ((ComM_PncExtendedFunctionalityPtrType)(NULL_PTR))
-#define ComM_PncGwTypeActive                                                                        ((ComM_PncGwTypeActivePtrType)(NULL_PTR))
-#define ComM_PncGwTypeNone                                                                          ((ComM_PncGwTypeNonePtrType)(NULL_PTR))
-#define ComM_PncGwTypePassive                                                                       ((ComM_PncGwTypePassivePtrType)(NULL_PTR))
-#define ComM_PncLimitation                                                                          ((ComM_PncLimitationPtrType)(NULL_PTR))
-#define ComM_PncPSleepTimer                                                                         ((ComM_PncPSleepTimerPtrType)(NULL_PTR))
-#define ComM_PncPb                                                                                  ((ComM_PncPbPtrType)(NULL_PTR))
-#define ComM_PncPbInd                                                                               ((ComM_PncPbIndPtrType)(NULL_PTR))
-#define ComM_PncSignal                                                                              ((ComM_PncSignalPtrType)(NULL_PTR))
-#define ComM_PncSignalInd                                                                           ((ComM_PncSignalIndPtrType)(NULL_PTR))
-#define ComM_PncSignalValues                                                                        ((ComM_PncSignalValuesPtrType)(NULL_PTR))
-#define ComM_PncToChannelRoutingState                                                               ((ComM_PncToChannelRoutingStatePtrType)(NULL_PTR))
-#define ComM_PncWithoutChannels                                                                     ((ComM_PncWithoutChannelsPtrType)(NULL_PTR))
-#define ComM_ResetRequired                                                                          ((ComM_ResetRequiredPtrType)(NULL_PTR))
-#define ComM_SimulatedSmMode                                                                        ((ComM_SimulatedSmModePtrType)(NULL_PTR))
-#define ComM_StateChange                                                                            ((ComM_StateChangePtrType)(NULL_PTR))
-#define ComM_SynchronousWakeUp                                                                      ((ComM_SynchronousWakeUpPtrType)(NULL_PTR))
-#define ComM_UserByteMask                                                                           ((ComM_UserByteMaskPtrType)(NULL_PTR))
-#define ComM_UserModeNotiFunc                                                                       ((ComM_UserModeNotiFuncPtrType)(NULL_PTR))
-#define ComM_UserPncByteMask                                                                        ((ComM_UserPncByteMaskPtrType)(NULL_PTR))
-#define ComM_UserReqPncFullCom                                                                      ((ComM_UserReqPncFullComPtrType)(NULL_PTR))
-#define ComM_UserWithSinglePnc                                                                      ((ComM_UserWithSinglePncPtrType)(NULL_PTR))
-#define ComM_WakeupInhibition                                                                       ((ComM_WakeupInhibitionPtrType)(NULL_PTR))
+/** 
+  \defgroup  ComMPCSymbolicNonDereferenciateablePointers  ComM Symbolic Non Dereferenciateable Pointers (PRE_COMPILE)
+  \brief  Symbolic non dereferenciateable pointers to be used if all values are optimized to a defined and to return a correct value for has macros in variants.
+  \{
+*/ 
+#define ComM_ActivePncComMode                                                                       ((ComM_ActivePncComModePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_BusComModeReqFrShutdown                                                                ((ComM_BusComModeReqFrShutdownPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_BusPncComModeReq                                                                       ((ComM_BusPncComModeReqPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!IF "num:i($g_BusSleepModeIndicatedSize) = 0"!][!//
+#define ComM_BusSleepModeIndicated                                                                  ((ComM_BusSleepModeIndicatedPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!ENDIF!][!//
+#define ComM_BusTypeFr                                                                              ((ComM_BusTypeFrPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!IF "$g_Emit_ChannelPb != 'true'"!][!//
+#define ComM_ChannelPb                                                                              ((ComM_ChannelPbPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!ENDIF!][!//
+#define ComM_CoordPncWithGwPassiveAndManagedChannels                                                ((ComM_CoordPncWithGwPassiveAndManagedChannelsPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_EiraTxSignalIndirection                                                                ((ComM_EiraTxSignalIndirectionPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_ExtendedRamCheck                                                                       ((ComM_ExtendedRamCheckPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_ForwardNmGateway                                                                       ((ComM_ForwardNmGatewayPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_ForwardSynchronizedPncShutdownIndicated                                                ((ComM_ForwardSynchronizedPncShutdownIndicatedPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_FrShutdown                                                                             ((ComM_FrShutdownPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_FullComRequesters                                                                      ((ComM_FullComRequestersPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_FullCommRequestNotif                                                                   ((ComM_FullCommRequestNotifPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!IF "$g_SwFullNmType = 'STD_OFF'"!][!//
+#define ComM_FullNmTypeOfChannel                                                                    ((ComM_FullNmTypeOfChannelPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!ENDIF!][!//
+#define ComM_LastStateChange                                                                        ((ComM_LastStateChangePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!IF "$g_SwLightNmType = 'STD_OFF'"!][!//
+#define ComM_LightNmTypeOfChannel                                                                   ((ComM_LightNmTypeOfChannelPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!ENDIF!][!//
+[!IF "$g_SwLinslaveNmType = 'STD_OFF'"!][!//
+#define ComM_LinslaveNmTypeOfChannel                                                                ((ComM_LinslaveNmTypeOfChannelPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!ENDIF!][!//
+[!IF "num:i($g_MinFullComModeTimerSize) = 0"!][!//
+#define ComM_MinFullComModeTimer                                                                    ((ComM_MinFullComModeTimerPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!ENDIF!][!//
+#define ComM_NmGwExt                                                                                ((ComM_NmGwExtPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!IF "num:i($g_NmLightTimerSize) = 0"!][!//
+#define ComM_NmLightTimer                                                                           ((ComM_NmLightTimerPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!ENDIF!][!//
+#define ComM_NotifyPncStateChange                                                                   ((ComM_NotifyPncStateChangePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_NvMStoreReq                                                                            ((ComM_NvMStoreReqPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_Pnc                                                                                    ((ComM_PncPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_Pnc0VectorAvoidance                                                                    ((ComM_Pnc0VectorAvoidancePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncChannelMapping                                                                      ((ComM_PncChannelMappingPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncCheckEnabledAtRuntime                                                               ((ComM_PncCheckEnabledAtRuntimePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncEiraRx                                                                              ((ComM_PncEiraRxPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncExtendedFunctionality                                                               ((ComM_PncExtendedFunctionalityPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncGwTypeActive                                                                        ((ComM_PncGwTypeActivePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncGwTypeNone                                                                          ((ComM_PncGwTypeNonePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncGwTypePassive                                                                       ((ComM_PncGwTypePassivePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncLimitation                                                                          ((ComM_PncLimitationPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncPSleepTimer                                                                         ((ComM_PncPSleepTimerPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncPb                                                                                  ((ComM_PncPbPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncPbInd                                                                               ((ComM_PncPbIndPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncSignal                                                                              ((ComM_PncSignalPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncSignalInd                                                                           ((ComM_PncSignalIndPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncSignalValues                                                                        ((ComM_PncSignalValuesPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncToChannelRoutingState                                                               ((ComM_PncToChannelRoutingStatePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_PncWithoutChannels                                                                     ((ComM_PncWithoutChannelsPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_ResetRequired                                                                          ((ComM_ResetRequiredPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_SimulatedSmMode                                                                        ((ComM_SimulatedSmModePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_StateChange                                                                            ((ComM_StateChangePtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!IF "$g_SwSynchronousWakeUp = 'STD_OFF'"!][!//
+#define ComM_SynchronousWakeUp                                                                      ((ComM_SynchronousWakeUpPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!ENDIF!][!//
+[!IF "$g_Emit_UserByteMask != 'true'"!][!//
+#define ComM_UserByteMask                                                                           ((ComM_UserByteMaskPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!ENDIF!][!//
+#define ComM_UserModeNotiFunc                                                                       ((ComM_UserModeNotiFuncPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_UserPncByteMask                                                                        ((ComM_UserPncByteMaskPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_UserReqPncFullCom                                                                      ((ComM_UserReqPncFullComPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+#define ComM_UserWithSinglePnc                                                                      ((ComM_UserWithSinglePncPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!IF "$g_SwWakeupInhibition = 'STD_OFF'"!][!//
+#define ComM_WakeupInhibition                                                                       ((ComM_WakeupInhibitionPtrType)(NULL_PTR))  /**< Non derefenciateable valid pointer */
+[!ENDIF!][!//
+/** 
+  \}
+*/ 
 
-#define ComM_Config_Ptr                                                                             NULL_PTR
-#define ComM_Config                                                                                 NULL_PTR
+/** 
+  \defgroup  ComMPCSymbolicInitializationPointers  ComM Symbolic Initialization Pointers (PRE_COMPILE)
+  \brief  Symbolic initialization pointers to be used in the call of a preinit or init function.
+  \{
+*/ 
+#define ComM_Config_Ptr                                                                             NULL_PTR  /**< symbolic identifier which shall be used to initialize 'ComM' */
+/** 
+  \}
+*/ 
 
-#define COMM_CHECK_INIT_POINTER                                                                     STD_OFF
-#define COMM_FINAL_MAGIC_NUMBER                                                                     0x0C1Eu
-#define COMM_INDIVIDUAL_POSTBUILD                                                                   STD_OFF
-#define COMM_INIT_DATA                                                                              COMM_CONST
-#define COMM_INIT_DATA_HASH_CODE                                                                    -215872543
-#define COMM_USE_ECUM_BSW_ERROR_HOOK                                                                STD_OFF
-#define COMM_USE_INIT_POINTER                                                                       STD_OFF
+/** 
+  \defgroup  ComMPCInitializationSymbols  ComM Initialization Symbols (PRE_COMPILE)
+  \brief  Symbolic initialization pointers which may be used in the call of a preinit or init function. Please note, that the defined value can be a 'NULL_PTR' and the address operator is not usable.
+  \{
+*/ 
+#define ComM_Config                                                                                 NULL_PTR  /**< symbolic identifier which could be used to initialize 'ComM */
+/** 
+  \}
+*/ 
 
-#define COMM_PBCONFIG                                                                               STD_OFF
-#define COMM_LTCONFIGIDXOFPBCONFIG                                                                  STD_OFF
-#define COMM_PBPARTITIONCONFIGOFPBCONFIG                                                            STD_OFF
-#define COMM_PCCONFIGIDXOFPBCONFIG                                                                  STD_OFF
-#define COMM_PBPARTITIONCONFIG                                                                      STD_OFF
-#define COMM_ISDEF_LTCONFIGIDXOFPBCONFIG                                                            STD_OFF
-#define COMM_ISDEF_PBPARTITIONCONFIGOFPBCONFIG                                                      STD_OFF
-#define COMM_ISDEF_PCCONFIGIDXOFPBCONFIG                                                            STD_OFF
-#define COMM_EQ2_LTCONFIGIDXOFPBCONFIG
-#define COMM_EQ2_PBPARTITIONCONFIGOFPBCONFIG
-#define COMM_EQ2_PCCONFIGIDXOFPBCONFIG
+/** 
+  \defgroup  ComMPCGeneral  ComM General (PRE_COMPILE)
+  \brief  General constant defines not associated with a group of defines.
+  \{
+*/ 
+#define COMM_CHECK_INIT_POINTER                                                                     STD_OFF  /**< STD_ON if the init pointer shall not be used as NULL_PTR and a check shall validate this. */
+#define COMM_FINAL_MAGIC_NUMBER                                                                     0x0C1Eu  /**< the precompile constant to validate the size of the initialization structure at initialization time of ComM */
+#define COMM_INDIVIDUAL_POSTBUILD                                                                   STD_OFF  /**< the precompile constant to check, that the module is individual postbuildable. The module 'ComM' is not configured to be postbuild capable. */
+#define COMM_INIT_DATA                                                                              COMM_CONST  /**< CompilerMemClassDefine for the initialization data. */
+#define COMM_INIT_DATA_HASH_CODE                                                                    -215872543  /**< the precompile constant to validate the initialization structure at initialization time of ComM with a hashcode. The seed value is '0x0C1Eu' */
+#define COMM_USE_ECUM_BSW_ERROR_HOOK                                                                STD_OFF  /**< STD_ON if the EcuM_BswErrorHook shall be called in the ConfigPtr check. */
+#define COMM_USE_INIT_POINTER                                                                       STD_OFF  /**< STD_ON if the init pointer ComM shall be used. */
+/** 
+  \}
+*/ 
 
 
 /**********************************************************************************************************************
-  GLOBAL DATA TYPES AND STRUCTURES
+  CONFIGURATION CLASS: POST_BUILD
+  SECTION: GLOBAL CONSTANT MACROS
+**********************************************************************************************************************/
+/** 
+  \defgroup  ComMPBDataSwitches  ComM Data Switches  (POST_BUILD)
+  \brief  These defines are used to deactivate data and their processing.
+  \{
+*/ 
+#define COMM_PBCONFIG                                                                               STD_OFF  /**< the module configuration is VARIANT_PRE_COMPILE. */
+#define COMM_LTCONFIGIDXOFPBCONFIG                                                                  STD_OFF  /**< All indirection targets are deactivated in all variants. */
+#define COMM_PBPARTITIONCONFIGOFPBCONFIG                                                            STD_OFF  /**< the module configuration is VARIANT_PRE_COMPILE. */
+#define COMM_PCCONFIGIDXOFPBCONFIG                                                                  STD_OFF  /**< the module configuration is VARIANT_PRE_COMPILE. */
+#define COMM_PBPARTITIONCONFIG                                                                      STD_OFF  /**< the module configuration is VARIANT_PRE_COMPILE. */
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPBIsReducedToDefineDefines  ComM Is Reduced To Define Defines (POST_BUILD)
+  \brief  If all values in a CONST array or an element in a CONST array of structs are equal, the define is STD_ON else STD_OFF.
+  \{
+*/ 
+#define COMM_ISDEF_LTCONFIGIDXOFPBCONFIG                                                            STD_OFF
+#define COMM_ISDEF_PBPARTITIONCONFIGOFPBCONFIG                                                      STD_OFF
+#define COMM_ISDEF_PCCONFIGIDXOFPBCONFIG                                                            STD_OFF
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPBEqualsAlwaysToDefines  ComM Equals Always To Defines (POST_BUILD)
+  \brief  If all values in a CONST array or an element in a CONST array of structs are equal, the define contains the always equals value.
+  \{
+*/ 
+#define COMM_EQ2_LTCONFIGIDXOFPBCONFIG                                                              
+#define COMM_EQ2_PBPARTITIONCONFIGOFPBCONFIG                                                        
+#define COMM_EQ2_PCCONFIGIDXOFPBCONFIG                                                              
+/** 
+  \}
+*/ 
+
+
+
+/**********************************************************************************************************************
+ *  GLOBAL DATA TYPES AND STRUCTURES
 **********************************************************************************************************************/
 typedef P2FUNC(Std_ReturnType, COMM_CODE, ComM_StateNotiFuncPtrType) (Rte_ModeType_ComMMode  nextMode);
 typedef P2FUNC(Std_ReturnType, COMM_CODE, RequestBusSMModeApiType) (NetworkHandleType Channel, ComM_ModeType ComMode);
 typedef P2FUNC(Std_ReturnType, COMM_CODE, GetCurrentBusSMModeApiType) (NetworkHandleType Channel, P2VAR(ComM_ModeType, AUTOMATIC, AUTOMATIC) ComMode);
 
-typedef uint8 ComM_SizeOfActiveComModeType;
+/**********************************************************************************************************************
+  CONFIGURATION CLASS: PRE_COMPILE
+  SECTION: SIZEOF DATA TYPES
+**********************************************************************************************************************/
+/** 
+  \defgroup  ComMPCSizeOfTypes  ComM SizeOf Types (PRE_COMPILE)
+  \brief  These type definitions are used for the SizeOf information.
+  \{
+*/ 
+/**   \brief  value based type definition for ComM_SizeOfActiveComMode */
+typedef [!"$g_W_Chan"!] ComM_SizeOfActiveComModeType;
+
+/**   \brief  value based type definition for ComM_SizeOfActivePncComMode */
 typedef uint8 ComM_SizeOfActivePncComModeType;
-typedef uint8 ComM_SizeOfBusComModeReqType;
+
+/**   \brief  value based type definition for ComM_SizeOfBusComModeReq */
+typedef [!"$g_W_Chan"!] ComM_SizeOfBusComModeReqType;
+
+/**   \brief  value based type definition for ComM_SizeOfBusComModeReqFrShutdown */
 typedef uint8 ComM_SizeOfBusComModeReqFrShutdownType;
+
+/**   \brief  value based type definition for ComM_SizeOfBusPncComModeReq */
 typedef uint8 ComM_SizeOfBusPncComModeReqType;
-typedef uint8 ComM_SizeOfBusSleepModeIndicatedType;
-typedef uint8 ComM_SizeOfBusSmStateType;
+
+/**   \brief  value based type definition for ComM_SizeOfBusSleepModeIndicated */
+typedef [!"$g_W_Bsmi"!] ComM_SizeOfBusSleepModeIndicatedType;
+
+/**   \brief  value based type definition for ComM_SizeOfBusSmState */
+typedef [!"$g_W_Chan"!] ComM_SizeOfBusSmStateType;
+
+/**   \brief  value based type definition for ComM_SizeOfBusTypeFr */
 typedef uint8 ComM_SizeOfBusTypeFrType;
-typedef uint8 ComM_SizeOfChannelType;
-typedef uint8 ComM_SizeOfChannelPbType;
-typedef uint8 ComM_SizeOfComAllowedType;
+
+/**   \brief  value based type definition for ComM_SizeOfChannel */
+typedef [!"$g_W_Chan"!] ComM_SizeOfChannelType;
+
+/**   \brief  value based type definition for ComM_SizeOfChannelPb */
+typedef [!"$g_W_Chan"!] ComM_SizeOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_SizeOfComAllowed */
+typedef [!"$g_W_Chan"!] ComM_SizeOfComAllowedType;
+
+/**   \brief  value based type definition for ComM_SizeOfCoordPncWithGwPassiveAndManagedChannels */
 typedef uint8 ComM_SizeOfCoordPncWithGwPassiveAndManagedChannelsType;
+
+/**   \brief  value based type definition for ComM_SizeOfDcmIndication */
 typedef uint8 ComM_SizeOfDcmIndicationType;
-typedef uint8 ComM_SizeOfDcmRequestActiveType;
+
+/**   \brief  value based type definition for ComM_SizeOfDcmRequestActive */
+typedef [!"$g_W_DcmReq"!] ComM_SizeOfDcmRequestActiveType;
+
+/**   \brief  value based type definition for ComM_SizeOfEcuMWakeUpIndicated */
 typedef uint8 ComM_SizeOfEcuMWakeUpIndicatedType;
+
+/**   \brief  value based type definition for ComM_SizeOfEiraTxSignalIndirection */
 typedef uint8 ComM_SizeOfEiraTxSignalIndirectionType;
+
+/**   \brief  value based type definition for ComM_SizeOfExtendedRamCheck */
 typedef uint8 ComM_SizeOfExtendedRamCheckType;
+
+/**   \brief  value based type definition for ComM_SizeOfForwardNmGateway */
 typedef uint8 ComM_SizeOfForwardNmGatewayType;
+
+/**   \brief  value based type definition for ComM_SizeOfForwardSynchronizedPncShutdownIndicated */
 typedef uint8 ComM_SizeOfForwardSynchronizedPncShutdownIndicatedType;
+
+/**   \brief  value based type definition for ComM_SizeOfFrShutdown */
 typedef uint8 ComM_SizeOfFrShutdownType;
+
+/**   \brief  value based type definition for ComM_SizeOfFullComRequesters */
 typedef uint8 ComM_SizeOfFullComRequestersType;
+
+/**   \brief  value based type definition for ComM_SizeOfFullCommRequestNotif */
 typedef uint8 ComM_SizeOfFullCommRequestNotifType;
+
+/**   \brief  value based type definition for ComM_SizeOfFullNmTypeOfChannel */
 typedef uint8 ComM_SizeOfFullNmTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_SizeOfKeepAwakeChannels */
 typedef uint8 ComM_SizeOfKeepAwakeChannelsType;
+
+/**   \brief  value based type definition for ComM_SizeOfLastStateChange */
 typedef uint8 ComM_SizeOfLastStateChangeType;
+
+/**   \brief  value based type definition for ComM_SizeOfLightNmTypeOfChannel */
 typedef uint8 ComM_SizeOfLightNmTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_SizeOfLinslaveNmTypeOfChannel */
 typedef uint8 ComM_SizeOfLinslaveNmTypeOfChannelType;
-typedef uint8 ComM_SizeOfMinFullComModeTimerType;
+
+/**   \brief  value based type definition for ComM_SizeOfMinFullComModeTimer */
+typedef [!"$g_W_MinTimer"!] ComM_SizeOfMinFullComModeTimerType;
+
+/**   \brief  value based type definition for ComM_SizeOfModeLimitation */
 typedef uint8 ComM_SizeOfModeLimitationType;
+
+/**   \brief  value based type definition for ComM_SizeOfNmGwExt */
 typedef uint8 ComM_SizeOfNmGwExtType;
-typedef uint8 ComM_SizeOfNmLightTimerType;
+
+/**   \brief  value based type definition for ComM_SizeOfNmLightTimer */
+typedef [!"$g_W_LightTimer"!] ComM_SizeOfNmLightTimerType;
+
+/**   \brief  value based type definition for ComM_SizeOfNmStartUpIndicated */
 typedef uint8 ComM_SizeOfNmStartUpIndicatedType;
+
+/**   \brief  value based type definition for ComM_SizeOfNoneNmTypeOfChannel */
 typedef uint8 ComM_SizeOfNoneNmTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_SizeOfOnlyNoneNmTypeOfChannel */
 typedef uint8 ComM_SizeOfOnlyNoneNmTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_SizeOfPartitionIdentifiers */
 typedef uint8 ComM_SizeOfPartitionIdentifiersType;
+
+/**   \brief  value based type definition for ComM_SizeOfPnc */
 typedef uint8 ComM_SizeOfPncType;
+
+/**   \brief  value based type definition for ComM_SizeOfPnc0VectorAvoidance */
 typedef uint8 ComM_SizeOfPnc0VectorAvoidanceType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncChannelMapping */
 typedef uint8 ComM_SizeOfPncChannelMappingType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncCheckEnabledAtRuntime */
 typedef uint8 ComM_SizeOfPncCheckEnabledAtRuntimeType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncEiraRx */
 typedef uint8 ComM_SizeOfPncEiraRxType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncExtendedFunctionality */
 typedef uint8 ComM_SizeOfPncExtendedFunctionalityType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncGwTypeActive */
 typedef uint8 ComM_SizeOfPncGwTypeActiveType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncGwTypeNone */
 typedef uint8 ComM_SizeOfPncGwTypeNoneType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncGwTypePassive */
 typedef uint8 ComM_SizeOfPncGwTypePassiveType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncLimitation */
 typedef uint8 ComM_SizeOfPncLimitationType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncPSleepTimer */
 typedef uint8 ComM_SizeOfPncPSleepTimerType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncPb */
 typedef uint8 ComM_SizeOfPncPbType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncPbInd */
 typedef uint8 ComM_SizeOfPncPbIndType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncSignal */
 typedef uint8 ComM_SizeOfPncSignalType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncSignalInd */
 typedef uint8 ComM_SizeOfPncSignalIndType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncSignalValues */
 typedef uint8 ComM_SizeOfPncSignalValuesType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncToChannelRoutingState */
 typedef uint8 ComM_SizeOfPncToChannelRoutingStateType;
+
+/**   \brief  value based type definition for ComM_SizeOfPncWithoutChannels */
 typedef uint8 ComM_SizeOfPncWithoutChannelsType;
+
+/**   \brief  value based type definition for ComM_SizeOfPostInitialized */
 typedef uint8 ComM_SizeOfPostInitializedType;
+
+/**   \brief  value based type definition for ComM_SizeOfResetRequired */
 typedef uint8 ComM_SizeOfResetRequiredType;
+
+/**   \brief  value based type definition for ComM_SizeOfSimulatedSmMode */
 typedef uint8 ComM_SizeOfSimulatedSmModeType;
+
+/**   \brief  value based type definition for ComM_SizeOfStateChange */
 typedef uint8 ComM_SizeOfStateChangeType;
+
+/**   \brief  value based type definition for ComM_SizeOfSynchronousWakeUp */
 typedef uint8 ComM_SizeOfSynchronousWakeUpType;
-typedef uint8 ComM_SizeOfUserType;
-typedef uint8 ComM_SizeOfUserByteMaskType;
+
+/**   \brief  value based type definition for ComM_SizeOfUser */
+typedef [!"$g_W_User"!] ComM_SizeOfUserType;
+
+/**   \brief  value based type definition for ComM_SizeOfUserByteMask */
+typedef [!"$g_W_Ubm"!] ComM_SizeOfUserByteMaskType;
+
+/**   \brief  value based type definition for ComM_SizeOfUserModeNotiFunc */
 typedef uint8 ComM_SizeOfUserModeNotiFuncType;
+
+/**   \brief  value based type definition for ComM_SizeOfUserModeNotificationOnlyForPncUsers */
 typedef uint8 ComM_SizeOfUserModeNotificationOnlyForPncUsersType;
+
+/**   \brief  value based type definition for ComM_SizeOfUserPncByteMask */
 typedef uint8 ComM_SizeOfUserPncByteMaskType;
-typedef uint8 ComM_SizeOfUserReqFullComType;
+
+/**   \brief  value based type definition for ComM_SizeOfUserReqFullCom */
+typedef [!"$g_W_Urfc"!] ComM_SizeOfUserReqFullComType;
+
+/**   \brief  value based type definition for ComM_SizeOfUserReqPncFullCom */
 typedef uint8 ComM_SizeOfUserReqPncFullComType;
+
+/**   \brief  value based type definition for ComM_SizeOfUserWithSinglePnc */
 typedef uint8 ComM_SizeOfUserWithSinglePncType;
+
+/**   \brief  value based type definition for ComM_SizeOfWakeupInhibition */
 typedef uint8 ComM_SizeOfWakeupInhibitionType;
 
+/** 
+  \}
+*/ 
+
+/**********************************************************************************************************************
+  CONFIGURATION CLASS: PRE_COMPILE
+  SECTION: GLOBAL SIMPLE DATA TYPES AND STRUCTURES
+**********************************************************************************************************************/
+/** 
+  \defgroup  ComMPCIterableTypes  ComM Iterable Types (PRE_COMPILE)
+  \brief  These type definitions are used to iterate over an array with least processor cycles for variable access as possible.
+  \{
+*/ 
+/**   \brief  type used to iterate ComM_BusTypeFr */
 typedef uint8_least ComM_BusTypeFrIterType;
-typedef uint8_least ComM_ChannelIterType;
-typedef uint8_least ComM_ChannelPbIterType;
+
+/**   \brief  type used to iterate ComM_Channel */
+typedef [!"$g_W_Chan"!]_least ComM_ChannelIterType;
+
+/**   \brief  type used to iterate ComM_ChannelPb */
+typedef [!"$g_W_Chan"!]_least ComM_ChannelPbIterType;
+
+/**   \brief  type used to iterate ComM_CoordPncWithGwPassiveAndManagedChannels */
 typedef uint8_least ComM_CoordPncWithGwPassiveAndManagedChannelsIterType;
+
+/**   \brief  type used to iterate ComM_DcmIndication */
 typedef uint8_least ComM_DcmIndicationIterType;
+
+/**   \brief  type used to iterate ComM_EcuMWakeUpIndicated */
 typedef uint8_least ComM_EcuMWakeUpIndicatedIterType;
+
+/**   \brief  type used to iterate ComM_EiraTxSignalIndirection */
 typedef uint8_least ComM_EiraTxSignalIndirectionIterType;
+
+/**   \brief  type used to iterate ComM_ExtendedRamCheck */
 typedef uint8_least ComM_ExtendedRamCheckIterType;
+
+/**   \brief  type used to iterate ComM_FullComRequesters */
 typedef uint8_least ComM_FullComRequestersIterType;
+
+/**   \brief  type used to iterate ComM_FullCommRequestNotif */
 typedef uint8_least ComM_FullCommRequestNotifIterType;
+
+/**   \brief  type used to iterate ComM_FullNmTypeOfChannel */
 typedef uint8_least ComM_FullNmTypeOfChannelIterType;
+
+/**   \brief  type used to iterate ComM_KeepAwakeChannels */
 typedef uint8_least ComM_KeepAwakeChannelsIterType;
+
+/**   \brief  type used to iterate ComM_LightNmTypeOfChannel */
 typedef uint8_least ComM_LightNmTypeOfChannelIterType;
+
+/**   \brief  type used to iterate ComM_LinslaveNmTypeOfChannel */
 typedef uint8_least ComM_LinslaveNmTypeOfChannelIterType;
+
+/**   \brief  type used to iterate ComM_ModeLimitation */
 typedef uint8_least ComM_ModeLimitationIterType;
+
+/**   \brief  type used to iterate ComM_NmGwExt */
 typedef uint8_least ComM_NmGwExtIterType;
+
+/**   \brief  type used to iterate ComM_NmStartUpIndicated */
 typedef uint8_least ComM_NmStartUpIndicatedIterType;
+
+/**   \brief  type used to iterate ComM_NoneNmTypeOfChannel */
 typedef uint8_least ComM_NoneNmTypeOfChannelIterType;
+
+/**   \brief  type used to iterate ComM_OnlyNoneNmTypeOfChannel */
 typedef uint8_least ComM_OnlyNoneNmTypeOfChannelIterType;
+
+/**   \brief  type used to iterate ComM_PartitionIdentifiers */
 typedef uint8_least ComM_PartitionIdentifiersIterType;
+
+/**   \brief  type used to iterate ComM_Pnc */
 typedef uint8_least ComM_PncIterType;
+
+/**   \brief  type used to iterate ComM_Pnc0VectorAvoidance */
 typedef uint8_least ComM_Pnc0VectorAvoidanceIterType;
+
+/**   \brief  type used to iterate ComM_PncChannelMapping */
 typedef uint8_least ComM_PncChannelMappingIterType;
+
+/**   \brief  type used to iterate ComM_PncCheckEnabledAtRuntime */
 typedef uint8_least ComM_PncCheckEnabledAtRuntimeIterType;
+
+/**   \brief  type used to iterate ComM_PncEiraRx */
 typedef uint8_least ComM_PncEiraRxIterType;
+
+/**   \brief  type used to iterate ComM_PncExtendedFunctionality */
 typedef uint8_least ComM_PncExtendedFunctionalityIterType;
+
+/**   \brief  type used to iterate ComM_PncGwTypeActive */
 typedef uint8_least ComM_PncGwTypeActiveIterType;
+
+/**   \brief  type used to iterate ComM_PncGwTypeNone */
 typedef uint8_least ComM_PncGwTypeNoneIterType;
+
+/**   \brief  type used to iterate ComM_PncGwTypePassive */
 typedef uint8_least ComM_PncGwTypePassiveIterType;
+
+/**   \brief  type used to iterate ComM_PncLimitation */
 typedef uint8_least ComM_PncLimitationIterType;
+
+/**   \brief  type used to iterate ComM_PncPb */
 typedef uint8_least ComM_PncPbIterType;
+
+/**   \brief  type used to iterate ComM_PncPbInd */
 typedef uint8_least ComM_PncPbIndIterType;
+
+/**   \brief  type used to iterate ComM_PncSignal */
 typedef uint8_least ComM_PncSignalIterType;
+
+/**   \brief  type used to iterate ComM_PncSignalInd */
 typedef uint8_least ComM_PncSignalIndIterType;
+
+/**   \brief  type used to iterate ComM_PncSignalValues */
 typedef uint8_least ComM_PncSignalValuesIterType;
+
+/**   \brief  type used to iterate ComM_PncWithoutChannels */
 typedef uint8_least ComM_PncWithoutChannelsIterType;
+
+/**   \brief  type used to iterate ComM_PostInitialized */
 typedef uint8_least ComM_PostInitializedIterType;
+
+/**   \brief  type used to iterate ComM_SynchronousWakeUp */
 typedef uint8_least ComM_SynchronousWakeUpIterType;
-typedef uint8_least ComM_UserIterType;
-typedef uint8_least ComM_UserByteMaskIterType;
+
+/**   \brief  type used to iterate ComM_User */
+typedef [!"$g_W_User"!]_least ComM_UserIterType;
+
+/**   \brief  type used to iterate ComM_UserByteMask */
+typedef [!"$g_W_Ubm"!]_least ComM_UserByteMaskIterType;
+
+/**   \brief  type used to iterate ComM_UserModeNotiFunc */
 typedef uint8_least ComM_UserModeNotiFuncIterType;
+
+/**   \brief  type used to iterate ComM_UserModeNotificationOnlyForPncUsers */
 typedef uint8_least ComM_UserModeNotificationOnlyForPncUsersIterType;
+
+/**   \brief  type used to iterate ComM_UserPncByteMask */
 typedef uint8_least ComM_UserPncByteMaskIterType;
-typedef uint8_least ComM_UserReqFullComIterType;
+
+/**   \brief  type used to iterate ComM_UserReqFullCom */
+typedef [!"$g_W_Urfc"!]_least ComM_UserReqFullComIterType;
+
+/**   \brief  type used to iterate ComM_UserReqPncFullCom */
 typedef uint8_least ComM_UserReqPncFullComIterType;
+
+/**   \brief  type used to iterate ComM_UserWithSinglePnc */
 typedef uint8_least ComM_UserWithSinglePncIterType;
+
+/**   \brief  type used to iterate ComM_WakeupInhibition */
 typedef uint8_least ComM_WakeupInhibitionIterType;
+
+/**   \brief  type used to iterate ComM_PCPartitionConfig */
 typedef uint8_least ComM_PCPartitionConfigIterType;
+
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPCIterableTypesWithSizeRelations  ComM Iterable Types With Size Relations (PRE_COMPILE)
+  \brief  These type definitions are used to iterate over a VAR based array with the same iterator as the related CONST array.
+  \{
+*/ 
+/**   \brief  type used to iterate ComM_ActiveComMode */
 typedef ComM_ChannelIterType ComM_ActiveComModeIterType;
+
+/**   \brief  type used to iterate ComM_ActivePncComMode */
 typedef ComM_PncIterType ComM_ActivePncComModeIterType;
+
+/**   \brief  type used to iterate ComM_BusComModeReq */
 typedef ComM_ChannelIterType ComM_BusComModeReqIterType;
+
+/**   \brief  type used to iterate ComM_BusComModeReqFrShutdown */
 typedef ComM_ChannelIterType ComM_BusComModeReqFrShutdownIterType;
+
+/**   \brief  type used to iterate ComM_BusPncComModeReq */
 typedef ComM_PncIterType ComM_BusPncComModeReqIterType;
+
+/**   \brief  type used to iterate ComM_BusSleepModeIndicated */
 typedef ComM_ChannelIterType ComM_BusSleepModeIndicatedIterType;
+
+/**   \brief  type used to iterate ComM_BusSmState */
 typedef ComM_ChannelIterType ComM_BusSmStateIterType;
+
+/**   \brief  type used to iterate ComM_ComAllowed */
 typedef ComM_ChannelIterType ComM_ComAllowedIterType;
+
+/**   \brief  type used to iterate ComM_DcmRequestActive */
 typedef ComM_ChannelIterType ComM_DcmRequestActiveIterType;
+
+/**   \brief  type used to iterate ComM_ForwardNmGateway */
 typedef ComM_ChannelIterType ComM_ForwardNmGatewayIterType;
+
+/**   \brief  type used to iterate ComM_ForwardSynchronizedPncShutdownIndicated */
 typedef ComM_PncIterType ComM_ForwardSynchronizedPncShutdownIndicatedIterType;
+
+/**   \brief  type used to iterate ComM_FrShutdown */
 typedef ComM_ChannelIterType ComM_FrShutdownIterType;
+
+/**   \brief  type used to iterate ComM_LastStateChange */
 typedef ComM_UserIterType ComM_LastStateChangeIterType;
+
+/**   \brief  type used to iterate ComM_MinFullComModeTimer */
 typedef ComM_ChannelIterType ComM_MinFullComModeTimerIterType;
+
+/**   \brief  type used to iterate ComM_NmLightTimer */
 typedef ComM_ChannelIterType ComM_NmLightTimerIterType;
+
+/**   \brief  type used to iterate ComM_PncPSleepTimer */
 typedef ComM_PncIterType ComM_PncPSleepTimerIterType;
+
+/**   \brief  type used to iterate ComM_PncToChannelRoutingState */
 typedef ComM_ChannelIterType ComM_PncToChannelRoutingStateIterType;
+
+/**   \brief  type used to iterate ComM_ResetRequired */
 typedef ComM_ChannelIterType ComM_ResetRequiredIterType;
+
+/**   \brief  type used to iterate ComM_SimulatedSmMode */
 typedef ComM_ChannelIterType ComM_SimulatedSmModeIterType;
+
+/**   \brief  type used to iterate ComM_StateChange */
 typedef ComM_ChannelIterType ComM_StateChangeIterType;
 
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPCValueTypes  ComM Value Types (PRE_COMPILE)
+  \brief  These type definitions are used for value based data representations.
+  \{
+*/ 
+/**   \brief  value based type definition for ComM_BusSleepModeIndicated */
 typedef boolean ComM_BusSleepModeIndicatedType;
+
+/**   \brief  value based type definition for ComM_BusTypeFr */
 typedef boolean ComM_BusTypeFrType;
+
+/**   \brief  value based type definition for ComM_GwTypeOfChannel */
 typedef uint8 ComM_GwTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_InhibitionInitValueOfChannel */
 typedef uint8 ComM_InhibitionInitValueOfChannelType;
+
+/**   \brief  value based type definition for ComM_InvalidHndOfChannel */
 typedef boolean ComM_InvalidHndOfChannelType;
+
+/**   \brief  value based type definition for ComM_J1939SupportOfChannel */
 typedef boolean ComM_J1939SupportOfChannelType;
+
+/**   \brief  value based type definition for ComM_MainFunctionNeedsSyncOfChannel */
 typedef boolean ComM_MainFunctionNeedsSyncOfChannelType;
+
+/**   \brief  value based type definition for ComM_ManagingChannelIdOfChannel */
 typedef uint8 ComM_ManagingChannelIdOfChannelType;
+
+/**   \brief  value based type definition for ComM_ManagingChannelOfChannel */
 typedef boolean ComM_ManagingChannelOfChannelType;
+
+/**   \brief  value based type definition for ComM_ManagingUserOfChannel */
 typedef uint8 ComM_ManagingUserOfChannelType;
+
+/**   \brief  value based type definition for ComM_MinFullComTimeOfChannel */
 typedef uint8 ComM_MinFullComTimeOfChannelType;
+
+/**   \brief  value based type definition for ComM_NmLightDurationOfChannel */
 typedef uint8 ComM_NmLightDurationOfChannelType;
+
+/**   \brief  value based type definition for ComM_NmLightSilentDurationOfChannel */
 typedef uint8 ComM_NmLightSilentDurationOfChannelType;
+
+/**   \brief  value based type definition for ComM_NmSupportOfChannel */
 typedef boolean ComM_NmSupportOfChannelType;
+
+/**   \brief  value based type definition for ComM_NmTypeOfChannel */
 typedef uint8 ComM_NmTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_PartitionConfigIdxOfChannel */
 typedef uint8 ComM_PartitionConfigIdxOfChannelType;
+
+/**   \brief  value based type definition for ComM_PassiveOrLinSlaveOfChannel */
 typedef boolean ComM_PassiveOrLinSlaveOfChannelType;
+
+/**   \brief  value based type definition for ComM_PncNmRequestOfChannel */
 typedef boolean ComM_PncNmRequestOfChannelType;
+
+/**   \brief  value based type definition for ComM_ResetAfterForcingNoCommOfChannel */
 typedef boolean ComM_ResetAfterForcingNoCommOfChannelType;
+
+/**   \brief  value based type definition for ComM_SilentSupportOfChannel */
 typedef boolean ComM_SilentSupportOfChannelType;
+
+/**   \brief  value based type definition for ComM_WakeupStateOfChannel */
 typedef uint8 ComM_WakeupStateOfChannelType;
+
+/**   \brief  value based type definition for ComM_InvalidHndOfChannelPb */
 typedef boolean ComM_InvalidHndOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_PncLimitationEndIdxOfChannelPb */
 typedef uint8 ComM_PncLimitationEndIdxOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_PncLimitationStartIdxOfChannelPb */
 typedef uint8 ComM_PncLimitationStartIdxOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_PncLimitationUsedOfChannelPb */
 typedef boolean ComM_PncLimitationUsedOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_PncPbIndEndIdxOfChannelPb */
 typedef uint8 ComM_PncPbIndEndIdxOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_PncPbIndStartIdxOfChannelPb */
 typedef uint8 ComM_PncPbIndStartIdxOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_PncPbIndUsedOfChannelPb */
 typedef boolean ComM_PncPbIndUsedOfChannelPbType;
-typedef uint8 ComM_UserReqFullComEndIdxOfChannelPbType;
-typedef uint8 ComM_UserReqFullComStartIdxOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_UserReqFullComEndIdxOfChannelPb */
+typedef [!"$g_Width_UserReqFullComSpan"!] ComM_UserReqFullComEndIdxOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_UserReqFullComStartIdxOfChannelPb */
+typedef [!"$g_Width_UserReqFullComSpan"!] ComM_UserReqFullComStartIdxOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_UserReqFullComUsedOfChannelPb */
 typedef boolean ComM_UserReqFullComUsedOfChannelPbType;
+
+/**   \brief  value based type definition for ComM_ComAllowed */
 typedef boolean ComM_ComAllowedType;
+
+/**   \brief  value based type definition for ComM_CoordPncWithGwPassiveAndManagedChannels */
 typedef boolean ComM_CoordPncWithGwPassiveAndManagedChannelsType;
+
+/**   \brief  value based type definition for ComM_DcmIndication */
 typedef boolean ComM_DcmIndicationType;
+
+/**   \brief  value based type definition for ComM_DcmRequestActive */
 typedef boolean ComM_DcmRequestActiveType;
+
+/**   \brief  value based type definition for ComM_EcuMWakeUpIndicated */
 typedef boolean ComM_EcuMWakeUpIndicatedType;
+
+/**   \brief  value based type definition for ComM_ExtendedRamCheck */
 typedef boolean ComM_ExtendedRamCheckType;
+
+/**   \brief  value based type definition for ComM_FinalMagicNumber */
 typedef uint16 ComM_FinalMagicNumberType;
+
+/**   \brief  value based type definition for ComM_ForwardNmGateway */
 typedef boolean ComM_ForwardNmGatewayType;
+
+/**   \brief  value based type definition for ComM_ForwardSynchronizedPncShutdownIndicated */
 typedef boolean ComM_ForwardSynchronizedPncShutdownIndicatedType;
+
+/**   \brief  value based type definition for ComM_FrShutdown */
 typedef boolean ComM_FrShutdownType;
+
+/**   \brief  value based type definition for ComM_FullComRequesters */
 typedef uint16 ComM_FullComRequestersType;
+
+/**   \brief  value based type definition for ComM_FullCommRequestNotif */
 typedef boolean ComM_FullCommRequestNotifType;
+
+/**   \brief  value based type definition for ComM_FullNmTypeOfChannel */
 typedef boolean ComM_FullNmTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_InitDataHashCode */
 typedef sint32 ComM_InitDataHashCodeType;
+
+/**   \brief  value based type definition for ComM_KeepAwakeChannels */
 typedef boolean ComM_KeepAwakeChannelsType;
+
+/**   \brief  value based type definition for ComM_LightNmTypeOfChannel */
 typedef boolean ComM_LightNmTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_LinslaveNmTypeOfChannel */
 typedef boolean ComM_LinslaveNmTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_MinFullComModeTimer */
 typedef uint16 ComM_MinFullComModeTimerType;
+
+/**   \brief  value based type definition for ComM_ModeLimitation */
 typedef boolean ComM_ModeLimitationType;
+
+/**   \brief  value based type definition for ComM_NmGwExt */
 typedef boolean ComM_NmGwExtType;
+
+/**   \brief  value based type definition for ComM_NmLightTimer */
 typedef uint16 ComM_NmLightTimerType;
+
+/**   \brief  value based type definition for ComM_NmStartUpIndicated */
 typedef boolean ComM_NmStartUpIndicatedType;
+
+/**   \brief  value based type definition for ComM_NoneNmTypeOfChannel */
 typedef boolean ComM_NoneNmTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_NotifyPncStateChange */
 typedef boolean ComM_NotifyPncStateChangeType;
+
+/**   \brief  value based type definition for ComM_NvMStoreReq */
 typedef boolean ComM_NvMStoreReqType;
+
+/**   \brief  value based type definition for ComM_OnlyNoneNmTypeOfChannel */
 typedef boolean ComM_OnlyNoneNmTypeOfChannelType;
+
+/**   \brief  value based type definition for ComM_PartitionSNVOfPartitionIdentifiers */
 typedef uint32 ComM_PartitionSNVOfPartitionIdentifiersType;
+
+/**   \brief  value based type definition for ComM_ClearMaskOfPnc */
 typedef uint8 ComM_ClearMaskOfPncType;
+
+/**   \brief  value based type definition for ComM_CoordinatedOfPnc */
 typedef boolean ComM_CoordinatedOfPncType;
+
+/**   \brief  value based type definition for ComM_IntermediatePncCoordinatorOfPnc */
 typedef boolean ComM_IntermediatePncCoordinatorOfPncType;
+
+/**   \brief  value based type definition for ComM_PncIdOfPnc */
 typedef uint8 ComM_PncIdOfPncType;
+
+/**   \brief  value based type definition for ComM_SetMaskOfPnc */
 typedef uint8 ComM_SetMaskOfPncType;
+
+/**   \brief  value based type definition for ComM_SystemUserOfPnc */
 typedef uint8 ComM_SystemUserOfPncType;
+
+/**   \brief  value based type definition for ComM_TopLevelPncCoordinatorOfPnc */
 typedef boolean ComM_TopLevelPncCoordinatorOfPncType;
+
+/**   \brief  value based type definition for ComM_WakeupEnabledOfPnc */
 typedef boolean ComM_WakeupEnabledOfPncType;
+
+/**   \brief  value based type definition for ComM_Pnc0VectorAvoidance */
 typedef boolean ComM_Pnc0VectorAvoidanceType;
+
+/**   \brief  value based type definition for ComM_PncChannelMapping */
 typedef uint8 ComM_PncChannelMappingType;
+
+/**   \brief  value based type definition for ComM_PncCheckEnabledAtRuntime */
 typedef boolean ComM_PncCheckEnabledAtRuntimeType;
+
+/**   \brief  value based type definition for ComM_PncEiraRx */
 typedef boolean ComM_PncEiraRxType;
+
+/**   \brief  value based type definition for ComM_PncEiraRxCount */
 typedef uint8 ComM_PncEiraRxCountType;
+
+/**   \brief  value based type definition for ComM_PncExtendedFunctionality */
 typedef boolean ComM_PncExtendedFunctionalityType;
+
+/**   \brief  value based type definition for ComM_PncGwTypeActive */
 typedef boolean ComM_PncGwTypeActiveType;
+
+/**   \brief  value based type definition for ComM_PncGwTypeNone */
 typedef boolean ComM_PncGwTypeNoneType;
+
+/**   \brief  value based type definition for ComM_PncGwTypePassive */
 typedef boolean ComM_PncGwTypePassiveType;
+
+/**   \brief  value based type definition for ComM_PncLimitation */
 typedef uint8 ComM_PncLimitationType;
+
+/**   \brief  value based type definition for ComM_PncPSleepTimer */
 typedef uint16 ComM_PncPSleepTimerType;
+
+/**   \brief  value based type definition for ComM_PncChannelMappingEndIdxOfPncPb */
 typedef uint8 ComM_PncChannelMappingEndIdxOfPncPbType;
+
+/**   \brief  value based type definition for ComM_PncChannelMappingStartIdxOfPncPb */
 typedef uint8 ComM_PncChannelMappingStartIdxOfPncPbType;
+
+/**   \brief  value based type definition for ComM_PncChannelMappingUsedOfPncPb */
 typedef boolean ComM_PncChannelMappingUsedOfPncPbType;
+
+/**   \brief  value based type definition for ComM_PncSignalIndEndIdxOfPncPb */
 typedef uint8 ComM_PncSignalIndEndIdxOfPncPbType;
+
+/**   \brief  value based type definition for ComM_PncSignalIndStartIdxOfPncPb */
 typedef uint8 ComM_PncSignalIndStartIdxOfPncPbType;
+
+/**   \brief  value based type definition for ComM_PncSignalIndUsedOfPncPb */
 typedef boolean ComM_PncSignalIndUsedOfPncPbType;
+
+/**   \brief  value based type definition for ComM_SignalByteIndexOfPncPb */
 typedef uint8 ComM_SignalByteIndexOfPncPbType;
+
+/**   \brief  value based type definition for ComM_UserReqPncFullComEndIdxOfPncPb */
 typedef uint8 ComM_UserReqPncFullComEndIdxOfPncPbType;
+
+/**   \brief  value based type definition for ComM_UserReqPncFullComStartIdxOfPncPb */
 typedef uint8 ComM_UserReqPncFullComStartIdxOfPncPbType;
+
+/**   \brief  value based type definition for ComM_PncPbInd */
 typedef uint8 ComM_PncPbIndType;
+
+/**   \brief  value based type definition for ComM_BusTypeIdOfPncSignal */
 typedef uint8 ComM_BusTypeIdOfPncSignalType;
+
+/**   \brief  value based type definition for ComM_ChannelIdxOfPncSignal */
 typedef uint8 ComM_ChannelIdxOfPncSignalType;
+
+/**   \brief  value based type definition for ComM_ChannelUsedOfPncSignal */
 typedef boolean ComM_ChannelUsedOfPncSignalType;
+
+/**   \brief  value based type definition for ComM_TypeOfPncSignal */
 typedef uint8 ComM_TypeOfPncSignalType;
+
+/**   \brief  value based type definition for ComM_PncSignalInd */
 typedef uint8 ComM_PncSignalIndType;
+
+/**   \brief  value based type definition for ComM_PncSignalValues */
 typedef uint8 ComM_PncSignalValuesType;
+
+/**   \brief  value based type definition for ComM_PncToChannelRoutingState */
 typedef uint8 ComM_PncToChannelRoutingStateType;
+
+/**   \brief  value based type definition for ComM_PncWithoutChannels */
 typedef boolean ComM_PncWithoutChannelsType;
+
+/**   \brief  value based type definition for ComM_PostInitialized */
 typedef boolean ComM_PostInitializedType;
+
+/**   \brief  value based type definition for ComM_ResetRequired */
 typedef boolean ComM_ResetRequiredType;
+
+/**   \brief  value based type definition for ComM_SimulatedSmMode */
 typedef uint8 ComM_SimulatedSmModeType;
+
+/**   \brief  value based type definition for ComM_StateChange */
 typedef uint8 ComM_StateChangeType;
+
+/**   \brief  value based type definition for ComM_SynchronousWakeUp */
 typedef boolean ComM_SynchronousWakeUpType;
+
+/**   \brief  value based type definition for ComM_PartitionConfigIdxOfUser */
 typedef uint8 ComM_PartitionConfigIdxOfUserType;
+
+/**   \brief  value based type definition for ComM_PncUserOfUser */
 typedef boolean ComM_PncUserOfUserType;
-typedef uint8 ComM_UserByteMaskEndIdxOfUserType;
-typedef uint8 ComM_UserByteMaskStartIdxOfUserType;
+
+/**   \brief  value based type definition for ComM_UserByteMaskEndIdxOfUser */
+typedef [!"$g_Width_UserByteMaskSpan"!] ComM_UserByteMaskEndIdxOfUserType;
+
+/**   \brief  value based type definition for ComM_UserByteMaskStartIdxOfUser */
+typedef [!"$g_Width_UserByteMaskSpan"!] ComM_UserByteMaskStartIdxOfUserType;
+
+/**   \brief  value based type definition for ComM_UserByteMaskUsedOfUser */
 typedef boolean ComM_UserByteMaskUsedOfUserType;
+
+/**   \brief  value based type definition for ComM_UserPncByteMaskEndIdxOfUser */
 typedef uint8 ComM_UserPncByteMaskEndIdxOfUserType;
+
+/**   \brief  value based type definition for ComM_UserPncByteMaskLengthOfUser */
 typedef uint8 ComM_UserPncByteMaskLengthOfUserType;
+
+/**   \brief  value based type definition for ComM_UserPncByteMaskStartIdxOfUser */
 typedef uint8 ComM_UserPncByteMaskStartIdxOfUserType;
+
+/**   \brief  value based type definition for ComM_UserPncByteMaskUsedOfUser */
 typedef boolean ComM_UserPncByteMaskUsedOfUserType;
+
+/**   \brief  value based type definition for ComM_ChannelOfUserByteMask */
 typedef uint8 ComM_ChannelOfUserByteMaskType;
+
+/**   \brief  value based type definition for ComM_ClearMaskOfUserByteMask */
 typedef uint8 ComM_ClearMaskOfUserByteMaskType;
+
+/**   \brief  value based type definition for ComM_SetMaskOfUserByteMask */
 typedef uint8 ComM_SetMaskOfUserByteMaskType;
-typedef uint8 ComM_UserReqFullComIdxOfUserByteMaskType;
+
+/**   \brief  value based type definition for ComM_UserReqFullComIdxOfUserByteMask */
+typedef [!"$g_W_Urfc"!] ComM_UserReqFullComIdxOfUserByteMaskType;
+
+/**   \brief  value based type definition for ComM_UserModeNotificationOnlyForPncUsers */
 typedef boolean ComM_UserModeNotificationOnlyForPncUsersType;
+
+/**   \brief  value based type definition for ComM_ClearMaskOfUserPncByteMask */
 typedef uint8 ComM_ClearMaskOfUserPncByteMaskType;
+
+/**   \brief  value based type definition for ComM_PncIDOfUserPncByteMask */
 typedef uint8 ComM_PncIDOfUserPncByteMaskType;
+
+/**   \brief  value based type definition for ComM_PncIdxOfUserPncByteMask */
 typedef uint8 ComM_PncIdxOfUserPncByteMaskType;
+
+/**   \brief  value based type definition for ComM_SetMaskOfUserPncByteMask */
 typedef uint8 ComM_SetMaskOfUserPncByteMaskType;
+
+/**   \brief  value based type definition for ComM_UserReqPncFullComIdxOfUserPncByteMask */
 typedef uint8 ComM_UserReqPncFullComIdxOfUserPncByteMaskType;
+
+/**   \brief  value based type definition for ComM_UserReqFullCom */
 typedef uint8 ComM_UserReqFullComType;
+
+/**   \brief  value based type definition for ComM_UserReqPncFullCom */
 typedef uint8 ComM_UserReqPncFullComType;
+
+/**   \brief  value based type definition for ComM_UserWithSinglePnc */
 typedef boolean ComM_UserWithSinglePncType;
+
+/**   \brief  value based type definition for ComM_WakeupInhibition */
 typedef boolean ComM_WakeupInhibitionType;
+
+/** 
+  \}
+*/ 
+
+
+/* PRQA S 0639, 0779 POSTBUILDGLOBALDATATYPES */ /* MD_MSR_1.1_639, MD_MSR_Rule5.2_0779 */
+/**********************************************************************************************************************
+  CONFIGURATION CLASS: POST_BUILD
+  SECTION: SIZEOF DATA TYPES
+**********************************************************************************************************************/
+/**********************************************************************************************************************
+  CONFIGURATION CLASS: POST_BUILD
+  SECTION: GLOBAL SIMPLE DATA TYPES AND STRUCTURES
+**********************************************************************************************************************/
+/** 
+  \defgroup  ComMPBIterableTypes  ComM Iterable Types (POST_BUILD)
+  \brief  These type definitions are used to iterate over an array with least processor cycles for variable access as possible.
+  \{
+*/ 
+/**   \brief  type used to iterate ComM_PBPartitionConfig */
 typedef uint16_least ComM_PBPartitionConfigIterType;
+
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPBValueTypes  ComM Value Types (POST_BUILD)
+  \brief  These type definitions are used for value based data representations.
+  \{
+*/ 
+/**   \brief  value based type definition for ComM_PCPartitionConfigIdxOfPartitionIdentifiers */
 typedef uint8 ComM_PCPartitionConfigIdxOfPartitionIdentifiersType;
+
+/**   \brief  value based type definition for ComM_LTConfigIdxOfPBConfig */
 typedef uint8 ComM_LTConfigIdxOfPBConfigType;
+
+/**   \brief  value based type definition for ComM_PCConfigIdxOfPBConfig */
 typedef uint8 ComM_PCConfigIdxOfPBConfigType;
 
+/** 
+  \}
+*/ 
+
+
+/* PRQA L:POSTBUILDGLOBALDATATYPES */
+
+/**********************************************************************************************************************
+  CONFIGURATION CLASS: PRE_COMPILE
+  SECTION: GLOBAL COMPLEX DATA TYPES AND STRUCTURES
+**********************************************************************************************************************/
+/** 
+  \defgroup  ComMPCStructTypes  ComM Struct Types (PRE_COMPILE)
+  \brief  These type definitions are used for structured data representations.
+  \{
+*/ 
+/**   \brief  type used in ComM_Channel */
 typedef struct sComM_ChannelType
 {
-  GetCurrentBusSMModeApiType GetCurrentBusSMModeApiOfChannel;
-  RequestBusSMModeApiType RequestBusSMModeApiOfChannel;
+[!CALL "ComM_EmitStructMembers", "members" = "$g_StructMembers_Channel"!][!//
 } ComM_ChannelType;
 
+/**   \brief  type used in ComM_ChannelPb */
 typedef struct sComM_ChannelPbType
 {
-  uint8 ComM_ChannelPbNeverUsed;
+[!IF "$g_Emit_ChannelPb = 'true'"!][!//
+[!CALL "ComM_EmitStructMembers", "members" = "$g_StructMembers_ChannelPb"!][!//
+[!ELSE!][!//
+  uint8 ComM_ChannelPbNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
+[!ENDIF!][!//
 } ComM_ChannelPbType;
 
+/**   \brief  type used in ComM_EiraTxSignalIndirection */
 typedef struct sComM_EiraTxSignalIndirectionType
 {
-  uint8 ComM_EiraTxSignalIndirectionNeverUsed;
+  uint8 ComM_EiraTxSignalIndirectionNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
 } ComM_EiraTxSignalIndirectionType;
 
+/**   \brief  type used in ComM_PartitionIdentifiers */
 typedef struct sComM_PartitionIdentifiersType
 {
   ComM_PartitionSNVOfPartitionIdentifiersType PartitionSNVOfPartitionIdentifiers;
-  ComM_PCPartitionConfigIdxOfPartitionIdentifiersType PCPartitionConfigIdxOfPartitionIdentifiers;
+  ComM_PCPartitionConfigIdxOfPartitionIdentifiersType PCPartitionConfigIdxOfPartitionIdentifiers;  /**< the index of the 1:1 relation pointing to ComM_PCPartitionConfig */
 } ComM_PartitionIdentifiersType;
 
+/**   \brief  type used in ComM_Pnc */
 typedef struct sComM_PncType
 {
-  uint8 ComM_PncNeverUsed;
+  uint8 ComM_PncNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
 } ComM_PncType;
 
+/**   \brief  type used in ComM_PncPb */
 typedef struct sComM_PncPbType
 {
-  uint8 ComM_PncPbNeverUsed;
+  uint8 ComM_PncPbNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
 } ComM_PncPbType;
 
+/**   \brief  type used in ComM_PncSignal */
 typedef struct sComM_PncSignalType
 {
-  uint8 ComM_PncSignalNeverUsed;
+  uint8 ComM_PncSignalNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
 } ComM_PncSignalType;
 
+/**   \brief  type used in ComM_User */
 typedef struct sComM_UserType
 {
-  ComM_PncUserOfUserType PncUserOfUser;
+[!IF "$g_Emit_User = 'true'"!][!//
+[!CALL "ComM_EmitStructMembers", "members" = "$g_StructMembers_User"!][!//
+[!ELSE!][!//
+  uint8 ComM_UserNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
+[!ENDIF!][!//
 } ComM_UserType;
 
+/**   \brief  type used in ComM_UserByteMask */
 typedef struct sComM_UserByteMaskType
 {
-  uint8 ComM_UserByteMaskNeverUsed;
+[!IF "$g_Emit_UserByteMask = 'true'"!][!//
+[!CALL "ComM_EmitStructMembers", "members" = "$g_StructMembers_UserByteMask"!][!//
+[!ELSE!][!//
+  uint8 ComM_UserByteMaskNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
+[!ENDIF!][!//
 } ComM_UserByteMaskType;
 
+/**   \brief  type used in ComM_UserPncByteMask */
 typedef struct sComM_UserPncByteMaskType
 {
-  uint8 ComM_UserPncByteMaskNeverUsed;
+  uint8 ComM_UserPncByteMaskNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
 } ComM_UserPncByteMaskType;
 
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPCSymbolicStructTypes  ComM Symbolic Struct Types (PRE_COMPILE)
+  \brief  These structs are used in unions to have a symbol based data representation style.
+  \{
+*/ 
+/**   \brief  type to be used as symbolic data element access to ComM_ActiveComMode in the partition context  */
 typedef struct ComM_ActiveComModeStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_StateType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_StateType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_StateType'"!][!//
 } ComM_ActiveComModeStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_BusComModeReq in the partition context  */
 typedef struct ComM_BusComModeReqStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_StateType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_StateType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_StateType'"!][!//
 } ComM_BusComModeReqStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_BusComModeReqFrShutdown in the partition context  */
 typedef struct ComM_BusComModeReqFrShutdownStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_StateType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_StateType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_StateType'"!][!//
 } ComM_BusComModeReqFrShutdownStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_BusSleepModeIndicated in the partition context  */
 typedef struct ComM_BusSleepModeIndicatedStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_BusSleepModeIndicatedType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_BusSleepModeIndicatedType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_BusSleepModeIndicatedType'"!][!//
 } ComM_BusSleepModeIndicatedStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_BusSmState in the partition context  */
 typedef struct ComM_BusSmStateStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_ModeType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_ModeType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_ModeType'"!][!//
 } ComM_BusSmStateStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_ComAllowed in the partition context  */
 typedef struct ComM_ComAllowedStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_ComAllowedType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_ComAllowedType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_ComAllowedType'"!][!//
 } ComM_ComAllowedStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_DcmRequestActive in the partition context  */
 typedef struct ComM_DcmRequestActiveStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_DcmRequestActiveType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_DcmRequestActiveType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_DcmRequestActiveType'"!][!//
 } ComM_DcmRequestActiveStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_ForwardNmGateway in the partition context  */
 typedef struct ComM_ForwardNmGatewayStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_ForwardNmGatewayType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_ForwardNmGatewayType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_ForwardNmGatewayType'"!][!//
 } ComM_ForwardNmGatewayStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_FrShutdown in the partition context  */
 typedef struct ComM_FrShutdownStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_FrShutdownType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_FrShutdownType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_FrShutdownType'"!][!//
 } ComM_FrShutdownStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_MinFullComModeTimer in the partition context  */
 typedef struct ComM_MinFullComModeTimerStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_MinFullComModeTimerType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_MinFullComModeTimerType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_MinFullComModeTimerType'"!][!//
 } ComM_MinFullComModeTimerStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_NmLightTimer in the partition context  */
 typedef struct ComM_NmLightTimerStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_NmLightTimerType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_NmLightTimerType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_NmLightTimerType'"!][!//
 } ComM_NmLightTimerStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_PncToChannelRoutingState in the partition context  */
 typedef struct ComM_PncToChannelRoutingStateStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_PncToChannelRoutingStateType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_PncToChannelRoutingStateType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_PncToChannelRoutingStateType'"!][!//
 } ComM_PncToChannelRoutingStateStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_ResetRequired in the partition context  */
 typedef struct ComM_ResetRequiredStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_ResetRequiredType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_ResetRequiredType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_ResetRequiredType'"!][!//
 } ComM_ResetRequiredStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_SimulatedSmMode in the partition context  */
 typedef struct ComM_SimulatedSmModeStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_SimulatedSmModeType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_SimulatedSmModeType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_SimulatedSmModeType'"!][!//
 } ComM_SimulatedSmModeStructSType;
 
+/**   \brief  type to be used as symbolic data element access to ComM_StateChange in the partition context  */
 typedef struct ComM_StateChangeStructSTag
 {
-[!IF "node:exists(ComMConfigSet/ComMChannel)"!][!LOOP "node:order(ComMConfigSet/ComMChannel/*, 'ComMChannelId')"!][!//
-  ComM_StateChangeType ComMChannel_[!"num:i(node:value(ComMChannelId))"!];
-[!ENDLOOP!][!ELSE!][!//
-  ComM_StateChangeType ComMChannel_0;
-[!ENDIF!][!//
+[!CALL "ComM_EmitChanUnionFields", "fieldType" = "'ComM_StateChangeType'"!][!//
 } ComM_StateChangeStructSType;
 
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPCUnionIndexAndSymbolTypes  ComM Union Index And Symbol Types (PRE_COMPILE)
+  \brief  These unions are used to access arrays in an index and symbol based style.
+  \{
+*/ 
+/**   \brief  type to access ComM_ActiveComMode in an index and symbol based style. */
 typedef union ComM_ActiveComModeUTag
-{
-  ComM_StateType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_StateType raw[[!"$g_ChanCount"!]];
   ComM_ActiveComModeStructSType str;
 } ComM_ActiveComModeUType;
 
+/**   \brief  type to access ComM_BusComModeReq in an index and symbol based style. */
 typedef union ComM_BusComModeReqUTag
-{
-  ComM_StateType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_StateType raw[[!"$g_ChanCount"!]];
   ComM_BusComModeReqStructSType str;
 } ComM_BusComModeReqUType;
 
+/**   \brief  type to access ComM_BusComModeReqFrShutdown in an index and symbol based style. */
 typedef union ComM_BusComModeReqFrShutdownUTag
-{
-  ComM_StateType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_StateType raw[[!"$g_ChanCount"!]];
   ComM_BusComModeReqFrShutdownStructSType str;
 } ComM_BusComModeReqFrShutdownUType;
 
+/**   \brief  type to access ComM_BusSleepModeIndicated in an index and symbol based style. */
 typedef union ComM_BusSleepModeIndicatedUTag
-{
-  ComM_BusSleepModeIndicatedType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_BusSleepModeIndicatedType raw[[!"$g_ChanCount"!]];
   ComM_BusSleepModeIndicatedStructSType str;
 } ComM_BusSleepModeIndicatedUType;
 
+/**   \brief  type to access ComM_BusSmState in an index and symbol based style. */
 typedef union ComM_BusSmStateUTag
-{
-  ComM_ModeType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_ModeType raw[[!"$g_ChanCount"!]];
   ComM_BusSmStateStructSType str;
 } ComM_BusSmStateUType;
 
+/**   \brief  type to access ComM_ComAllowed in an index and symbol based style. */
 typedef union ComM_ComAllowedUTag
-{
-  ComM_ComAllowedType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_ComAllowedType raw[[!"$g_ChanCount"!]];
   ComM_ComAllowedStructSType str;
 } ComM_ComAllowedUType;
 
+/**   \brief  type to access ComM_DcmRequestActive in an index and symbol based style. */
 typedef union ComM_DcmRequestActiveUTag
-{
-  ComM_DcmRequestActiveType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_DcmRequestActiveType raw[[!"$g_ChanCount"!]];
   ComM_DcmRequestActiveStructSType str;
 } ComM_DcmRequestActiveUType;
 
+/**   \brief  type to access ComM_ForwardNmGateway in an index and symbol based style. */
 typedef union ComM_ForwardNmGatewayUTag
-{
-  ComM_ForwardNmGatewayType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_ForwardNmGatewayType raw[[!"$g_ChanCount"!]];
   ComM_ForwardNmGatewayStructSType str;
 } ComM_ForwardNmGatewayUType;
 
+/**   \brief  type to access ComM_FrShutdown in an index and symbol based style. */
 typedef union ComM_FrShutdownUTag
-{
-  ComM_FrShutdownType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_FrShutdownType raw[[!"$g_ChanCount"!]];
   ComM_FrShutdownStructSType str;
 } ComM_FrShutdownUType;
 
+/**   \brief  type to access ComM_MinFullComModeTimer in an index and symbol based style. */
 typedef union ComM_MinFullComModeTimerUTag
-{
-  ComM_MinFullComModeTimerType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_MinFullComModeTimerType raw[[!"$g_ChanCount"!]];
   ComM_MinFullComModeTimerStructSType str;
 } ComM_MinFullComModeTimerUType;
 
+/**   \brief  type to access ComM_NmLightTimer in an index and symbol based style. */
 typedef union ComM_NmLightTimerUTag
-{
-  ComM_NmLightTimerType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_NmLightTimerType raw[[!"$g_ChanCount"!]];
   ComM_NmLightTimerStructSType str;
 } ComM_NmLightTimerUType;
 
+/**   \brief  type to access ComM_PncToChannelRoutingState in an index and symbol based style. */
 typedef union ComM_PncToChannelRoutingStateUTag
-{
-  ComM_PncToChannelRoutingStateType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_PncToChannelRoutingStateType raw[[!"$g_ChanCount"!]];
   ComM_PncToChannelRoutingStateStructSType str;
 } ComM_PncToChannelRoutingStateUType;
 
+/**   \brief  type to access ComM_ResetRequired in an index and symbol based style. */
 typedef union ComM_ResetRequiredUTag
-{
-  ComM_ResetRequiredType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_ResetRequiredType raw[[!"$g_ChanCount"!]];
   ComM_ResetRequiredStructSType str;
 } ComM_ResetRequiredUType;
 
+/**   \brief  type to access ComM_SimulatedSmMode in an index and symbol based style. */
 typedef union ComM_SimulatedSmModeUTag
-{
-  ComM_SimulatedSmModeType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_SimulatedSmModeType raw[[!"$g_ChanCount"!]];
   ComM_SimulatedSmModeStructSType str;
 } ComM_SimulatedSmModeUType;
 
+/**   \brief  type to access ComM_StateChange in an index and symbol based style. */
 typedef union ComM_StateChangeUTag
-{
-  ComM_StateChangeType raw[[!"$numChannels"!]];
+{  /* PRQA S 0750 */  /* MD_CSL_Union */
+  ComM_StateChangeType raw[[!"$g_ChanCount"!]];
   ComM_StateChangeStructSType str;
 } ComM_StateChangeUType;
 
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPCRootPointerTypes  ComM Root Pointer Types (PRE_COMPILE)
+  \brief  These type definitions are used to point from the config root to symbol instances.
+  \{
+*/ 
+/**   \brief  type used to point to ComM_ActiveComMode */
 typedef P2VAR(ComM_StateType, TYPEDEF, COMM_VAR_NO_INIT) ComM_ActiveComModePtrType;
+
+/**   \brief  type used to point to ComM_ActivePncComMode */
 typedef P2VAR(ComM_PncModeType, TYPEDEF, COMM_VAR_NO_INIT) ComM_ActivePncComModePtrType;
+
+/**   \brief  type used to point to ComM_BusComModeReq */
 typedef P2VAR(ComM_StateType, TYPEDEF, COMM_VAR_NO_INIT) ComM_BusComModeReqPtrType;
+
+/**   \brief  type used to point to ComM_BusComModeReqFrShutdown */
 typedef P2VAR(ComM_StateType, TYPEDEF, COMM_VAR_NO_INIT) ComM_BusComModeReqFrShutdownPtrType;
+
+/**   \brief  type used to point to ComM_BusPncComModeReq */
 typedef P2VAR(ComM_PncModeType, TYPEDEF, COMM_VAR_NO_INIT) ComM_BusPncComModeReqPtrType;
+
+/**   \brief  type used to point to ComM_BusSleepModeIndicated */
 typedef P2VAR(ComM_BusSleepModeIndicatedType, TYPEDEF, COMM_VAR_NO_INIT) ComM_BusSleepModeIndicatedPtrType;
+
+/**   \brief  type used to point to ComM_BusSmState */
 typedef P2VAR(ComM_ModeType, TYPEDEF, COMM_VAR_NO_INIT) ComM_BusSmStatePtrType;
+
+/**   \brief  type used to point to ComM_BusTypeFr */
 typedef P2CONST(ComM_BusTypeFrType, TYPEDEF, COMM_CONST) ComM_BusTypeFrPtrType;
+
+/**   \brief  type used to point to ComM_Channel */
 typedef P2CONST(ComM_ChannelType, TYPEDEF, COMM_CONST) ComM_ChannelPtrType;
+
+/**   \brief  type used to point to ComM_ChannelPb */
 typedef P2CONST(ComM_ChannelPbType, TYPEDEF, COMM_CONST) ComM_ChannelPbPtrType;
+
+/**   \brief  type used to point to ComM_ComAllowed */
 typedef P2VAR(ComM_ComAllowedType, TYPEDEF, COMM_VAR_NO_INIT) ComM_ComAllowedPtrType;
+
+/**   \brief  type used to point to ComM_CoordPncWithGwPassiveAndManagedChannels */
 typedef P2CONST(ComM_CoordPncWithGwPassiveAndManagedChannelsType, TYPEDEF, COMM_CONST) ComM_CoordPncWithGwPassiveAndManagedChannelsPtrType;
+
+/**   \brief  type used to point to ComM_DcmIndication */
 typedef P2CONST(ComM_DcmIndicationType, TYPEDEF, COMM_CONST) ComM_DcmIndicationPtrType;
+
+/**   \brief  type used to point to ComM_DcmRequestActive */
 typedef P2VAR(ComM_DcmRequestActiveType, TYPEDEF, COMM_VAR_NO_INIT) ComM_DcmRequestActivePtrType;
+
+/**   \brief  type used to point to ComM_EcuMWakeUpIndicated */
 typedef P2VAR(volatile ComM_EcuMWakeUpIndicatedType, TYPEDEF, COMM_VAR_NO_INIT) ComM_EcuMWakeUpIndicatedPtrType;
+
+/**   \brief  type used to point to ComM_EiraTxSignalIndirection */
 typedef P2CONST(ComM_EiraTxSignalIndirectionType, TYPEDEF, COMM_CONST) ComM_EiraTxSignalIndirectionPtrType;
+
+/**   \brief  type used to point to ComM_ExtendedRamCheck */
 typedef P2CONST(ComM_ExtendedRamCheckType, TYPEDEF, COMM_CONST) ComM_ExtendedRamCheckPtrType;
+
+/**   \brief  type used to point to ComM_ForwardNmGateway */
 typedef P2VAR(ComM_ForwardNmGatewayType, TYPEDEF, COMM_VAR_NO_INIT) ComM_ForwardNmGatewayPtrType;
+
+/**   \brief  type used to point to ComM_ForwardSynchronizedPncShutdownIndicated */
 typedef P2VAR(ComM_ForwardSynchronizedPncShutdownIndicatedType, TYPEDEF, COMM_VAR_NO_INIT) ComM_ForwardSynchronizedPncShutdownIndicatedPtrType;
+
+/**   \brief  type used to point to ComM_FrShutdown */
 typedef P2VAR(ComM_FrShutdownType, TYPEDEF, COMM_VAR_NO_INIT) ComM_FrShutdownPtrType;
+
+/**   \brief  type used to point to ComM_FullComRequesters */
 typedef P2VAR(ComM_FullComRequestersType, TYPEDEF, COMM_VAR_NO_INIT) ComM_FullComRequestersPtrType;
+
+/**   \brief  type used to point to ComM_FullCommRequestNotif */
 typedef P2CONST(ComM_FullCommRequestNotifType, TYPEDEF, COMM_CONST) ComM_FullCommRequestNotifPtrType;
+
+/**   \brief  type used to point to ComM_FullNmTypeOfChannel */
 typedef P2CONST(ComM_FullNmTypeOfChannelType, TYPEDEF, COMM_CONST) ComM_FullNmTypeOfChannelPtrType;
+
+/**   \brief  type used to point to ComM_Inhibition */
 typedef P2VAR(ComM_InhibitionType, TYPEDEF, COMM_NVM_DATA_NO_INIT) ComM_InhibitionPtrType;
+
+/**   \brief  type used to point to ComM_InitStatus */
 typedef P2VAR(ComM_InitStatusType, TYPEDEF, COMM_VAR_NO_INIT) ComM_InitStatusPtrType;
+
+/**   \brief  type used to point to ComM_KeepAwakeChannels */
 typedef P2CONST(ComM_KeepAwakeChannelsType, TYPEDEF, COMM_CONST) ComM_KeepAwakeChannelsPtrType;
+
+/**   \brief  type used to point to ComM_LastStateChange */
 typedef P2VAR(ComM_ModeType, TYPEDEF, COMM_VAR_NO_INIT) ComM_LastStateChangePtrType;
+
+/**   \brief  type used to point to ComM_LightNmTypeOfChannel */
 typedef P2CONST(ComM_LightNmTypeOfChannelType, TYPEDEF, COMM_CONST) ComM_LightNmTypeOfChannelPtrType;
+
+/**   \brief  type used to point to ComM_LinslaveNmTypeOfChannel */
 typedef P2CONST(ComM_LinslaveNmTypeOfChannelType, TYPEDEF, COMM_CONST) ComM_LinslaveNmTypeOfChannelPtrType;
+
+/**   \brief  type used to point to ComM_MinFullComModeTimer */
 typedef P2VAR(ComM_MinFullComModeTimerType, TYPEDEF, COMM_VAR_NO_INIT) ComM_MinFullComModeTimerPtrType;
+
+/**   \brief  type used to point to ComM_ModeLimitation */
 typedef P2CONST(ComM_ModeLimitationType, TYPEDEF, COMM_CONST) ComM_ModeLimitationPtrType;
+
+/**   \brief  type used to point to ComM_NmGwExt */
 typedef P2CONST(ComM_NmGwExtType, TYPEDEF, COMM_CONST) ComM_NmGwExtPtrType;
+
+/**   \brief  type used to point to ComM_NmLightTimer */
 typedef P2VAR(ComM_NmLightTimerType, TYPEDEF, COMM_VAR_NO_INIT) ComM_NmLightTimerPtrType;
+
+/**   \brief  type used to point to ComM_NmStartUpIndicated */
 typedef P2VAR(volatile ComM_NmStartUpIndicatedType, TYPEDEF, COMM_VAR_NO_INIT) ComM_NmStartUpIndicatedPtrType;
+
+/**   \brief  type used to point to ComM_NoneNmTypeOfChannel */
 typedef P2CONST(ComM_NoneNmTypeOfChannelType, TYPEDEF, COMM_CONST) ComM_NoneNmTypeOfChannelPtrType;
+
+/**   \brief  type used to point to ComM_NotifyPncStateChange */
 typedef P2VAR(ComM_NotifyPncStateChangeType, TYPEDEF, COMM_VAR_NO_INIT) ComM_NotifyPncStateChangePtrType;
+
+/**   \brief  type used to point to ComM_NvMStoreReq */
 typedef P2VAR(ComM_NvMStoreReqType, TYPEDEF, COMM_VAR_NO_INIT) ComM_NvMStoreReqPtrType;
+
+/**   \brief  type used to point to ComM_OnlyNoneNmTypeOfChannel */
 typedef P2CONST(ComM_OnlyNoneNmTypeOfChannelType, TYPEDEF, COMM_CONST) ComM_OnlyNoneNmTypeOfChannelPtrType;
+
+/**   \brief  type used to point to ComM_PartitionIdentifiers */
 typedef P2CONST(ComM_PartitionIdentifiersType, TYPEDEF, COMM_CONST) ComM_PartitionIdentifiersPtrType;
+
+/**   \brief  type used to point to ComM_Pnc */
 typedef P2CONST(ComM_PncType, TYPEDEF, COMM_CONST) ComM_PncPtrType;
+
+/**   \brief  type used to point to ComM_Pnc0VectorAvoidance */
 typedef P2CONST(ComM_Pnc0VectorAvoidanceType, TYPEDEF, COMM_CONST) ComM_Pnc0VectorAvoidancePtrType;
+
+/**   \brief  type used to point to ComM_PncChannelMapping */
 typedef P2CONST(ComM_PncChannelMappingType, TYPEDEF, COMM_CONST) ComM_PncChannelMappingPtrType;
+
+/**   \brief  type used to point to ComM_PncCheckEnabledAtRuntime */
 typedef P2CONST(ComM_PncCheckEnabledAtRuntimeType, TYPEDEF, COMM_CONST) ComM_PncCheckEnabledAtRuntimePtrType;
+
+/**   \brief  type used to point to ComM_PncEiraRx */
 typedef P2CONST(ComM_PncEiraRxType, TYPEDEF, COMM_CONST) ComM_PncEiraRxPtrType;
+
+/**   \brief  type used to point to ComM_PncExtendedFunctionality */
 typedef P2CONST(ComM_PncExtendedFunctionalityType, TYPEDEF, COMM_CONST) ComM_PncExtendedFunctionalityPtrType;
+
+/**   \brief  type used to point to ComM_PncGwTypeActive */
 typedef P2CONST(ComM_PncGwTypeActiveType, TYPEDEF, COMM_CONST) ComM_PncGwTypeActivePtrType;
+
+/**   \brief  type used to point to ComM_PncGwTypeNone */
 typedef P2CONST(ComM_PncGwTypeNoneType, TYPEDEF, COMM_CONST) ComM_PncGwTypeNonePtrType;
+
+/**   \brief  type used to point to ComM_PncGwTypePassive */
 typedef P2CONST(ComM_PncGwTypePassiveType, TYPEDEF, COMM_CONST) ComM_PncGwTypePassivePtrType;
+
+/**   \brief  type used to point to ComM_PncLimitation */
 typedef P2VAR(ComM_PncLimitationType, TYPEDEF, COMM_VAR_NO_INIT) ComM_PncLimitationPtrType;
+
+/**   \brief  type used to point to ComM_PncPSleepTimer */
 typedef P2VAR(ComM_PncPSleepTimerType, TYPEDEF, COMM_VAR_NO_INIT) ComM_PncPSleepTimerPtrType;
+
+/**   \brief  type used to point to ComM_PncPb */
 typedef P2CONST(ComM_PncPbType, TYPEDEF, COMM_CONST) ComM_PncPbPtrType;
+
+/**   \brief  type used to point to ComM_PncPbInd */
 typedef P2CONST(ComM_PncPbIndType, TYPEDEF, COMM_CONST) ComM_PncPbIndPtrType;
+
+/**   \brief  type used to point to ComM_PncSignal */
 typedef P2CONST(ComM_PncSignalType, TYPEDEF, COMM_CONST) ComM_PncSignalPtrType;
+
+/**   \brief  type used to point to ComM_PncSignalInd */
 typedef P2CONST(ComM_PncSignalIndType, TYPEDEF, COMM_CONST) ComM_PncSignalIndPtrType;
+
+/**   \brief  type used to point to ComM_PncSignalValues */
 typedef P2VAR(ComM_PncSignalValuesType, TYPEDEF, COMM_VAR_NO_INIT) ComM_PncSignalValuesPtrType;
+
+/**   \brief  type used to point to ComM_PncToChannelRoutingState */
 typedef P2VAR(ComM_PncToChannelRoutingStateType, TYPEDEF, COMM_VAR_NO_INIT) ComM_PncToChannelRoutingStatePtrType;
+
+/**   \brief  type used to point to ComM_PncWithoutChannels */
 typedef P2CONST(ComM_PncWithoutChannelsType, TYPEDEF, COMM_CONST) ComM_PncWithoutChannelsPtrType;
+
+/**   \brief  type used to point to ComM_PostInitialized */
 typedef P2VAR(ComM_PostInitializedType, TYPEDEF, COMM_VAR_NO_INIT) ComM_PostInitializedPtrType;
+
+/**   \brief  type used to point to ComM_ResetRequired */
 typedef P2VAR(ComM_ResetRequiredType, TYPEDEF, COMM_VAR_NO_INIT) ComM_ResetRequiredPtrType;
+
+/**   \brief  type used to point to ComM_SimulatedSmMode */
 typedef P2VAR(ComM_SimulatedSmModeType, TYPEDEF, COMM_VAR_NO_INIT) ComM_SimulatedSmModePtrType;
+
+/**   \brief  type used to point to ComM_StateChange */
 typedef P2VAR(ComM_StateChangeType, TYPEDEF, COMM_VAR_NO_INIT) ComM_StateChangePtrType;
+
+/**   \brief  type used to point to ComM_SynchronousWakeUp */
 typedef P2CONST(ComM_SynchronousWakeUpType, TYPEDEF, COMM_CONST) ComM_SynchronousWakeUpPtrType;
+
+/**   \brief  type used to point to ComM_User */
 typedef P2CONST(ComM_UserType, TYPEDEF, COMM_CONST) ComM_UserPtrType;
+
+/**   \brief  type used to point to ComM_UserByteMask */
 typedef P2CONST(ComM_UserByteMaskType, TYPEDEF, COMM_CONST) ComM_UserByteMaskPtrType;
+
+/**   \brief  type used to point to ComM_UserModeNotiFunc */
 typedef P2CONST(ComM_StateNotiFuncPtrType, TYPEDEF, COMM_CONST) ComM_UserModeNotiFuncPtrType;
+
+/**   \brief  type used to point to ComM_UserModeNotificationOnlyForPncUsers */
 typedef P2CONST(ComM_UserModeNotificationOnlyForPncUsersType, TYPEDEF, COMM_CONST) ComM_UserModeNotificationOnlyForPncUsersPtrType;
+
+/**   \brief  type used to point to ComM_UserPncByteMask */
 typedef P2CONST(ComM_UserPncByteMaskType, TYPEDEF, COMM_CONST) ComM_UserPncByteMaskPtrType;
+
+/**   \brief  type used to point to ComM_UserReqFullCom */
 typedef P2VAR(ComM_UserReqFullComType, TYPEDEF, COMM_VAR_NO_INIT) ComM_UserReqFullComPtrType;
+
+/**   \brief  type used to point to ComM_UserReqPncFullCom */
 typedef P2VAR(ComM_UserReqPncFullComType, TYPEDEF, COMM_VAR_NO_INIT) ComM_UserReqPncFullComPtrType;
+
+/**   \brief  type used to point to ComM_UserWithSinglePnc */
 typedef P2CONST(ComM_UserWithSinglePncType, TYPEDEF, COMM_CONST) ComM_UserWithSinglePncPtrType;
+
+/**   \brief  type used to point to ComM_WakeupInhibition */
 typedef P2CONST(ComM_WakeupInhibitionType, TYPEDEF, COMM_CONST) ComM_WakeupInhibitionPtrType;
 
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPCPartitionRootPointer  ComM Partition Root Pointer (PRE_COMPILE)
+  \brief  This type definitions are used for partition specific instance.
+  \{
+*/ 
+/**   \brief  type used in ComM_PCPartitionConfig */
 typedef struct sComM_PCPartitionConfigType
 {
-  uint8 ComM_PCPartitionConfigNeverUsed;
+  uint8 ComM_PCPartitionConfigNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
 } ComM_PCPartitionConfigType;
 
+/**   \brief  type used to point to ComM_PCPartitionConfig */
 typedef P2CONST(ComM_PCPartitionConfigType, TYPEDEF, COMM_CONST) ComM_PCPartitionConfigPtrType;
 
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPCRootValueTypes  ComM Root Value Types (PRE_COMPILE)
+  \brief  These type definitions are used for value representations in root arrays.
+  \{
+*/ 
+/**   \brief  type used in ComM_PCConfig */
 typedef struct sComM_PCConfigType
 {
-  uint8 ComM_PCConfigNeverUsed;
+  uint8 ComM_PCConfigNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
 } ComM_PCConfigType;
 
-typedef ComM_PCConfigType ComM_ConfigType;
+typedef ComM_PCConfigType ComM_ConfigType;  /**< A structure type is present for data in each configuration class. This typedef redefines the probably different name to the specified one. */
 
+/** 
+  \}
+*/ 
+
+
+/* PRQA S 0639, 0779 POSTBUILDGLOBALDATATYPES */ /* MD_MSR_1.1_639, MD_MSR_Rule5.2_0779 */
+/**********************************************************************************************************************
+  CONFIGURATION CLASS: POST_BUILD
+  SECTION: GLOBAL COMPLEX DATA TYPES AND STRUCTURES
+**********************************************************************************************************************/
+/** 
+  \defgroup  ComMPBPartitionRootPointer  ComM Partition Root Pointer (POST_BUILD)
+  \brief  This type definitions are used for partition specific instance.
+  \{
+*/ 
+/**   \brief  type used in ComM_PBPartitionConfig */
 typedef struct sComM_PBPartitionConfigType
 {
-  uint8 ComM_PBPartitionConfigNeverUsed;
+  uint8 ComM_PBPartitionConfigNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
 } ComM_PBPartitionConfigType;
 
+/**   \brief  type used to point to ComM_PBPartitionConfig */
 typedef P2CONST(ComM_PBPartitionConfigType, TYPEDEF, COMM_PBCFG) ComM_PBPartitionConfigPtrType;
 
+/** 
+  \}
+*/ 
+
+/** 
+  \defgroup  ComMPBRootValueTypes  ComM Root Value Types (POST_BUILD)
+  \brief  These type definitions are used for value representations in root arrays.
+  \{
+*/ 
+/**   \brief  type used in ComM_PBConfig */
 typedef struct sComM_PBConfigType
 {
-  uint8 ComM_PBConfigNeverUsed;
+  uint8 ComM_PBConfigNeverUsed;  /**< dummy entry for the structure in the configuration variant precompile which is not used by the code. */
 } ComM_PBConfigType;
+
+/** 
+  \}
+*/ 
+
+
+/* PRQA L:POSTBUILDGLOBALDATATYPES */
+
+/**********************************************************************************************************************
+ *  GLOBAL DATA PROTOTYPES
+**********************************************************************************************************************/
+/* PRQA S 3451 EXTERNDECLARATIONS */ /* MD_ComM_3451_3449 */
+/* PRQA S 3449 EXTERNALDECLARATIONS_3449 */ /* MD_ComM_3451_3449 */
+
+/**********************************************************************************************************************
+  CONFIGURATION CLASS: PRE_COMPILE
+  SECTION: GLOBAL DATA PROTOTYPES
+**********************************************************************************************************************/
+[!CALL "ComM_EmitObjects", "isExtern" = "'true'"!][!//
+
+/**********************************************************************************************************************
+  CONFIGURATION CLASS: POST_BUILD
+  SECTION: GLOBAL DATA PROTOTYPES
+**********************************************************************************************************************/
+
+
+/* PRQA L:EXTERNALDECLARATIONS_3449 */
+/* PRQA L:EXTERNDECLARATIONS */
+
+ /**********************************************************************************************************************
+  GLOBAL FUNCTION PROTOTYPES
+**********************************************************************************************************************/
+/**********************************************************************************************************************
+  CONFIGURATION CLASS: PRE_COMPILE
+  SECTION: GLOBAL FUNCTION PROTOTYPES
+**********************************************************************************************************************/
 
 
 /**********************************************************************************************************************
-  GLOBAL DATA PROTOTYPES
+  CONFIGURATION CLASS: POST_BUILD
+  SECTION: GLOBAL FUNCTION PROTOTYPES
 **********************************************************************************************************************/
-#define COMM_START_SEC_CONST_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern CONST(ComM_ChannelType, COMM_CONST) ComM_Channel[[!"$numChannels"!]];
-#define COMM_STOP_SEC_CONST_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
 
-#define COMM_START_SEC_CONST_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern CONST(ComM_PartitionIdentifiersType, COMM_CONST) ComM_PartitionIdentifiers[1];
-#define COMM_STOP_SEC_CONST_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
 
-#define COMM_START_SEC_CONST_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern CONST(ComM_UserType, COMM_CONST) ComM_User[[!"$effUsers"!]];
-#define COMM_STOP_SEC_CONST_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
 
-#define COMM_START_SEC_VAR_NO_INIT_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern VAR(ComM_ActiveComModeUType, COMM_VAR_NO_INIT) ComM_ActiveComMode;
-#define COMM_STOP_SEC_VAR_NO_INIT_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
 
-#define COMM_START_SEC_VAR_NO_INIT_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern VAR(ComM_BusComModeReqUType, COMM_VAR_NO_INIT) ComM_BusComModeReq;
-#define COMM_STOP_SEC_VAR_NO_INIT_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-
-#define COMM_START_SEC_VAR_NO_INIT_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern VAR(ComM_BusSmStateUType, COMM_VAR_NO_INIT) ComM_BusSmState;
-#define COMM_STOP_SEC_VAR_NO_INIT_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-
-#define COMM_START_SEC_VAR_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern VAR(ComM_ComAllowedUType, COMM_VAR_NO_INIT) ComM_ComAllowed;
-#define COMM_STOP_SEC_VAR_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-
-#define COMM_START_SEC_VAR_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern VAR(ComM_DcmRequestActiveUType, COMM_VAR_NO_INIT) ComM_DcmRequestActive;
-#define COMM_STOP_SEC_VAR_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-
-#define COMM_START_SEC_VAR_NOCACHE_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern volatile VAR(ComM_EcuMWakeUpIndicatedType, COMM_VAR_NO_INIT) ComM_EcuMWakeUpIndicated[[!"$numChannels"!]];
-#define COMM_STOP_SEC_VAR_NOCACHE_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-
-#define COMM_START_SEC_VAR_SAVED_ZONE0_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern VAR(ComM_InhibitionType, COMM_NVM_DATA_NO_INIT) ComM_Inhibition;
-#define COMM_STOP_SEC_VAR_SAVED_ZONE0_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-
-#define COMM_START_SEC_VAR_NO_INIT_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern VAR(ComM_InitStatusType, COMM_VAR_NO_INIT) ComM_InitStatus;
-#define COMM_STOP_SEC_VAR_NO_INIT_UNSPECIFIED
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-
-#define COMM_START_SEC_VAR_NOCACHE_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern volatile VAR(ComM_NmStartUpIndicatedType, COMM_VAR_NO_INIT) ComM_NmStartUpIndicated[[!"$numChannels"!]];
-#define COMM_STOP_SEC_VAR_NOCACHE_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-
-#define COMM_START_SEC_VAR_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern VAR(ComM_PostInitializedType, COMM_VAR_NO_INIT) ComM_PostInitialized[1];
-#define COMM_STOP_SEC_VAR_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-
-#define COMM_START_SEC_VAR_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
-extern VAR(ComM_UserReqFullComType, COMM_VAR_NO_INIT) ComM_UserReqFullCom[[!"$effUsers"!]];
-#define COMM_STOP_SEC_VAR_NO_INIT_8
-#include "ComM_MemMap.h" /* PRQA S 5087 */ /* MD_MSR_MemMap */
 
 #endif /* COMM_CFG_H */
-[!ENDSELECT!]
+

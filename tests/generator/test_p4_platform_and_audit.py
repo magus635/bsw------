@@ -8,7 +8,12 @@ import subprocess
 import pytest
 
 from autosar_configurator.core.model.configuration_model import EcucContainerValue, EcucModuleConfiguration
-from autosar_configurator.core.model.definition_model import EcucModuleDef
+from autosar_configurator.core.model.definition_model import (
+    EcucContainerDef,
+    EcucModuleDef,
+    EcucParameterDef,
+    EcucParameterType,
+)
 from autosar_configurator.core.workspace_manager import WorkspaceManager
 from autosar_configurator.generator import (
     audit_project_templates,
@@ -146,6 +151,66 @@ def test_comstack_cfg_and_vbrs_generators(tmp_path):
     rep2 = generate_platform_artifacts(project, out_dir, flat=False)
     assert rep2.generated_files == []
     assert len(rep2.unchanged_files) == len(rep.generated_files)
+
+
+def test_comstack_cfg_ignores_nested_pdu_collection(tmp_path):
+    project, _ = _build_platform_project(tmp_path)
+    configuration = project.module_managers["EcuC"].configuration
+    configuration.containers.clear()
+    config_set = _c(configuration, "EcucConfigSet", "/MICROSAR/EcuC/EcucConfigSet")
+    _c(config_set, "EcucPduCollection", f"{config_set.definition_ref}/EcucPduCollection")
+
+    header = render_comstack_cfg_h(project)
+
+    assert "#define COMSTACK_CFG_H" in header
+    assert "typedef" not in header
+
+
+def test_comstack_cfg_uses_definition_default_and_checks_id_enum(tmp_path):
+    project, _ = _build_platform_project(tmp_path)
+    manager = project.module_managers["EcuC"]
+    collection = manager.configuration.containers[0]
+    definition = EcucContainerDef("EcucPduCollection", definition_ref=collection.definition_ref)
+    definition.parameters["PduLengthTypeEnum"] = EcucParameterDef(
+        "PduLengthTypeEnum", EcucParameterType.ENUMERATION, default_value="UINT8",
+    )
+    manager.module_def.add_container(definition)
+    del collection.parameter_values["PduLengthTypeEnum"]
+
+    header = render_comstack_cfg_h(project)
+    assert "typedef uint16 PduIdType;" in header
+    assert "typedef uint8 PduLengthType;" in header
+    assert '#include "Std_Types.h"' not in header
+
+    _p(collection, "PduIdTypeEnum", "UINT32", "ECUC-ENUMERATION-PARAM-DEF")
+    with pytest.raises(ValueError, match="EcucPduCollection/PduIdTypeEnum"):
+        render_comstack_cfg_h(project)
+
+
+def test_audit_preserves_manifest_comstack_output(tmp_path, monkeypatch):
+    project, proj_dir = _build_platform_project(tmp_path)
+    template_dir = proj_dir / "templates" / "EcuC"
+    # The shared fixture already binds the recovered template pack. This test
+    # replaces its manifest with an explicit project-owned ComStack output.
+    template_dir.mkdir(parents=True, exist_ok=True)
+    (template_dir / "outputs.json").write_text(
+        '{"outputs":[{"template":"ComStack_Cfg.h","output":"ComStack_Cfg.h","rel_dir":"include"}]}',
+        encoding="utf-8",
+    )
+    header = "#define PROJECT_COMSTACK_CONFIG 1\n"
+    (template_dir / "ComStack_Cfg.h").write_text(header, encoding="utf-8")
+    reference = tmp_path / "reference"
+    reference.mkdir()
+    (reference / "ComStack_Cfg.h").write_text(header, encoding="utf-8")
+    monkeypatch.setattr(
+        "autosar_configurator.generator.template_audit.WorkspaceManager.load_project",
+        lambda _self, _path: (project, []),
+    )
+
+    report = audit_project_templates(project.path, ref_gendata_dir=reference)
+
+    detail = next(item for item in report.file_details if item.filename == "ComStack_Cfg.h")
+    assert detail.define_match == detail.define_total == 1
 
 
 def test_vbrs_lcfg_matches_7_field_brsmain_coretype_abi_and_macros(tmp_path):

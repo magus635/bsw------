@@ -1,19 +1,16 @@
 {
 	"folders": [
 		{
+			"name": "bsw------",
 			"path": "."
 		},
 		{
-			"path": "../../../Desktop/🔴 Automotive_MCAL/ImportEB_1/MCAL_R440_FuSa"
-		},
-		{
-			"path": "../../../Desktop/🔴 Automotive_MCAL/generateCode_标准文件"
-		},
-		{
-			"path": "C:/Users/00048/Desktop/prj/t1"
-		},
-		{
+			"name": "tr002_THA6_OS_Project",
 			"path": "../../19_AutosarOS/02_THA6204/02_Software/01_Code/01_Trunk/00_CodeProject/tr002_THA6_OS_Project"
+		},
+		{
+			"name": "StartApplication5",
+			"path": "C:/Users/00048/new1/StartApplication5"
 		}
 	],
 	"settings": {
