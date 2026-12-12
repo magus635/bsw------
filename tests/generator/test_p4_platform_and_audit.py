@@ -61,6 +61,13 @@ def _build_platform_project(tmp_path: Path):
         mgr = project.add_module(mdef, proj_dir / "config" / f"{mod}.arxml")
         mods[mod] = mgr.configuration
 
+    # ComStack generation is template-driven: bind the rule-recovered EcuC template
+    # pack as the project's EcuC overlay so render_comstack_cfg_h() and
+    # generate_platform_artifacts() resolve it through the normal project source.
+    tpl_src = Path(__file__).resolve().parents[2] / "template_packs" / "EcuC"
+    tpl_dst = proj_dir / "templates" / "EcuC"
+    shutil.copytree(tpl_src, tpl_dst, dirs_exist_ok=True)
+
     pdu_coll = _c(mods["EcuC"], "EcucPduCollection", "/MICROSAR/EcuC/EcucPduCollection")
     _p(pdu_coll, "PduIdTypeEnum", "UINT16", "ECUC-ENUMERATION-PARAM-DEF")
     _p(pdu_coll, "PduLengthTypeEnum", "UINT32", "ECUC-ENUMERATION-PARAM-DEF")
@@ -183,7 +190,9 @@ def test_comstack_cfg_uses_definition_default_and_checks_id_enum(tmp_path):
 def test_audit_preserves_manifest_comstack_output(tmp_path, monkeypatch):
     project, proj_dir = _build_platform_project(tmp_path)
     template_dir = proj_dir / "templates" / "EcuC"
-    template_dir.mkdir(parents=True)
+    # The shared fixture already binds the recovered template pack. This test
+    # replaces its manifest with an explicit project-owned ComStack output.
+    template_dir.mkdir(parents=True, exist_ok=True)
     (template_dir / "outputs.json").write_text(
         '{"outputs":[{"template":"ComStack_Cfg.h","output":"ComStack_Cfg.h","rel_dir":"include"}]}',
         encoding="utf-8",
@@ -453,7 +462,11 @@ def test_real_startapplication1_p4_1_audit_and_parity_readonly(tmp_path):
 
     # Platform + RTE companion files achieve full coverage for P4-1 targets
     by_file = {d.filename: d for d in rep.file_details}
-    assert by_file["ComStack_Cfg.h"].status == "matched"
+    # ComStack_Cfg.h is only produced when an EcuC template source binds a
+    # ComStack template; the external StartApplication1 project carries no such
+    # template, so its absence is expected (no legacy Python fallback is used).
+    if "ComStack_Cfg.h" in by_file:
+        assert by_file["ComStack_Cfg.h"].status == "matched"
     assert by_file["Rte_Compiler_Cfg.h"].status == "matched"
     assert by_file["Rte_Hook.h"].status == "matched"
     assert by_file["McuFsmComponent_MemMap.h"].status == "matched"

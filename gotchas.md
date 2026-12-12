@@ -1,5 +1,18 @@
 # Gotchas
 
+## 2026-12-11
+
+- A JAR containing only compiled classes can still contain compiled template implementations. Distinguish missing editable template resources from unrecoverable generation rules; inspect authorized bytecode before recommending reconstruction solely from sample output.
+- Keep recovered vendor behavior separate from tool policy. For ComStack, an optional collection can suppress typedefs without suppressing the file; stricter rejection and standalone includes are explicit design choices, not vendor-parity facts.
+
+## 2026-12-10
+
+- For generated headers, distinguish a project's desired standalone-include contract from vendor output conventions. A missing include alone is not proof of a vendor-parity defect; verify the actual consumer include chain and reference output before reporting it.
+
+- For review verification, run pytest directly or enable pipefail before piping output. A filter's exit code is not pytest's exit code; a timeout without a final summary is incomplete verification, not a passing run.
+- Never launch overlapping full-suite reruns to diagnose failures. Use a focused failing test first and wait for tracked background completion rather than polling repeatedly.
+- Report only reproduced or code-supported defects. Do not label speculative input types, unsupported nesting, or intentional validation changes as confirmed regressions.
+
 ## 2026-12-08
 
 - Fixture helpers that attach objects to a parent must not have their return values appended again. Assert instance counts before extraction so output deduplication cannot conceal an invalid test input.
