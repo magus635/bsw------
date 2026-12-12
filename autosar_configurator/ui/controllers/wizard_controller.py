@@ -114,35 +114,6 @@ class WizardController:
             msg += f", {failed} failed"
         win.statusbar.showMessage(msg, 5000)
 
-    def launch_template_wizard(self):
-        """Launch the template wizard."""
-        win = self.win
-        if not win.config_manager:
-            return
-
-        from ..wizards.template_wizard import TemplateWizard
-        from ...core.template_manager import TemplateManager
-
-        # Get current module filter
-        module_filter = None
-        if win.module_def:
-            module_filter = win.module_def.short_name
-
-        # Determine parent context
-        parent_instance = self._get_selected_parent_instance()
-
-        template_manager = TemplateManager()
-
-        wizard = TemplateWizard(
-            config_manager=win.config_manager,
-            template_manager=template_manager,
-            module_filter=module_filter,
-            parent_instance=parent_instance,
-            parent=win
-        )
-        wizard.wizard_completed.connect(self._on_wizard_completed)
-        wizard.exec()
-
     def launch_import_wizard(self):
         """Launch the import wizard."""
         win = self.win

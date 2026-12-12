@@ -20,7 +20,6 @@ def test_launch_guards_when_no_config_manager():
     # All launchers must no-op (return) without constructing any wizard/Qt object.
     ctrl.launch_quick_config_wizard()
     ctrl.launch_batch_create_wizard()
-    ctrl.launch_template_wizard()
     ctrl.launch_import_wizard()
     # tree_view must not be touched on the guarded path.
     win.tree_view.selectedItems.assert_not_called()

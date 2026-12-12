@@ -2089,9 +2089,19 @@ class SipPackageWriter:
 
     @staticmethod
     def _seed_builtin_davinci_templates(package_dir_name: str, package_dir: Path) -> bool:
-        """Seed built-in ``template_packs/davinci/<package_dir_name>`` into ``templates/``."""
+        """Seed built-in templates into ``templates/``.
+
+        The built-in template packs have been removed from the repository; projects are
+        expected to provide their own ``templates/<Module>/`` directory. When no pack is
+        available this is not an error — a warning is logged and seeding is skipped.
+        """
         pack_dir = Path(__file__).resolve().parents[2] / "template_packs" / "davinci" / package_dir_name
         if not pack_dir.is_dir():
+            logger.warning(
+                "Built-in template pack not found for %s: %s — skipping template seeding; "
+                "provide templates/<Module>/ manually if code generation is needed.",
+                package_dir_name, pack_dir,
+            )
             return False
         if not any(p.is_file() for p in pack_dir.rglob("*")):
             return False
@@ -2126,8 +2136,10 @@ class SipPackageWriter:
             source_kind: Origin tag recorded under manifest ``origin.source``
             package_dir_name: Optional subdirectory name overriding ``module_name`` when
                 multiple variant definitions share a module short name (e.g., ``CanTrcv_Tle9255``)
-            seed_builtin_templates: Copy built-in ``template_packs/davinci/<dir_name>`` when
-                no custom/existing ``templates/`` directory is present on disk
+            seed_builtin_templates: Copy built-in templates when
+                no custom/existing ``templates/`` directory is present on disk.
+                Built-in packs have been removed; when not found a warning is logged
+                and seeding is skipped.
 
         Returns:
             Path to package root

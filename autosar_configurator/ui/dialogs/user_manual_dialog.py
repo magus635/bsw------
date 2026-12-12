@@ -57,7 +57,6 @@ USER_MANUAL_MD = """
 | 快速配置向导 | Ctrl+Q | Cmd+Q | `Wizards -> Quick Configuration...` |
 | 批量创建向导 | Ctrl+Shift+B | Cmd+Shift+B | `Wizards -> Batch Create...` |
 | 硬件映射向导 | Ctrl+Shift+H | Cmd+Shift+H | `Wizards -> Hardware Mapping...` |
-| 应用模板向导 | Ctrl+T | Cmd+T | `Wizards -> Apply Template...` |
 | 数据导入向导 | Ctrl+I | Cmd+I | `Wizards -> Import from Excel / CSV / DBC...` |
 | 使用手册 | F1 | F1 | `Help -> 使用手册 (User Manual)` |
 

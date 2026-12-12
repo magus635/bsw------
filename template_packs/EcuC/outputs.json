@@ -1,9 +1,0 @@
-{
-  "outputs": [
-    {
-      "template": "include/ComStack_Cfg.h.tpl",
-      "output": "ComStack_Cfg.h",
-      "rel_dir": "include"
-    }
-  ]
-}
