@@ -2088,27 +2088,6 @@ class SipPackageWriter:
     """Write module package with correct schema."""
 
     @staticmethod
-    def _seed_builtin_davinci_templates(package_dir_name: str, package_dir: Path) -> bool:
-        """Seed built-in templates into ``templates/``.
-
-        The built-in template packs have been removed from the repository; projects are
-        expected to provide their own ``templates/<Module>/`` directory. When no pack is
-        available this is not an error — a warning is logged and seeding is skipped.
-        """
-        pack_dir = Path(__file__).resolve().parents[2] / "template_packs" / "davinci" / package_dir_name
-        if not pack_dir.is_dir():
-            logger.warning(
-                "Built-in template pack not found for %s: %s — skipping template seeding; "
-                "provide templates/<Module>/ manually if code generation is needed.",
-                package_dir_name, pack_dir,
-            )
-            return False
-        if not any(p.is_file() for p in pack_dir.rglob("*")):
-            return False
-        shutil.copytree(pack_dir, package_dir / "templates")
-        return True
-
-    @staticmethod
     def write_package(
         module_name: str,
         definition_content: bytes,
@@ -2120,7 +2099,6 @@ class SipPackageWriter:
         implementation_dir: Optional[str] = None,
         source_kind: str = "davinci",
         package_dir_name: Optional[str] = None,
-        seed_builtin_templates: bool = True,
     ) -> Path:
         """Write a module package with definition, pre, and rec unified under config/.
 
@@ -2136,10 +2114,6 @@ class SipPackageWriter:
             source_kind: Origin tag recorded under manifest ``origin.source``
             package_dir_name: Optional subdirectory name overriding ``module_name`` when
                 multiple variant definitions share a module short name (e.g., ``CanTrcv_Tle9255``)
-            seed_builtin_templates: Copy built-in templates when
-                no custom/existing ``templates/`` directory is present on disk.
-                Built-in packs have been removed; when not found a warning is logged
-                and seeding is skipped.
 
         Returns:
             Path to package root
@@ -2205,14 +2179,6 @@ class SipPackageWriter:
                         existing_templates = prev_templates
             except (OSError, ValueError, TypeError):
                 pass
-
-        if (
-            seed_builtin_templates
-            and source_kind == "davinci"
-            and existing_templates is None
-            and not (output_dir / "templates").exists()
-        ):
-            SipPackageWriter._seed_builtin_davinci_templates(dir_name, output_dir)
 
         # Write module.json matching load_manifest schema (replaces separate sources.json)
         manifest: Dict[str, Any] = {

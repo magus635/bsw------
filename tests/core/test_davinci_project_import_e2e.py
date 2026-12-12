@@ -1488,10 +1488,14 @@ def test_sip_package_writer_detects_and_preserves_templates_dir(tmp_path):
     )
     manifest = json.loads((pkg_dir / "module.json").read_text(encoding="utf-8"))
     assert manifest.get("templates") == "templates"
+    assert (pkg_dir / "templates" / "include" / "BswM_Cfg.h").read_text(encoding="utf-8") == "// tpl"
 
     # 2. Custom templates directory recorded in previous module.json is preserved across rewrites
     custom_pkg = tmp_path / "packages" / "CustomTpl"
     (custom_pkg / "generate_PB").mkdir(parents=True)
+    custom_template = custom_pkg / "generate_PB" / "CustomTpl_Cfg.h"
+    custom_template.write_bytes(b"// custom template\n")
+    (custom_pkg / "templates").mkdir()
     (custom_pkg / "module.json").write_text(json.dumps({
         "schema": 1,
         "module": "CustomTpl",
@@ -1507,6 +1511,7 @@ def test_sip_package_writer_detects_and_preserves_templates_dir(tmp_path):
     )
     custom_manifest = json.loads((custom_pkg / "module.json").read_text(encoding="utf-8"))
     assert custom_manifest.get("templates") == "generate_PB"
+    assert custom_template.read_bytes() == b"// custom template\n"
 
 
 def test_sip_infixed_memmap_bsw_implementation_attributed_to_variant(tmp_path):
