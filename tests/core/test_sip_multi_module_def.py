@@ -678,7 +678,7 @@ def test_rte_cfg_h_template_defaults_and_project_overlay(tmp_path):
     from autosar_configurator.core.model.configuration_model import EcucModuleConfiguration
 
     empty_cfg = EcucModuleConfiguration(short_name="Rte", definition_ref="/MICROSAR/Rte")
-    tpl_dir = Path(__file__).resolve().parents[2] / "template_packs" / "davinci" / "Rte"
+    tpl_dir = Path("/Users/qlwang/Desktop/templates/Rte")
     gen = CodeGenerator(mod_def, empty_cfg, package_template_dir=tpl_dir)
     out1 = tmp_path / "out_default"
     assert gen.generate_all(out1, flat=True) is True

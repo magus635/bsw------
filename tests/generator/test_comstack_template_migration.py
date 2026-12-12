@@ -63,7 +63,7 @@ def _build_ecuc(tmp_path: Path) -> tuple:
 
 
 def _bind_template_pack(tmp_path: Path, project) -> Path:
-    tpl_src = Path(__file__).resolve().parents[2] / "template_packs" / "EcuC"
+    tpl_src = Path("/Users/qlwang/Desktop/templates/EcuC")
     from autosar_configurator.core import project_paths
     tpl_dst = project_paths.project_root(project) / "templates" / "EcuC"
     tpl_dst.mkdir(parents=True, exist_ok=True)

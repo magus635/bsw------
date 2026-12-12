@@ -12,7 +12,7 @@ from autosar_configurator.generator import CodeGenerator, audit_project_template
 
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-_TEMPLATE_PACK = _REPO_ROOT / "template_packs" / "davinci"
+_TEMPLATE_PACK = Path("/Users/qlwang/Desktop/templates")
 _SA5_TEMPLATES = Path(r"D:\ARM\bsw\StartApplication5\templates")
 _MOTOR_ECUC = Path(r"D:\ARM\bsw\StartApplication_Motor\StartApplication\Config\ECUC")
 _MOTOR_GENDATA = Path(r"D:\ARM\bsw\StartApplication_Motor\StartApplication\Appl\GenData")
