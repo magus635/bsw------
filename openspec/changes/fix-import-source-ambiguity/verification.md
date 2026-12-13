@@ -49,4 +49,10 @@ python3 -m pytest tests/core/test_epc_source_ambiguity.py tests/core/test_dpa_de
 
 - `openspec validate fix-import-source-ambiguity --strict`：valid，退出码0。
 - `git diff --check`：成功、无输出。
-- 不宣称GUI、真实项目、OpenSpec归档合并已验证；未在本变更修复上述6项既存失败。
+- 不宣称交互式 GUI 人工走查、OpenSpec 归档合并已验证；未在本变更修复上述 6 项既存失败。
+
+## 后续集成与真实工程验收（commit 28065a7）
+
+- 定向回归（含 A/B/C 与新增回归共 604 项）：**`604 passed in 13.83s`**，退出码 0，无 skip。
+- 全量 Core：**`2098 passed, 6 failed, 5 skipped, 3 warnings in 212.85s`**（6 项失败与基线一致，0 新增回归）。
+- 真实工程只读端到端验收（`StartApplication.dpa` + `MCAL_R440_FuSa`，独立输出至 `/tmp/davinci_e2e_verify` 后清理）：纯 DaVinci（31 模块）、单次 DaVinci+EB（49 模块）、先 EB 后 DaVinci 合并（49 模块）三条路径均 `value_diffs=0`、`failed=0`、保存重载 0 失败，3,023 个真实源文件 SHA-256 哈希 100% 不变；`tasks 1.1` 仍保留未勾选以待未归档基础规格合并/归档协调。

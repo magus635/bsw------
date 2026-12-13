@@ -2,7 +2,7 @@
 
 ## 完成范围
 
-C1来源裁决及C2发现/入口代码已实现并经定向自动化验证；未标记整体真实使用验收完成。三个提案已批准，未提交或归档。真实DPA/SIP/EB输入未用于本次验收，源不变证明来自临时fixtures。
+C1来源裁决及C2发现/入口代码已实现（commits `42a1bcd`、`28065a7`）并完成定向、全量 Core、5 组隔离 offscreen UI 及本机真实 DPA/SIP/EB 只读端到端验收；交互式 `davinci_main.py` 人工窗口走查与 OpenSpec 归档协调仍待完成。三个提案已批准，本次未新增提交、未推送、未归档。
 
 主要代码位置：
 - core/davinci_source_resolution.py：EB源预验证/提交、精确定义过滤、既有来源保留、确定性独立暂存、工具生成包清理保护。
@@ -73,4 +73,30 @@ B的资源消费者/身份代码及黄金checksum验证通过，但其专属ARXM
 
 三个change分别严格验证；git diff --check无错误。未执行不存在的verify_fingerprints.py；B记录了指纹函数AST与HEAD一致及模板来源指纹回归。额外Vbrs生成探索失败和HEAD对照详见B任务记录，未将其计为通过。
 
-未提交、未推送、未归档，未改原始源工程或用户自动加载设置。
+本次未在工作区新增提交、未推送、未归档，未改原始源工程或用户自动加载设置。
+
+## 复核修补与真实工程/UI 验收（commit 28065a7）
+
+### 复核修补摘要
+1. `eb_import.is_resource_only_dir()` 提取为共享判定，`ecu_resource_resolver.py` 复用；`davinci_importer.py` 复制资源插件时排除 `surveyed_pkg_names` 与直连单插件根目录，防止带 `resource/` 的歧义/失败 EB 模块插件绕过 `preflight_eb_sources()`。
+2. `davinci_source_resolution.py` 新增 `collect_davinci_configured_definitions()` 并在 `commit_eb_sources()` 拦截“无 EPC 且无 Pre/Rec”的空 EB stub，在 `mcal_source_dir` 与 `reuse_eb_libraries` 两条路径均保护已有配置模块及 DaVinci 已配置的不同定义（如 `/MICROSAR/EcuC`）。
+3. `packages/library.py::scan_library()` 支持直接指向单个插件根目录的库，修复 `mode="link"` 保存重载失败。
+4. `davinci_importer.py` 将 `sip_library_dir` / `dv.sip_root` 存在性校验前移到修改目标工程之前；新增且无成功提交模块的 `eb_incoming_*` 暂存库自动回滚；恢复 `available_chips` 发现（含 `resource-only` EB 目录，不改写 `selected_chip`）；`workspace_manager.py` 纯 EB 导入使用 `project.selected_chip or chip_name` 过滤 EPC。
+5. `chip_identity.py` 以有界 `_iter_candidate_files()` + YAML 芯片 schema 字段校验替代全量 `rglob("*")`。
+6. `tresos_properties_parser.py::parse_chip_name()` 收紧非芯片前缀（`CortexM*`、`AS440`、`R440`、`TS_T*D*M*`）与模块角色后缀过滤，保留 `CHIP_TEST` 与 `CanTrcv_Tle9255` 等现有行为。
+
+### commit `28065a7` 实测结果
+- **定向回归套件**（含新增 10 项测试，与上节相同范围）：**`604 passed in 13.83s`**，退出码 0，无 skip。
+- **全量 Core**（`python3 -m pytest tests/core/ -q --tb=short`）：**`2098 passed, 6 failed, 5 skipped, 3 warnings in 212.85s`**，6 项失败与基线完全相同，0 项新增回归。
+- **隔离 UI 组（`QT_QPA_PLATFORM=offscreen`）**：
+  - `tests/ui/test_project_controller.py` + `tests/ui/test_davinci_source_intent.py`：**42 passed** (1.16s)
+  - `tests/ui/test_unified_chip_selection.py` + `tests/ui/test_chip_single_source_ui.py`：**14 passed** (0.88s)
+  - `tests/ui/test_chip_designer_edits.py` + `tests/ui/test_chip_designer_ecu_resources.py`：**31 passed** (1.67s)
+  - `tests/ui/test_davinci_integration.py`：**2 passed** (0.57s)
+  - `tests/ui/test_unify_davinci_ide_workflow.py`：**5 passed** (0.96s)
+  - 合计 **94 passed**，无崩溃退出；人工交互打开 `davinci_main.py` 窗口走查仍未执行。
+- **真实工程只读端到端验收**（输入 `/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/StartApplication.dpa` 与 `/Users/qlwang/Desktop/🔴 Automotive_MCAL/MCAL_R440_FuSa`，独立输出至 `/tmp/davinci_e2e_verify` 后清理）：
+  - Case 1（纯 DaVinci，4.37s）：`selected_chip=THA6206_LFBGA292`，`available_chips=['THA6206_LFBGA292']`，`ecu_resources=1544`，导入 31 模块（28 `davinci_ecuc` + 3 自动补载 `sip_baseline`），`value_diffs=0`、`failed=0`，重载 31 模块 `reload_failed=[]`。
+  - Case 2（单次 DaVinci + 真实 EB MCAL，5.15s）：`selected_chip=THA6206_LFBGA292`，`available_chips=['THA610X_LFBGA180', 'THA6206_LFBGA292', 'THA6412_BGA516']`，`ecu_resources=1548`，导入 49 模块（22 `davinci_ecuc` + 25 `eb_mcal` + 2 `sip_baseline`），`skipped_mcal=6`，空 EB `EcuC` stub 被跳过并保留 DaVinci `/MICROSAR/EcuC`（79 容器 / 256 参数 / 54 引用），`value_diffs=0`、`failed=0`，重载 49 模块 `reload_failed=[]`。
+  - Case 3（先 EB `copy` 1.34s → 合并 DaVinci `auto` 4.01s）：3a 初始 `chip=None`（26 EB 模块）；3b 合并后 `selected_chip=THA6206_LFBGA292`，`ecu_resources=1548`，补入 24 模块（22 `davinci_ecuc` + 2 `sip_baseline`），`skipped_mcal=6`，空 EB `EcuC` 替换为 `/MICROSAR/EcuC`（79 容器 / 256 参数），`value_diffs=0`、`failed=0`，重载 49 模块 `reload_failed=[]`。
+  - 源不可变性：3,023 个真实源文件在 3 轮导入前后 SHA-256 哈希 100% 一致。

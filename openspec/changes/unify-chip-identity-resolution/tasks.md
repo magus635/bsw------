@@ -39,10 +39,10 @@ B 已获本次实施授权；以下仅勾选有实施或测试证据的项目，
 
 ## 5. 实施后真实使用验收（未完成；下方记录隔离 UI 单元验证）
 
-- [ ] 5.1 在本机显示环境运行 tests/ui/test_unify_davinci_ide_workflow.py、tests/ui/test_davinci_integration.py、tests/ui/test_unified_chip_selection.py 及实际定位的芯片设计器测试；记录显示环境限制，模拟对话框单测不代替真实 GUI。
+- [ ] 5.1 在本机显示环境运行 tests/ui/test_unify_davinci_ide_workflow.py、tests/ui/test_davinci_integration.py、tests/ui/test_unified_chip_selection.py 及实际定位的芯片设计器测试；5 组隔离 offscreen UI 测试共 94 passed 已验证，人工交互显示测试仍待执行。
 - [ ] 5.2 启动 davinci_main.py 验证纯 EB/纯 DaVinci 导入、未决诊断、已有选择冲突、设计器保存/项目副本、显式选择/预览取消和 selector 原值不变。
-- [ ] 5.3 保存→关闭→重载，校验所选芯片、旧 checksum、资源、相对路径、配置值和基线；临时输出搬迁后仍可用，同输入重复导入稳定。
-- [ ] 5.4 确认真实 DPA/SIP/EB 路径后只读输入，输出独立目录；比对原始文件哈希、容器/参数/引用及允许的 Pre 差异，不覆盖原工程。
+- [x] 5.3 保存→关闭→重载，校验所选芯片、旧 checksum、资源、相对路径、配置值和基线；临时输出搬迁后仍可用，同输入重复导入稳定。
+- [x] 5.4 确认真实 DPA/SIP/EB 路径后只读输入，输出独立目录；比对原始文件哈希、容器/参数/引用及允许的 Pre 差异，不覆盖原工程（已在 commit `28065a7` 对 `StartApplication.dpa` + `MCAL_R440_FuSa` 验证，`value_diffs=0`、3,023 个源文件 SHA-256 不变）。
 - [ ] 5.5 记录错误封装拒绝和未选专属资源暂缓两项行为变化、全局资源/纯 EB/设计器验证证据及剩余限制；重新严格验证 B 规格后等待独立评审。
 
 ## 6. 本次实施验证记录（2026-12-13）
@@ -59,4 +59,5 @@ B 已获本次实施授权；以下仅勾选有实施或测试证据的项目，
 - 独立进程 UI：`test_chip_designer_edits.py` + `test_chip_designer_ecu_resources.py` 首次 1 failed / 30 passed / 0 skipped（新增 fixture 直接改 _base_chip 触发既有文件改动保护，改为载入初始 YAML 后保存）；随后为 31 passed；`test_unified_chip_selection.py` 为 10 passed；均 0 failed / 0 skipped。设计器新字段保存、旧 metadata/UUID 及固定 HEAD 设计器 dict/checksum 黄金均有测试证明；这些对话框单测不替代真实 GUI 导入/预览取消/关闭重开流程。
 - 行为变化：明确封装文件拒绝另一封装；未选 chip 时专属和未知归属 properties 暂缓（包含 generic template 目录），明确 `build.properties` 公共构建属性保留。Resource.SupportProcessor 列表是支持范围，不是互斥身份证据；列表不能绕过 filename/封装拒绝。
 - 3.5 保留未勾选：properties/YAML 分层资格及未选 ARXML 不载入已有测试；当前项目 resolver 没有专属 ARXML 提取合并路径，未证明完整专属 ARXML 提取验收，不借 B 新建提取框架。0.2/0.3 的旧能力归档/规格协调记录及 5 节真实使用验收仍待维护者确认。
-- 未修改真实 EB/SIP/DPA 源工程、芯片库 YAML、A 的来源候选逻辑或其他 OpenSpec；未 commit。`git diff --check` 与 `openspec validate unify-chip-identity-resolution --strict` 已通过；等待独立评审，不标记整个 B 完成。
+- 未修改真实 EB/SIP/DPA 源工程、芯片库 YAML、A 的来源候选逻辑或其他 OpenSpec；`openspec validate unify-chip-identity-resolution --strict` 已通过。
+- commit `28065a7` 复核修补与真实工程/UI 验收补充：`chip_identity.py` 收窄为有界 `_iter_candidate_files()` + YAML 芯片 schema 过滤；`parse_chip_name()` 收紧非芯片前缀与模块角色后缀过滤（保留 `CHIP_TEST`/`CanTrcv_Tle9255`）；纯 EB 使用 `project.selected_chip or chip_name` 过滤 EPC；恢复 `available_chips` 发现（含 `resource-only` EB 目录且不自动写 `selected_chip`）。验证结果：定向回归 604 passed (13.83s)，全量 Core 2098 passed / 6 项既存基线失败 / 5 skipped (212.85s)，5 组隔离 `QT_QPA_PLATFORM=offscreen` UI 共 94 passed；真实工程三路径只读端到端（`StartApplication.dpa` + `MCAL_R440_FuSa`）全部 `value_diffs=0`、`failed=0`、保存重载 0 失败、3,023 个源文件 SHA-256 100% 不变。
