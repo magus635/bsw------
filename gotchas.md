@@ -1,5 +1,22 @@
 # Gotchas
 
+## 2026-12-13
+
+- Plugin-root ambiguity must be rejected at the public import boundary, before changing existing project metadata or directories. Tests must create two distinct library roots; two providers inside one root exercise variant arbitration, not root discovery.
+- Generic processor-condition names such as Generic_CortexR52_ASIMD must retain their full identity; CortexR52/CotexR52 tokens are not device models. Reuse the same parser for discovery, selection and resource export rather than maintaining a separate prefix stripper.
+
+- Copy-mode import provenance in the saved DPA must remain source-relative, not contain absolute source-tree paths. A runtime-independent project still fails relocation/privacy contracts if metadata embeds those paths; keep full evidence in the local import report.
+- Restoring module/configuration snapshots cannot undo an overwritten plugin directory. Stage incoming plugin/resource contents under a deterministic independent library path before replacement, and test failure against the original package file bytes.
+- When updating resource eligibility fixtures, give all compared generator instances the same explicit chip context; otherwise legacy/root-search comparisons measure chip filtering instead of their original path behavior.
+
+- Properties fixtures must respect the parser's existing conversions (for example YES becomes True). Correct the expected value instead of changing conversion semantics to satisfy a new identity test.
+- Resource.SupportProcessor declares a support range, not multiple competing chip identities. Interpret compatible list entries as alternatives, without letting the list override a conflicting explicit chip/package identity. A plugin version directory such as THA6_AS440 is not a device identifier.
+
+- WorkspaceManager.load_project() returns (project, failures), not a project alone. Verify public return signatures before writing persistence regression tests; do not mistake a test harness unpacking error for a product regression.
+
+- Importer audits must follow resource/plugin discovery and chip-name parsing callees, not stop at the orchestrator. State the exact conditions where a classification changes source selection, and check upstream first-match fallbacks before claiming ambiguity is always rejected.
+- Separate vendor-format constants from platform assumptions and unsafe recovery policies. Check existing definition-overlap logic before proposing a new platform abstraction; report verification with exact test files and expanded test counts.
+
 ## 2026-12-11
 
 - A JAR containing only compiled classes can still contain compiled template implementations. Distinguish missing editable template resources from unrecoverable generation rules; inspect authorized bytecode before recommending reconstruction solely from sample output.

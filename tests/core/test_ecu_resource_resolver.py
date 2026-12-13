@@ -257,6 +257,7 @@ def test_resolver_excludes_inactive_variant_template_properties_and_prefers_acti
 
     wm = WorkspaceManager()
     project = wm.create_project("VarRes", proj_dir / "VarRes.dpa", format_version=8)
+    project.selected_chip = "CHIP_TEST"  # B: template resources need an explicit identity.
     lib_ref = LibraryRef(path="modules", kind="package")
     project.module_libraries.append(lib_ref)
     pkgs = scan_library(lib_ref, proj_dir)
@@ -267,13 +268,13 @@ def test_resolver_excludes_inactive_variant_template_properties_and_prefers_acti
     (tpl_dir / "CanTrcv").mkdir(parents=True)
     (tpl_dir / "CanTrcv_Tle9255").mkdir(parents=True)
     (tpl_dir / "CanTrcv_GenericCan").mkdir(parents=True)
-    (tpl_dir / "CanTrcv" / "common.properties").write_text(
+    (tpl_dir / "CanTrcv" / "common_CHIP_TEST.properties").write_text(
         "CanTrcv.Shared: FROM_GENERIC\nCanTrcv.CommonOnly: 1\n", encoding="utf-8"
     )
-    (tpl_dir / "CanTrcv_Tle9255" / "active.properties").write_text(
+    (tpl_dir / "CanTrcv_Tle9255" / "active_CHIP_TEST.properties").write_text(
         "CanTrcv.Shared: FROM_TLE\nCanTrcv.TleOnly: 2\n", encoding="utf-8"
     )
-    (tpl_dir / "CanTrcv_GenericCan" / "inactive.properties").write_text(
+    (tpl_dir / "CanTrcv_GenericCan" / "inactive_CHIP_TEST.properties").write_text(
         "CanTrcv.Shared: FROM_INACTIVE\nCanTrcv.InactiveOnly: 99\n", encoding="utf-8"
     )
 
@@ -307,7 +308,7 @@ def test_resolver_flat_package_layout_does_not_leak_sibling_variant_properties(t
     </ELEMENTS></AR-PACKAGE>
   </AR-PACKAGES></AR-PACKAGE></AR-PACKAGES>
 </AUTOSAR>""", encoding="utf-8")
-        (res_dir / f"{pkg_sub.lower()}.properties").write_text(prop_text, encoding="utf-8")
+        (res_dir / f"{pkg_sub.lower()}_CHIP_TEST.properties").write_text(prop_text, encoding="utf-8")
         (pkg_dir / "module.json").write_text(json.dumps({
             "schema": 1,
             "module": "CanTrcv",
@@ -320,6 +321,7 @@ def test_resolver_flat_package_layout_does_not_leak_sibling_variant_properties(t
 
     wm = WorkspaceManager()
     project = wm.create_project("VarFlat", proj_dir / "VarFlat.dpa", format_version=8)
+    project.selected_chip = "CHIP_TEST"
     lib_ref = LibraryRef(path="modules", kind="package")
     project.module_libraries.append(lib_ref)
     pkgs = scan_library(lib_ref, proj_dir)

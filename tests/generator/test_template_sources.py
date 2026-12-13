@@ -103,13 +103,13 @@ def test_package_only_module_still_scans_ecu_resources(tmp_path):
     """I2: no overlay dir at all — the package is still scanned, .properties too"""
     package_dir = tmp_path / "pkg" / "generate_PB"
     _write(package_dir / "Dio" / "Dio_Cfg.h", "/* package */\n")
-    _write(package_dir / "params.properties", "DioBase=7\n")
+    _write(package_dir / "params_THA6206_LFBGA292.properties", "DioBase=7\n")
     project_root = tmp_path / "Project"
-    _write(project_root / "Def" / "chip.properties", "ChipName=THA6206\n")
+    _write(project_root / "Def" / "chip_THA6206_LFBGA292.properties", "ChipName=THA6206\n")
 
     generator = CodeGenerator(_module_def(), _config(),
                               package_template_dir=package_dir,
-                              project_root=project_root)
+                              project_root=project_root, selected_chip="THA6206_LFBGA292")
     # ChipName comes from Def (scanned first); DioBase exists ONLY in the package
     # properties, so it proves the package source was not skipped.
     assert generator.ecu_resources["ChipName"] == "THA6206"
@@ -121,15 +121,15 @@ def test_overlay_properties_win_over_package(tmp_path):
     """One precedence with the templates: the overlay's .properties value wins"""
     overlay_root = tmp_path / "templates"
     _write(overlay_root / "Dio" / "Dio_Cfg.h", "/* overlay */\n")
-    _write(overlay_root / "Dio" / "overlay.properties", "ChipName=FROM_OVERLAY\n")
+    _write(overlay_root / "Dio" / "overlay_THA6206_LFBGA292.properties", "Build.Source=FROM_OVERLAY\n")
     package_dir = tmp_path / "pkg" / "generate_PB"
     _write(package_dir / "Dio" / "Dio_Cfg.h", "/* package */\n")
-    _write(package_dir / "package.properties", "ChipName=FROM_PACKAGE\nDioBase=7\n")
+    _write(package_dir / "package_THA6206_LFBGA292.properties", "Build.Source=FROM_PACKAGE\nDioBase=7\n")
 
     generator = CodeGenerator(_module_def(), _config(),
                               project_template_dir=overlay_root,
-                              package_template_dir=package_dir)
-    assert generator.ecu_resources["ChipName"] == "FROM_OVERLAY"
+                              package_template_dir=package_dir, selected_chip="THA6206_LFBGA292")
+    assert generator.ecu_resources["Build.Source"] == "FROM_OVERLAY"
     # The package file is still read for keys the overlay does not define
     assert str(generator.ecu_resources["DioBase"]) == "7"
 
@@ -576,16 +576,17 @@ def test_generator_ecu_resources_excludes_inactive_variant_overlay_properties(tm
     """CodeGenerator._load_ecu_resources skips .properties in inactive sibling variant dirs under templates/
     while keeping generic module, active variant, and unrelated module .properties."""
     overlay_root = tmp_path / "templates"
-    _write(overlay_root / "CanTrcv" / "common.properties", "CanTrcv.Shared=FROM_GENERIC\nCanTrcv.CommonOnly=1\n")
-    _write(overlay_root / "CanTrcv_Tle9255" / "active.properties", "CanTrcv.Shared=FROM_TLE\nCanTrcv.TleOnly=2\n")
-    _write(overlay_root / "CanTrcv_GenericCan" / "inactive.properties", "CanTrcv.Shared=FROM_INACTIVE\nCanTrcv.InactiveOnly=99\n")
-    _write(overlay_root / "Os" / "os.properties", "Os.CrossMod=5\n")
+    _write(overlay_root / "CanTrcv" / "common_THA6206_LFBGA292.properties", "CanTrcv.Shared=FROM_GENERIC\nCanTrcv.CommonOnly=1\n")
+    _write(overlay_root / "CanTrcv_Tle9255" / "active_THA6206_LFBGA292.properties", "CanTrcv.Shared=FROM_TLE\nCanTrcv.TleOnly=2\n")
+    _write(overlay_root / "CanTrcv_GenericCan" / "inactive_THA6206_LFBGA292.properties", "CanTrcv.Shared=FROM_INACTIVE\nCanTrcv.InactiveOnly=99\n")
+    _write(overlay_root / "Os" / "os_THA6206_LFBGA292.properties", "Os.CrossMod=5\n")
 
     gen = CodeGenerator(
         _cantrcv_module_def(),
         _cantrcv_config(),
         project_template_dir=overlay_root,
         package_dir_name="CanTrcv_Tle9255",
+        selected_chip="THA6206_LFBGA292",
     )
     assert gen.ecu_resources["CanTrcv.Shared"] == "FROM_TLE"
     assert gen.ecu_resources["CanTrcv.CommonOnly"] == 1

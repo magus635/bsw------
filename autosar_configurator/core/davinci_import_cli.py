@@ -57,6 +57,9 @@ class DaVinciImportCLI:
             logger.info("Loading DaVinci project: %s", parsed.project)
             davinci = DaVinciProject.from_file(Path(parsed.project))
             logger.info("Found SIP root: %s", davinci.sip_root)
+            logger.info("Scope: whole-SIP package export, not active-DPA project import")
+            for warning in davinci.discovery_warnings:
+                logger.warning("%s", warning)
 
             # Create output directory
             output_dir = Path(parsed.output)

@@ -1,0 +1,245 @@
+"""Evidence-based EB commits and definition-level SIP filtering for DPA import."""
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict
+
+from lxml import etree
+
+from . import eb_import, project_paths
+from .config_manager import EpcFileScanner
+
+
+@dataclass(frozen=True)
+class SourceDecision:
+    status: str
+    definition: str = ''
+    reason: str = ''
+
+
+def generated_package_removable(root):
+    """Never prune unknown/manual packages or packages with custom templates."""
+    import json
+
+    try:
+        data = json.loads((Path(root) / 'module.json').read_text(encoding='utf-8'))
+        origin = data.get('origin') or {}
+        if origin.get('source') != 'davinci' or data.get('templates') or (Path(root) / 'templates').exists():
+            return False
+        managed = {'module.json', 'sources.json'}
+        for entry in data.get('files', []):
+            path = entry if isinstance(entry, str) else entry.get('path')
+            if not path:
+                return False
+            managed.add(path.replace('\\', '/'))
+        module = data.get('module', '')
+        managed.update(f'config/{module}_{role}.arxml' for role in ('Pre', 'Rec'))
+        return all(path.relative_to(root).as_posix() in managed
+                   for path in Path(root).rglob('*') if path.is_file())
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
+def filter_sip_definitions(files, suppressed):
+    """Filter in memory, preserving mixed files and unrelated package elements."""
+    from .davinci_importer import SipFile, SipScanner, SipMerger
+
+    result = []
+    for source in files:
+        if not source.content or not suppressed:
+            result.append(source)
+            continue
+        parser = etree.XMLParser(resolve_entities=False, no_network=True)
+        root = etree.fromstring(source.content, parser)
+        changed = False
+        for elem in list(root.iter()):
+            tag = SipMerger._local(elem.tag)
+            remove = tag == 'ECUC-MODULE-DEF' and SipScanner._element_ar_path(elem) in suppressed
+            if tag == 'ECUC-MODULE-CONFIGURATION-VALUES':
+                remove = (SipMerger._child_text(elem, 'DEFINITION-REF') or '').rstrip('/') in suppressed
+            elif tag == 'BSW-IMPLEMENTATION':
+                refs = SipMerger._impl_vsmd_refs(elem)
+                remove = bool(refs) and all(ref.rstrip('/') in suppressed for ref in refs)
+            if remove and elem.getparent() is not None:
+                elem.getparent().remove(elem)
+                changed = True
+        content = etree.tostring(root, encoding='utf-8', xml_declaration=True) if changed else source.content
+        candidate = SipFile(source.path, source.module, content, source.role)
+        meta = SipScanner._extract_file_partition_meta(candidate, module_name=source.module)
+        if meta['def_paths'] or meta['impl_ar_paths'] or meta['cfg_def_refs']:
+            result.append(candidate)
+    return result
+
+
+def retained_eb_sources(project, policy, merging):
+    """Only actual existing EB ownership can justify retaining a definition."""
+    decisions = {}
+    if not merging or policy == 'replace':
+        return decisions
+    for name, entry in sorted(project.module_entries.items()):
+        if not (0 <= entry.library < len(project.module_libraries)):
+            continue
+        if project.module_libraries[entry.library].kind != 'eb-plugins':
+            continue
+        manager = project.module_managers.get(name)
+        configured = manager is None or bool(manager.configuration.containers or manager.configuration.parameter_values)
+        if policy == 'keep' or configured:
+            decisions[name] = SourceDecision('retained', entry.definition, 'kept-existing EB source')
+    return decisions
+
+
+def choose_eb_provider(name, providers, value):
+    choices = providers
+    if value is not None:
+        exact = [p for p in providers if value.definition_ref and p.manifest.definition.rstrip('/') == value.definition_ref.rstrip('/')]
+        choices = exact or [p for p in providers if eb_import.epc_names_definition(value.definition_ref, p.manifest.definition)]
+    if len(choices) != 1:
+        definitions = ', '.join(f'{p.manifest.definition} ({p.root.name})' for p in providers)
+        raise ValueError(f'Ambiguous EB MCAL variant or EPC definition mismatch for {name}: EPC={value.definition_ref if value else None}; {definitions}')
+    return choices[0]
+
+
+def preflight_eb_sources(project, report, survey, source_dir):
+    """Select and validate source definitions read-only, before copying providers."""
+    candidates = EpcFileScanner.discover_value_candidates(source_dir, project.selected_chip, report.warnings)
+    values, errors = eb_import.resolve_value_candidates(candidates)
+    groups = {}
+    selected = []
+    for pkg in survey.packages:
+        if pkg.root.name not in survey.exclude:
+            groups.setdefault(pkg.manifest.module, []).append(pkg)
+    for name, providers in sorted(groups.items()):
+        if name in errors:
+            continue
+        try:
+            pkg = choose_eb_provider(name, providers, values.get(name))
+            pkg.definition_file(project.selected_chip)
+            selected.append(pkg)
+        except Exception as exc:
+            errors[name] = f'EB source preflight failed for {name}: {exc}'
+    return selected, errors
+
+
+def incoming_eb_directory(project, survey, merging, source_root=None):
+    """Do not overwrite an active package before replacement can succeed."""
+    import hashlib
+
+    root = project_paths.module_source_dir(project, project_paths.MODULE_SOURCE_EB)
+    if not merging or not root.exists():
+        return root
+    digest = hashlib.sha256()
+    roots = [Path(source_root)] if source_root is not None else [p.root for p in survey.packages]
+    for source in sorted(roots, key=lambda p: p.as_posix()):
+        for path in sorted(source.rglob('*'), key=lambda p: p.as_posix()):
+            if path.is_file():
+                relative = path.relative_to(source).as_posix().encode('utf-8')
+                digest.update(len(relative).to_bytes(8, 'big'))
+                digest.update(relative)
+                digest.update(hashlib.sha256(path.read_bytes()).digest())
+    # A sibling also keeps a project-local EB library read-only when it is
+    # explicitly selected as the source; staged output cannot enter its digest.
+    return root.parent / (root.name + '_incoming_' + digest.hexdigest())
+
+
+def commit_eb_sources(project, report, survey, library_index, source_dir, *, policy, merging, confirm):
+    """Commit before suppression; failures/rejections never become winning owners."""
+    from .davinci_importer import DaVinciProjectImporter, compare_module_values
+    from .baseline.merge import MergeKind
+
+    decisions: Dict[str, SourceDecision] = retained_eb_sources(project, policy, merging)
+    candidates = EpcFileScanner.discover_value_candidates(source_dir, project.selected_chip, report.warnings) if source_dir is not None else []
+    values, errors = eb_import.resolve_value_candidates(candidates)
+    packages = {}
+    excluded = set(survey.exclude)
+    for pkg in survey.packages:
+        if pkg.root.name not in excluded:
+            packages.setdefault(pkg.manifest.module, []).append(pkg)
+    for skipped in survey.skipped:
+        report.warnings.append(f'EB plugin skipped: {skipped.name} ({skipped.reason})')
+    for name, providers in sorted(packages.items()):
+        existing = name in project.module_managers or name in project.module_entries
+        if name in decisions or (merging and policy == 'keep' and existing):
+            continue
+        value = values.get(name)
+        reason = errors.get(name)
+        pkg = None
+        if reason is None:
+            try:
+                pkg = choose_eb_provider(name, providers, value)
+            except ValueError as exc:
+                reason = str(exc)
+        if reason:
+            report.failed_modules.append((name, reason))
+            decisions[name] = SourceDecision('failed', reason=reason)
+            continue
+        try:
+            # A manifest and a chip condition are not proof of a loadable definition.
+            pkg.definition_file(project.selected_chip)
+        except Exception as exc:
+            reason = f'EB definition preflight failed for {name}: {exc}'
+            report.failed_modules.append((name, reason))
+            decisions[name] = SourceDecision('failed', reason=reason)
+            continue
+        backup = project._capture_module_replace_backup(name) if existing else None
+        path = project_paths.config_file(project, name)
+        previous = path.read_bytes() if path.is_file() else None
+        rejected = [False]
+        def tracked(preview, result):
+            accepted = bool(confirm(preview, result))
+            rejected[0] = not accepted
+            return accepted
+        try:
+            if existing:
+                project._purge_module_for_replace(name)
+            if value is not None:
+                eb_import.write_epc_values(value, path)
+            manager = project.add_module_from_package(pkg=pkg, lib_index=library_index,
+                persist=True, confirm=tracked if confirm is not None else None, reconcile=True)
+            if rejected[0]:
+                raise ValueError('EB baseline confirmation rejected')
+            actual = manager.module_def.short_name
+            from datetime import datetime
+            source_epc = None
+            if value is not None:
+                try:
+                    source_epc = value.file.relative_to(Path(source_dir)).as_posix()
+                except ValueError:
+                    source_epc = value.file.name
+            project.module_provenance[actual] = dict(origin='eb-import',
+                source_epc=source_epc, imported_at=datetime.now().isoformat())
+            stats = DaVinciProjectImporter._count_module_items(manager.configuration)
+            stats.update(config_source='eb_mcal', definition=pkg.manifest.definition)
+            report.module_stats[actual] = stats
+            forced = set()
+            merged = project.last_merge_results.get(actual)
+            if merged is not None:
+                for item in merged.items:
+                    if item.kind == MergeKind.PRE_FORCED:
+                        forced.add(item.key)
+                        report.pre_inconsistencies.append(dict(module=actual, kind=item.kind.value,
+                            key=item.key, active=item.active_value, pre=item.new_value))
+            if value is not None:
+                for diff in compare_module_values(value.configuration, manager.configuration, actual, forced):
+                    report.value_diffs.append(dict(module=actual, source='eb_mcal', source_value=diff['source'], **diff))
+                if len(value.files) > 1:
+                    report.warnings.append(f'Merged value sources for {name}: ' + ', '.join(p.as_posix() for p in value.files))
+            decisions[name] = SourceDecision('committed', pkg.manifest.definition, 'source-takeover EB committed')
+        except Exception as exc:
+            if name in project.module_managers or name in project.module_entries:
+                project.remove_module(name, archive=False)
+            if previous is not None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(previous)
+            else:
+                path.unlink(missing_ok=True)
+            project._restore_module_replace_backup(backup)
+            status = 'rejected' if rejected[0] else 'failed'
+            if rejected[0]:
+                report.rejected_modules.append(name)
+            else:
+                report.failed_modules.append((name, str(exc)))
+            decisions[name] = SourceDecision(status, reason=str(exc))
+    for name, reason in sorted(errors.items()):
+        if name not in decisions:
+            report.failed_modules.append((name, reason))
+            decisions[name] = SourceDecision('failed', reason=reason)
+    return decisions

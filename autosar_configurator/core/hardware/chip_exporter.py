@@ -186,6 +186,11 @@ class ChipDefinitionExporter:
         if chip.derivative_uuid:
             data['derivative_uuid'] = chip.derivative_uuid
 
+        if chip.vector_derivative_id:
+            data['vector_derivative_id'] = chip.vector_derivative_id
+        if chip.aliases:
+            data['aliases'] = list(chip.aliases)
+
         if chip.selectors:
             data['selectors'] = {k: chip.selectors[k] for k in sorted(chip.selectors)}
 

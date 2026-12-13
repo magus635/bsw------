@@ -1471,6 +1471,8 @@ class ChipDefinitionDesignerDialog(QDialog):
             ecu_resources=copy.deepcopy(self._ecu_resources),
             resource_version=self._resource_version,
             derivative_uuid=self.derivative_uuid_edit.text().strip(),
+            vector_derivative_id=base.vector_derivative_id if base else "",
+            aliases=list(base.aliases) if base else [],
             # the page "5. 物理存储" owns the address map; a chip never loaded into the page has none
             memory_regions=copy.deepcopy(self._memory_regions),
         )

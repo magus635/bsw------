@@ -423,6 +423,7 @@ class WorkspaceProject:
         self.selected_chip: Optional[str] = None  # User's selected chip
         self.derivative_uuid: Optional[str] = None
         self.derivative_name: Optional[str] = None
+        self.chip_identity_diagnostics: List[str] = []  # Read-only import evidence, not selectors.
 
         # Chip dependency scan: added directories (POSIX, relative to the project
         # directory or absolute) and extra chip keywords
@@ -1292,13 +1293,17 @@ class WorkspaceProject:
         if not self.path:
             return []
 
+        import logging
+        from .hardware.tresos_properties_parser import parse_chip_name
+
+        logger = logging.getLogger(__name__)
+
         def _extract_chip_name(props_file: Path) -> str:
-            name = props_file.stem
-            parts = name.split('_')
-            for i, part in enumerate(parts):
-                if part.startswith('THA') or part.startswith('tha'):
-                    return '_'.join(parts[i:])
-            return name
+            identity = parse_chip_name(props_file.stem)
+            if not identity.model:
+                logger.warning("Unknown chip identity in resource %s", props_file)
+                return ""
+            return identity.name
 
         chips = []
         def_dir = project_paths.resolve(self, "legacy_plugins")
@@ -1325,8 +1330,29 @@ class WorkspaceProject:
                 for props_file in sorted(res_dir.glob("*.properties"), key=lambda p: p.name):
                     chips.append(_extract_chip_name(props_file))
 
-        self.available_chips = sorted(set(chips))
+        self.available_chips = sorted({chip for chip in chips if chip})
         return self.available_chips
+
+    def apply_import_chip_identity(self, result) -> Optional[str]:
+        """Apply a unique import identity without writing selectors or chip copies.
+
+        Existing selections are an application boundary, never a tiebreaker.
+        """
+        import logging
+
+        diagnostics = list(result.diagnostics)
+        if self.selected_chip is not None:
+            if result.chip is not None and result.chip.name != self.selected_chip:
+                diagnostics.append(f"Source chip identity conflict: {result.chip.name}; "
+                                   f"keeping selected chip {self.selected_chip}")
+        elif result.status == "matched" and result.chip is not None:
+            self.selected_chip = result.chip.name
+            self.available_chips = sorted(set(self.available_chips) | {result.chip.name})
+            self.load_ecu_resources()
+        self.chip_identity_diagnostics = diagnostics
+        for diagnostic in diagnostics:
+            logging.getLogger(__name__).warning("Chip identity: %s", diagnostic)
+        return self.selected_chip
 
     def load_ecu_resources(self) -> Dict[str, Any]:
         """Build ``self.ecu_resources`` for ecu:get() / ecu:list().
@@ -3644,6 +3670,10 @@ class WorkspaceManager:
                 progress_callback(msg)
 
         project_root = Path(project_root)
+        discovery_root = project_root / chip_name if chip_name and (project_root / chip_name).exists() else project_root
+        discovery = eb_import.discover_plugins_dirs(discovery_root)
+        if len(discovery.candidates) > 1:
+            raise ValueError('Ambiguous EB plugin roots: ' + ', '.join(p.as_posix() for p in discovery.candidates))
         previous = self.current_project
         if into_project is not None:
             if getattr(into_project, "format_version", 0) < 8 or into_project.path is None:
@@ -3696,7 +3726,7 @@ class WorkspaceManager:
             project.import_mode = mode
             project.eb_source_root = project_root
             project.available_chips = sorted(set(project.available_chips) | set(discovered_chips))
-            if chip_name is not None:
+            if chip_name is not None and project.selected_chip is None:
                 project.selected_chip = chip_name
         else:
             project.project_type = ProjectType.EB_TRESOS
@@ -3709,6 +3739,19 @@ class WorkspaceManager:
                                         project_file=project.path.as_posix(),
                                         mode=mode, chip=chip_name)
 
+        from .hardware.chip_identity import preview_chip_identity
+        from .hardware.tresos_properties_parser import parse_chip_name
+
+        source_name = chip_name or project.derivative_name
+        if not source_name and parse_chip_name(project_root.name).model:
+            source_name = project_root.name
+        identity = preview_chip_identity(
+            project, source_dirs=[project_root], derivative_uuid=project.derivative_uuid,
+            vector_derivative_id=source_name, name=source_name,
+        )
+        project.apply_import_chip_identity(identity)
+        report.notices.extend(project.chip_identity_diagnostics)
+
         def source_rel(path: Path) -> str:
             try:
                 return Path(path).relative_to(project_root).as_posix()
@@ -3717,7 +3760,11 @@ class WorkspaceManager:
 
         # Step 1: the plugins directory and the module packages in it (read only)
         _progress("Scanning for module packages...")
-        plugins_dir = eb_import.find_plugins_dir(project_root)
+        discovery = eb_import.discover_plugins_dirs(project_root)
+        report.notices.extend(discovery.diagnostics)
+        if len(discovery.candidates) > 1:
+            raise ValueError('Ambiguous EB plugin roots: ' + ', '.join(p.as_posix() for p in discovery.candidates))
+        plugins_dir = discovery.candidates[0] if discovery.candidates else None
         if plugins_dir is not None:
             survey = eb_import.survey_plugins(plugins_dir)
         else:
@@ -3732,25 +3779,13 @@ class WorkspaceManager:
 
         # Step 2: the EPC values, keyed by the module they configure
         _progress("Scanning for EPC configuration files...")
-        values: Dict[str, "eb_import.EpcValues"] = {}
-        for epc in sorted(set(EpcFileScanner.find_epc_files(project_root, chip_name).values()),
-                          key=lambda p: p.as_posix()):
-            try:
-                configs = eb_import.module_configs_in(epc)
-            except Exception as exc:  # noqa: BLE001 - one unreadable file is reported, not fatal
-                report.notices.append(f"EPC 文件无法读取，未导入：{source_rel(epc)}（{exc}）")
-                continue
-            if not configs:
-                report.notices.append(f"EPC 文件中没有模块配置，未导入：{source_rel(epc)}")
-            for short_name, definition_ref in configs:
-                module = (definition_ref.rstrip("/").rsplit("/", 1)[-1]
-                          if definition_ref else short_name)
-                if module in values:
-                    report.notices.append(
-                        f"{module} 的值出现了多次：导入 {source_rel(values[module].file)} 中的，"
-                        f"未导入 {source_rel(epc)} 中的 {short_name}")
-                    continue
-                values[module] = eb_import.EpcValues(epc, short_name, definition_ref)
+        candidates = EpcFileScanner.discover_value_candidates(
+            project_root, chip_name, report.notices)
+        values, source_errors = eb_import.resolve_value_candidates(candidates)
+        for module, value in sorted(values.items()):
+            if len(value.files) > 1:
+                report.notices.append(f"Merged value sources for {module}: " + ", ".join(
+                    source_rel(path) for path in value.files))
         _progress(f"Found EPC values for {len(values)} module(s)")
 
         # Step 3: the module library — the plugins dir itself (link) or modules/ (copy).
@@ -3810,24 +3845,6 @@ class WorkspaceManager:
         if merge_into_existing:
             discovered = project.discover_available_chips()
             project.available_chips = sorted(set(project.available_chips) | set(discovered))
-            if project.selected_chip is None and project.available_chips:
-                matched_chip = None
-                if project.derivative_uuid:
-                    try:
-                        hit = project._chip_library().find_chip_by_derivative_uuid(
-                            project.derivative_uuid
-                        )
-                    except Exception:
-                        hit = None
-                    if hit is not None and hit.name in project.available_chips:
-                        matched_chip = hit.name
-                if matched_chip is None and project.derivative_name:
-                    for chip in project.available_chips:
-                        prefix = chip.split("_")[0]
-                        if prefix and prefix.lower() in project.derivative_name.lower():
-                            matched_chip = chip
-                            break
-                project.selected_chip = matched_chip or project.available_chips[0]
 
         # Step 4: every module the incoming EB library provides
         if plugins_dir is not None:
@@ -3885,7 +3902,9 @@ class WorkspaceManager:
                 ambiguous[module] = sorted(fitting)
 
         loaded_modules: List[str] = []
-        failed_modules: List[Tuple[str, str]] = []
+        failed_modules: List[Tuple[str, str]] = list(sorted(source_errors.items()))
+        for module, reason in sorted(source_errors.items()):
+            report.modules.append(eb_import.ModuleImport(name=module, definition="", error=reason))
         records: Dict[str, "eb_import.ModuleImport"] = {}
         taken: Dict[str, str] = {}               # module name -> definition that took it
         unbound: Dict[str, List[str]] = {}       # module name -> plugins its EPC does not name
@@ -3895,7 +3914,7 @@ class WorkspaceManager:
             """Put the EPC file in place as ``config/<name>.arxml``; its project-relative path."""
             config_path = project_paths.config_file(project, name)
             config_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(epc.file, config_path)
+            eb_import.write_epc_values(epc, config_path)
             return self._to_posix_path(config_path, project_dir)
 
         def keep_failed_entry(name: str, definition: str, index: int, config_rel: str,
@@ -3911,6 +3930,8 @@ class WorkspaceManager:
                 package_record=eb_import.package_record(pkg) if pkg is not None else {})
 
         for position, (definition, module) in enumerate(ordered, 1):
+            if module in source_errors:
+                continue
             epc = values.get(module)
             _progress(f"({position}/{len(ordered)}) Loading {module}..." + (" + EPC" if epc else ""))
             record = eb_import.ModuleImport(name=module, definition=definition)
@@ -4075,6 +4096,8 @@ class WorkspaceManager:
                 failed_modules.append((module, reason))
 
         for module in sorted(no_epc_ambiguous):
+            if module in source_errors:
+                continue
             if merge_into_existing and on_conflict == "keep" and (
                 module in project.module_managers or module in project.module_entries
             ):
@@ -4225,6 +4248,7 @@ class WorkspaceManager:
         into_project: Optional[WorkspaceProject] = None,
         on_conflict: str = "auto",
         autoload_referenced_modules: bool = True,
+        reuse_eb_libraries: bool = True,
     ):
         """Import a DaVinci XML .dpa project into a new or existing Format 8 project."""
         from .davinci_importer import DaVinciProjectImporter
@@ -4241,6 +4265,7 @@ class WorkspaceManager:
             into_project=into_project,
             on_conflict=on_conflict,
             autoload_referenced_modules=autoload_referenced_modules,
+            reuse_eb_libraries=reuse_eb_libraries,
         )
 
     def upgrade_project_to_v8(

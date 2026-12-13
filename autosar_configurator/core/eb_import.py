@@ -26,7 +26,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Any
 
 from lxml import etree
 
@@ -40,8 +40,8 @@ __all__ = [
     "EpcValues", "ModuleImport", "ImportReport", "PackageDrift",
     "import_project_dir", "import_target", "free_sibling", "check_target_is_free",
     "is_tool_project_file", "FolderKind", "inspect_folder",
-    "find_plugins_dir", "survey_plugins",
-    "module_configs_in",
+    "find_plugins_dir", "survey_plugins", "PluginDiscovery", "discover_plugins_dirs",
+    "module_configs_in", "parse_value_configurations", "resolve_value_candidates", "write_epc_values",
     "epc_names_definition", "count_values", "package_record", "diff_package_record",
     "report_path", "write_report",
 ]
@@ -314,6 +314,40 @@ def find_plugins_dir(project_root: Path) -> Optional[Path]:
     return existing[0] if existing else None
 
 
+@dataclass(frozen=True)
+class PluginDiscovery:
+    candidates: Tuple[Path, ...]
+    diagnostics: Tuple[str, ...] = ()
+
+
+def discover_plugins_dirs(source: Path) -> PluginDiscovery:
+    """Explicit-import discovery; never expand the legacy inspect_folder contract."""
+    root = Path(source)
+    candidates, diagnostics = [], []
+    roots = [root, root / 'plugins', root / 'Define' / 'EbPlugins' / 'eclipse',
+             project_paths.legacy_plugins_dir(root)]
+    # Explicit config/output selection can refer to the enclosing source tree,
+    # but ordinary arbitrary directories never search unrelated ancestors.
+    if root.name.casefold() in ('config', 'output'):
+        for ancestor in list(root.parents)[:3]:
+            roots.extend((ancestor / 'Define' / 'EbPlugins' / 'eclipse',
+                          project_paths.legacy_plugins_dir(ancestor)))
+    checked = set()
+    for candidate in [p for base in roots for p in (base, base / 'plugins')]:
+        try:
+            resolved = candidate.resolve()
+            if resolved in checked:
+                continue
+            checked.add(resolved)
+            if not candidate.is_dir():
+                continue
+            if (candidate / EB_PLUGIN_MARKER).is_file() or _holds_plugins(candidate):
+                candidates.append(candidate)
+        except OSError as exc:
+            diagnostics.append(f'{candidate}: {exc}')
+    return PluginDiscovery(tuple(sorted(candidates, key=lambda p: p.as_posix())), tuple(diagnostics))
+
+
 @dataclass
 class SkippedDir:
     """A directory of the plugins directory that is not imported, and why."""
@@ -383,7 +417,9 @@ def survey_plugins(plugins_dir: Path) -> PluginSurvey:
     """
     survey = PluginSurvey()
     plain: List[Path] = []
-    for sub in sorted(Path(plugins_dir).iterdir(), key=lambda p: p.name):
+    plugins_dir = Path(plugins_dir)
+    entries = [plugins_dir] if (plugins_dir / EB_PLUGIN_MARKER).is_file() else sorted(plugins_dir.iterdir(), key=lambda p: p.name)
+    for sub in entries:
         if not sub.is_dir() or sub.name.startswith("."):
             continue
         if not (sub / EB_PLUGIN_MARKER).is_file():
@@ -426,6 +462,8 @@ class EpcValues:
     file: Path
     short_name: str
     definition_ref: Optional[str]
+    files: Tuple[Path, ...] = ()
+    configuration: Optional[Any] = None
 
 
 _STANDARD_DEFS = "/AUTOSAR/EcucDefs/"
@@ -467,6 +505,59 @@ def module_configs_in(value_file: Path) -> List[Tuple[str, Optional[str]]]:
         if name:
             configs.append((name, _child_text(elem, "DEFINITION-REF") or None))
     return configs
+
+
+def parse_value_configurations(value_file: Path) -> List[Any]:
+    """Parse every ARXML or native XDM value block, never definition defaults."""
+    from .parser.arxml_parser import ArxmlParser
+    from .parser.xdm_config_parser import XdmConfigParser
+
+    root = etree.parse(str(value_file), _secure_parser()).getroot()
+    if _local(root.tag) == "datamodel":
+        return [cfg for _path, cfg in XdmConfigParser().parse_all(value_file)]
+    return ArxmlParser().parse_all_module_configurations(root)
+
+
+def resolve_value_candidates(candidates) -> Tuple[Dict[str, EpcValues], Dict[str, str]]:
+    """Resolve source identity first; package binding must not hide ambiguity."""
+    from .config_manager import merge_module_configurations, ValidationError
+
+    groups: Dict[str, List[Any]] = {}
+    for candidate in candidates:
+        module = (candidate.definition_ref or "").rsplit("/", 1)[-1] or candidate.short_name
+        groups.setdefault(module, []).append(candidate)
+    values: Dict[str, EpcValues] = {}
+    errors: Dict[str, str] = {}
+    for module, items in sorted(groups.items()):
+        sources = ", ".join(
+            f"{c.file.as_posix()} ({c.definition_ref or 'no definition'}, chip={c.source_chip or 'unknown'})"
+            for c in items)
+        chips = {c.source_chip.casefold() for c in items if c.source_chip}
+        definitions = {c.definition_ref for c in items}
+        if len(chips) > 1 or len(definitions) > 1:
+            errors[module] = f"Ambiguous value sources for {module}: {sources}"
+            continue
+        try:
+            configuration = merge_module_configurations([c.configuration for c in items])
+        except ValidationError as exc:
+            errors[module] = f"Conflicting value sources for {module}: {sources}: {exc}"
+            continue
+        first = items[0]
+        files = tuple(sorted({c.file for c in items}, key=lambda p: p.as_posix()))
+        values[module] = EpcValues(first.file, first.short_name, first.definition_ref, files, configuration)
+    return values, errors
+
+
+def write_epc_values(values: EpcValues, destination: Path) -> None:
+    """Keep original single-file data; serialize only genuinely merged sources."""
+    import shutil
+    from .serializer.ecuc_serializer import EcucValueSerializer
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if len(values.files) > 1:
+        EcucValueSerializer().serialize_to_file(values.configuration, destination)
+    else:
+        shutil.copyfile(values.file, destination)
 
 
 def count_values(configuration) -> Dict[str, int]:

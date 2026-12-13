@@ -7,6 +7,7 @@ from pathlib import Path
 import logging
 import os
 from enum import Enum
+from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
@@ -408,56 +409,100 @@ class DefFileScanner:
         return def_files
 
 
+@dataclass
+class EpcValueCandidate:
+    """A parsed value block with its source identity, before package binding."""
+    file: Path
+    short_name: str
+    definition_ref: Optional[str]
+    source_chip: Optional[str]
+    configuration: EcucModuleConfiguration
+
+
 class EpcFileScanner:
-    """Scanner for EPC configuration files (*.epc) in EB Tresos output directories"""
+    """Discover value sources without discarding provenance or ambiguity."""
+
+    @staticmethod
+    def _source_chip(path: Path) -> Optional[str]:
+        # Inspect ancestors as well: the caller may explicitly select an output dir.
+        for parent in path.parents:
+            if parent.name == "output" and parent.parent.parent.name == "Config":
+                return parent.parent.name
+        return None
+
+    @staticmethod
+    def discover_value_candidates(
+        project_root: Path, chip_name: Optional[str] = None,
+        diagnostics: Optional[List[str]] = None,
+    ) -> List[EpcValueCandidate]:
+        """All eligible parsed blocks; recursive fallback never bypasses chip bounds.
+
+        Unknown-chip values must reside outside plugin packages, in the explicitly
+        designated source tree. XDM discovery stays at its selected directory's
+        top level so plugin definitions/Pre values cannot masquerade as Active.
+        """
+        from . import eb_import
+        from lxml import etree
+
+        root = Path(project_root)
+        notices = diagnostics if diagnostics is not None else []
+        if not root.is_dir():
+            return []
+        paths = set(root.rglob("*.epc")) | set(root.rglob("*_Config.arxml"))
+        paths.update(root.glob("*.xdm"))
+        candidates: List[EpcValueCandidate] = []
+        for path in sorted(paths, key=lambda p: p.as_posix()):
+            source_chip = EpcFileScanner._source_chip(path)
+            if chip_name and source_chip and source_chip.casefold() != chip_name.casefold():
+                notices.append(f"Excluded other-chip value source {path.as_posix()} (chip={source_chip}, selected={chip_name})")
+                continue
+            # Never include native plugin configuration defaults as user Active.
+            parents = [p for p in path.parents if p == root or root in p.parents]
+            if any((p / "plugin.xml").is_file() for p in parents):
+                notices.append(f"Excluded plugin value source {path.as_posix()}")
+                continue
+            try:
+                configs = eb_import.parse_value_configurations(path)
+            except (OSError, ValueError, etree.XMLSyntaxError) as exc:
+                notices.append(f"Cannot read value source {path.as_posix()}: {exc}")
+                continue
+            if not configs:
+                notices.append(f"No module configuration in {path.as_posix()}")
+            for cfg in configs:
+                candidates.append(EpcValueCandidate(
+                    path, cfg.short_name, (cfg.definition_ref or "").rstrip("/") or None,
+                    source_chip, cfg,
+                ))
+        return candidates
 
     @staticmethod
     def find_epc_files(project_root: Path, chip_name: Optional[str] = None) -> Dict[str, Path]:
-        """Find all .epc files, return dict: module_name -> epc_path
+        """Compatibility projection: no first-file choice for ambiguous sources.
 
-        Search order:
-        1. Config/{chip_name}/output/*.epc (if chip_name given)
-        2. Config/*/output/*.epc (auto-detect)
-        3. project_root/**/*.epc (fallback)
+        Importers use discover_value_candidates to merge validated fragments.
+        This legacy single-path interface rejects any module needing more than
+        one source file; it cannot represent that data without losing values.
         """
-        epc_files = {}
+        from . import eb_import
 
-        # Strategy 1: specific chip directory
-        if chip_name:
-            chip_output = project_root / "Config" / chip_name / "output"
-            if chip_output.exists():
-                for epc_path in chip_output.glob("*.epc"):
-                    module_name = epc_path.stem
-                    epc_files[module_name] = epc_path
-                if epc_files:
-                    return epc_files
-
-        # Strategy 2: auto-detect from Config/*/output/
-        config_dir = project_root / "Config"
-        if config_dir.is_dir():
-            for chip_dir in sorted(config_dir.iterdir()):
-                output_dir = chip_dir / "output"
-                if output_dir.exists():
-                    for epc_path in output_dir.glob("*.epc"):
-                        module_name = epc_path.stem
-                        if module_name not in epc_files:
-                            epc_files[module_name] = epc_path
-            if epc_files:
-                return epc_files
-
-        # Strategy 3: fallback recursive search
-        for epc_path in project_root.rglob("*.epc"):
-            module_name = epc_path.stem
-            if module_name not in epc_files:
-                epc_files[module_name] = epc_path
-
-        # Strategy 4: fallback to *_Config.arxml (native XDM configurations)
-        for arxml_path in project_root.rglob("*_Config.arxml"):
-            module_name = arxml_path.stem.replace("_Config", "")
-            if module_name not in epc_files:
-                epc_files[module_name] = arxml_path
-
-        return epc_files
+        candidates = EpcFileScanner.discover_value_candidates(project_root, chip_name)
+        _resolved, errors = eb_import.resolve_value_candidates(candidates)
+        if errors:
+            raise ValueError("; ".join(errors[name] for name in sorted(errors)))
+        groups: Dict[str, List[EpcValueCandidate]] = {}
+        for candidate in candidates:
+            name = (candidate.definition_ref or "").rsplit("/", 1)[-1] or candidate.short_name
+            groups.setdefault(name, []).append(candidate)
+        result: Dict[str, Path] = {}
+        for name, items in sorted(groups.items()):
+            paths = {item.file for item in items}
+            definitions = {item.definition_ref for item in items}
+            if len(paths) != 1 or len(definitions) != 1:
+                raise ValueError(f"Ambiguous value sources for {name}: " + ", ".join(
+                    f"{item.file.as_posix()} ({item.definition_ref}, chip={item.source_chip})"
+                    for item in items))
+            result[name] = items[0].file
+        return result
 
     @staticmethod
     def list_module_names(value_file: Path) -> List[str]:

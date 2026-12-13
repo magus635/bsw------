@@ -22,6 +22,7 @@ class TresosPropertiesFile:
 
     # Extracted module resources
     resources: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    diagnostics: List[str] = field(default_factory=list)
 
 
 class TresosPropertiesParser:
@@ -43,20 +44,10 @@ class TresosPropertiesParser:
         result = TresosPropertiesFile(file_path=file_path)
         self._raw_properties = {}
 
-        # Extract chip name from filename
-        # e.g., "CortexR52_THA6206_LFBGA292.properties" -> "THA6206_LFBGA292"
-        name = file_path.stem
-        if '_' in name:
-            parts = name.split('_')
-            # Find the chip identifier pattern (THAxxxx)
-            for i, part in enumerate(parts):
-                if part.startswith('THA') or part.startswith('tha'):
-                    result.chip_name = '_'.join(parts[i:])
-                    break
-            if not result.chip_name:
-                result.chip_name = name
-        else:
-            result.chip_name = name
+        identity = parse_chip_name(file_path.stem)
+        result.chip_name = identity.name
+        if not identity.model:
+            result.diagnostics.append(f"Unknown chip identity: {file_path.stem} ({file_path})")
 
         # Read and parse file
         content = file_path.read_text(encoding='utf-8', errors='replace')
@@ -295,9 +286,14 @@ def build_chip_from_properties(file_path: Path) -> 'ChipDefinition':
     parser = TresosPropertiesParser()
     props = parser.parse_file(file_path)
 
+    identity = parse_chip_name(props.chip_name)
+    family = str(props.properties.get('Resource.Family') or '')
+    if not family and re.fullmatch(r'THA[0-9][A-Za-z0-9]*', identity.model, re.IGNORECASE):
+        family = identity.model[:4].upper()
     chip = ChipDefinition(
         name=props.chip_name,
-        family="THA6",
+        family=family,
+        package=identity.package,
         description=f"Chip definition from {file_path.name}"
     )
 
@@ -537,14 +533,72 @@ def _extract_intc_resources(props: TresosPropertiesFile) -> List['IntcSourceDef'
     return resources
 
 
-def resource_file_matches_chip(stem: str, chip: str) -> bool:
-    """Whole-token match of a resource file name against the selected chip.
+@dataclass(frozen=True)
+class ChipName:
+    """Normalized tokens, with the original name retained when unknown."""
+    name: str
+    model: str = ""
+    package: str = ""
 
-    The chip is ``<device>[_<package>]`` (e.g. ``THA6206_LFBGA292``).  A file
-    naming the full chip matches.  A file naming only the device
-    (``Os_Resource_THA6206``) also matches, because resources that do not
-    depend on the package are named after the device alone.
-    """
-    stem_tokens = set(stem.lower().split('_'))
-    chip_tokens = chip.lower().split('_')
-    return set(chip_tokens).issubset(stem_tokens) or chip_tokens[0] in stem_tokens
+
+def parse_chip_name(value: str) -> ChipName:
+    raw = str(value or '').strip()
+    tokens = re.sub(r'^(?:CotexR52|CortexR52)_', '', raw, flags=re.IGNORECASE).split('_')
+    for index, token in enumerate(tokens):
+        if re.fullmatch(r'[A-Za-z]{1,12}[0-9][A-Za-z0-9]*', token):
+            # Package tokens are not devices; never treat the R52 prefix as a model.
+            if re.match(r'^(?:L?F?BGA|[TL]?QFP|QFN|DIP|R52|CortexR52|CotexR52)', token, re.IGNORECASE):
+                continue
+            suffix = tokens[index + 1:]
+            package = '_'.join(suffix)
+            return ChipName('_'.join(tokens[index:]), token, package)
+    return ChipName(raw)
+
+
+def resource_file_matches_chip(stem: str, chip: str) -> bool:
+    """Full identity or model-only match; an explicit package never degrades."""
+    if not chip:
+        return False
+    resource = parse_chip_name(stem)
+    selected = parse_chip_name(chip)
+    if resource.model and selected.model:
+        return (resource.model.casefold() == selected.model.casefold()
+                and (not resource.package or
+                     resource.package.casefold() == selected.package.casefold()))
+    # Explicit custom chip names remain supported, but unknown resource names
+    # are not treated as public or as model evidence.
+    return ('_' + chip.casefold() + '_') in ('_' + stem.casefold() + '_')
+
+
+def properties_file_eligible(path: Path, selected_chip: Optional[str],
+                             parsed: TresosPropertiesFile) -> Tuple[bool, str]:
+    """Qualify before merging; location alone is never proof of public data."""
+    filename = parse_chip_name(path.stem)
+    declared = parsed.properties.get('Resource.SupportProcessor')
+    declarations = declared if isinstance(declared, list) else ([declared] if declared else [])
+    identities = []
+    if filename.model or (selected_chip and resource_file_matches_chip(path.stem, selected_chip)):
+        identities.append(filename.name)
+    # Some vendor packages use resource/<chip>/resources.properties. A plugin
+    # family directory (e.g. Os_THA6_AS440) is not a chip ownership declaration.
+    if not identities and path.parent.parent.name.casefold() == 'resource':
+        parent = parse_chip_name(path.parent.name)
+        if parent.model:
+            identities.append(parent.name)
+    if identities or declarations:
+        if not selected_chip:
+            return False, 'missing selected chip; dedicated resource deferred'
+        filename_matches = all(resource_file_matches_chip(identity, selected_chip) for identity in identities)
+        # SupportProcessor lists are supported ranges, not conflicting ownership
+        # declarations. The filename's explicit package remains mandatory.
+        supports_selected = not declarations or any(
+            resource_file_matches_chip(str(identity), selected_chip) for identity in declarations)
+        if filename_matches and supports_selected:
+            return True, ''
+        return False, (f'chip/package mismatch for selected chip {selected_chip}: '
+                       f'file={identities}, supported={declarations}')
+    # Existing build.properties is an explicit build configuration, not a
+    # guessed chip resource. Do not let that name hide any chip declaration.
+    if path.name.casefold() == 'build.properties':
+        return True, ''
+    return False, 'unknown chip identity; public resource ownership not established'

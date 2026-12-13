@@ -628,7 +628,9 @@ def test_reimport_over_stale_rtechecks_preserves_rte_ecuc_validates_and_generate
     stale_extra = target_root / "modules" / "davinci" / "LegacyMisnamedRte"
     (stale_extra / "config").mkdir(parents=True)
     (stale_extra / "module.json").write_text(
-        json.dumps({"schema": 1, "module": "LegacyMisnamedRte", "definition": "/MICROSAR/Rte", "files": []}),
+        # Explicitly a tool-generated stale package, not a user-managed package.
+        json.dumps({"schema": 1, "module": "LegacyMisnamedRte", "definition": "/MICROSAR/Rte", "files": [],
+                    "origin": {"source": "davinci"}}),
         encoding="utf-8",
     )
     (stale_rtechecks / "config" / "RteChecks_Pre.arxml").write_text("<AUTOSAR/>", encoding="utf-8")

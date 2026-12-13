@@ -28,7 +28,9 @@ from .project_chip_store import (
     SOURCE_PROPERTIES,
     ProjectChipStore,
 )
-from .tresos_properties_parser import TresosPropertiesParser, resource_file_matches_chip
+from .tresos_properties_parser import (
+    TresosPropertiesParser, properties_file_eligible, resource_file_matches_chip,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +54,40 @@ def _search_dirs(project, project_dir: Path) -> List[Path]:
     add(project_paths.legacy_plugins_dir(project_dir))  # project-local EB plugins
     add(project_paths.legacy_def_dir(project_dir))
     add(project_dir / "Define")
+    # Resource-only siblings are global chip data, not inactive module variants.
+    # Scan only EB libraries owning a loaded module; failed incoming libraries
+    # must not contribute resources merely because they were registered.
+    from lxml import etree
+    from ..packages.library import _excluded_dirs
+    entries = getattr(project, 'module_entries', {}) or {}
+    managers = getattr(project, 'module_managers', {}) or {}
+    active_libraries = {entry.library for name, entry in entries.items() if name in managers}
+    for index, ref in enumerate(getattr(project, 'module_libraries', ())):
+        if index not in active_libraries or ref.kind != 'eb-plugins':
+            continue
+        root = Path(ref.path)
+        if not root.is_absolute():
+            root = project_dir / root
+        try:
+            for child in sorted(root.iterdir(), key=lambda p: p.as_posix()):
+                resource = child / 'resource'
+                if not resource.is_dir() or (child / 'module.json').is_file():
+                    continue
+                if child.name in _excluded_dirs(ref.exclude):
+                    continue
+                marker = child / 'plugin.xml'
+                if marker.is_file():
+                    try:
+                        metadata = etree.parse(str(marker), etree.XMLParser(resolve_entities=False, no_network=True)).getroot()
+                    except (OSError, etree.XMLSyntaxError) as exc:
+                        logger.warning('Invalid resource-only plugin metadata %s: %s', marker, exc)
+                        continue
+                    if any(isinstance(node.tag, str) and node.tag.rsplit('}', 1)[-1] == 'schemaNode'
+                           and node.get('path') for node in metadata.iter()):
+                        continue  # A module provider, even if its definition is invalid.
+                add(resource)
+        except (OSError, etree.XMLSyntaxError) as exc:
+            logger.warning('Resource-only library scan failed for %s: %s', root, exc)
     # Plugin/package roots of the loaded modules:
     # - Format 8 package modules stay strictly bounded to pkg.root so flat packages
     #   (modules/<Variant>/<Mod>.arxml) never escape into modules/ and leak sibling variants.
@@ -179,28 +215,19 @@ def scan_properties(project, resource_only: bool = False) -> Dict[str, Any]:
         return {}
 
     selected_chip = getattr(project, "selected_chip", None)
-    if selected_chip:
-        chip_lower = selected_chip.lower()
-        filtered = []
-        for pf in all_props:
-            # A resource properties file MUST match the selected chip (whole
-            # underscore-delimited token, so "THA6206" does not match "THA62060x").
-            # Other .properties files (build configs, ...) are always loaded.
-            if "resource" in str(pf.parent).lower():
-                if resource_file_matches_chip(pf.stem, chip_lower):
-                    filtered.append(pf)
-            elif not resource_only:
-                filtered.append(pf)
-        all_props = filtered
-    elif resource_only:
-        all_props = [pf for pf in all_props if "resource" in str(pf.parent).lower()]
-
     parser = TresosPropertiesParser()
     accumulated: Dict[str, Any] = {}
     for pf in all_props:
         try:
-            # Later files override earlier ones for the same key
-            accumulated.update(parser.parse_file(pf).properties)
+            parsed = parser.parse_file(pf)
+            eligible, reason = properties_file_eligible(pf, selected_chip, parsed)
+            if not eligible:
+                logger.warning("ECU resources deferred %s: %s", pf, reason)
+                continue
+            if resource_only and pf.name.casefold() == "build.properties":
+                continue
+            # Later eligible files override earlier ones for the same key.
+            accumulated.update(parsed.properties)
         except Exception as e:  # noqa: BLE001 - one bad file must not hide the others
             logger.warning(f"Failed to parse properties file {pf}: {e}")
     return accumulated

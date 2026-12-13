@@ -125,7 +125,8 @@ def infer_from_plugin_xml(plugin_dir: Path) -> ModuleManifest:
         if res_path:
             add_file(res_path)
 
-    # Check autosar/*.arxml: exchange copies when xdm exists, chip-conditional defs otherwise
+    # A schema-declared definition is authoritative regardless of its extension.
+    # Only plugins without such a source infer chip-conditional autosar definitions.
     exchange_copies: List[str] = []
     autosar_dir = plugin_dir / "autosar"
     autosar_arxmls = (
@@ -133,14 +134,17 @@ def infer_from_plugin_xml(plugin_dir: Path) -> ModuleManifest:
         if autosar_dir.is_dir()
         else []
     )
-    has_xdm_on_disk = any(
-        (plugin_dir / pf.path).suffix.lower() == ".xdm" and (plugin_dir / pf.path).is_file()
-        for pf in files
+    has_declared_definition = any(
+        not (res_id and res_id in config_id_set)
+        for res_id, _res_path in schema_resources
     )
+    has_xdm_resource = any(pf.path.lower().endswith(".xdm") for pf in files)
     if autosar_arxmls:
-        if has_xdm_on_disk or any(pf.path.lower().endswith(".xdm") for pf in files):
+        if has_declared_definition or has_xdm_resource:
             for arxml_file in autosar_arxmls:
-                exchange_copies.append(f"autosar/{arxml_file.name}")
+                rel_path = f"autosar/{arxml_file.name}"
+                if rel_path not in seen_paths:
+                    exchange_copies.append(rel_path)
         else:
             prefix = f"{module}_"
             for arxml_file in autosar_arxmls:
@@ -148,7 +152,13 @@ def infer_from_plugin_xml(plugin_dir: Path) -> ModuleManifest:
                 chips = [stem[len(prefix):]] if stem.startswith(prefix) and len(stem) > len(prefix) else []
                 add_file(f"autosar/{arxml_file.name}", chips=chips)
 
-    templates = "generate_PB" if (plugin_dir / "generate_PB").exists() else None
+    template_roots = [name for name in ('generate_PB', 'generate', 'generate_PC', 'generate_LT')
+                      if (plugin_dir / name).is_dir()]
+    templates = template_roots[0] if len(template_roots) == 1 else None
+    if len(template_roots) > 1:
+        import logging
+        logging.getLogger(__name__).warning('Ambiguous template roots in %s: %s; explicit selection required',
+                                            plugin_dir, ', '.join(template_roots))
     resources = "resource" if (plugin_dir / "resource").exists() else None
 
     return ModuleManifest(

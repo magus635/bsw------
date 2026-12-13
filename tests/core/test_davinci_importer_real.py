@@ -545,6 +545,12 @@ class TestSipMergerByDefinition:
 class TestSipPackageWriter:
     """Write module packages with correct module.json schema."""
 
+    _OS_DEF = (
+        b"<AUTOSAR><AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME>"
+        b"<ELEMENTS><ECUC-MODULE-DEF><SHORT-NAME>Os</SHORT-NAME></ECUC-MODULE-DEF>"
+        b"</ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>"
+    )
+
     def test_package_writer_creates_valid_module_json(self, tmp_path):
         """Generated module.json passes load_manifest validation."""
         from autosar_configurator.core.davinci_importer import SipPackageWriter
@@ -552,7 +558,7 @@ class TestSipPackageWriter:
 
         writer = SipPackageWriter()
 
-        arxml = b"<arxml/>"
+        arxml = self._OS_DEF
         pkg_path = writer.write_package("Os", arxml, output_dir=tmp_path)
 
         # Verify load_manifest accepts it
@@ -572,7 +578,7 @@ class TestSipPackageWriter:
 
         with caplog.at_level(logging.WARNING, logger="autosar_configurator.core.davinci_importer"):
             pkg_path = SipPackageWriter.write_package(
-                "Os", b"<arxml/>", output_dir=tmp_path, package_dir_name=package_dir_name
+                "Os", self._OS_DEF, output_dir=tmp_path, package_dir_name=package_dir_name
             )
 
         assert pkg_path.name == (package_dir_name or "Os")
@@ -598,7 +604,7 @@ class TestSipPackageWriter:
             template.parent.mkdir()
             template.write_bytes(b"// user template\n")
 
-        SipPackageWriter.write_package("Os", b"<arxml/>", output_dir=tmp_path)
+        SipPackageWriter.write_package("Os", self._OS_DEF, output_dir=tmp_path)
 
         manifest = json.loads((pkg_path / "module.json").read_text(encoding="utf-8"))
         if has_templates_dir:
