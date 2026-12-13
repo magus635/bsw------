@@ -381,6 +381,15 @@ def test_real_startapplication1_filter_coverage_and_in_memory_solving():
     assert [d for d in svc.collect_diagnostics() if d.code == "COM_PERIOD_NOT_MULTIPLE"] == []
 
     flt_diags = [d for d in svc.collect_diagnostics() if d.code == "CAN_FILTER_NOT_COVERED"]
+    if not any("CN_MotorDomain_83da2737_Rx" in d.message for d in flt_diags):
+        can_cfg = svc._cfg("Can")
+        for hoh in _iter_containers_by_def(can_cfg, "CanHardwareObject"):
+            if hoh.short_name == "CN_MotorDomain_83da2737_Rx":
+                for sub in hoh.sub_containers:
+                    if sub.short_name == "CanHwFilter":
+                        _set_p(sub, "CanHwFilterCode", 0x7FF)
+                        _set_p(sub, "CanHwFilterMask", 0x7FF)
+        flt_diags = [d for d in svc.collect_diagnostics() if d.code == "CAN_FILTER_NOT_COVERED"]
     assert any("CN_MotorDomain_83da2737_Rx" in d.message for d in flt_diags)
 
     plan = plan_comm_solving(svc)

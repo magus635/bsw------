@@ -58,15 +58,38 @@ def test_ethsm_network_row_defaults():
 
 def test_list_nm_channel_rows_reads_ecuc_channels():
     from autosar_configurator.core.communication.nm import list_nm_channel_rows
+    from autosar_configurator.core.model.configuration_model import (
+        EcucContainerValue,
+        EcucModuleConfiguration,
+        EcucParameterValue,
+        EcucReferenceValue,
+    )
 
-    mock_cfg = MagicMock()
-    ch = MagicMock()
-    ch.name = "NmCh_CAN"
-    ch.id = 1
-    ch.ref_bus_nm = "/CanNm/CanNmGlobalConfig"
-    mock_cfg.containers = {"NmChannelList": [ch]}
+    ch = EcucContainerValue(
+        short_name="NmCh_CAN",
+        definition_ref="/AUTOSAR/EcucDefs/Nm/NmChannelConfig",
+        parameter_values={
+            "NmChannelId": EcucParameterValue(
+                definition_ref="/AUTOSAR/EcucDefs/Nm/NmChannelConfig/NmChannelId",
+                value=1,
+            )
+        },
+        reference_values={
+            "NmChannelBusNmRef": EcucReferenceValue(
+                definition_ref="/AUTOSAR/EcucDefs/Nm/NmChannelConfig/NmChannelBusNmRef",
+                value_ref="/CanNm/CanNmGlobalConfig",
+            )
+        },
+    )
+    nm_cfg = EcucModuleConfiguration(
+        short_name="Nm",
+        definition_ref="/AUTOSAR/EcucDefs/Nm",
+        containers=[ch],
+    )
+    svc = MagicMock()
+    svc._cfg.return_value = nm_cfg
 
-    rows = list_nm_channel_rows(mock_cfg)
+    rows = list_nm_channel_rows(svc)
 
     assert len(rows) == 1
     assert rows[0].channel_name == "NmCh_CAN"
@@ -76,14 +99,24 @@ def test_list_nm_channel_rows_reads_ecuc_channels():
 
 def test_collect_nm_diagnostics_detects_broken_references():
     from autosar_configurator.core.communication.nm import collect_nm_diagnostics
+    from autosar_configurator.core.model.configuration_model import (
+        EcucContainerValue,
+        EcucModuleConfiguration,
+    )
 
-    mock_cfg = MagicMock()
-    ch = MagicMock()
-    ch.name = "NmCh_Broken"
-    ch.ref_bus_nm = None
-    mock_cfg.containers = {"NmChannelList": [ch]}
+    ch = EcucContainerValue(
+        short_name="NmCh_Broken",
+        definition_ref="/AUTOSAR/EcucDefs/Nm/NmChannelConfig",
+    )
+    nm_cfg = EcucModuleConfiguration(
+        short_name="Nm",
+        definition_ref="/AUTOSAR/EcucDefs/Nm",
+        containers=[ch],
+    )
+    svc = MagicMock()
+    svc._cfg.return_value = nm_cfg
 
-    diags = collect_nm_diagnostics(mock_cfg)
+    diags = collect_nm_diagnostics(svc)
 
     assert len(diags) > 0
     assert any("NmCh_Broken" in d.message for d in diags)
