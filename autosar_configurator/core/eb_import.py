@@ -41,6 +41,7 @@ __all__ = [
     "import_project_dir", "import_target", "free_sibling", "check_target_is_free",
     "is_tool_project_file", "FolderKind", "inspect_folder",
     "find_plugins_dir", "survey_plugins", "PluginDiscovery", "discover_plugins_dirs",
+    "is_resource_only_dir",
     "module_configs_in", "parse_value_configurations", "resolve_value_candidates", "write_epc_values",
     "epc_names_definition", "count_values", "package_record", "diff_package_record",
     "report_path", "write_report",
@@ -346,6 +347,25 @@ def discover_plugins_dirs(source: Path) -> PluginDiscovery:
         except OSError as exc:
             diagnostics.append(f'{candidate}: {exc}')
     return PluginDiscovery(tuple(sorted(candidates, key=lambda p: p.as_posix())), tuple(diagnostics))
+
+
+def is_resource_only_dir(directory: Path) -> bool:
+    """Return True when ``directory`` provides ``resource/`` without being a module plugin."""
+    directory = Path(directory)
+    if not directory.is_dir() or not (directory / "resource").is_dir():
+        return False
+    if (directory / _VECTOR_MANIFEST).is_file():
+        return False
+    marker = directory / EB_PLUGIN_MARKER
+    if marker.is_file():
+        try:
+            metadata = etree.parse(str(marker), _secure_parser()).getroot()
+        except (OSError, etree.XMLSyntaxError) as exc:
+            _log.warning("Invalid resource-only plugin metadata %s: %s", marker, exc)
+            return False
+        if any(_local(node.tag) == "schemaNode" and node.get("path") for node in metadata.iter()):
+            return False
+    return True
 
 
 @dataclass

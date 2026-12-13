@@ -2887,6 +2887,11 @@ class DaVinciProjectImporter:
 
         dpa_path = Path(dpa_path)
         dv = DaVinciProject.from_file(dpa_path)
+        if sip_library_dir is not None:
+            if not Path(sip_library_dir).is_dir():
+                raise FileNotFoundError(f"SIP library directory not found: {sip_library_dir}")
+        elif dv.sip_root is None or not dv.sip_root.exists():
+            raise FileNotFoundError(f"SIP root not found for DaVinci project: {dv.sip_root}")
         # Reject ambiguous root intent before mutating an existing project's
         # metadata, directories, archives or library registrations.
         if mcal_source_dir is not None:
@@ -3262,7 +3267,17 @@ class DaVinciProjectImporter:
             path=project_paths.module_source_rel(new_project, project_paths.MODULE_SOURCE_DAVINCI), kind='package')
         new_project.ensure_module_library(planned_sip_ref)
         # EB providers commit before any SIP package is suppressed or registered.
-        from .davinci_source_resolution import commit_eb_sources, retained_eb_sources, filter_sip_definitions, incoming_eb_directory, preflight_eb_sources, SourceDecision, generated_package_removable
+        from .davinci_source_resolution import (
+            collect_davinci_configured_definitions,
+            commit_eb_sources,
+            retained_eb_sources,
+            filter_sip_definitions,
+            incoming_eb_directory,
+            preflight_eb_sources,
+            SourceDecision,
+            generated_package_removable,
+        )
+        davinci_configured_defs = collect_davinci_configured_definitions(dv)
         source_decisions = retained_eb_sources(new_project, on_conflict, into_project is not None)
         existing_eb_providers: Dict[str, List[Tuple[int, ModulePackage]]] = {}
         eb_plugins_dir = None
@@ -3276,6 +3291,8 @@ class DaVinciProjectImporter:
                 source_survey = eb_import.survey_plugins(eb_plugins_dir)
                 selected_sources, preflight_errors = preflight_eb_sources(new_project, report, source_survey, Path(mcal_source_dir))
                 eb_import_dir = incoming_eb_directory(new_project, source_survey, into_project is not None, eb_plugins_dir)
+                eb_import_dir_existed = eb_import_dir.exists()
+                prev_lib_count = len(new_project.module_libraries)
                 eb_import_dir.mkdir(parents=True, exist_ok=True)
                 excluded = set(source_survey.exclude)
                 copied = set()
@@ -3294,25 +3311,44 @@ class DaVinciProjectImporter:
                             continue
                     copied.add(package.root.name)
                 # Verified resource directories, including resource-only plugins.
-                for child in sorted(eb_plugins_dir.iterdir(), key=lambda p: p.name):
-                    if child.name in copied or child.name in excluded or not (child / 'resource').is_dir():
-                        continue
-                    destination = eb_import_dir / child.name
-                    if child.resolve() != destination.resolve():
-                        try:
-                            shutil.copytree(child, destination, dirs_exist_ok=True, symlinks=True)
-                        except (OSError, shutil.Error) as exc:
-                            report.warnings.append(f"EB resource copy failed {child}: {exc}")
+                # Exclude module provider plugins (even failed/ambiguous ones) so
+                # copying resources never bypasses preflight_eb_sources().
+                surveyed_pkg_names = {p.root.name for p in source_survey.packages}
+                if not (eb_plugins_dir / eb_import.EB_PLUGIN_MARKER).is_file():
+                    for child in sorted(eb_plugins_dir.iterdir(), key=lambda p: p.name):
+                        if (
+                            child.name in copied
+                            or child.name in excluded
+                            or child.name in surveyed_pkg_names
+                            or not eb_import.is_resource_only_dir(child)
+                        ):
+                            continue
+                        destination = eb_import_dir / child.name
+                        if child.resolve() != destination.resolve():
+                            try:
+                                shutil.copytree(child, destination, dirs_exist_ok=True, symlinks=True)
+                            except (OSError, shutil.Error) as exc:
+                                report.warnings.append(f"EB resource copy failed {child}: {exc}")
                 eb_survey = eb_import.survey_plugins(eb_import_dir)
                 eb_lib_index = new_project.ensure_module_library(LibraryRef(
                     path=eb_import_dir.relative_to(project_root).as_posix(),
                     kind='eb-plugins', exclude=sorted(eb_survey.exclude)))
                 source_decisions = commit_eb_sources(new_project, report, eb_survey, eb_lib_index,
-                    Path(mcal_source_dir), policy=on_conflict, merging=into_project is not None, confirm=confirm)
+                    Path(mcal_source_dir), policy=on_conflict, merging=into_project is not None, confirm=confirm,
+                    davinci_configured_defs=davinci_configured_defs)
                 for name, reason in sorted(preflight_errors.items()):
                     if name not in source_decisions:
                         source_decisions[name] = SourceDecision('failed', reason=reason)
                         report.failed_modules.append((name, reason))
+                lib_was_added = len(new_project.module_libraries) > prev_lib_count
+                committed_to_lib = any(
+                    entry.library == eb_lib_index for entry in new_project.module_entries.values()
+                )
+                if lib_was_added and not committed_to_lib:
+                    new_project.module_libraries.pop(eb_lib_index)
+                    eb_lib_index = None
+                    if not eb_import_dir_existed:
+                        shutil.rmtree(eb_import_dir, ignore_errors=True)
         if mcal_source_dir is None and reuse_eb_libraries and into_project is not None:
             # Existing libraries are providers too, but do not load unrelated EB
             # modules or replace existing modules without an incoming source.
@@ -3350,7 +3386,8 @@ class DaVinciProjectImporter:
                     continue
                 index, pkg = choices[0]
                 decisions = commit_eb_sources(new_project, report, eb_import.PluginSurvey(packages=[pkg]),
-                    index, None, policy=on_conflict, merging=True, confirm=confirm)
+                    index, None, policy=on_conflict, merging=True, confirm=confirm,
+                    davinci_configured_defs=davinci_configured_defs)
                 if name in decisions:
                     source_decisions[name] = decisions[name]
         suppressed_definitions = {d.definition for d in source_decisions.values()
@@ -3793,6 +3830,12 @@ class DaVinciProjectImporter:
             )
 
         new_project.deduplicate_library_definitions()
+
+        prev_chips = set(new_project.available_chips)
+        if new_project.selected_chip:
+            prev_chips.add(new_project.selected_chip)
+        discovered_chips = new_project.discover_available_chips()
+        new_project.available_chips = sorted(prev_chips | set(discovered_chips))
 
         # Refresh ECU resources after all modules are loaded so apply_chip_expressions runs on each module_def
         if new_project.module_managers and (new_project.selected_chip or mcal_source_dir is not None):

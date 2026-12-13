@@ -249,3 +249,180 @@ def test_definition_filter_preserves_other_same_name_definition(tmp_path):
     meta = SipScanner._extract_file_partition_meta(files[0])
     assert meta['def_paths'] == ['/B/Dio']
     assert b'Shared_Impl' in files[0].content
+
+
+def _add_sip_and_dpa_ecuc(dpa: Path):
+    sip = dpa.parents[2]
+    bswmd = sip / 'Components' / 'EcuC' / 'BSWMD'
+    bswmd.mkdir(parents=True, exist_ok=True)
+    (bswmd / 'EcuC_bswmd.arxml').write_text('''<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-DEF><SHORT-NAME>EcuC</SHORT-NAME><CONTAINERS>
+      <ECUC-PARAM-CONF-CONTAINER-DEF><SHORT-NAME>EcucPduCollection</SHORT-NAME>
+        <SUB-CONTAINERS><ECUC-PARAM-CONF-CONTAINER-DEF><SHORT-NAME>Pdu</SHORT-NAME>
+          <LOWER-MULTIPLICITY>0</LOWER-MULTIPLICITY><UPPER-MULTIPLICITY-INFINITE>true</UPPER-MULTIPLICITY-INFINITE>
+          <PARAMETERS><ECUC-INTEGER-PARAM-DEF><SHORT-NAME>PduLength</SHORT-NAME></ECUC-INTEGER-PARAM-DEF></PARAMETERS>
+        </ECUC-PARAM-CONF-CONTAINER-DEF></SUB-CONTAINERS>
+      </ECUC-PARAM-CONF-CONTAINER-DEF>
+    </CONTAINERS></ECUC-MODULE-DEF>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>''', encoding='utf-8')
+    ecuc_file = dpa.parent / 'Config' / 'ECUC' / 'MyApp_EcuC_ecuc.arxml'
+    ecuc_file.write_text('''<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>ActiveEcuC</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES><SHORT-NAME>EcuC</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/EcuC</DEFINITION-REF>
+      <CONTAINERS><ECUC-CONTAINER-VALUE><SHORT-NAME>EcucPduCollection</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/EcuC/EcucPduCollection</DEFINITION-REF>
+        <SUB-CONTAINERS><ECUC-CONTAINER-VALUE><SHORT-NAME>Pdu_0</SHORT-NAME>
+          <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/EcuC/EcucPduCollection/Pdu</DEFINITION-REF>
+          <PARAMETER-VALUES><ECUC-NUMERICAL-PARAM-VALUE>
+            <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/EcuC/EcucPduCollection/Pdu/PduLength</DEFINITION-REF>
+            <VALUE>8</VALUE>
+          </ECUC-NUMERICAL-PARAM-VALUE></PARAMETER-VALUES>
+        </ECUC-CONTAINER-VALUE></SUB-CONTAINERS>
+      </ECUC-CONTAINER-VALUE></CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>''', encoding='utf-8')
+    text = dpa.read_text(encoding='utf-8')
+    text = text.replace('</ModuleDefinitionMappings>', '  <ModuleDefinitionMapping ModuleConfigName="EcuC" ModuleDefinitionRef="/MICROSAR/EcuC"/>\n    </ModuleDefinitionMappings>')
+    text = text.replace('</EcucSplitter>', '  <Splitter File=".\\Config\\ECUC\\MyApp_EcuC_ecuc.arxml"><Module Name="EcuC"/></Splitter>\n  </EcucSplitter>')
+    dpa.write_text(text, encoding='utf-8')
+
+
+def _add_empty_eb_ecuc_stub(plugins_dir: Path):
+    stub = plugins_dir / 'Ecuc_THA6_AS440'
+    (stub / 'config').mkdir(parents=True, exist_ok=True)
+    (stub / 'plugin.xml').write_text('''<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+  <extension point="dreisoft.tresos.launcher2.plugin.module" id="Ecuc_THA6_AS440">
+    <module id="Ecuc_THA6_AS440" label="EcuC" swVersionMajor="1" swVersionMinor="0" swVersionPatch="0"/>
+  </extension>
+  <extension point="dreisoft.tresos.launcher2.plugin.configuration" id="Ecuc_Config">
+    <configuration moduleId="Ecuc_THA6_AS440">
+      <schema><resource type="xdm" value="config/EcuC.xdm"/></schema>
+      <data><schemaNode path="ASPath:/THA6_AS440_FuSa/EcuC"/></data>
+    </configuration>
+  </extension>
+</plugin>''', encoding='utf-8')
+    (stub / 'config' / 'EcuC.xdm').write_text('''<?xml version="1.0"?>
+<datamodel version="7.0" xmlns="http://www.tresos.de/_projects/DataModel2/16/root.xsd"
+           xmlns:a="http://www.tresos.de/_projects/DataModel2/16/attribute.xsd"
+           xmlns:v="http://www.tresos.de/_projects/DataModel2/06/schema.xsd"
+           xmlns:d="http://www.tresos.de/_projects/DataModel2/06/data.xsd">
+  <d:ctr type="AUTOSAR" factory="autosar">
+    <d:lst type="TOP-LEVEL-PACKAGES"><d:ctr name="THA6_AS440_FuSa" type="AR-PACKAGE">
+      <d:lst type="ELEMENTS"><d:chc name="EcuC" type="AR-ELEMENT" value="MODULE-DEF">
+        <d:ctr type="MODULE-DEF"><d:ctr name="EcucPduCollection" type="IDENTIFIABLE"/></d:ctr>
+      </d:chc></d:lst>
+    </d:ctr></d:lst>
+  </d:ctr>
+</datamodel>''', encoding='utf-8')
+
+
+def test_single_shot_davinci_with_empty_eb_ecuc_stub_preserves_davinci_ecuc(tmp_path):
+    dpa, eb = _create_sample_sip_and_davinci(tmp_path)
+    _add_sip_and_dpa_ecuc(dpa)
+    _add_empty_eb_ecuc_stub(eb / 'Def' / 'plugins')
+    project, report = WorkspaceManager().import_davinci_project(dpa, target_dir=tmp_path / 'out', mcal_source_dir=eb)
+    assert report.module_stats['Dio']['config_source'] == 'eb_mcal'
+    assert report.module_stats['EcuC']['config_source'] == 'davinci_ecuc'
+    assert project.module_entries['EcuC'].definition == '/MICROSAR/EcuC'
+    assert 'EcucPduCollection' in [c.short_name for c in project.module_managers['EcuC'].configuration.containers]
+
+
+def test_reuse_eb_library_with_unloaded_empty_ecuc_stub_preserves_davinci_ecuc(tmp_path):
+    dpa, eb = _create_sample_sip_and_davinci(tmp_path)
+    _add_sip_and_dpa_ecuc(dpa)
+    _add_empty_eb_ecuc_stub(eb / 'Def' / 'plugins')
+    manager = WorkspaceManager()
+    project, loaded, failed = manager.import_eb_project(eb, target_dir=tmp_path / 'existing')
+    assert 'Dio' in loaded and not failed
+    if 'EcuC' in project.module_managers:
+        project.remove_module('EcuC', archive=False)
+    project, report = manager.import_davinci_project(dpa, into_project=project, reuse_eb_libraries=True, on_conflict='auto')
+    assert report.module_stats['EcuC']['config_source'] == 'davinci_ecuc'
+    assert project.module_entries['EcuC'].definition == '/MICROSAR/EcuC'
+    assert 'EcucPduCollection' in [c.short_name for c in project.module_managers['EcuC'].configuration.containers]
+
+
+def test_ambiguous_eb_plugin_with_resource_dir_does_not_bypass_preflight(tmp_path):
+    from tests.core.test_eb_import_modes import write_dio_plugin
+    dpa, eb = _create_sample_sip_and_davinci(tmp_path)
+    for epc_file in eb.rglob('Dio.epc'):
+        epc_file.unlink()
+    plugins_dir = eb / 'Def' / 'plugins'
+    dio_a = plugins_dir / 'Dio_THA6_AS440'
+    (dio_a / 'resource').mkdir()
+    (dio_a / 'resource' / 'CortexR52_THA6206_LFBGA292.properties').write_text('Dio.Dummy: 1\n')
+    write_dio_plugin(plugins_dir / 'Dio_Alt', package='AltVendor')
+    project, report = WorkspaceManager().import_davinci_project(dpa, target_dir=tmp_path / 'out', mcal_source_dir=eb)
+    assert 'Dio' not in project.module_managers
+    assert any(name == 'Dio' and 'Ambiguous EB MCAL' in err for name, err in report.failed_modules)
+
+
+def test_all_failed_incoming_eb_staging_library_is_cleaned_up(tmp_path, monkeypatch):
+    dpa, eb = _create_sample_sip_and_davinci(tmp_path)
+    manager = WorkspaceManager()
+    project, loaded, failed = manager.import_eb_project(eb, target_dir=tmp_path / 'existing')
+    assert 'Dio' in loaded and not failed
+    original = WorkspaceProject.add_module_from_package
+    def fail(self, pkg, *args, **kwargs):
+        if pkg.manifest.module == 'Dio':
+            raise ValueError('simulated incoming EB failure')
+        return original(self, pkg, *args, **kwargs)
+    monkeypatch.setattr(WorkspaceProject, 'add_module_from_package', fail)
+    _project, report = manager.import_davinci_project(dpa, into_project=project, mcal_source_dir=eb, on_conflict='replace')
+    assert any(name == 'Dio' and 'simulated incoming EB failure' in err for name, err in report.failed_modules)
+    assert not any('eb_incoming_' in lib.path for lib in project.module_libraries)
+    modules_dir = project.path.parent / 'modules'
+    assert not list(modules_dir.glob('eb_incoming_*'))
+
+
+def test_missing_sip_root_fails_before_mutating_existing_project(tmp_path):
+    import shutil
+    dpa, eb = _create_sample_sip_and_davinci(tmp_path)
+    manager = WorkspaceManager()
+    existing, loaded, failed = manager.import_eb_project(eb, target_dir=tmp_path / 'existing')
+    assert 'Dio' in loaded and not failed
+    bad_root = tmp_path / 'missing_sip_case'
+    shutil.copytree(dpa.parents[2], bad_root)
+    bad_dpa = bad_root / 'Applications' / 'MyApp' / 'MyApp.dpa'
+    bad_dpa.write_text(bad_dpa.read_text(encoding='utf-8').replace('.\\..\\..', 'MissingSipDir'), encoding='utf-8')
+    shutil.rmtree(bad_root / 'Components')
+    shutil.rmtree(bad_root / 'DemoComponents', ignore_errors=True)
+    before_libs = list(existing.module_libraries)
+    before_entries = dict(existing.module_entries)
+    before_managers = set(existing.module_managers)
+    before_files = {p.relative_to(existing.path.parent).as_posix(): p.read_bytes()
+                    for p in existing.path.parent.rglob('*') if p.is_file()}
+    with pytest.raises(FileNotFoundError):
+        manager.import_davinci_project(bad_dpa, into_project=existing, mcal_source_dir=eb)
+    assert list(existing.module_libraries) == before_libs
+    assert dict(existing.module_entries) == before_entries
+    assert set(existing.module_managers) == before_managers
+    assert {p.relative_to(existing.path.parent).as_posix(): p.read_bytes()
+            for p in existing.path.parent.rglob('*') if p.is_file()} == before_files
+
+
+def test_unresolved_chip_import_still_populates_available_chips(tmp_path):
+    dpa, eb = _create_sample_sip_and_davinci(tmp_path)
+    res_dir = eb / 'Def' / 'plugins' / 'Resource_THA6' / 'resource'
+    res_dir.mkdir(parents=True)
+    (res_dir / 'CortexR52_THA6206_LFBGA292.properties').write_text('Port.PinA: 1\n')
+    (res_dir / 'CortexR52_THA6206_BGA999.properties').write_text('Port.PinB: 2\n')
+    dpa.write_text(
+        dpa.read_text(encoding='utf-8')
+        .replace('UUID="UUID-THA6206"', 'UUID="UNKNOWN-UUID"')
+        .replace('Tongxin_THA6206', 'Vendor_THA6206'),
+        encoding='utf-8',
+    )
+    mapping = dpa.parents[2] / 'Components' / 'Os' / 'GeneratorMsr' / 'DerivativeMapping_Os.xml'
+    mapping.write_text(mapping.read_text(encoding='utf-8').replace('UUID-THA6206', 'UNKNOWN-UUID'))
+    project, _report = WorkspaceManager().import_davinci_project(dpa, target_dir=tmp_path / 'out', mcal_source_dir=eb)
+    assert project.selected_chip is None
+    assert 'THA6206_LFBGA292' in project.available_chips
+    assert 'THA6206_BGA999' in project.available_chips

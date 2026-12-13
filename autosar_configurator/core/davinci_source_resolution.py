@@ -1,7 +1,7 @@
 """Evidence-based EB commits and definition-level SIP filtering for DPA import."""
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Optional, Set
 
 from lxml import etree
 
@@ -140,7 +140,43 @@ def incoming_eb_directory(project, survey, merging, source_root=None):
     return root.parent / (root.name + '_incoming_' + digest.hexdigest())
 
 
-def commit_eb_sources(project, report, survey, library_index, source_dir, *, policy, merging, confirm):
+def collect_davinci_configured_definitions(dv) -> Dict[str, Set[str]]:
+    """Return {module_name: {definition_ref, ...}} for modules with actual DaVinci ECUC values."""
+    declared = set(dv.active_modules or dv.ecuc_split_map or dv.module_definitions)
+    configured: Dict[str, Set[str]] = {}
+    parsed_cache: Dict[Path, list] = {}
+    for mod_name in sorted(declared):
+        ecuc_file = dv.resolve_ecuc_file(mod_name)
+        if ecuc_file is None:
+            continue
+        if ecuc_file not in parsed_cache:
+            try:
+                parsed_cache[ecuc_file] = eb_import.parse_value_configurations(ecuc_file)
+            except (OSError, ValueError, etree.XMLSyntaxError):
+                parsed_cache[ecuc_file] = []
+        mapped_def = (dv.module_definitions.get(mod_name) or '').rstrip('/')
+        for cfg in parsed_cache[ecuc_file]:
+            has_values = bool(
+                getattr(cfg, 'containers', None)
+                or getattr(cfg, 'parameter_values', None)
+            )
+            if not has_values:
+                continue
+            def_ref = (getattr(cfg, 'definition_ref', None) or '').rstrip('/')
+            leaf = def_ref.rsplit('/', 1)[-1] if def_ref else getattr(cfg, 'short_name', '')
+            if getattr(cfg, 'short_name', '') != mod_name and leaf != mod_name:
+                continue
+            for key in {k for k in (mod_name, leaf) if k}:
+                bucket = configured.setdefault(key, set())
+                if def_ref:
+                    bucket.add(def_ref)
+                if mapped_def:
+                    bucket.add(mapped_def)
+    return configured
+
+
+def commit_eb_sources(project, report, survey, library_index, source_dir, *, policy, merging, confirm,
+                      davinci_configured_defs: Optional[Dict[str, Set[str]]] = None):
     """Commit before suppression; failures/rejections never become winning owners."""
     from .davinci_importer import DaVinciProjectImporter, compare_module_values
     from .baseline.merge import MergeKind
@@ -171,6 +207,26 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
             report.failed_modules.append((name, reason))
             decisions[name] = SourceDecision('failed', reason=reason)
             continue
+        is_empty_eb_stub = value is None and not pkg.manifest.pre and not pkg.manifest.rec
+        if existing and is_empty_eb_stub:
+            existing_mgr = project.module_managers.get(name)
+            existing_has_config = (
+                existing_mgr is None
+                or bool(
+                    getattr(existing_mgr.configuration, 'containers', None)
+                    or getattr(existing_mgr.configuration, 'parameter_values', None)
+                )
+            )
+            if existing_has_config:
+                report.warnings.append(f'跳过空 EB 插件 {name}（无 EPC 且无 Pre/Rec），保留已有配置')
+                continue
+        elif is_empty_eb_stub and davinci_configured_defs and name in davinci_configured_defs:
+            pkg_def = pkg.manifest.definition.rstrip('/')
+            if pkg_def not in davinci_configured_defs[name]:
+                report.warnings.append(
+                    f'跳过空 EB 插件 {name}（{pkg_def}，无 EPC 且无 Pre/Rec），保留 DaVinci 配置'
+                )
+                continue
         try:
             # A manifest and a chip condition are not proof of a loadable definition.
             pkg.definition_file(project.selected_chip)

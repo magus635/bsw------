@@ -85,6 +85,14 @@ def scan_library(ref: LibraryRef, base: Path) -> List["ModulePackage"]:
 
     excluded = _excluded_dirs(ref.exclude)
     packages = []
+    if (lib_root / marker).is_file():
+        if "." not in excluded and lib_root.name not in excluded:
+            try:
+                manifest = infer_package(lib_root)
+                packages.append(ModulePackage(lib_root, manifest))
+            except PackageError:
+                pass
+        return packages
     for sub in sorted(lib_root.iterdir(), key=lambda p: p.name):
         if not sub.is_dir() or sub.relative_to(lib_root).as_posix() in excluded:
             continue

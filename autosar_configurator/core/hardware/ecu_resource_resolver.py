@@ -57,7 +57,7 @@ def _search_dirs(project, project_dir: Path) -> List[Path]:
     # Resource-only siblings are global chip data, not inactive module variants.
     # Scan only EB libraries owning a loaded module; failed incoming libraries
     # must not contribute resources merely because they were registered.
-    from lxml import etree
+    from .. import eb_import
     from ..packages.library import _excluded_dirs
     entries = getattr(project, 'module_entries', {}) or {}
     managers = getattr(project, 'module_managers', {}) or {}
@@ -70,23 +70,11 @@ def _search_dirs(project, project_dir: Path) -> List[Path]:
             root = project_dir / root
         try:
             for child in sorted(root.iterdir(), key=lambda p: p.as_posix()):
-                resource = child / 'resource'
-                if not resource.is_dir() or (child / 'module.json').is_file():
-                    continue
                 if child.name in _excluded_dirs(ref.exclude):
                     continue
-                marker = child / 'plugin.xml'
-                if marker.is_file():
-                    try:
-                        metadata = etree.parse(str(marker), etree.XMLParser(resolve_entities=False, no_network=True)).getroot()
-                    except (OSError, etree.XMLSyntaxError) as exc:
-                        logger.warning('Invalid resource-only plugin metadata %s: %s', marker, exc)
-                        continue
-                    if any(isinstance(node.tag, str) and node.tag.rsplit('}', 1)[-1] == 'schemaNode'
-                           and node.get('path') for node in metadata.iter()):
-                        continue  # A module provider, even if its definition is invalid.
-                add(resource)
-        except (OSError, etree.XMLSyntaxError) as exc:
+                if eb_import.is_resource_only_dir(child):
+                    add(child / 'resource')
+        except OSError as exc:
             logger.warning('Resource-only library scan failed for %s: %s', root, exc)
     # Plugin/package roots of the loaded modules:
     # - Format 8 package modules stay strictly bounded to pkg.root so flat packages

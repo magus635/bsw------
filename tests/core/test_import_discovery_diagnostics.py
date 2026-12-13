@@ -128,3 +128,18 @@ def test_multiple_template_roots_are_diagnostic_not_merged(tmp_path, caplog):
     manifest = infer_from_plugin_xml(plugin)
     assert manifest.templates is None
     assert 'generate_PB' in caplog.text and 'generate_LT' in caplog.text
+
+
+def test_direct_plugin_link_mode_survives_save_and_reload(tmp_path):
+    from autosar_configurator.core.workspace_manager import WorkspaceManager
+    from tests.core.test_eb_import_modes import DIO_EPC
+    plugin = write_dio_plugin(tmp_path / 'Dio')
+    epc_dir = plugin / 'Config' / 'output'
+    epc_dir.mkdir(parents=True)
+    (epc_dir / 'Dio.epc').write_text(DIO_EPC, encoding='utf-8')
+    manager = WorkspaceManager()
+    project, loaded, failed = manager.import_eb_project(plugin, target_dir=tmp_path / 'out', mode='link')
+    assert 'Dio' in loaded and not failed
+    reloaded, reload_failed = WorkspaceManager().load_project(project.path)
+    assert not reload_failed
+    assert 'Dio' in reloaded.module_managers

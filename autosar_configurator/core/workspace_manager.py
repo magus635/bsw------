@@ -1313,6 +1313,10 @@ class WorkspaceProject:
                 chips.append(_extract_chip_name(props_file))
 
         if self.format_version >= 8:
+            from . import eb_import
+            from .packages.library import _excluded_dirs
+
+            proj_root = project_paths.project_root(self)
             seen_dirs = set()
             resource_dirs: List[Path] = []
             for pkg in self.packages.values():
@@ -1326,6 +1330,25 @@ class WorkspaceProject:
                     if res_dir is not None and res_dir.resolve() not in seen_dirs:
                         seen_dirs.add(res_dir.resolve())
                         resource_dirs.append(res_dir)
+            for ref in getattr(self, "module_libraries", ()):
+                if ref.kind != "eb-plugins":
+                    continue
+                lib_root = Path(ref.path)
+                if not lib_root.is_absolute():
+                    lib_root = proj_root / lib_root
+                if not lib_root.is_dir():
+                    continue
+                excluded = _excluded_dirs(ref.exclude)
+                try:
+                    for child in sorted(lib_root.iterdir(), key=lambda p: p.as_posix()):
+                        if child.name in excluded or not eb_import.is_resource_only_dir(child):
+                            continue
+                        res_dir = child / "resource"
+                        if res_dir.resolve() not in seen_dirs:
+                            seen_dirs.add(res_dir.resolve())
+                            resource_dirs.append(res_dir)
+                except OSError:
+                    continue
             for res_dir in resource_dirs:
                 for props_file in sorted(res_dir.glob("*.properties"), key=lambda p: p.name):
                     chips.append(_extract_chip_name(props_file))
@@ -3779,8 +3802,9 @@ class WorkspaceManager:
 
         # Step 2: the EPC values, keyed by the module they configure
         _progress("Scanning for EPC configuration files...")
+        effective_chip = project.selected_chip or chip_name
         candidates = EpcFileScanner.discover_value_candidates(
-            project_root, chip_name, report.notices)
+            project_root, effective_chip, report.notices)
         values, source_errors = eb_import.resolve_value_candidates(candidates)
         for module, value in sorted(values.items()):
             if len(value.files) > 1:

@@ -190,3 +190,31 @@ def test_source_preview_is_read_only_before_registration(tmp_path):
     conflict = api.preview_chip_identity(project, source_dirs=[source], name=BASE['name'])
     assert conflict.status == 'ambiguous'
     assert project.selected_chip == 'THA6412_BGA516'
+
+
+def test_parse_chip_name_ignores_non_r52_prefixes_and_role_suffixes():
+    from autosar_configurator.core.hardware.tresos_properties_parser import parse_chip_name
+    m7 = parse_chip_name('CortexM7_S32K344_BGA257')
+    assert m7.name == 'S32K344_BGA257' and m7.model == 'S32K344' and m7.package == 'BGA257'
+    for raw in ('AS440_THA6206_LFBGA292', 'R440_THA6206_LFBGA292', 'TS_T40D13M10I0R0_THA6206_LFBGA292'):
+        parsed = parse_chip_name(raw)
+        assert parsed.name == 'THA6206_LFBGA292' and parsed.model == 'THA6206' and parsed.package == 'LFBGA292'
+    for raw, exp_model in (('THA6206_Os', 'THA6206'), ('THA6206_Resource', 'THA6206'), ('S32K344_Common', 'S32K344')):
+        parsed = parse_chip_name(raw)
+        assert parsed.name == exp_model and parsed.model == exp_model and parsed.package == ''
+    assert resource_file_matches_chip('THA6206_Os', 'THA6206_LFBGA292') is True
+
+
+def test_collect_chip_candidates_ignores_unrelated_sip_yaml_and_arxml(tmp_path):
+    api = _api()
+    (tmp_path / 'Components' / 'Foo').mkdir(parents=True)
+    (tmp_path / 'Components' / 'Foo' / 'meta.yaml').write_text('name: NotAChip\n', encoding='utf-8')
+    (tmp_path / 'Config' / 'AUTOSAR').mkdir(parents=True)
+    (tmp_path / 'Config' / 'AUTOSAR' / 'Can_AS440.arxml').write_text('<AUTOSAR/>', encoding='utf-8')
+    (tmp_path / 'Components' / 'Foo' / 'Implementation').mkdir(parents=True)
+    (tmp_path / 'Components' / 'Foo' / 'Implementation' / 'v1_dummy.properties').write_text('Dummy.Key: 1\n', encoding='utf-8')
+    res_file = tmp_path / 'Components' / 'Os' / 'GeneratorMsr' / 'resource' / 'THA6206_LFBGA292' / 'resources.properties'
+    res_file.parent.mkdir(parents=True)
+    res_file.write_text('Os.CoreCount: 2\n', encoding='utf-8')
+    candidates, _diagnostics = api.collect_chip_candidates(source_dirs=[tmp_path], chip_database=ChipDatabase())
+    assert [c.chip.name for c in candidates] == ['THA6206_LFBGA292']

@@ -541,17 +541,43 @@ class ChipName:
     package: str = ""
 
 
+_PACKAGE_TOKEN_RE = re.compile(
+    r'^(?:[A-Za-z]*BGA|[TLHV]?QFP|[HV]?QFN|L?QFN|W?L?CSP|SOIC|SSOP|DIP|PGA|PLCC|SOP|PKG)[0-9][A-Za-z0-9]*$',
+    re.IGNORECASE,
+)
+_NON_MODEL_TOKEN_RE = re.compile(
+    r'^(?:Cotex[A-Za-z0-9]*|Cortex[A-Za-z0-9]*|ARMv\d+[A-Za-z0-9]*|R52|M\d+|A\d{1,2}|'
+    r'(?:AS|ASR|AR)\d+[A-Za-z0-9]*|R\d{2,4}|T\d+D\d+M\d+.*|(?:v|ver|rev)\d+[A-Za-z0-9]*)$',
+    re.IGNORECASE,
+)
+_NON_PACKAGE_SUFFIX_RE = re.compile(
+    r'^(?:os|resource|resources|common|config|default|mcal|bsw|eb|sw|hw|base|values|pre|rec|'
+    r'as\d+|asr\d+|ar\d+|r\d{2,4}|v\d+[a-z0-9]*|rev\d+[a-z0-9]*|t\d+d\d+m\d+.*)$',
+    re.IGNORECASE,
+)
+
+
 def parse_chip_name(value: str) -> ChipName:
     raw = str(value or '').strip()
-    tokens = re.sub(r'^(?:CotexR52|CortexR52)_', '', raw, flags=re.IGNORECASE).split('_')
+    tokens = re.sub(
+        r'^(?:CotexR52|CortexR52|CortexM\d+|CortexA\d+|CortexR\d+)_',
+        '',
+        raw,
+        flags=re.IGNORECASE,
+    ).split('_')
     for index, token in enumerate(tokens):
+        if _PACKAGE_TOKEN_RE.match(token) or _NON_MODEL_TOKEN_RE.match(token):
+            continue
         if re.fullmatch(r'[A-Za-z]{1,12}[0-9][A-Za-z0-9]*', token):
-            # Package tokens are not devices; never treat the R52 prefix as a model.
-            if re.match(r'^(?:L?F?BGA|[TL]?QFP|QFN|DIP|R52|CortexR52|CotexR52)', token, re.IGNORECASE):
-                continue
             suffix = tokens[index + 1:]
-            package = '_'.join(suffix)
-            return ChipName('_'.join(tokens[index:]), token, package)
+            pkg_tokens = [part for part in suffix if _PACKAGE_TOKEN_RE.match(part)]
+            if pkg_tokens:
+                package = '_'.join(pkg_tokens)
+            else:
+                kept_suffix = [part for part in suffix if part and not _NON_PACKAGE_SUFFIX_RE.match(part)]
+                package = '_'.join(kept_suffix)
+            normalized = f'{token}_{package}' if package else token
+            return ChipName(normalized, token, package)
     return ChipName(raw)
 
 

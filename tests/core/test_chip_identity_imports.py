@@ -102,3 +102,19 @@ def test_pure_eb_does_not_use_available_first(tmp_path, monkeypatch, kind):
     if kind in ('single_file', 'model'):
         assert not project.ecu_resources
         assert project.chip_identity_diagnostics
+
+
+def test_pure_eb_import_uses_resolved_chip_for_epc_filtering(tmp_path, monkeypatch):
+    source = tmp_path / 'THA6206_LFBGA292'
+    plugin = source / 'Define' / 'EbPlugins' / 'eclipse' / 'Dio_Test'
+    write_dio_plugin(plugin)
+    for chip in ('THA6206_LFBGA292', 'THA6412_BGA516'):
+        out = source / 'Config' / chip / 'output'
+        out.mkdir(parents=True)
+        (out / 'Dio.epc').write_text(DIO_EPC, encoding='utf-8')
+    _database(monkeypatch, ChipDefinition('THA6206_LFBGA292'), ChipDefinition('THA6412_BGA516'))
+    project, loaded, failed = WorkspaceManager().import_eb_project(
+        source, target_dir=tmp_path / 'out', chip_name=None, mode='link'
+    )
+    assert project.selected_chip == 'THA6206_LFBGA292'
+    assert 'Dio' in loaded and not failed

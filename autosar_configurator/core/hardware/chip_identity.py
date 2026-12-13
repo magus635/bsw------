@@ -99,6 +99,86 @@ def resolve_chip_identity(candidates: Iterable[ChipCandidate], *, derivative_uui
     return ChipIdentityResult("matched", chosen.chip, ordered, tuple(evidence), level=level)
 
 
+_CHIP_SCHEMA_KEYS = frozenset({
+    "family", "package", "ports", "ecu_resources", "derivative_uuid",
+    "vector_derivative_id", "aliases", "selectors", "resources",
+    "memory_regions", "can_resources", "adc_resources", "spi_resources", "intc_sources",
+})
+
+
+def _iter_candidate_files(root: Path):
+    """Yield bounded, deterministic candidate files from known chip/resource/plugin locations."""
+    seen: set[Path] = set()
+
+    def _emit(path: Path):
+        if not path.is_file():
+            return
+        try:
+            resolved = path.resolve()
+        except OSError:
+            return
+        if resolved not in seen:
+            seen.add(resolved)
+            yield path
+
+    def _glob_sorted(directory: Path, pattern: str):
+        if not directory.is_dir():
+            return
+        for path in sorted(directory.glob(pattern), key=lambda p: p.as_posix()):
+            yield from _emit(path)
+
+    # 1. Top-level files of root
+    yield from _emit(root / "module.json")
+    for pattern in ("*.properties", "*.yaml", "*.yml"):
+        yield from _glob_sorted(root, pattern)
+
+    # 2. root / "chips"
+    chips_dir = root / "chips"
+    for pattern in ("*.yaml", "*.yml"):
+        yield from _glob_sorted(chips_dir, pattern)
+
+    # 3. Direct resource/ and package-backed autosar/ under root
+    res_dir = root / "resource"
+    yield from _glob_sorted(res_dir, "*.properties")
+    yield from _glob_sorted(res_dir, "*/*.properties")
+    if (root / "plugin.xml").is_file() or (root / "module.json").is_file():
+        yield from _glob_sorted(root / "autosar", "*.arxml")
+
+    # 4. Known plugin container roots
+    plugin_containers = (
+        root,
+        root / "plugins",
+        root / "Def" / "plugins",
+        root / "Define" / "EbPlugins" / "eclipse",
+        root / "Define" / "EbPlugins" / "eclipse" / "plugins",
+        root / "modules" / "eb",
+        root / "modules" / "davinci",
+    )
+    for container in plugin_containers:
+        if not container.is_dir():
+            continue
+        for child in sorted(container.iterdir(), key=lambda p: p.as_posix()):
+            if not child.is_dir():
+                continue
+            yield from _emit(child / "module.json")
+            child_res = child / "resource"
+            yield from _glob_sorted(child_res, "*.properties")
+            yield from _glob_sorted(child_res, "*/*.properties")
+            if (child / "plugin.xml").is_file() or (child / "module.json").is_file():
+                yield from _glob_sorted(child / "autosar", "*.arxml")
+
+    # 5. SIP component resource directories
+    for sip_group in ("Components", "DemoComponents"):
+        group_dir = root / sip_group
+        if not group_dir.is_dir():
+            continue
+        for comp in sorted(group_dir.iterdir(), key=lambda p: p.as_posix()):
+            comp_res = comp / "GeneratorMsr" / "resource"
+            if comp_res.is_dir():
+                for path in sorted(comp_res.rglob("*.properties"), key=lambda p: p.as_posix()):
+                    yield from _emit(path)
+
+
 def collect_chip_candidates(project=None, *, source_dirs=(), chip_database=None):
     """Read project copies, library, explicit resource roots and manifest conditions."""
     from .chip_database import ChipDatabase, get_default_chip_database
@@ -123,8 +203,8 @@ def collect_chip_candidates(project=None, *, source_dirs=(), chip_database=None)
     for root in sorted({Path(p) for p in source_dirs}, key=lambda p: p.as_posix()):
         if not root.is_dir():
             continue
-        for path in sorted(root.rglob("*"), key=lambda p: p.as_posix()):
-            if not path.is_file() or path.resolve() in seen:
+        for path in _iter_candidate_files(root):
+            if path.resolve() in seen:
                 continue
             seen.add(path.resolve())
             try:
@@ -164,9 +244,11 @@ def collect_chip_candidates(project=None, *, source_dirs=(), chip_database=None)
                         candidates.append(ChipCandidate(ChipDefinition(tokens.name, package=tokens.package),
                                                         "resource", path.as_posix()))
                 elif path.suffix.lower() in (".yaml", ".yml"):
-                    chip = ChipDatabase()._load_chip_from_yaml(path)
-                    if chip is not None:
-                        candidates.append(ChipCandidate(chip, "resource", path.as_posix()))
+                    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict) and raw.get("name") and (_CHIP_SCHEMA_KEYS & set(raw.keys())):
+                        chip = ChipDatabase()._load_chip_from_yaml(path)
+                        if chip is not None:
+                            candidates.append(ChipCandidate(chip, "resource", path.as_posix()))
             except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
                 diagnostics.append(f"Chip identity source {path}: {exc}")
     return tuple(candidates), tuple(diagnostics)
