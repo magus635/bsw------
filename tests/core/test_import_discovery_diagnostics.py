@@ -143,3 +143,18 @@ def test_direct_plugin_link_mode_survives_save_and_reload(tmp_path):
     reloaded, reload_failed = WorkspaceManager().load_project(project.path)
     assert not reload_failed
     assert 'Dio' in reloaded.module_managers
+
+
+def test_cli_fails_cleanly_on_missing_sip_root_without_creating_output(tmp_path, caplog):
+    from autosar_configurator.core.davinci_import_cli import DaVinciImportCLI
+
+    dpa = tmp_path / 'isolated' / 'Project.dpa'
+    dpa.parent.mkdir(parents=True)
+    dpa.write_text('<Project Version="1"><Folders/></Project>', encoding='utf-8')
+    output_dir = tmp_path / 'out_pkg'
+
+    rc = DaVinciImportCLI().run(['--project', str(dpa), '--output', str(output_dir)])
+
+    assert rc == 1
+    assert 'SIP root not found' in caplog.text
+    assert not output_dir.exists()

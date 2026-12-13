@@ -572,12 +572,12 @@ class DaVinciProject:
         return None
 
     def bsw_modules(self) -> List[str]:
-        """Modules with /MICROSAR/ definition path."""
+        """Legacy namespace helper (/MICROSAR/); not used for production source arbitration."""
         return [name for name, defref in self.module_definitions.items()
                 if defref.startswith("/MICROSAR/")]
 
     def mcal_modules(self) -> List[str]:
-        """Modules with /THA6_AS440_FuSa/ or other chip-specific path."""
+        """Legacy namespace helper (non-/MICROSAR/, non-/AUTOSAR/); not used for production source arbitration."""
         return [name for name, defref in self.module_definitions.items()
                 if not defref.startswith("/MICROSAR/") and not defref.startswith("/AUTOSAR/")]
 
@@ -614,7 +614,7 @@ class SipScanner:
             if not base.exists():
                 continue
 
-            for component_dir in base.iterdir():
+            for component_dir in sorted(base.iterdir(), key=lambda p: p.as_posix()):
                 if not component_dir.is_dir():
                     continue
 
@@ -622,7 +622,7 @@ class SipScanner:
                 if not bswmd_dir.exists():
                     continue
 
-                for arxml_file in bswmd_dir.rglob("*.arxml"):
+                for arxml_file in sorted(bswmd_dir.rglob("*.arxml"), key=lambda p: p.as_posix()):
                     try:
                         entries = self._extract_modules_and_roles(arxml_file)
                         if entries:
@@ -2463,12 +2463,90 @@ class McalResourceExtractor:
 
         return resources
 
+    @staticmethod
+    def _merge_chip_resources(
+        all_resources: Dict[str, Dict[str, Dict[str, str]]],
+        chip_name: str,
+        resources: Dict[str, Dict[str, str]],
+    ) -> None:
+        chip_bucket = all_resources.setdefault(chip_name, {})
+        for module_name, module_resources in resources.items():
+            chip_bucket.setdefault(module_name, {}).update(module_resources)
+
+    def _iter_resource_properties(self) -> List[Path]:
+        """Find EB/SIP flat ``resource/*.properties`` files in bounded known locations."""
+        if not self.sip_root.exists():
+            return []
+
+        candidates: List[Path] = []
+        seen: set[Path] = set()
+
+        def _collect_from_resource_dir(resource_dir: Path) -> None:
+            if not resource_dir.is_dir():
+                return
+            for props_file in sorted(resource_dir.glob("*.properties"), key=lambda p: p.as_posix()):
+                if not props_file.is_file():
+                    continue
+                if props_file.name == "resources.properties":
+                    continue
+                if props_file.name.casefold() == "build.properties":
+                    continue
+                resolved = props_file.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    candidates.append(props_file)
+
+        _collect_from_resource_dir(self.sip_root / "resource")
+
+        plugin_containers = (
+            self.sip_root,
+            self.sip_root / "plugins",
+            self.sip_root / "Def" / "plugins",
+            self.sip_root / "Define" / "EbPlugins" / "eclipse",
+            self.sip_root / "Define" / "EbPlugins" / "eclipse" / "plugins",
+            self.sip_root / "modules" / "eb",
+            self.sip_root / "modules" / "davinci",
+        )
+        for container in plugin_containers:
+            if not container.is_dir():
+                continue
+            for entry in sorted(container.iterdir(), key=lambda p: p.as_posix()):
+                if entry.is_dir():
+                    _collect_from_resource_dir(entry / "resource")
+
+        for root_name in ("Components", "DemoComponents"):
+            root_dir = self.sip_root / root_name
+            if not root_dir.is_dir():
+                continue
+            for module_dir in sorted(root_dir.iterdir(), key=lambda p: p.as_posix()):
+                if module_dir.is_dir():
+                    _collect_from_resource_dir(module_dir / "GeneratorMsr" / "resource")
+
+        tp_dir = self.sip_root / "ThirdParty"
+        if tp_dir.is_dir():
+            for pkg_dir in sorted(tp_dir.iterdir(), key=lambda p: p.as_posix()):
+                if not pkg_dir.is_dir():
+                    continue
+                for props_file in sorted(pkg_dir.rglob("*.properties"), key=lambda p: p.as_posix()):
+                    if props_file.parent.name != "resource" or not props_file.is_file():
+                        continue
+                    if props_file.name == "resources.properties":
+                        continue
+                    if props_file.name.casefold() == "build.properties":
+                        continue
+                    resolved = props_file.resolve()
+                    if resolved not in seen:
+                        seen.add(resolved)
+                        candidates.append(props_file)
+
+        return sorted(candidates, key=lambda p: p.as_posix())
+
     def extract_all_chips_resources(self) -> Dict[str, Dict[str, Dict[str, str]]]:
-        """Extract resources from SIP Components/GeneratorMsr/resource AND EB Resource*/resource/*.properties.
+        """Extract resources from SIP Components/DemoComponents GeneratorMsr/resource AND bounded EB resource/*.properties.
 
         Walks:
-        1. ``Components/<Module>/GeneratorMsr/resource/<chip>/resources.properties``
-        2. ``**/Resource*/resource/*.properties`` (e.g. ``CotexR52_<Chip>.properties`` / ``CortexR52_<Chip>.properties``)
+        1. ``Components/<Module>/GeneratorMsr/resource/<chip>/resources.properties`` and ``DemoComponents/...``
+        2. Bounded ``resource/*.properties`` in SIP/plugin/ThirdParty directories (excluding ``resources.properties`` and ``build.properties``)
 
         Returns:
             {chip_name: {module_name: {property: value, ...}, ...}, ...}
@@ -2476,10 +2554,12 @@ class McalResourceExtractor:
         from .hardware.tresos_properties_parser import parse_chip_name
         all_resources: Dict[str, Dict[str, Dict[str, str]]] = {}
 
-        # 1. Walk Components/*/GeneratorMsr/resource/<chip>/resources.properties
-        components_dir = self.sip_root / "Components"
-        if components_dir.exists():
-            for module_dir in components_dir.iterdir():
+        # 1. Walk Components|DemoComponents/*/GeneratorMsr/resource/<chip>/resources.properties
+        for root_name in ("Components", "DemoComponents"):
+            components_dir = self.sip_root / root_name
+            if not components_dir.exists():
+                continue
+            for module_dir in sorted(components_dir.iterdir(), key=lambda p: p.as_posix()):
                 if not module_dir.is_dir():
                     continue
 
@@ -2487,7 +2567,7 @@ class McalResourceExtractor:
                 if not resource_base.exists():
                     continue
 
-                for chip_dir in resource_base.iterdir():
+                for chip_dir in sorted(resource_base.iterdir(), key=lambda p: p.as_posix()):
                     if not chip_dir.is_dir():
                         continue
 
@@ -2496,42 +2576,38 @@ class McalResourceExtractor:
                     if props_file.exists():
                         resources = self.extract_from_properties(props_file)
                         if resources:
-                            all_resources.setdefault(chip_name, {})
-                            for module_name, module_resources in resources.items():
-                                all_resources[chip_name][module_name] = module_resources
+                            self._merge_chip_resources(all_resources, chip_name, resources)
 
-        # 2. Walk EB Resource plugin layout (**/Resource*/resource/*CotexR52_*.properties or CortexR52_*.properties)
-        if self.sip_root.exists():
-            for props_file in sorted(self.sip_root.rglob("*.properties")):
-                if props_file.parent.name != "resource":
-                    continue
-                if props_file.name == "resources.properties":
-                    continue
-                if props_file.name.casefold() == 'build.properties':
-                    continue
-                chip_name = parse_chip_name(props_file.stem).name
-                resources = self.extract_from_properties(props_file, record_source=True)
-                if resources:
-                    all_resources.setdefault(chip_name, {})
-                    for module_name, module_resources in resources.items():
-                        all_resources[chip_name][module_name] = module_resources
+        # 2. Walk bounded EB/SIP resource/*.properties layout
+        for props_file in self._iter_resource_properties():
+            chip_name = parse_chip_name(props_file.stem).name
+            resources = self.extract_from_properties(props_file, record_source=True)
+            if resources:
+                self._merge_chip_resources(all_resources, chip_name, resources)
 
         return all_resources
 
-    def extract_and_generate_yaml(self, chip_name: str, output_yaml: Path) -> None:
+    def extract_and_generate_yaml(
+        self,
+        chip_name: str,
+        output_yaml: Path,
+        all_resources: Optional[Dict[str, Dict[str, Dict[str, str]]]] = None,
+    ) -> None:
         """Extract resources for one chip and generate YAML constraint file.
 
         Args:
             chip_name: Chip folder name (e.g., "Generic_CortexR52_ASIMD")
             output_yaml: Output YAML file path
+            all_resources: Optional pre-extracted resources dict to avoid rescanning
         """
-        all_resources = self.extract_all_chips_resources()
+        if all_resources is None:
+            all_resources = self.extract_all_chips_resources()
 
         if chip_name not in all_resources:
             logger.warning("Chip %s not found in resources", chip_name)
-            all_resources[chip_name] = {}
-
-        chip_resources = all_resources[chip_name]
+            chip_resources = {}
+        else:
+            chip_resources = all_resources[chip_name]
 
         # Generate YAML
         with open(output_yaml, "w", encoding="utf-8") as f:
@@ -3131,6 +3207,67 @@ class DaVinciProjectImporter:
                     "reference_path": ref_path,
                 })
 
+    @staticmethod
+    def _archive_mcal_sync_metadata(
+        sip_root: Optional[Path],
+        mcal_source_dir: Optional[Path],
+        system_dir: Path,
+        report: DaVinciImportReport,
+    ) -> None:
+        """Archive MCAL synchronization Settings_*.xml and SchM_*.h headers into system/."""
+
+        def _copy_mcal_resource(src_file: Path, rel_dest: str) -> None:
+            dst_file = system_dir / rel_dest
+            try:
+                dst_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_file, dst_file)
+                if rel_dest not in report.external_model_files:
+                    report.external_model_files.append(rel_dest)
+            except OSError as exc:
+                report.warnings.append(f"复制 MCAL 同步资源失败 {src_file}: {exc}")
+
+        def _archive_settings_file(src_file: Path) -> None:
+            if not src_file.is_file():
+                return
+            try:
+                if "<Synchronization" in src_file.read_text(encoding="utf-8", errors="ignore"):
+                    _copy_mcal_resource(src_file, f"McalSettings/{src_file.name}")
+            except OSError as exc:
+                report.warnings.append(f"读取 MCAL 设置失败 {src_file}: {exc}")
+
+        def _archive_schm_header(src_file: Path) -> None:
+            if (
+                src_file.is_file()
+                and not src_file.name.endswith("_Type.h")
+                and any(part.casefold() == "schm" for part in src_file.parts)
+            ):
+                _copy_mcal_resource(src_file, f"McalSchM/{src_file.name}")
+
+        if sip_root is not None and sip_root.is_dir():
+            for root_name in ("Components", "DemoComponents"):
+                sip_comp_dir = sip_root / root_name
+                if sip_comp_dir.is_dir():
+                    for src_file in sorted(
+                        sip_comp_dir.glob("*/GeneratorMsr/Settings_*.xml"),
+                        key=lambda p: p.as_posix(),
+                    ):
+                        _archive_settings_file(src_file)
+            sip_tp_dir = sip_root / "ThirdParty"
+            if sip_tp_dir.is_dir():
+                for tp_pkg in sorted(sip_tp_dir.iterdir(), key=lambda p: p.as_posix()):
+                    if not tp_pkg.is_dir():
+                        continue
+                    for src_file in sorted(tp_pkg.rglob("SchM_*.h"), key=lambda p: p.as_posix()):
+                        _archive_schm_header(src_file)
+
+        if mcal_source_dir is not None:
+            mcal_root = Path(mcal_source_dir)
+            if mcal_root.is_dir():
+                for src_file in sorted(mcal_root.rglob("Settings_*.xml"), key=lambda p: p.as_posix()):
+                    _archive_settings_file(src_file)
+                for src_file in sorted(mcal_root.rglob("SchM_*.h"), key=lambda p: p.as_posix()):
+                    _archive_schm_header(src_file)
+
     @classmethod
     def _populate_davinci_project(
         cls,
@@ -3203,58 +3340,7 @@ class DaVinciProjectImporter:
                 report.warnings.append(f"复制外部模型文件失败 {src_file}: {exc}")
 
         # Archive MCAL SchM/synchronization metadata (Settings_*.xml and sample SchM_*.h) into system/
-        def _copy_mcal_resource(src_file: Path, rel_dest: str) -> None:
-            dst_file = system_dir / rel_dest
-            try:
-                dst_file.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src_file, dst_file)
-                if rel_dest not in report.external_model_files:
-                    report.external_model_files.append(rel_dest)
-            except OSError as exc:
-                report.warnings.append(f"复制 MCAL 同步资源失败 {src_file}: {exc}")
-
-        if dv.sip_root is not None and dv.sip_root.is_dir():
-            sip_comp_dir = dv.sip_root / "Components"
-            if sip_comp_dir.is_dir():
-                for src_file in sorted(sip_comp_dir.glob("Mcal_*/GeneratorMsr/Settings_*.xml")):
-                    if not src_file.is_file():
-                        continue
-                    try:
-                        if "<Synchronization" in src_file.read_text(encoding="utf-8", errors="ignore"):
-                            _copy_mcal_resource(src_file, f"McalSettings/{src_file.name}")
-                    except OSError as exc:
-                        report.warnings.append(f"读取 MCAL 设置失败 {src_file}: {exc}")
-            sip_tp_dir = dv.sip_root / "ThirdParty"
-            if sip_tp_dir.is_dir():
-                for mcal_pkg in sorted(sip_tp_dir.glob("Mcal_*")):
-                    if not mcal_pkg.is_dir():
-                        continue
-                    for src_file in sorted(mcal_pkg.rglob("SchM_*.h")):
-                        if (
-                            src_file.is_file()
-                            and not src_file.name.endswith("_Type.h")
-                            and "BSW" in src_file.parts
-                            and "SchM" in src_file.parts
-                        ):
-                            _copy_mcal_resource(src_file, f"McalSchM/{src_file.name}")
-
-        if mcal_source_dir is not None:
-            mcal_root = Path(mcal_source_dir)
-            if mcal_root.is_dir():
-                for src_file in sorted(mcal_root.rglob("Settings_*.xml")):
-                    if src_file.is_file():
-                        try:
-                            if "<Synchronization" in src_file.read_text(encoding="utf-8", errors="ignore"):
-                                _copy_mcal_resource(src_file, f"McalSettings/{src_file.name}")
-                        except OSError as exc:
-                            report.warnings.append(f"读取 MCAL 设置失败 {src_file}: {exc}")
-                for src_file in sorted(mcal_root.rglob("SchM_*.h")):
-                    if (
-                        src_file.is_file()
-                        and not src_file.name.endswith("_Type.h")
-                        and "SchM" in src_file.parts
-                    ):
-                        _copy_mcal_resource(src_file, f"McalSchM/{src_file.name}")
+        cls._archive_mcal_sync_metadata(dv.sip_root, mcal_source_dir, system_dir, report)
 
         try:
             new_project.load_external_models()
@@ -3511,7 +3597,7 @@ class DaVinciProjectImporter:
                 chips_dir.mkdir(parents=True, exist_ok=True)
                 for chip_name in sorted(all_resources):
                     yaml_file = chips_dir / f"resources_{chip_name}.yaml"
-                    extractor.extract_and_generate_yaml(chip_name, yaml_file)
+                    extractor.extract_and_generate_yaml(chip_name, yaml_file, all_resources=all_resources)
                     report.mcal_resources_exported.append(yaml_file.as_posix())
 
             bsw_lib_ref = LibraryRef(path=davinci_lib_rel, kind="package", exclude=[])

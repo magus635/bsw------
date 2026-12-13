@@ -426,3 +426,45 @@ def test_unresolved_chip_import_still_populates_available_chips(tmp_path):
     assert project.selected_chip is None
     assert 'THA6206_LFBGA292' in project.available_chips
     assert 'THA6206_BGA999' in project.available_chips
+
+
+def test_mcal_sync_metadata_archives_without_mcal_prefix_or_bsw_segment(tmp_path):
+    from autosar_configurator.core.davinci_importer import DaVinciImportReport, DaVinciProjectImporter
+
+    sip_root = tmp_path / 'SIP'
+    comp_settings = sip_root / 'Components' / 'VendorDriver' / 'GeneratorMsr' / 'Settings_VendorDriver.xml'
+    comp_settings.parent.mkdir(parents=True)
+    comp_settings.write_text('<Settings><Synchronization/></Settings>', encoding='utf-8')
+
+    demo_settings = sip_root / 'DemoComponents' / 'DemoDriver' / 'GeneratorMsr' / 'Settings_DemoDriver.xml'
+    demo_settings.parent.mkdir(parents=True)
+    demo_settings.write_text('<Settings><Synchronization/></Settings>', encoding='utf-8')
+
+    non_sync_settings = sip_root / 'Components' / 'Plain' / 'GeneratorMsr' / 'Settings_Plain.xml'
+    non_sync_settings.parent.mkdir(parents=True)
+    non_sync_settings.write_text('<Settings/>', encoding='utf-8')
+
+    tp_schm = sip_root / 'ThirdParty' / 'VendorMcalPkg' / 'inc' / 'SchM' / 'SchM_Port.h'
+    tp_schm.parent.mkdir(parents=True)
+    tp_schm.write_text('/* SchM_Port */', encoding='utf-8')
+
+    tp_schm_type = tp_schm.parent / 'SchM_Port_Type.h'
+    tp_schm_type.write_text('/* Type */', encoding='utf-8')
+
+    system_dir = tmp_path / 'system'
+    report = DaVinciImportReport(
+        source_dpa=str(tmp_path / 'Project.dpa'),
+        target_project='Project',
+        project_file=str(tmp_path / 'Project.dpa'),
+    )
+
+    DaVinciProjectImporter._archive_mcal_sync_metadata(sip_root, None, system_dir, report)
+
+    assert (system_dir / 'McalSettings' / 'Settings_VendorDriver.xml').is_file()
+    assert (system_dir / 'McalSettings' / 'Settings_DemoDriver.xml').is_file()
+    assert not (system_dir / 'McalSettings' / 'Settings_Plain.xml').exists()
+    assert (system_dir / 'McalSchM' / 'SchM_Port.h').is_file()
+    assert not (system_dir / 'McalSchM' / 'SchM_Port_Type.h').exists()
+    assert 'McalSettings/Settings_VendorDriver.xml' in report.external_model_files
+    assert 'McalSettings/Settings_DemoDriver.xml' in report.external_model_files
+    assert 'McalSchM/SchM_Port.h' in report.external_model_files
