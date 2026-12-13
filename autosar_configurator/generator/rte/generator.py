@@ -5,6 +5,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from ...core import project_paths
+from .eb_overlay import find_manifest, project_manifest, render_files
 from .extractor import RteModelExtractor
 from .model import RteGenerationReport, RtePreviewFile, RteProjectModel
 from .renderers import (
@@ -85,17 +86,20 @@ def run_rte_schm_pipeline(
     """Run Phase 1-3 model-driven RTE/SchM generation and optional ``templates/Rte/`` overlays."""
     from ..generator import CodeGenerator
 
-    report = RteSchMGenerator(
+    generator = RteSchMGenerator(
         project,
         generate_type_stub=generate_type_stub,
         include_phase2_3=include_phase2_3,
-    ).generate(
+    )
+    manifest = find_manifest(overlay_root, package_dir_name) if apply_overlay else None
+    report = generator.generate(
         Path(output_dir),
         flat=flat,
         force=force,
         ib_index=ib_index,
         swc_index=swc_index,
         contract_only=contract_only,
+        manifest=manifest,
     )
     for w in report.warnings:
         logger.warning("[RteSchMGen] %s", w)
@@ -105,7 +109,8 @@ def run_rte_schm_pipeline(
         return False, report, err_msg
 
     if (
-        not contract_only
+        manifest is None
+        and not contract_only
         and apply_overlay
         and overlay_root is not None
         and module_def is not None
@@ -165,6 +170,7 @@ class RteSchMGenerator:
         ib_index: Optional[Any] = None,
         swc_index: Optional[Any] = None,
         contract_only: bool = False,
+        manifest: Optional[Path] = None,
     ) -> RteGenerationReport:
         """Extract models and emit Phase 1-3 files into ``output_dir``."""
         model, report = RteModelExtractor.extract(
@@ -174,6 +180,16 @@ class RteSchMGenerator:
             return report
 
         base_out = Path(output_dir)
+        if manifest is not None:
+            files = self._preview_eb(manifest, model, report, base_out, flat, contract_only)
+            for item in files:
+                if item.status == "preserved":
+                    report.preserved_files.append(item.target_path)
+                    continue
+                item.target_path.parent.mkdir(parents=True, exist_ok=True)
+                self._write_if_changed(item.target_path, item.content, report, force=force)
+            return report
+
         include_dir = base_out / ("include" if flat else "Rte/include")
         src_dir = base_out / ("src" if flat else "Rte/src")
         include_dir.mkdir(parents=True, exist_ok=True)
@@ -213,6 +229,23 @@ class RteSchMGenerator:
 
         return report
 
+    def _preview_eb(
+        self, manifest: Path, model: RteProjectModel, report: RteGenerationReport,
+        output_dir: Path, flat: bool, contract_only: bool,
+    ) -> List[RtePreviewFile]:
+        if not report.ok:
+            return []
+        try:
+            return render_files(
+                manifest, model, output_dir if flat else output_dir / "Rte",
+                project=self.project, contract_only=contract_only,
+                generate_type_stub=self.generate_type_stub, include_phase2_3=self.include_phase2_3,
+            )
+        except Exception as exc:
+            logger.exception("RTE EB template generation failed")
+            report.errors.append(f"{manifest}: {exc}")
+            return []
+
     def preview(
         self,
         output_dir: Path,
@@ -232,6 +265,9 @@ class RteSchMGenerator:
             return [], report
 
         base_out = Path(output_dir)
+        manifest = find_manifest(overlay_root, package_dir_name)
+        if manifest is not None:
+            return self._preview_eb(manifest, model, report, base_out, flat, contract_only), report
         include_dir = base_out / ("include" if flat else "Rte/include")
         src_dir = base_out / ("src" if flat else "Rte/src")
 
@@ -485,4 +521,5 @@ class RteSchMGenerator:
             project,
             generate_type_stub=generate_type_stub,
             include_phase2_3=include_phase2_3,
-        ).generate(target, flat=flat, force=force, contract_only=contract_only)
+        ).generate(target, flat=flat, force=force, contract_only=contract_only,
+                   manifest=project_manifest(project))

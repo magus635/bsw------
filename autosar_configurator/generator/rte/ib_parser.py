@@ -67,6 +67,7 @@ class BswIbModuleData:
     default_generate_function: bool = False
     has_ib_arxml: bool = False
     from_integration_header: bool = False
+    integration_order: int = 0
 
 
 @dataclass
@@ -98,6 +99,7 @@ class BswIbIndex:
         self._pending_events: List[Tuple[BswIbModuleData, Dict[str, Tuple[str, Optional[str]]]]] = []
         self._all_entity_entries: Dict[str, Tuple[str, Optional[str]]] = {}
         self.registered_ib_modules: Set[str] = set()
+        self._integration_count = 0
 
     def index_file(self, arxml_path: Path, rel_source: Optional[str] = None) -> None:
         """Parse a single ARXML file and register any BSW descriptions, entries, and impls."""
@@ -207,7 +209,7 @@ class BswIbIndex:
             if not ed.is_dir():
                 continue
             for path in sorted((p for p in ed.rglob("Settings_*.xml") if p.is_file()), key=lambda p: p.as_posix()):
-                index.index_settings_xml(path, rel_source=path.relative_to(ed).as_posix())
+                index.index_settings_xml(path, rel_source=path.relative_to(ed).as_posix(), from_integration=True)
             for path in sorted((p for p in ed.rglob("SchM_*.h") if p.is_file()), key=lambda p: p.as_posix()):
                 index.index_schm_header(
                     path,
@@ -230,7 +232,8 @@ class BswIbIndex:
         self.by_module_name.setdefault(mod_name, []).append(bmd)
         return bmd
 
-    def index_settings_xml(self, xml_path: Path, rel_source: Optional[str] = None) -> None:
+    def index_settings_xml(self, xml_path: Path, rel_source: Optional[str] = None,
+                           *, from_integration: bool = False) -> None:
         """Parse Vector SIP ``Settings_*.xml`` containing ``<Synchronization>`` ExclusiveAreas & TimingEvents."""
         source_label = rel_source or Path(xml_path).as_posix()
         try:
@@ -252,6 +255,9 @@ class BswIbIndex:
             impl_name = (_child_text(sroot, "BswImplementationName") or "").strip().rstrip("/")
             bmd = self._get_or_create_module_data(mod_name, source_label)
             had_arxml_eas = bool(bmd.has_ib_arxml and bmd.exclusive_areas)
+            if from_integration and not had_arxml_eas and not bmd.integration_order:
+                self._integration_count += 1
+                bmd.integration_order = self._integration_count
             if not had_arxml_eas:
                 bmd.default_generate_function = True
             for ea_el in sroot.iter():

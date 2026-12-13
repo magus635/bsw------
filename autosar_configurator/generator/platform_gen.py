@@ -924,6 +924,12 @@ def generate_platform_artifacts(
             if mod_name == "EcuM":
                 extra = _ecum_partition_sections(project)
             elif mod_name == "Rte":
+                from .rte.eb_overlay import render_project_memmap
+
+                mapped = render_project_memmap(project, compiler)
+                if mapped is not None:
+                    _write_if_changed(_inc("MemMap") / "Rte_MemMap.h", mapped, report, force=force)
+                    continue
                 extra = _rte_partition_sections(project)
             else:
                 extra = ()

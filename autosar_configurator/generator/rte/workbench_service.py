@@ -5018,7 +5018,7 @@ class RteWorkbenchService:
         return gen.preview(
             target_dir,
             flat=is_flat,
-            overlay_root=overlay_root if (apply_overlay and not contract_only) else None,
+            overlay_root=overlay_root if apply_overlay else None,
             package_dir_name=pkg_dir_name,
             ib_index=self._ib_index(),
             swc_index=self._swc_index(),

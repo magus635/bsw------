@@ -210,6 +210,14 @@ class RteModelExtractor:
             if not target_mod or target_mod == "Rte":
                 continue
 
+            # An ECUC alias can select a second implementation of a loaded
+            # module. Resolve the exact implementation, never a name prefix.
+            alternate = None
+            if target_mod not in managers:
+                alternate = cls._alternate_package(project, container, target_mod)
+                if alternate is not None:
+                    target_mod = alternate.manifest.module
+
             if target_mod not in managers or managers[target_mod].configuration is None:
                 msg = f"跳过未加载模块 '{target_mod}' 的 SchM 头文件生成（RteBswModuleInstance/{container.short_name}）"
                 report.skipped_modules.append((target_mod, "模块尚未加载到当前工程"))
@@ -232,6 +240,7 @@ class RteModelExtractor:
                 ib_index=resolved_ib,
                 memmap_mods=memmap_mods,
                 report=report,
+                package=alternate,
             )
             if mod_model.api_name in seen_api_names:
                 report.warnings.append(
@@ -267,15 +276,17 @@ class RteModelExtractor:
             )
             is_registered = mod_name in reg_ib_mods
             from_integ = bool(getattr(ib_data, "from_integration_header", False))
-            if not (has_loaded_cfg or is_registered or from_integ):
+            integration_order = getattr(ib_data, "integration_order", 0)
+            if not (has_loaded_cfg or is_registered or from_integ or integration_order):
                 continue
             entities = [
                 SchedulableEntityModel(short_name=entity_sn, entry_name=entry_name)
                 for entity_sn, entry_name in sorted(ib_data.schedulable_entities, key=lambda x: x[1])
             ]
+            area_names = list(dict.fromkeys(ib_data.exclusive_areas))
             eas = [
                 ExclusiveAreaModel(short_name=ea_name, generate_function=True)
-                for ea_name in sorted(set(ib_data.exclusive_areas))
+                for ea_name in (area_names if integration_order else sorted(area_names))
             ]
             mm_hdr = (
                 f"{mod_name}_MemMap.h"
@@ -287,6 +298,7 @@ class RteModelExtractor:
                 BswModuleSchmModel(
                     module_name=mod_name,
                     api_name=mod_name,
+                    integration_order=integration_order,
                     upper_prefix=mod_name.upper(),
                     memmap_header=mm_hdr,
                     schedulable_entities=entities,
@@ -498,7 +510,9 @@ class RteModelExtractor:
             pass
         if not Path(system_dir).is_dir() and not extra_dirs:
             return BswIbIndex()
-        return BswIbIndex.load_directory(Path(system_dir), extra_dirs=extra_dirs)
+        if extra_dirs:
+            return BswIbIndex.load_directory(Path(system_dir), extra_dirs=extra_dirs)
+        return BswIbIndex.load_directory(Path(system_dir))
 
     @staticmethod
     def _collect_memmap_modules(memmap_mgr: Any) -> Set[str]:
@@ -619,6 +633,36 @@ class RteModelExtractor:
                 return cand
         return candidates[0]
 
+    @staticmethod
+    def _alternate_package(project: Any, container: Any, alias: str) -> Optional[Any]:
+        from ...core.packages import PackageError, load_manifest
+        from ...core.packages.package import ModulePackage
+
+        ref = container.reference_values.get("RteBswImplementationRef")
+        path = (ref.value_ref if ref else "") or ""
+        parts = path.rstrip("/").split("/")
+        if len(parts) < 3 or not re.fullmatch(r"\w+", parts[-2]):
+            return None
+        module = parts[-1].removesuffix("_Impl")
+        loaded = (getattr(project, "packages", None) or {}).get(module)
+        if not getattr(loaded, "root", None):
+            return None
+        folder = Path(loaded.root).parent / parts[-2]
+        if not (folder / "module.json").is_file():
+            return None
+        try:
+            manifest = load_manifest(folder)
+            if manifest.module != module or manifest.implementation_path != path:
+                return None
+            package = ModulePackage(folder, manifest)
+            impl = package.read_impl_metadata() or {}
+        except (OSError, ValueError, PackageError):
+            return None
+        infix = impl.get("vendor_api_infix")
+        if infix and alias in (f"{module}_{infix}", f"{module}_{impl.get('vendor_id')}_{infix}"):
+            return package
+        return None
+
     @classmethod
     def _build_bsw_module_model(
         cls,
@@ -629,8 +673,9 @@ class RteModelExtractor:
         ib_index: BswIbIndex,
         memmap_mods: Set[str],
         report: RteGenerationReport,
+        package: Optional[Any] = None,
     ) -> BswModuleSchmModel:
-        pkg = (getattr(project, "packages", {}) or {}).get(target_mod)
+        pkg = package or (getattr(project, "packages", {}) or {}).get(target_mod)
         pkg_impl: Dict[str, Any] = {}
         if pkg is not None:
             try:
@@ -753,8 +798,14 @@ class RteModelExtractor:
         else:
             memmap_header = "MemMap.h"
 
+        # An implementation selected through a second package has its own
+        # configuration. Never borrow the primary provider's variant.
+        manager = (getattr(project, "module_managers", None) or {}).get(target_mod)
+        config = getattr(manager, "configuration", None) if package is None else None
         return BswModuleSchmModel(
             module_name=target_mod,
+            implementation_ref=impl_ref or "",
+            configuration_variant=getattr(config, "implementation_config_variant", "") or "",
             api_name=api_name,
             upper_prefix=upper_prefix,
             memmap_header=memmap_header,
@@ -787,7 +838,7 @@ class RteModelExtractor:
         return int(m.group(1)) if m else default
 
     @staticmethod
-    def _collect_alarm_counters(os_mgr: Any) -> Dict[str, str]:
+    def _collect_alarm_counters(os_mgr: Any, events: Optional[Dict[str, str]] = None) -> Dict[str, str]:
         """Map OsAlarm short_name -> OsAlarmCounterRef short_name."""
         alarm_to_counter: Dict[str, str] = {}
         if os_mgr is None or getattr(os_mgr, "configuration", None) is None:
@@ -799,6 +850,12 @@ class RteModelExtractor:
                 cname = _ar_leaf(cref.value_ref if cref else None)
                 if c.short_name and cname:
                     alarm_to_counter[c.short_name] = cname
+                if events is not None:
+                    for action in getattr(c, "sub_containers", []):
+                        for event in getattr(action, "sub_containers", []):
+                            ref = event.reference_values.get("OsAlarmSetEventRef")
+                            if ref and ref.value_ref:
+                                events[c.short_name] = _ar_leaf(ref.value_ref)
             for sub in getattr(c, "sub_containers", []) or []:
                 _walk(sub)
 
@@ -1942,7 +1999,8 @@ class RteModelExtractor:
         task_meta, task_to_app, app_to_core, alarm_to_app, schtbl_to_app, default_app = (
             cls._collect_os_partition_info(managers.get("Os"), os_apps)
         )
-        alarm_to_counter = cls._collect_alarm_counters(managers.get("Os"))
+        alarm_events: Dict[str, str] = {}
+        alarm_to_counter = cls._collect_alarm_counters(managers.get("Os"), alarm_events)
         os_loaded = bool(managers.get("Os") is not None and managers["Os"].configuration is not None and task_meta)
         com_by_name, com_by_sys_path, com_by_sys_leaf = cls.collect_com_signal_catalog(
             managers.get("Com"), swc_index
@@ -1955,6 +2013,7 @@ class RteModelExtractor:
         # Build unified task call lists across BSW & SWC mappings
         task_calls: Dict[str, List[TaskCallEntry]] = {t: [] for t in task_meta}
         task_periods_ms: Dict[str, List[float]] = {}
+        event_periods_ms: Dict[Tuple[str, str], Set[float]] = {}
         symbol_period_ms: Dict[str, float] = {}
         ev_name_period_ms: Dict[str, float] = {}
         swc_inst_tasks: Dict[str, List[str]] = {}
@@ -2038,6 +2097,8 @@ class RteModelExtractor:
                     if ev_obj and ev_obj.period_sec and ev_obj.period_sec > 0:
                         p_ms = float(ev_obj.period_sec) * 1000.0
                         task_periods_ms.setdefault(tname, []).append(p_ms)
+                        if os_ev:
+                            event_periods_ms.setdefault((tname, os_ev), set()).add(p_ms)
                         symbol_period_ms.setdefault(symbol, p_ms)
                         ev_name_period_ms.setdefault(ev_obj.short_name, p_ms)
                     task_calls.setdefault(tname, []).append(
@@ -2153,6 +2214,8 @@ class RteModelExtractor:
                             if ev_obj.event_kind == "TIMING-EVENT" and ev_obj.period_sec and ev_obj.period_sec > 0:
                                 p_ms = float(ev_obj.period_sec) * 1000.0
                                 task_periods_ms.setdefault(tname, []).append(p_ms)
+                                if os_ev:
+                                    event_periods_ms.setdefault((tname, os_ev), set()).add(p_ms)
                                 symbol_period_ms.setdefault(symbol, p_ms)
                                 ev_name_period_ms.setdefault(ev_obj.short_name, p_ms)
                             trig = EventTriggerTarget(task_name=tname, os_event=os_ev or None)
@@ -2280,6 +2343,9 @@ class RteModelExtractor:
 
         def _resolve_activation_period_ms(tname: str, aname: Optional[str]) -> float:
             if aname:
+                periods = event_periods_ms.get((tname, alarm_events.get(aname, "")), set())
+                if len(periods) == 1:
+                    return next(iter(periods))
                 for sym, pms in symbol_period_ms.items():
                     if aname.endswith(f"_{sym}"):
                         return pms
@@ -2323,9 +2389,12 @@ class RteModelExtractor:
                 )
                 cid = app_to_core.get(app, cls._core_num(app, 0))
                 cname = alarm_to_counter.get(aname, "") if aname else ""
-                task_has_service = any(c.is_service for c in task_calls.get(tname, []))
-                is_bsw = task_has_service or (
-                    sub.short_name.startswith("Rte_Al_TE_") and any(m.module_name in sub.short_name for m in bsw_modules)
+                # Match events and exact module tokens. A component name can
+                # contain the name of a BSW module (e.g. an Ethernet client).
+                event = alarm_events.get(aname or "")
+                targets = [c for c in task_calls.get(tname, []) if not event or c.os_event == event]
+                is_bsw = any(c.is_service for c in targets) if targets else any(
+                    sub.short_name.startswith(f"Rte_Al_TE_{m.module_name}_") for m in bsw_modules
                 )
                 os_activations.append(
                     OsActivationScheduleModel(
@@ -3408,6 +3477,12 @@ class RteModelExtractor:
                                     ),
                                 )
 
+                        record = getattr(port, "record_values", {}).get(de_name)
+                        if record and shared_var in shared_buf_map:
+                            buffer = shared_buf_map[shared_var]
+                            if direction == "TX" or not buffer.record_values:
+                                buffer.record_values = list(record)
+
                         ep = SwcDataEndpointModel(
                             component_name=proto_name,
                             swc_type_name=swc_type.short_name,
@@ -3446,7 +3521,21 @@ class RteModelExtractor:
                             reads.append(ep)
 
                 elif iface.kind == "CS":
+                    provided = {
+                        _ar_leaf(ev.operation_ref) for ev in swc_type.events
+                        if ev.event_kind == "OPERATION-INVOKED-EVENT" and _ar_leaf(ev.port_ref) == port.short_name
+                    }
+                    requested = {op for pn, op in cs_set if pn == port.short_name}
+                    operations = requested if port.direction == "R" else provided
+                    possible = {
+                        error for op_name, op in iface.operations.items() if op_name in operations
+                        for error in getattr(op, "error_names", [])
+                    }
                     for err_name, err_code in getattr(iface, "application_errors", []) or []:
+                        # The success code is implicit even if POSSIBLE-ERROR-REFS
+                        # enumerates only failure cases.
+                        if possible and err_code != 0 and err_name not in possible:
+                            continue
                         swc_app_errors_map.setdefault(f"RTE_E_{iface.short_name}_{err_name}", err_code)
                     for op in iface.operations.values():
                         for arg in op.arguments:
@@ -3547,6 +3636,7 @@ class RteModelExtractor:
                             modes=list(mg.modes) if mg else [],
                             trigger_targets=mp_triggers,
                             mode_decl_group_name=mg_decl_name,
+                            mode_switch_ack=getattr(port, "mode_switch_ack", False),
                             mode_c_type=mode_c_type,
                             mode_values=mode_vals,
                             on_transition_value=getattr(mg, "on_transition_value", None) if mg else None,
@@ -3739,6 +3829,12 @@ class RteModelExtractor:
                     )
                 else:
                     runnable_models.append(SchedulableEntityModel(short_name=r.short_name, entry_name=sym))
+                runnable_models[-1].written_ports = [
+                    _ar_leaf(access.port_ref) for access in getattr(r, "writes", []) if access.port_ref
+                ]
+                runnable_models[-1].read_ports = [
+                    _ar_leaf(access.port_ref) for access in getattr(r, "reads", []) if access.port_ref
+                ]
             ea_impls = swc_ea_impls.get(proto_name, {})
             runnable_ea_refs = {
                 _ar_leaf(ref)
@@ -3826,6 +3922,11 @@ class RteModelExtractor:
                 for mg_obj in impl_to_mode_groups.get(sdt.ar_path, []):
                     _append_extra_mg(mg_obj, sdt)
             for dtm_ref in getattr(swc_type, "data_type_mapping_refs", []) or []:
+                for app_ref, imp_ref in (getattr(swc_index, "mapping_set_data_maps", {}) or {}).get(dtm_ref, []):
+                    swc_raw_type_refs.append(app_ref)
+                    mapped_type = swc_index.resolve_impl_type(imp_ref)
+                    if mapped_type is not None:
+                        referenced_type_names.add(mapped_type.short_name)
                 for imp_ref, mg_ref in (getattr(swc_index, "mapping_set_mode_maps", {}) or {}).get(dtm_ref, []):
                     mg_obj = swc_index.mode_groups_by_path.get(mg_ref)
                     imp_dt = swc_index.resolve_impl_type(imp_ref) if imp_ref else None
@@ -3836,6 +3937,7 @@ class RteModelExtractor:
                 imp_dt = swc_index.resolve_impl_type(imp_ref) if imp_ref else None
                 _append_extra_mg(mg_obj, imp_dt)
 
+            referenced_type_names.update(dt.short_name for dt in swc_ref_dts)
             # Collect ApplicationDataType DATA-CONSTR LowerLimit/UpperLimit macros
             type_limits_pairs: List[Tuple[str, int, str, str]] = []
             seen_lim_macros: Set[str] = set()
@@ -4581,6 +4683,7 @@ class RteModelExtractor:
 
         for name in sorted(seed_names):
             _visit(swc_index.types_by_name.get(name))
+        referenced = set(needed)
 
         # Also include user-defined Developer STRUCTURE / UNION / ARRAY / VALUE / TYPE_REFERENCE definitions
         for dt in swc_index.types_by_path.values():
@@ -4643,6 +4746,9 @@ class RteModelExtractor:
                         enum_literals=list(dt.compu_literals),
                     )
                 )
+            ordered[-1].referenced = dt.short_name in referenced
+            ordered[-1].dependencies = list(dict.fromkeys(dep.short_name for dep in deps))
+            ordered[-1].bit_masks = list(getattr(swc_index, "compu_masks", {}).get(dt.compu_method_ref, []))
             visiting.discard(dt.short_name)
             done.add(dt.short_name)
 

@@ -924,12 +924,13 @@ def test_fix4_mcal_settings_and_schm_header_autodiscovery_and_generation(
     if legacy_stub:
         type_h.parent.mkdir(parents=True, exist_ok=True)
         type_h.write_text(legacy_text, encoding="utf-8")
+        legacy_bytes = type_h.read_bytes()
     generator = RteSchMGenerator(project, include_phase2_3=True)
     gen_rep = generator.generate(out_dir, flat=False, force=force)
     assert gen_rep.ok, gen_rep.errors
     if legacy_stub:
         assert type_h in gen_rep.preserved_files
-        assert type_h.read_bytes() == legacy_text.encode("utf-8")
+        assert type_h.read_bytes() == legacy_bytes
         cfg_h = (out_dir / "Rte/include/Rte_Cfg.h").read_text(encoding="utf-8")
         for name, value in (("UNINIT", 0), ("SCHM_START", 1), ("SCHM_INIT", 2), ("INIT", 3)):
             assert f"# define RTE_STATE_{name} " in cfg_h

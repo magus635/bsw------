@@ -35,6 +35,8 @@ class SchedulableEntityModel:
     return_type: str = "void"
     port_arg_types: List[str] = field(default_factory=list)
     arguments: List["SwcClientCallArgModel"] = field(default_factory=list)
+    written_ports: List[str] = field(default_factory=list)
+    read_ports: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -59,6 +61,9 @@ class BswModuleSchmModel:
     schedulable_entities: List[SchedulableEntityModel] = field(default_factory=list)
     exclusive_areas: List[ExclusiveAreaModel] = field(default_factory=list)
     requires_os_header: bool = False
+    implementation_ref: str = ""
+    integration_order: int = 0
+    configuration_variant: str = ""
 
 
 @dataclass
@@ -218,6 +223,7 @@ class SwcModePointModel:
     is_pb_variant: bool = False
     pb_slot_name: str = ""
     pb_variant_modes: List[Tuple[str, "SwcModePointModel"]] = field(default_factory=list)
+    mode_switch_ack: bool = False
 
 
 @dataclass
@@ -297,6 +303,7 @@ class SwcSharedBufferModel:
     init_value: str
     owner_os_application: str
     is_composite: bool = False
+    record_values: List[Tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -406,6 +413,9 @@ class RteTypeDefEntry:
     array_size: Optional[int] = None
     fields: List[Tuple[str, str, Optional[int]]] = field(default_factory=list)
     enum_literals: List[Tuple[str, int]] = field(default_factory=list)
+    referenced: bool = True
+    dependencies: List[str] = field(default_factory=list)
+    bit_masks: List[Tuple[str, str, int]] = field(default_factory=list)
 
 
 @dataclass
