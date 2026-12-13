@@ -107,7 +107,9 @@ def scan_library(ref: LibraryRef, base: Path) -> List["ModulePackage"]:
 
 
 def find_package(
-    libraries: List[Tuple[int, List["ModulePackage"]]], definition: str
+    libraries: List[Tuple[int, List["ModulePackage"]]],
+    definition: str,
+    prefer_files=None,
 ) -> Tuple[int, "ModulePackage"]:
     """Locate the package whose manifest definition equals ``definition``.
 
@@ -124,6 +126,15 @@ def find_package(
         for pkg in packages
         if pkg.manifest.definition == definition
     ]
+    if len(matches) > 1 and prefer_files:
+        # Several packages share one definition (e.g. VX1000 / VX1000_Next): the files a
+        # saved package_record recorded identify the package the module was created from.
+        wanted = set(prefer_files)
+        narrowed = [m for m in matches if wanted & {f.path for f in m[1].manifest.files}]
+        if len(narrowed) > 1:
+            narrowed = [m for m in narrowed if wanted == {f.path for f in m[1].manifest.files}] or narrowed
+        if len(narrowed) == 1:
+            matches = narrowed
     if len(matches) > 1:
         roots = [pkg.root.as_posix() for _, pkg in matches]
         raise PackageConflictError(

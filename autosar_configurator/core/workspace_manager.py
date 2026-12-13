@@ -3568,7 +3568,8 @@ class WorkspaceManager:
         for entry in entries:
             saved_record = dict(entry.package_record) if entry.package_record else {}
             try:
-                index, pkg = find_package(libraries, entry.definition)
+                index, pkg = find_package(libraries, entry.definition,
+                                          prefer_files=saved_record.get("files"))
                 # Also loads the entry's configuration file when it exists. The snapshot is
                 # not written here, and no merge happens here either: the entry-driven
                 # reconcile below is the one that sees the saved Base and the confirm.
