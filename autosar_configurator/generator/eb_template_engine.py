@@ -169,6 +169,11 @@ class EBTemplateEngine:
         if 'moduleSoftwareVer' not in extra_vars:
             extra_vars['moduleSoftwareVer'] = "1.2.0"
 
+        if configuration is not None and 'implementation_config_variant' not in extra_vars:
+            icv = getattr(configuration, 'implementation_config_variant', None)
+            if icv:
+                extra_vars['implementation_config_variant'] = str(icv)
+
         return self.renderer.render(
             template,
             module_name=module_name,
