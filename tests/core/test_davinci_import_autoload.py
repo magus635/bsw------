@@ -251,7 +251,7 @@ def test_missing_sip_package_is_reported_and_left_unresolved(tmp_path):
     assert any("/ActiveEcuC/Xyz" in r["target"] for r in report.unresolved_references)
 
 
-def test_mcal_referenced_module_skips_sip_autoload_when_eb_source_is_set(tmp_path):
+def test_invalid_eb_directory_does_not_override_exact_sip_definition_matching(tmp_path):
     eb_dir = tmp_path / "eb_mcal"
     eb_dir.mkdir()
     project, report = _import(
@@ -264,10 +264,10 @@ def test_mcal_referenced_module_skips_sip_autoload_when_eb_source_is_set(tmp_pat
 
     assert "Lin" not in project.module_managers
     assert report.autoloaded_modules == []
-    assert any(
-        item["module"] == "Lin" and "EB MCAL" in item["reason"]
-        for item in report.skipped_mcal_modules
-    )
+    # No eligible EB provider exists. The concrete vendor mapping, not a supplied
+    # empty directory or namespace classification, prevents the incompatible SIP choice.
+    assert not any(item['module'] == 'Lin' for item in report.skipped_mcal_modules)
+    assert any('Lin' in warning and '/THA6_AS440_FuSa/Lin' in warning for warning in report.warnings)
 
 
 def test_v8_save_and_reload_preserves_autoload_provenance(tmp_path):

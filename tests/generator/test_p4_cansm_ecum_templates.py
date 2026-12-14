@@ -12,7 +12,7 @@ from autosar_configurator.generator import CodeGenerator, audit_project_template
 
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-_TEMPLATE_PACK = _REPO_ROOT / "template_packs" / "davinci"
+_TEMPLATE_PACK = Path("/Users/qlwang/Desktop/templates")
 _REAL_DPA = Path("/Users/qlwang/Desktop/test3/StartApplication1/StartApplication1.dpa")
 _REAL_GENDATA = Path("/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData")
 

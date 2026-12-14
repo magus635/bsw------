@@ -21,7 +21,7 @@ from ..core.model.ecuc_paths import strip_ecuc_prefixes
 from ..core.model.definition_model import EcucModuleDef, EcucContainerDef, EcucParameterDef, EcucParameterType, ConfigClass
 from .eb_template_engine import EBTemplateEngine
 from .eb.errors import TemplateExecutionError
-from ..core.hardware.tresos_properties_parser import TresosPropertiesParser, resource_file_matches_chip
+from ..core.hardware.tresos_properties_parser import TresosPropertiesParser, properties_file_eligible
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -180,23 +180,9 @@ class CodeGenerator:
                 # Recursively find all properties files
                 all_props = list(def_dir.rglob("*.properties"))
 
-                # Filter by selected chip if specified
-                if self.selected_chip:
-                    # Keep only files that match the selected chip name pattern
-                    filtered = []
-                    for pf in all_props:
-                        # Check if this is a chip resource file (in resource/ directory)
-                        if "resource" in str(pf.parent).lower():
-                            # Check if filename contains the selected chip identifier
-                            if resource_file_matches_chip(pf.stem, self.selected_chip):
-                                filtered.append(pf)
-                                logger.info(f"Selected chip file: {pf.name}")
-                        else:
-                            # Non-resource properties files (like build.properties) are always loaded
-                            filtered.append(pf)
-                    props_files.extend(filtered)
-                else:
-                    props_files.extend(all_props)
+                # Apply the shared eligibility rule after collecting every source,
+                # including template overlays; keep existing traversal/precedence.
+                props_files.extend(all_props)
 
             # Also check the template sources for embedded properties. One precedence
             # with the templates: the project overlay is scanned LAST so that its
@@ -271,7 +257,12 @@ class CodeGenerator:
         for props_file in props_files:
             try:
                 logger.debug(f"Parsing ECU resources from: {props_file}")
-                ecu_resources.update(parser.parse_file(props_file).properties)
+                parsed = parser.parse_file(props_file)
+                eligible, reason = properties_file_eligible(props_file, self.selected_chip, parsed)
+                if not eligible:
+                    logger.warning("ECU resources deferred %s: %s", props_file, reason)
+                    continue
+                ecu_resources.update(parsed.properties)
             except Exception as e:
                 logger.warning(f"Failed to parse {props_file}: {e}")
 

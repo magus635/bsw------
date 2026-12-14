@@ -539,11 +539,6 @@ class DaVinciMainWindow(QMainWindow):
         self.hardware_mapping_action.setEnabled(False)
         self.hardware_mapping_action.triggered.connect(self.wizard_controller.launch_hardware_mapping_wizard)
 
-        self.template_action = QAction("Apply Template...", self)
-        self.template_action.setShortcut(QKeySequence("Ctrl+T"))
-        self.template_action.setEnabled(False)
-        self.template_action.triggered.connect(self.wizard_controller.launch_template_wizard)
-
         self.import_config_action = QAction("Import from Excel / CSV / DBC...", self)
         self.import_config_action.setShortcut(QKeySequence("Ctrl+I"))
         self.import_config_action.setStatusTip("Batch import configuration data from Excel, CSV, or CAN DBC file")
@@ -751,7 +746,6 @@ class DaVinciMainWindow(QMainWindow):
         wizards_menu.addSeparator()
         wizards_menu.addAction(self.batch_create_action)
         wizards_menu.addAction(self.hardware_mapping_action)
-        wizards_menu.addAction(self.template_action)
         wizards_menu.addSeparator()
         wizards_menu.addAction(self.import_config_action)
 
@@ -1060,7 +1054,6 @@ class DaVinciMainWindow(QMainWindow):
             self.generate_action.setEnabled(True)
             self.quick_config_action.setEnabled(True)
             self.batch_create_action.setEnabled(True)
-            self.template_action.setEnabled(True)
             self.import_config_action.setEnabled(True)
             self.show_dep_graph_action.setEnabled(True)
             self.load_recommended_action.setEnabled(True)
@@ -1090,7 +1083,6 @@ class DaVinciMainWindow(QMainWindow):
             self.generate_action.setEnabled(True)
             self.quick_config_action.setEnabled(True)
             self.batch_create_action.setEnabled(True)
-            self.template_action.setEnabled(True)
             self.import_config_action.setEnabled(True)
             self.show_dep_graph_action.setEnabled(True)
             self.import_value_action.setEnabled(True)
@@ -1313,7 +1305,6 @@ class DaVinciMainWindow(QMainWindow):
         self.generate_action.setEnabled(has_config)
         self.quick_config_action.setEnabled(has_config)
         self.batch_create_action.setEnabled(has_config)
-        self.template_action.setEnabled(has_config)
         self.import_config_action.setEnabled(has_config)
         self.load_rules_action.setEnabled(has_config)
         # Hardware mapping, Communication, RTE/SchM and System Services workbenches need a project

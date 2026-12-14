@@ -7,7 +7,7 @@ from autosar_configurator.core.parser.ecuc_def_parser import EcucDefParser
 from autosar_configurator.generator.generator import CodeGenerator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DET_TEMPLATE_DIR = REPO_ROOT / "template_packs" / "davinci" / "Det"
+DET_TEMPLATE_DIR = Path("/Users/qlwang/Desktop/templates/Det")
 
 DET_BSWMD = Path(r"D:\davinci\mcuapp\Components\Det\BSWMD\Det_bswmd.arxml")
 DET_ECUC = Path(r"D:\davinci\mcuapp\Applications\SipAddon\StartApplication\Config\ECUC\StartApplication_Det_Det_ecuc.arxml")

@@ -209,7 +209,6 @@ openspec validate --all --strict
 | **配置向导** | 快速配置向导 | `Wizards -> Quick Configuration...` | `Ctrl+Q` | `Cmd+Q` |
 | | 批量创建向导 | `Wizards -> Batch Create...` | `Ctrl+Shift+B` | `Cmd+Shift+B` |
 | | 硬件映射向导 | `Wizards -> Hardware Mapping...` | `Ctrl+Shift+H` | `Cmd+Shift+H` |
-| | 应用模板向导 | `Wizards -> Apply Template...` | `Ctrl+T` | `Cmd+T` |
 | | 数据导入向导 | `Wizards -> Import from Excel / CSV / DBC...` | `Ctrl+I` | `Cmd+I` |
 | **帮助支持** | 使用手册 | `Help -> 使用手册 (User Manual)` | `F1` | `F1` |
 

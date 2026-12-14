@@ -1724,6 +1724,30 @@ class ProjectController:
         finally:
             QApplication.restoreOverrideCursor()
 
+    def _choose_davinci_eb_source(self, dpa_file, has_existing_eb):
+        """Return (external directory, reuse libraries, accepted) without mutation."""
+        reuse = True
+        choose_external = False
+        if has_existing_eb:
+            choices = ['沿用已有 EB 库', '选择外部 EB 来源', '仅从 SIP 添加新模块']
+            choice, accepted = QInputDialog.getItem(self.win, 'EB MCAL Source',
+                '选择模块来源（已有模块仍遵守保留/替换策略）：', choices, 0, False)
+            if not accepted:
+                return None, reuse, False
+            choose_external = choice == choices[1]
+            reuse = choice != choices[2]
+        else:
+            choose_external = QMessageBox.question(self.win, 'EB MCAL Source',
+                '是否指定外部 EB MCAL 配置/插件目录？\n仅成功导入的 EB 来源可接管同名模块。',
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+        if choose_external:
+            chosen = QFileDialog.getExistingDirectory(self.win, 'Select EB MCAL Directory',
+                str(dpa_file.parent), QFileDialog.ShowDirsOnly)
+            if not chosen:
+                return None, reuse, False
+            return Path(chosen), reuse, True
+        return None, reuse, True
+
     def import_davinci_project(self):
         """Import BSW modules + ECUC values from a DaVinci .dpa into a Format 8 project."""
         from PySide6.QtWidgets import QApplication
@@ -1780,24 +1804,10 @@ class ProjectController:
             project_name = project_name.strip()
             has_existing_eb = False
 
-        # 4. Optionally specify EB MCAL source directory (skip when already merging into EB project)
-        mcal_dir = None
-        if not has_existing_eb and QMessageBox.question(
-            self.win,
-            "EB MCAL Source",
-            "是否指定外部 EB MCAL 配置/插件目录？\n"
-            "（若选择“是”，将跳过 DaVinci 的 MCAL 配置并改用 EB MCAL 导入）",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        ) == QMessageBox.Yes:
-            chosen_mcal = QFileDialog.getExistingDirectory(
-                self.win,
-                "Select EB MCAL Directory",
-                str(dpa_file.parent),
-                QFileDialog.ShowDirsOnly,
-            )
-            if chosen_mcal:
-                mcal_dir = Path(chosen_mcal)
+        # 4. Source intent remains selectable when merging into an EB project.
+        mcal_dir, reuse_eb, accepted = self._choose_davinci_eb_source(dpa_file, has_existing_eb)
+        if not accepted:
+            return
 
         # 5. Ask whether to include resources YAML
         import_resources = QMessageBox.question(
@@ -1836,6 +1846,7 @@ class ProjectController:
                 include_resources=import_resources,
                 confirm=self._confirm_merge_preview,
                 autoload_referenced_modules=autoload_referenced,
+                reuse_eb_libraries=reuse_eb,
             )
             if merge_into_current:
                 davinci_kwargs["into_project"] = self.win.current_project

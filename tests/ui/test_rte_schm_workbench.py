@@ -672,7 +672,6 @@ def _build_project_without_rte(tmp_path, *, with_davinci_rte_pkg: bool = False):
             module_name="Rte",
             definition_content=_minimal_module_def_arxml("Rte", pkg_prefix="MICROSAR"),
             output_dir=lib_root,
-            seed_builtin_templates=False,
         )
         project.module_libraries.append(LibraryRef(path="modules/davinci", kind="package", exclude=[]))
 

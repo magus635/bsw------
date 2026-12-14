@@ -6,7 +6,7 @@ from autosar_configurator.core.parser.ecuc_def_parser import EcucDefParser
 from autosar_configurator.generator.generator import CodeGenerator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CRC_TEMPLATE_DIR = REPO_ROOT / "template_packs" / "davinci" / "Crc"
+CRC_TEMPLATE_DIR = Path("/Users/qlwang/Desktop/templates/Crc")
 CRC_BSWMD = Path(r"D:\davinci\mcuapp\Components\Crc\BSWMD\Crc_bswmd.arxml")
 CRC_ECUC = Path(r"D:\davinci\mcuapp\Applications\SipAddon\StartApplication\Config\ECUC\StartApplication_Crc_Crc_ecuc.arxml")
 CRC_REF_H = Path(r"D:\davinci\mcuapp\Applications\SipAddon\StartApplication\Appl\GenData\Crc_Cfg.h")

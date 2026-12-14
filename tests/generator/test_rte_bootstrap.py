@@ -182,7 +182,6 @@ def test_bootstrap_activates_existing_library_rte_without_duplicating_custom(tmp
         module_name="Rte",
         definition_content=_minimal_module_def_arxml("Rte", pkg_prefix="MICROSAR"),
         output_dir=lib_root,
-        seed_builtin_templates=False,
     )
     project.module_libraries.append(LibraryRef(path="modules/davinci", kind="package", exclude=[]))
     wm.save_project()

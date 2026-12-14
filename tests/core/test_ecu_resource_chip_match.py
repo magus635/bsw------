@@ -7,7 +7,7 @@ from autosar_configurator.core.hardware.tresos_properties_parser import resource
 @pytest.mark.parametrize("stem,expected", [
     ("CotexR52_THA6206_LFBGA292", True),
     ("Os_Resource_THA6206", True),
-    ("CotexR52_THA6206_BGA999", True),
+    ("CotexR52_THA6206_BGA999", False),
     ("CotexR52_THA610X_LFBGA180", False),
     ("Os_Resource_THA6412", False),
     ("Os_Resource_THA62060x", False),

@@ -57,6 +57,14 @@ class DaVinciImportCLI:
             logger.info("Loading DaVinci project: %s", parsed.project)
             davinci = DaVinciProject.from_file(Path(parsed.project))
             logger.info("Found SIP root: %s", davinci.sip_root)
+            logger.info("Scope: whole-SIP package export, not active-DPA project import")
+            for warning in davinci.discovery_warnings:
+                logger.warning("%s", warning)
+
+            if davinci.sip_root is None or not davinci.sip_root.is_dir():
+                raise FileNotFoundError(
+                    f"SIP root not found for DaVinci project {parsed.project}: {davinci.sip_root}"
+                )
 
             # Create output directory
             output_dir = Path(parsed.output)
@@ -146,7 +154,11 @@ class DaVinciImportCLI:
                 for chip_name in sorted(all_resources):
                     yaml_file = output_dir / f"resources_{chip_name}.yaml"
                     logger.info("  Exporting %s to %s", chip_name, yaml_file)
-                    extractor.extract_and_generate_yaml(chip_name, yaml_file)
+                    extractor.extract_and_generate_yaml(
+                        chip_name,
+                        yaml_file,
+                        all_resources=all_resources,
+                    )
 
             logger.info("Done")
             return 0

@@ -92,19 +92,21 @@ def test_generator_uses_given_project_root(tmp_path):
     proj = outer / "proj"
     templates = proj / "templates"
     templates.mkdir(parents=True)
-    _write_props(outer / "Def" / "plugins" / "X" / "resource" / "outer.properties", "Outer.Key=1\n")
-    _write_props(proj / "Def" / "plugins" / "Y" / "resource" / "inner.properties", "Inner.Key=2\n")
+    _write_props(outer / "Def" / "plugins" / "X" / "resource" / "outer_CHIP_TEST.properties", "Outer.Key=1\n")
+    _write_props(proj / "Def" / "plugins" / "Y" / "resource" / "inner_CHIP_TEST.properties", "Inner.Key=2\n")
 
-    gen = CodeGenerator(None, None, project_template_dir=templates, project_root=proj)
+    gen = CodeGenerator(None, None, project_template_dir=templates, project_root=proj,
+                        selected_chip="CHIP_TEST")
     assert "Inner.Key" in gen.ecu_resources
     assert "Outer.Key" not in gen.ecu_resources
 
     # Without Def/ under proj/, the old upward search (project_root=None) climbs to outer/;
     # a given project_root never does.
     (proj / "Def").rename(proj / "Def_moved")
-    gen = CodeGenerator(None, None, project_template_dir=templates, project_root=proj)
+    gen = CodeGenerator(None, None, project_template_dir=templates, project_root=proj,
+                        selected_chip="CHIP_TEST")
     assert "Outer.Key" not in gen.ecu_resources
-    legacy = CodeGenerator(None, None, project_template_dir=templates)
+    legacy = CodeGenerator(None, None, project_template_dir=templates, selected_chip="CHIP_TEST")
     assert "Outer.Key" in legacy.ecu_resources
 
 

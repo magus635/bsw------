@@ -1440,7 +1440,17 @@ def test_sip_multi_variant_module_selects_matching_definition_by_dpa(tmp_path):
         '    <Splitter File=".\\Config\\ECUC\\MyApp_CanTrcv_ecuc.arxml"><Module Name="CanTrcv"/></Splitter>\n'
         "  </EcucSplitter>",
     )
-    dpa_file.write_text(dpa_text, encoding="utf-8")
+    # This scenario exercises CanTrcv variants without an EB source. Remove the
+    # unrelated Dio declaration whose definition/config the shared fixture lacks.
+    # Missing provider declarations are now reported independently of namespace.
+    from lxml import etree
+    dpa_root = etree.fromstring(dpa_text.encode())
+    for node in dpa_root.findall('.//ModuleDefinitionMapping[@ModuleConfigName="Dio"]'):
+        node.getparent().remove(node)
+    for node in dpa_root.findall('.//Splitter'):
+        if node.find('Module[@Name="Dio"]') is not None:
+            node.getparent().remove(node)
+    dpa_file.write_bytes(etree.tostring(dpa_root))
 
     wm = WorkspaceManager()
     project, dv_report = wm.import_davinci_project(
@@ -1488,10 +1498,14 @@ def test_sip_package_writer_detects_and_preserves_templates_dir(tmp_path):
     )
     manifest = json.loads((pkg_dir / "module.json").read_text(encoding="utf-8"))
     assert manifest.get("templates") == "templates"
+    assert (pkg_dir / "templates" / "include" / "BswM_Cfg.h").read_text(encoding="utf-8") == "// tpl"
 
     # 2. Custom templates directory recorded in previous module.json is preserved across rewrites
     custom_pkg = tmp_path / "packages" / "CustomTpl"
     (custom_pkg / "generate_PB").mkdir(parents=True)
+    custom_template = custom_pkg / "generate_PB" / "CustomTpl_Cfg.h"
+    custom_template.write_bytes(b"// custom template\n")
+    (custom_pkg / "templates").mkdir()
     (custom_pkg / "module.json").write_text(json.dumps({
         "schema": 1,
         "module": "CustomTpl",
@@ -1507,6 +1521,7 @@ def test_sip_package_writer_detects_and_preserves_templates_dir(tmp_path):
     )
     custom_manifest = json.loads((custom_pkg / "module.json").read_text(encoding="utf-8"))
     assert custom_manifest.get("templates") == "generate_PB"
+    assert custom_template.read_bytes() == b"// custom template\n"
 
 
 def test_sip_infixed_memmap_bsw_implementation_attributed_to_variant(tmp_path):
@@ -2618,6 +2633,7 @@ def test_switch_module_variant_loads_ecu_resources_from_empty_and_flags_missing_
     res_dir = gen_pkg.root / "resource"
     res_dir.mkdir(parents=True, exist_ok=True)
     (res_dir / "GenChip.properties").write_text("CanTrcv.MaxChannels: 4\n", encoding="utf-8")
+    project.selected_chip = "GenChip"  # B: dedicated resources need an explicit selected identity.
     gen_pkg.manifest.resources = "resource"
     manifest_data = _json.loads((gen_pkg.root / "module.json").read_text(encoding="utf-8"))
     manifest_data["resources"] = "resource"

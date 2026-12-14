@@ -145,6 +145,7 @@ class DaVinciProject:
         self.bsw_impl_versions = bsw_impl_versions or {}
         self.external_model_sources: List[Path] = list(external_model_sources or [])
         self.ecuc_exclude_dir = ecuc_exclude_dir
+        self.discovery_warnings: List[str] = []
 
     @classmethod
     def from_file(cls, dpa_path: Path) -> "DaVinciProject":
@@ -169,6 +170,7 @@ class DaVinciProject:
         root = tree.getroot()
 
         # Extract SIP root (normalize Windows backslashes on POSIX hosts)
+        discovery_warnings: List[str] = []
         sip_root = None
         sip_elem = root.find(".//Folders/SIP")
         if sip_elem is None:
@@ -195,10 +197,13 @@ class DaVinciProject:
             if sip_root is not None:
                 candidates.extend(list(sip_root.parents)[:4])
             candidates.extend(list(dpa_path.parent.parents)[:5])
-            for cand in candidates:
-                if _is_sip_root(cand):
-                    sip_root = cand
-                    break
+            valid_roots = list(dict.fromkeys(cand for cand in candidates if _is_sip_root(cand)))
+            if len(valid_roots) > 1:
+                raise ValueError('Ambiguous corrected SIP roots: ' + ', '.join(p.as_posix() for p in valid_roots))
+            if valid_roots:
+                corrected = valid_roots[0]
+                discovery_warnings.append(f'SIP root corrected from {sip_root} to {corrected}; ancestor contains Components/DemoComponents')
+                sip_root = corrected
 
         # Extract derivative info
         derivative_uuid = None
@@ -320,11 +325,22 @@ class DaVinciProject:
                 except (etree.XMLSyntaxError, OSError, ValueError):
                     pass
                 ecuc_file_entries_cache[ecuc_path] = parsed_entries
-            for sn, dref in ecuc_file_entries_cache[ecuc_path]:
-                def_leaf = dref.rstrip("/").rsplit("/", 1)[-1]
-                if sn == mod_name or def_leaf == mod_name:
-                    module_definitions[mod_name] = dref
-                    break
+            entries = ecuc_file_entries_cache[ecuc_path]
+            # An exact configuration short name is stronger evidence than an
+            # unrelated Pre/Rec block sharing only the definition leaf.
+            exact = [dref for sn, dref in entries if sn == mod_name]
+            matching = exact or [
+                dref for _, dref in entries
+                if dref.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] == mod_name
+            ]
+            definitions = sorted({dref.replace("\\", "/").rstrip("/") for dref in matching})
+            if len(definitions) > 1:
+                raise ValueError(
+                    f"Ambiguous DPA definition for module {mod_name} in {ecuc_path} "
+                    f"(project {dpa_path}): candidates {definitions}"
+                )
+            if definitions:
+                module_definitions[mod_name] = definitions[0]
 
         # Extract BswImplSwVersion entries from BswImplVersionPersistor
         bsw_impl_versions: Dict[str, str] = {}
@@ -371,6 +387,8 @@ class DaVinciProject:
         def _is_ecuc_dir(cand: Path) -> bool:
             if ecuc_exclude_dir is not None and (cand == ecuc_exclude_dir or ecuc_exclude_dir in cand.parents):
                 return True
+            if ecuc_exclude_dir is not None:
+                return False
             default_ecuc = (config_root_resolved / "ECUC").resolve()
             return cand == default_ecuc or default_ecuc in cand.parents
 
@@ -421,7 +439,7 @@ class DaVinciProject:
             if sub_dir.is_dir():
                 _add_external_source(sub_dir.resolve())
 
-        return cls(
+        project = cls(
             dpa_path=dpa_path,
             derivative_uuid=derivative_uuid,
             derivative_name=derivative_name,
@@ -434,6 +452,8 @@ class DaVinciProject:
             external_model_sources=external_model_sources,
             ecuc_exclude_dir=ecuc_exclude_dir,
         )
+        project.discovery_warnings = discovery_warnings
+        return project
 
     def external_model_files(self) -> List[Tuple[str, Path]]:
         """Discover non-ECUC ARXML files referenced by the DaVinci project.
@@ -449,7 +469,7 @@ class DaVinciProject:
         if self.ecuc_exclude_dir is not None:
             excluded_dirs.append(self.ecuc_exclude_dir.resolve())
         default_ecuc = (config_root / "ECUC").resolve()
-        if default_ecuc.is_dir() and default_ecuc not in excluded_dirs:
+        if self.ecuc_exclude_dir is None and default_ecuc.is_dir() and default_ecuc not in excluded_dirs:
             excluded_dirs.append(default_ecuc)
 
         excluded_files: Set[Path] = set()
@@ -552,12 +572,12 @@ class DaVinciProject:
         return None
 
     def bsw_modules(self) -> List[str]:
-        """Modules with /MICROSAR/ definition path."""
+        """Legacy namespace helper (/MICROSAR/); not used for production source arbitration."""
         return [name for name, defref in self.module_definitions.items()
                 if defref.startswith("/MICROSAR/")]
 
     def mcal_modules(self) -> List[str]:
-        """Modules with /THA6_AS440_FuSa/ or other chip-specific path."""
+        """Legacy namespace helper (non-/MICROSAR/, non-/AUTOSAR/); not used for production source arbitration."""
         return [name for name, defref in self.module_definitions.items()
                 if not defref.startswith("/MICROSAR/") and not defref.startswith("/AUTOSAR/")]
 
@@ -594,7 +614,7 @@ class SipScanner:
             if not base.exists():
                 continue
 
-            for component_dir in base.iterdir():
+            for component_dir in sorted(base.iterdir(), key=lambda p: p.as_posix()):
                 if not component_dir.is_dir():
                     continue
 
@@ -602,7 +622,7 @@ class SipScanner:
                 if not bswmd_dir.exists():
                     continue
 
-                for arxml_file in bswmd_dir.rglob("*.arxml"):
+                for arxml_file in sorted(bswmd_dir.rglob("*.arxml"), key=lambda p: p.as_posix()):
                     try:
                         entries = self._extract_modules_and_roles(arxml_file)
                         if entries:
@@ -687,35 +707,34 @@ class SipScanner:
         if not derivative_uuid or not files:
             return files
 
-        mapping_file = (
-            self.sip_root / "Components" / module_name / "GeneratorMsr" / f"DerivativeMapping_{module_name}.xml"
-        )
-        if not mapping_file.exists():
-            mapping_file = (
-                self.sip_root / "DemoComponents" / module_name / "GeneratorMsr" / f"DerivativeMapping_{module_name}.xml"
-            )
-
-        if not mapping_file.exists():
+        component_roots = {parent.parent for f in files for parent in f.path.parents if parent.name == 'BSWMD'}
+        folders = {}
+        for component in sorted(component_roots, key=lambda p: p.as_posix()):
+            mapping_file = component / 'GeneratorMsr' / f'DerivativeMapping_{module_name}.xml'
+            if not mapping_file.is_file():
+                continue
+            try:
+                chip_folder = self._get_chip_folder_from_mapping(mapping_file, derivative_uuid)
+            except (etree.XMLSyntaxError, OSError) as exc:
+                raise SipDerivativeMappingError(ar_path=f'/{module_name}',
+                    reason=f'Failed to parse {mapping_file.name}: {exc}', file1=mapping_file) from exc
+            if not chip_folder:
+                raise SipDerivativeMappingError(ar_path=f'/{module_name}',
+                    reason=f"Derivative UUID '{derivative_uuid}' not found in {mapping_file.name}", file1=mapping_file)
+            folders[component] = chip_folder
+        if not folders:
             return files
-
-        try:
-            chip_folder = self._get_chip_folder_from_mapping(mapping_file, derivative_uuid)
-        except (etree.XMLSyntaxError, OSError) as exc:
-            raise SipDerivativeMappingError(
-                ar_path=f"/{module_name}",
-                reason=f"Failed to parse {mapping_file.name}: {exc}",
-                file1=mapping_file,
-            ) from exc
-
-        if not chip_folder:
-            raise SipDerivativeMappingError(
-                ar_path=f"/{module_name}",
-                reason=f"Derivative UUID '{derivative_uuid}' not found in {mapping_file.name}",
-                file1=mapping_file,
-            )
+        if len(set(folders.values())) > 1:
+            raise SipDerivativeMappingError(ar_path=f'/{module_name}',
+                reason=f'Conflicting component derivative mappings: {folders}')
 
         filtered: List[SipFile] = []
         for f in files:
+            component = next((parent.parent for parent in f.path.parents if parent.name == 'BSWMD'), None)
+            chip_folder = folders.get(component)
+            if chip_folder is None:
+                filtered.append(f)
+                continue
             parts = f.path.parts
             # Check relative path after BSWMD[/<module_name>]
             rel_parts: Tuple[str, ...] = ()
@@ -727,7 +746,9 @@ class SipScanner:
                 rel_parts = rel_parts[1:]
 
             # Keep top-level common files (len <= 1) or files matching chip_folder
-            if len(rel_parts) <= 1 or chip_folder in rel_parts or chip_folder in str(f.path):
+            folder_parts = tuple(chip_folder.replace('\\', '/').strip('/').split('/'))
+            folder_matches = any(rel_parts[i:i + len(folder_parts)] == folder_parts for i in range(len(rel_parts)))
+            if len(rel_parts) <= 1 or folder_matches:
                 filtered.append(f)
         return filtered
 
@@ -2088,17 +2109,6 @@ class SipPackageWriter:
     """Write module package with correct schema."""
 
     @staticmethod
-    def _seed_builtin_davinci_templates(package_dir_name: str, package_dir: Path) -> bool:
-        """Seed built-in ``template_packs/davinci/<package_dir_name>`` into ``templates/``."""
-        pack_dir = Path(__file__).resolve().parents[2] / "template_packs" / "davinci" / package_dir_name
-        if not pack_dir.is_dir():
-            return False
-        if not any(p.is_file() for p in pack_dir.rglob("*")):
-            return False
-        shutil.copytree(pack_dir, package_dir / "templates")
-        return True
-
-    @staticmethod
     def write_package(
         module_name: str,
         definition_content: bytes,
@@ -2110,7 +2120,6 @@ class SipPackageWriter:
         implementation_dir: Optional[str] = None,
         source_kind: str = "davinci",
         package_dir_name: Optional[str] = None,
-        seed_builtin_templates: bool = True,
     ) -> Path:
         """Write a module package with definition, pre, and rec unified under config/.
 
@@ -2126,8 +2135,6 @@ class SipPackageWriter:
             source_kind: Origin tag recorded under manifest ``origin.source``
             package_dir_name: Optional subdirectory name overriding ``module_name`` when
                 multiple variant definitions share a module short name (e.g., ``CanTrcv_Tle9255``)
-            seed_builtin_templates: Copy built-in ``template_packs/davinci/<dir_name>`` when
-                no custom/existing ``templates/`` directory is present on disk
 
         Returns:
             Path to package root
@@ -2137,6 +2144,49 @@ class SipPackageWriter:
             output_dir = Path.cwd() / "packages" / dir_name
         else:
             output_dir = Path(output_dir) / dir_name
+
+        # Validate identity before any mkdir/write/unlink, including rewrites.
+        # An implementation name/path alone is not evidence of a definition.
+        identity_files = sorted(str(path) for path in (
+            source_files or [output_dir / "config" / f"{module_name}.arxml"]
+        ))
+        try:
+            def_ar_path = SipPackageWriter._extract_definition_path(definition_content, module_name) if definition_content else None
+        except ValueError as exc:
+            raise ValueError(f"{exc}; files {identity_files}") from exc
+        if not def_ar_path:
+            candidates: Set[str] = set()
+            implementation_refs: Set[str] = set()
+            try:
+                parser = etree.XMLParser(resolve_entities=False, no_network=True)
+                identity_root = etree.fromstring(definition_content, parser)
+                for elem in identity_root.iter():
+                    if SipMerger._local(elem.tag) == "ECUC-MODULE-DEF":
+                        name = SipMerger._child_text(elem, "SHORT-NAME")
+                        if name:
+                            candidates.add(f"{SipMerger._package_path(elem)}/{name}")
+                    elif SipMerger._local(elem.tag) == "BSW-IMPLEMENTATION":
+                        for ref in elem.iter():
+                            if SipMerger._local(ref.tag) == "VENDOR-SPECIFIC-MODULE-DEF-REF" and ref.text:
+                                implementation_refs.add(ref.text.strip().replace("\\", "/").rstrip("/"))
+            except (etree.XMLSyntaxError, ValueError):
+                pass
+            matching_refs = sorted(
+                ref for ref in implementation_refs
+                if ref.startswith("/") and ref.rsplit("/", 1)[-1] == module_name
+            )
+            # Only an implementation-only document may use external definition refs.
+            if not candidates and len(matching_refs) == 1:
+                def_ar_path = matching_refs[0]
+                logger.warning(
+                    "Module %s identity %s inferred from explicit VENDOR-SPECIFIC-MODULE-DEF-REF; files %s",
+                    module_name, def_ar_path, identity_files,
+                )
+            else:
+                raise ValueError(
+                    f"Unresolved or ambiguous definition identity for module {module_name}; "
+                    f"files {identity_files}; candidates {sorted(candidates | implementation_refs)}"
+                )
 
         output_dir.mkdir(parents=True, exist_ok=True)
         config_dir = output_dir / "config"
@@ -2170,12 +2220,6 @@ class SipPackageWriter:
         else:
             rec_path.unlink(missing_ok=True)
 
-        # Extract AUTOSAR definition path from definition content
-        def_ar_path = SipPackageWriter._extract_definition_path(definition_content, module_name) if definition_content else None
-        if not def_ar_path:
-            # Fallback: guess /MICROSAR/<Module>
-            def_ar_path = f"/MICROSAR/{module_name}"
-
         if impl_metadata is None and definition_content:
             impl_metadata = SipMerger.extract_bsw_implementation_metadata(
                 [SipFile(path=Path(f"{module_name}.arxml"), module=module_name, content=definition_content)],
@@ -2193,14 +2237,6 @@ class SipPackageWriter:
                         existing_templates = prev_templates
             except (OSError, ValueError, TypeError):
                 pass
-
-        if (
-            seed_builtin_templates
-            and source_kind == "davinci"
-            and existing_templates is None
-            and not (output_dir / "templates").exists()
-        ):
-            SipPackageWriter._seed_builtin_davinci_templates(dir_name, output_dir)
 
         # Write module.json matching load_manifest schema (replaces separate sources.json)
         manifest: Dict[str, Any] = {
@@ -2308,72 +2344,49 @@ class SipPackageWriter:
         return SipMerger.extract_bsw_implementation_metadata(sip_files, module_name=pkg_dir.name) if sip_files else {}
 
     @staticmethod
-    def _extract_definition_path(content: bytes, module_name: str) -> Optional[str]:
-        """Extract AUTOSAR path of ECUC-MODULE-DEF from definition ARXML content.
+    def _extract_definition_path(
+        content: bytes, module_name: str, *, allow_unique_alternative: bool = False
+    ) -> Optional[str]:
+        """Resolve one complete definition identity, never by document order.
 
-        Returns:
-            AR path like "/MICROSAR/Os", or None if not found
+        A caller must explicitly permit a unique differently named definition.
+        Distinct matching paths (or multiple unrelated alternatives) raise ValueError.
         """
         try:
             parser = etree.XMLParser(resolve_entities=False, no_network=True)
             root = etree.fromstring(content, parser=parser)
-        except etree.XMLSyntaxError:
+        except (etree.XMLSyntaxError, ValueError):
             return None
 
-        # Prefer the ECUC-MODULE-DEF matching module_name, falling back to the first one.
-        def_elem = None
-        def_name = None
-        first_def_elem = None
-        first_def_name = None
+        candidates: Set[str] = set()
+        matching: Set[str] = set()
         for elem in root.iter():
-            if not isinstance(elem.tag, str):
+            if SipMerger._local(elem.tag) != "ECUC-MODULE-DEF":
                 continue
-            etag = elem.tag.rsplit("}", 1)[-1]
-            if etag != "ECUC-MODULE-DEF":
+            name = SipMerger._child_text(elem, "SHORT-NAME")
+            if not name:
                 continue
-            cand_name = None
-            for child in elem:
-                tag = child.tag
-                if isinstance(tag, str):
-                    tag = tag.rsplit("}", 1)[-1]
-                if tag == "SHORT-NAME":
-                    cand_name = (child.text or "").strip()
-                    break
-            if first_def_elem is None:
-                first_def_elem = elem
-                first_def_name = cand_name
-            if module_name and cand_name == module_name:
-                def_elem = elem
-                def_name = cand_name
-                break
+            path = f"{SipMerger._package_path(elem)}/{name}"
+            candidates.add(path)
+            if name == module_name:
+                matching.add(path)
 
-        if def_elem is None:
-            def_elem = first_def_elem
-            def_name = first_def_name
-
-        if not def_name:
-            return None
-
-        # Build AR-PACKAGE path
-        segments = [def_name]
-        parent = def_elem.getparent()
-        while parent is not None:
-            tag = parent.tag
-            if isinstance(tag, str):
-                tag = tag.rsplit("}", 1)[-1]
-            if tag == "AR-PACKAGE":
-                for child in parent:
-                    child_tag = child.tag
-                    if isinstance(child_tag, str):
-                        child_tag = child_tag.rsplit("}", 1)[-1]
-                    if child_tag == "SHORT-NAME":
-                        pkg_name = (child.text or "").strip()
-                        if pkg_name:
-                            segments.append(pkg_name)
-                        break
-            parent = parent.getparent()
-
-        return "/" + "/".join(reversed(segments))
+        choices = matching or candidates
+        if len(choices) > 1:
+            raise ValueError(
+                f"Ambiguous definition identity for module {module_name}: "
+                f"candidates {sorted(choices)}"
+            )
+        if matching:
+            return next(iter(matching))
+        if candidates and allow_unique_alternative:
+            path = next(iter(candidates))
+            logger.warning(
+                "Module %s uses explicitly permitted unique alternative definition %s",
+                module_name, path,
+            )
+            return path
+        return None
 
 
 class McalResourceExtractor:
@@ -2450,22 +2463,103 @@ class McalResourceExtractor:
 
         return resources
 
+    @staticmethod
+    def _merge_chip_resources(
+        all_resources: Dict[str, Dict[str, Dict[str, str]]],
+        chip_name: str,
+        resources: Dict[str, Dict[str, str]],
+    ) -> None:
+        chip_bucket = all_resources.setdefault(chip_name, {})
+        for module_name, module_resources in resources.items():
+            chip_bucket.setdefault(module_name, {}).update(module_resources)
+
+    def _iter_resource_properties(self) -> List[Path]:
+        """Find EB/SIP flat ``resource/*.properties`` files in bounded known locations."""
+        if not self.sip_root.exists():
+            return []
+
+        candidates: List[Path] = []
+        seen: set[Path] = set()
+
+        def _collect_from_resource_dir(resource_dir: Path) -> None:
+            if not resource_dir.is_dir():
+                return
+            for props_file in sorted(resource_dir.glob("*.properties"), key=lambda p: p.as_posix()):
+                if not props_file.is_file():
+                    continue
+                if props_file.name == "resources.properties":
+                    continue
+                if props_file.name.casefold() == "build.properties":
+                    continue
+                resolved = props_file.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    candidates.append(props_file)
+
+        _collect_from_resource_dir(self.sip_root / "resource")
+
+        plugin_containers = (
+            self.sip_root,
+            self.sip_root / "plugins",
+            self.sip_root / "Def" / "plugins",
+            self.sip_root / "Define" / "EbPlugins" / "eclipse",
+            self.sip_root / "Define" / "EbPlugins" / "eclipse" / "plugins",
+            self.sip_root / "modules" / "eb",
+            self.sip_root / "modules" / "davinci",
+        )
+        for container in plugin_containers:
+            if not container.is_dir():
+                continue
+            for entry in sorted(container.iterdir(), key=lambda p: p.as_posix()):
+                if entry.is_dir():
+                    _collect_from_resource_dir(entry / "resource")
+
+        for root_name in ("Components", "DemoComponents"):
+            root_dir = self.sip_root / root_name
+            if not root_dir.is_dir():
+                continue
+            for module_dir in sorted(root_dir.iterdir(), key=lambda p: p.as_posix()):
+                if module_dir.is_dir():
+                    _collect_from_resource_dir(module_dir / "GeneratorMsr" / "resource")
+
+        tp_dir = self.sip_root / "ThirdParty"
+        if tp_dir.is_dir():
+            for pkg_dir in sorted(tp_dir.iterdir(), key=lambda p: p.as_posix()):
+                if not pkg_dir.is_dir():
+                    continue
+                for props_file in sorted(pkg_dir.rglob("*.properties"), key=lambda p: p.as_posix()):
+                    if props_file.parent.name != "resource" or not props_file.is_file():
+                        continue
+                    if props_file.name == "resources.properties":
+                        continue
+                    if props_file.name.casefold() == "build.properties":
+                        continue
+                    resolved = props_file.resolve()
+                    if resolved not in seen:
+                        seen.add(resolved)
+                        candidates.append(props_file)
+
+        return sorted(candidates, key=lambda p: p.as_posix())
+
     def extract_all_chips_resources(self) -> Dict[str, Dict[str, Dict[str, str]]]:
-        """Extract resources from SIP Components/GeneratorMsr/resource AND EB Resource*/resource/*.properties.
+        """Extract resources from SIP Components/DemoComponents GeneratorMsr/resource AND bounded EB resource/*.properties.
 
         Walks:
-        1. ``Components/<Module>/GeneratorMsr/resource/<chip>/resources.properties``
-        2. ``**/Resource*/resource/*.properties`` (e.g. ``CotexR52_<Chip>.properties`` / ``CortexR52_<Chip>.properties``)
+        1. ``Components/<Module>/GeneratorMsr/resource/<chip>/resources.properties`` and ``DemoComponents/...``
+        2. Bounded ``resource/*.properties`` in SIP/plugin/ThirdParty directories (excluding ``resources.properties`` and ``build.properties``)
 
         Returns:
             {chip_name: {module_name: {property: value, ...}, ...}, ...}
         """
+        from .hardware.tresos_properties_parser import parse_chip_name
         all_resources: Dict[str, Dict[str, Dict[str, str]]] = {}
 
-        # 1. Walk Components/*/GeneratorMsr/resource/<chip>/resources.properties
-        components_dir = self.sip_root / "Components"
-        if components_dir.exists():
-            for module_dir in components_dir.iterdir():
+        # 1. Walk Components|DemoComponents/*/GeneratorMsr/resource/<chip>/resources.properties
+        for root_name in ("Components", "DemoComponents"):
+            components_dir = self.sip_root / root_name
+            if not components_dir.exists():
+                continue
+            for module_dir in sorted(components_dir.iterdir(), key=lambda p: p.as_posix()):
                 if not module_dir.is_dir():
                     continue
 
@@ -2473,57 +2567,47 @@ class McalResourceExtractor:
                 if not resource_base.exists():
                     continue
 
-                for chip_dir in resource_base.iterdir():
+                for chip_dir in sorted(resource_base.iterdir(), key=lambda p: p.as_posix()):
                     if not chip_dir.is_dir():
                         continue
 
-                    chip_name = chip_dir.name
+                    chip_name = parse_chip_name(chip_dir.name).name
                     props_file = chip_dir / "resources.properties"
                     if props_file.exists():
                         resources = self.extract_from_properties(props_file)
                         if resources:
-                            all_resources.setdefault(chip_name, {})
-                            for module_name, module_resources in resources.items():
-                                all_resources[chip_name][module_name] = module_resources
+                            self._merge_chip_resources(all_resources, chip_name, resources)
 
-        # 2. Walk EB Resource plugin layout (**/Resource*/resource/*CotexR52_*.properties or CortexR52_*.properties)
-        if self.sip_root.exists():
-            for props_file in sorted(self.sip_root.rglob("*.properties")):
-                if props_file.parent.name != "resource":
-                    continue
-                if props_file.name == "resources.properties":
-                    continue
-                parent_plugin = props_file.parent.parent.name
-                stem = props_file.stem
-                if "Resource" not in parent_plugin and not stem.startswith(("CotexR52_", "CortexR52_")):
-                    continue
-                chip_name = stem
-                for prefix in ("CotexR52_", "CortexR52_"):
-                    if chip_name.startswith(prefix):
-                        chip_name = chip_name[len(prefix):]
-                        break
-                resources = self.extract_from_properties(props_file, record_source=True)
-                if resources:
-                    all_resources.setdefault(chip_name, {})
-                    for module_name, module_resources in resources.items():
-                        all_resources[chip_name][module_name] = module_resources
+        # 2. Walk bounded EB/SIP resource/*.properties layout
+        for props_file in self._iter_resource_properties():
+            chip_name = parse_chip_name(props_file.stem).name
+            resources = self.extract_from_properties(props_file, record_source=True)
+            if resources:
+                self._merge_chip_resources(all_resources, chip_name, resources)
 
         return all_resources
 
-    def extract_and_generate_yaml(self, chip_name: str, output_yaml: Path) -> None:
+    def extract_and_generate_yaml(
+        self,
+        chip_name: str,
+        output_yaml: Path,
+        all_resources: Optional[Dict[str, Dict[str, Dict[str, str]]]] = None,
+    ) -> None:
         """Extract resources for one chip and generate YAML constraint file.
 
         Args:
             chip_name: Chip folder name (e.g., "Generic_CortexR52_ASIMD")
             output_yaml: Output YAML file path
+            all_resources: Optional pre-extracted resources dict to avoid rescanning
         """
-        all_resources = self.extract_all_chips_resources()
+        if all_resources is None:
+            all_resources = self.extract_all_chips_resources()
 
         if chip_name not in all_resources:
             logger.warning("Chip %s not found in resources", chip_name)
-            all_resources[chip_name] = {}
-
-        chip_resources = all_resources[chip_name]
+            chip_resources = {}
+        else:
+            chip_resources = all_resources[chip_name]
 
         # Generate YAML
         with open(output_yaml, "w", encoding="utf-8") as f:
@@ -2559,6 +2643,7 @@ class DaVinciImportReport:
     resolved_foreign_references: int = 0
     unresolved_foreign_references: List[Dict[str, str]] = field(default_factory=list)
     autoloaded_modules: List[Dict[str, str]] = field(default_factory=list)
+    source_decisions: Dict[str, Dict[str, str]] = field(default_factory=dict)
 
     @property
     def imported_count(self) -> int:
@@ -2740,6 +2825,11 @@ class DaVinciImportReport:
                     lines.append(f"- ... 其余 {remaining} 条已省略")
                 lines.append("")
 
+        if self.source_decisions:
+            lines.extend(['## 模块来源裁决', ''])
+            for name, decision in sorted(self.source_decisions.items()):
+                lines.append(f"- `{name}`: {decision['status']} / `{decision['definition']}` — {decision['reason']}")
+            lines.append('')
         return "\n".join(lines)
 
 
@@ -2750,17 +2840,10 @@ class DaVinciProjectImporter:
     def _locate_eb_plugins_dir(mcal_source_dir: Path) -> Optional[Path]:
         from . import eb_import
 
-        src = Path(mcal_source_dir)
-        found = eb_import.find_plugins_dir(src)
-        if found is not None and eb_import._holds_plugins(found):
-            return found
-        if src.is_dir() and eb_import._holds_plugins(src):
-            return src
-        for ancestor in src.parents:
-            cand = eb_import.find_plugins_dir(ancestor)
-            if cand is not None and eb_import._holds_plugins(cand):
-                return cand
-        return None
+        discovery = eb_import.discover_plugins_dirs(Path(mcal_source_dir))
+        if len(discovery.candidates) > 1:
+            raise ValueError('Ambiguous EB plugin roots: ' + ', '.join(p.as_posix() for p in discovery.candidates))
+        return discovery.candidates[0] if discovery.candidates else None
 
     @staticmethod
     def _extract_module_config(
@@ -2862,6 +2945,7 @@ class DaVinciProjectImporter:
         into_project: Optional[Any] = None,
         on_conflict: str = "auto",
         autoload_referenced_modules: bool = True,
+        reuse_eb_libraries: bool = True,
     ) -> Tuple[Any, DaVinciImportReport]:
         """Import a DaVinci .dpa project into a new or existing Format 8 WorkspaceProject."""
         from datetime import datetime
@@ -2879,6 +2963,15 @@ class DaVinciProjectImporter:
 
         dpa_path = Path(dpa_path)
         dv = DaVinciProject.from_file(dpa_path)
+        if sip_library_dir is not None:
+            if not Path(sip_library_dir).is_dir():
+                raise FileNotFoundError(f"SIP library directory not found: {sip_library_dir}")
+        elif dv.sip_root is None or not dv.sip_root.exists():
+            raise FileNotFoundError(f"SIP root not found for DaVinci project: {dv.sip_root}")
+        # Reject ambiguous root intent before mutating an existing project's
+        # metadata, directories, archives or library registrations.
+        if mcal_source_dir is not None:
+            cls._locate_eb_plugins_dir(Path(mcal_source_dir))
         previous_wm_project = workspace_manager.current_project
 
         if into_project is not None:
@@ -2923,6 +3016,7 @@ class DaVinciProjectImporter:
                 into_project=into_project,
                 on_conflict=on_conflict,
                 autoload_referenced_modules=autoload_referenced_modules,
+                reuse_eb_libraries=reuse_eb_libraries,
             )
         except BaseException:
             workspace_manager.current_project = previous_wm_project
@@ -2985,12 +3079,17 @@ class DaVinciProjectImporter:
         mcal_source_dir,
         confirm,
         imported_at,
+        source_decisions=None,
+        existing_eb_providers=None,
     ) -> None:
         """Load inactive SIP modules that loaded modules reference via ``/ActiveEcuC/<Module>``.
 
         Repeats until no new referenced module appears. A module is loaded only when exactly
         one SIP package can be chosen; anything else is reported and left unloaded.
         """
+        from . import eb_import
+        if source_decisions is None:
+            source_decisions = {}
         decided: Set[str] = set()
         failed_names = {name for name, _err in report.failed_modules}
         while True:
@@ -3012,11 +3111,29 @@ class DaVinciProjectImporter:
                 decided.add(target)
                 where = f"{holder} 引用 {ref_path}"
 
-                if target in mcal_names and mcal_source_dir is not None:
-                    report.skipped_mcal_modules.append({
-                        "module": target,
-                        "reason": f"被引用的 MCAL 模块以 EB MCAL 来源为准，未从 SIP 补载（{where}）",
-                    })
+                providers = (existing_eb_providers or {}).get(target, [])
+                if providers and target not in (source_decisions or {}):
+                    from .davinci_source_resolution import commit_eb_sources, SourceDecision
+                    mapped = (dv.module_definitions.get(target) or '').rstrip('/')
+                    exact = [(index, pkg) for index, pkg in providers if pkg.manifest.definition.rstrip('/') == mapped]
+                    choices = exact or providers
+                    if len(choices) == 1:
+                        index, pkg = choices[0]
+                        resolved = commit_eb_sources(new_project, report,
+                            eb_import.PluginSurvey(packages=[pkg]), index, None,
+                            policy='auto', merging=True, confirm=confirm)
+                        if target in resolved:
+                            source_decisions[target] = resolved[target]
+                        if target in new_project.module_managers:
+                            report.autoloaded_modules.append(dict(module=target, referenced_by=holder, reference_path=ref_path))
+                            continue
+                    else:
+                        reason = 'Ambiguous existing EB providers for ' + target + ': ' + ', '.join(pkg.manifest.definition for _index, pkg in choices)
+                        report.failed_modules.append((target, reason))
+                        source_decisions[target] = SourceDecision('failed', reason=reason)
+                decision = (source_decisions or {}).get(target)
+                if decision is not None:
+                    report.warnings.append(f"未从 SIP 补载 {target}（{where}）：EB source {decision.status}: {decision.reason}")
                     continue
 
                 mapped_def = (dv.module_definitions.get(target) or "").rstrip("/")
@@ -3090,6 +3207,67 @@ class DaVinciProjectImporter:
                     "reference_path": ref_path,
                 })
 
+    @staticmethod
+    def _archive_mcal_sync_metadata(
+        sip_root: Optional[Path],
+        mcal_source_dir: Optional[Path],
+        system_dir: Path,
+        report: DaVinciImportReport,
+    ) -> None:
+        """Archive MCAL synchronization Settings_*.xml and SchM_*.h headers into system/."""
+
+        def _copy_mcal_resource(src_file: Path, rel_dest: str) -> None:
+            dst_file = system_dir / rel_dest
+            try:
+                dst_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_file, dst_file)
+                if rel_dest not in report.external_model_files:
+                    report.external_model_files.append(rel_dest)
+            except OSError as exc:
+                report.warnings.append(f"复制 MCAL 同步资源失败 {src_file}: {exc}")
+
+        def _archive_settings_file(src_file: Path) -> None:
+            if not src_file.is_file():
+                return
+            try:
+                if "<Synchronization" in src_file.read_text(encoding="utf-8", errors="ignore"):
+                    _copy_mcal_resource(src_file, f"McalSettings/{src_file.name}")
+            except OSError as exc:
+                report.warnings.append(f"读取 MCAL 设置失败 {src_file}: {exc}")
+
+        def _archive_schm_header(src_file: Path) -> None:
+            if (
+                src_file.is_file()
+                and not src_file.name.endswith("_Type.h")
+                and any(part.casefold() == "schm" for part in src_file.parts)
+            ):
+                _copy_mcal_resource(src_file, f"McalSchM/{src_file.name}")
+
+        if sip_root is not None and sip_root.is_dir():
+            for root_name in ("Components", "DemoComponents"):
+                sip_comp_dir = sip_root / root_name
+                if sip_comp_dir.is_dir():
+                    for src_file in sorted(
+                        sip_comp_dir.glob("*/GeneratorMsr/Settings_*.xml"),
+                        key=lambda p: p.as_posix(),
+                    ):
+                        _archive_settings_file(src_file)
+            sip_tp_dir = sip_root / "ThirdParty"
+            if sip_tp_dir.is_dir():
+                for tp_pkg in sorted(sip_tp_dir.iterdir(), key=lambda p: p.as_posix()):
+                    if not tp_pkg.is_dir():
+                        continue
+                    for src_file in sorted(tp_pkg.rglob("SchM_*.h"), key=lambda p: p.as_posix()):
+                        _archive_schm_header(src_file)
+
+        if mcal_source_dir is not None:
+            mcal_root = Path(mcal_source_dir)
+            if mcal_root.is_dir():
+                for src_file in sorted(mcal_root.rglob("Settings_*.xml"), key=lambda p: p.as_posix()):
+                    _archive_settings_file(src_file)
+                for src_file in sorted(mcal_root.rglob("SchM_*.h"), key=lambda p: p.as_posix()):
+                    _archive_schm_header(src_file)
+
     @classmethod
     def _populate_davinci_project(
         cls,
@@ -3107,6 +3285,7 @@ class DaVinciProjectImporter:
         into_project: Optional[Any],
         on_conflict: str,
         autoload_referenced_modules: bool = True,
+        reuse_eb_libraries: bool = True,
     ) -> Tuple[Any, DaVinciImportReport]:
         """Populate ``new_project`` with DaVinci SIP BSW modules, values, and optional EB MCAL."""
         from datetime import datetime
@@ -3137,6 +3316,17 @@ class DaVinciProjectImporter:
             mcal_source_dir=Path(mcal_source_dir).as_posix() if mcal_source_dir else None,
         )
 
+        from .hardware.chip_identity import preview_chip_identity
+
+        identity_sources = [p for p in (dv.sip_root, mcal_source_dir) if p is not None]
+        identity = preview_chip_identity(
+            new_project, source_dirs=identity_sources, derivative_uuid=dv.derivative_uuid,
+            vector_derivative_id=dv.derivative_name, name=dv.derivative_name,
+        )
+        new_project.apply_import_chip_identity(identity)
+        report.warnings.extend(new_project.chip_identity_diagnostics)
+
+        report.warnings.extend(dv.discovery_warnings)
         # Archive non-ECUC AUTOSAR models (SwAddrMethods, _ib_bswmd, _swc, System, Developer) into system/
         import shutil
         system_dir = project_paths.resolve(new_project, "system")
@@ -3150,64 +3340,144 @@ class DaVinciProjectImporter:
                 report.warnings.append(f"复制外部模型文件失败 {src_file}: {exc}")
 
         # Archive MCAL SchM/synchronization metadata (Settings_*.xml and sample SchM_*.h) into system/
-        def _copy_mcal_resource(src_file: Path, rel_dest: str) -> None:
-            dst_file = system_dir / rel_dest
-            try:
-                dst_file.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src_file, dst_file)
-                if rel_dest not in report.external_model_files:
-                    report.external_model_files.append(rel_dest)
-            except OSError as exc:
-                report.warnings.append(f"复制 MCAL 同步资源失败 {src_file}: {exc}")
-
-        if dv.sip_root is not None and dv.sip_root.is_dir():
-            sip_comp_dir = dv.sip_root / "Components"
-            if sip_comp_dir.is_dir():
-                for src_file in sorted(sip_comp_dir.glob("Mcal_*/GeneratorMsr/Settings_*.xml")):
-                    if not src_file.is_file():
-                        continue
-                    try:
-                        if "<Synchronization" in src_file.read_text(encoding="utf-8", errors="ignore"):
-                            _copy_mcal_resource(src_file, f"McalSettings/{src_file.name}")
-                    except OSError as exc:
-                        report.warnings.append(f"读取 MCAL 设置失败 {src_file}: {exc}")
-            sip_tp_dir = dv.sip_root / "ThirdParty"
-            if sip_tp_dir.is_dir():
-                for mcal_pkg in sorted(sip_tp_dir.glob("Mcal_*")):
-                    if not mcal_pkg.is_dir():
-                        continue
-                    for src_file in sorted(mcal_pkg.rglob("SchM_*.h")):
-                        if (
-                            src_file.is_file()
-                            and not src_file.name.endswith("_Type.h")
-                            and "BSW" in src_file.parts
-                            and "SchM" in src_file.parts
-                        ):
-                            _copy_mcal_resource(src_file, f"McalSchM/{src_file.name}")
-
-        if mcal_source_dir is not None:
-            mcal_root = Path(mcal_source_dir)
-            if mcal_root.is_dir():
-                for src_file in sorted(mcal_root.rglob("Settings_*.xml")):
-                    if src_file.is_file():
-                        try:
-                            if "<Synchronization" in src_file.read_text(encoding="utf-8", errors="ignore"):
-                                _copy_mcal_resource(src_file, f"McalSettings/{src_file.name}")
-                        except OSError as exc:
-                            report.warnings.append(f"读取 MCAL 设置失败 {src_file}: {exc}")
-                for src_file in sorted(mcal_root.rglob("SchM_*.h")):
-                    if (
-                        src_file.is_file()
-                        and not src_file.name.endswith("_Type.h")
-                        and "SchM" in src_file.parts
-                    ):
-                        _copy_mcal_resource(src_file, f"McalSchM/{src_file.name}")
+        cls._archive_mcal_sync_metadata(dv.sip_root, mcal_source_dir, system_dir, report)
 
         try:
             new_project.load_external_models()
             report.external_model_elements = new_project.external_models.count
         except Exception as exc:
             report.warnings.append(f"加载外部模型索引失败：{exc}")
+
+        # Reserve the existing SIP library index without registering any packages.
+        planned_sip_ref = LibraryRef(path=Path(sip_library_dir).as_posix(), kind='package') if sip_library_dir is not None else LibraryRef(
+            path=project_paths.module_source_rel(new_project, project_paths.MODULE_SOURCE_DAVINCI), kind='package')
+        new_project.ensure_module_library(planned_sip_ref)
+        # EB providers commit before any SIP package is suppressed or registered.
+        from .davinci_source_resolution import (
+            collect_davinci_configured_definitions,
+            commit_eb_sources,
+            retained_eb_sources,
+            filter_sip_definitions,
+            incoming_eb_directory,
+            preflight_eb_sources,
+            SourceDecision,
+            generated_package_removable,
+        )
+        davinci_configured_defs = collect_davinci_configured_definitions(dv)
+        source_decisions = retained_eb_sources(new_project, on_conflict, into_project is not None)
+        existing_eb_providers: Dict[str, List[Tuple[int, ModulePackage]]] = {}
+        eb_plugins_dir = None
+        eb_lib_index = None
+        eb_survey = None
+        if mcal_source_dir is not None:
+            eb_plugins_dir = cls._locate_eb_plugins_dir(Path(mcal_source_dir))
+            if eb_plugins_dir is None:
+                report.warnings.append(f"未在指定的 MCAL 目录中找到 EB 插件 (plugin.xml)：{mcal_source_dir}")
+            else:
+                source_survey = eb_import.survey_plugins(eb_plugins_dir)
+                selected_sources, preflight_errors = preflight_eb_sources(new_project, report, source_survey, Path(mcal_source_dir))
+                eb_import_dir = incoming_eb_directory(new_project, source_survey, into_project is not None, eb_plugins_dir)
+                eb_import_dir_existed = eb_import_dir.exists()
+                prev_lib_count = len(new_project.module_libraries)
+                eb_import_dir.mkdir(parents=True, exist_ok=True)
+                excluded = set(source_survey.exclude)
+                copied = set()
+                for package in selected_sources:
+                    if package.root.name in excluded:
+                        continue
+                    destination = eb_import_dir / package.root.name
+                    if package.root.resolve() != destination.resolve():
+                        if into_project is not None and on_conflict == 'keep' and destination.exists():
+                            copied.add(package.root.name)
+                            continue
+                        try:
+                            shutil.copytree(package.root, destination, dirs_exist_ok=True, symlinks=True)
+                        except (OSError, shutil.Error) as exc:
+                            report.warnings.append(f"EB plugin copy failed {package.root}: {exc}")
+                            continue
+                    copied.add(package.root.name)
+                # Verified resource directories, including resource-only plugins.
+                # Exclude module provider plugins (even failed/ambiguous ones) so
+                # copying resources never bypasses preflight_eb_sources().
+                surveyed_pkg_names = {p.root.name for p in source_survey.packages}
+                if not (eb_plugins_dir / eb_import.EB_PLUGIN_MARKER).is_file():
+                    for child in sorted(eb_plugins_dir.iterdir(), key=lambda p: p.name):
+                        if (
+                            child.name in copied
+                            or child.name in excluded
+                            or child.name in surveyed_pkg_names
+                            or not eb_import.is_resource_only_dir(child)
+                        ):
+                            continue
+                        destination = eb_import_dir / child.name
+                        if child.resolve() != destination.resolve():
+                            try:
+                                shutil.copytree(child, destination, dirs_exist_ok=True, symlinks=True)
+                            except (OSError, shutil.Error) as exc:
+                                report.warnings.append(f"EB resource copy failed {child}: {exc}")
+                eb_survey = eb_import.survey_plugins(eb_import_dir)
+                eb_lib_index = new_project.ensure_module_library(LibraryRef(
+                    path=eb_import_dir.relative_to(project_root).as_posix(),
+                    kind='eb-plugins', exclude=sorted(eb_survey.exclude)))
+                source_decisions = commit_eb_sources(new_project, report, eb_survey, eb_lib_index,
+                    Path(mcal_source_dir), policy=on_conflict, merging=into_project is not None, confirm=confirm,
+                    davinci_configured_defs=davinci_configured_defs)
+                for name, reason in sorted(preflight_errors.items()):
+                    if name not in source_decisions:
+                        source_decisions[name] = SourceDecision('failed', reason=reason)
+                        report.failed_modules.append((name, reason))
+                lib_was_added = len(new_project.module_libraries) > prev_lib_count
+                committed_to_lib = any(
+                    entry.library == eb_lib_index for entry in new_project.module_entries.values()
+                )
+                if lib_was_added and not committed_to_lib:
+                    new_project.module_libraries.pop(eb_lib_index)
+                    eb_lib_index = None
+                    if not eb_import_dir_existed:
+                        shutil.rmtree(eb_import_dir, ignore_errors=True)
+        if mcal_source_dir is None and reuse_eb_libraries and into_project is not None:
+            # Existing libraries are providers too, but do not load unrelated EB
+            # modules or replace existing modules without an incoming source.
+            wanted = set(dv.active_modules or dv.ecuc_split_map or dv.module_definitions)
+            wanted.update(ref.rstrip('/').rsplit('/', 1)[-1] for name, ref in dv.module_definitions.items() if name in wanted)
+            for name in list(wanted):
+                config_file = dv.resolve_ecuc_file(name)
+                if config_file is not None:
+                    try:
+                        for cfg in eb_import.parse_value_configurations(config_file):
+                            wanted.update(target for target, _path in cls._referenced_module_refs(cfg))
+                    except (OSError, ValueError, etree.XMLSyntaxError) as exc:
+                        report.warnings.append(f'Existing EB reference preflight {config_file}: {exc}')
+            inventory = []
+            for index, ref in enumerate(new_project.module_libraries):
+                if ref.kind != 'eb-plugins':
+                    continue
+                for pkg in scan_library(ref, project_root):
+                    name = pkg.manifest.module
+                    existing_eb_providers.setdefault(name, []).append((index, pkg))
+                    if name in wanted and name not in new_project.module_managers and name not in new_project.module_entries:
+                        inventory.append((index, pkg))
+            grouped: Dict[str, List[Tuple[int, ModulePackage]]] = {}
+            for index, pkg in inventory:
+                grouped.setdefault(pkg.manifest.module, []).append((index, pkg))
+            for name, providers in sorted(grouped.items()):
+                expected = {definition.rstrip('/') for alias, definition in dv.module_definitions.items()
+                            if alias == name or definition.rstrip('/').rsplit('/', 1)[-1] == name}
+                exact = [(index, pkg) for index, pkg in providers if pkg.manifest.definition.rstrip('/') in expected]
+                choices = exact or providers
+                if len(choices) != 1:
+                    reason = f'Ambiguous existing EB providers for {name}: ' + ', '.join(pkg.manifest.definition for _index, pkg in choices)
+                    source_decisions[name] = SourceDecision('failed', reason=reason)
+                    report.failed_modules.append((name, reason))
+                    continue
+                index, pkg = choices[0]
+                decisions = commit_eb_sources(new_project, report, eb_import.PluginSurvey(packages=[pkg]),
+                    index, None, policy=on_conflict, merging=True, confirm=confirm,
+                    davinci_configured_defs=davinci_configured_defs)
+                if name in decisions:
+                    source_decisions[name] = decisions[name]
+        suppressed_definitions = {d.definition for d in source_decisions.values()
+                                  if d.status in ('committed', 'retained') and d.definition}
 
         # 1. Obtain or ingest BSW SIP module packages
         if sip_library_dir is not None:
@@ -3229,16 +3499,10 @@ class DaVinciProjectImporter:
 
             scanner = SipScanner(dv.sip_root)
             all_modules = scanner.scan_all_modules(derivative_uuid=dv.derivative_uuid)
-            exclude_wrapped_mcal = mcal_source_dir is not None or (
-                into_project is not None and has_existing_eb_lib and on_conflict in ("auto", "keep")
-            )
             written_pkg_dirs: Set[str] = set()
             written_def_paths: Set[str] = set()
             for mod_name in sorted(all_modules):
-                files = all_modules[mod_name]
-                # Exclude Vector-wrapped Components/Mcal_Tha62x when EB MCAL is provided
-                if exclude_wrapped_mcal:
-                    files = [f for f in files if "Mcal_Tha62x" not in f.path.parts]
+                files = filter_sip_definitions(all_modules[mod_name], suppressed_definitions)
                 if not files:
                     continue
 
@@ -3250,6 +3514,7 @@ class DaVinciProjectImporter:
                         mod_name not in {p[0] for p in partitions}
                         and stale_dir.is_dir()
                         and (stale_dir / "module.json").is_file()
+                        and generated_package_removable(stale_dir)
                     ):
                         shutil.rmtree(stale_dir, ignore_errors=True)
 
@@ -3279,17 +3544,21 @@ class DaVinciProjectImporter:
                             rel_source_files.append(f.path.resolve().relative_to(dv.sip_root.resolve()).as_posix())
                         except ValueError:
                             rel_source_files.append(f.path.name)
-                    pkg_out = SipPackageWriter.write_package(
-                        module_name=pkg_mod_name,
-                        definition_content=def_content or b"",
-                        pre_config=value_docs.get("pre"),
-                        rec_config=value_docs.get("rec"),
-                        output_dir=davinci_import_dir,
-                        source_files=rel_source_files,
-                        impl_metadata=impl_meta,
-                        implementation_dir=None,
-                        package_dir_name=pkg_dir_name,
-                    )
+                    try:
+                        pkg_out = SipPackageWriter.write_package(
+                            module_name=pkg_mod_name,
+                            definition_content=def_content or b"",
+                            pre_config=value_docs.get("pre"),
+                            rec_config=value_docs.get("rec"),
+                            output_dir=davinci_import_dir,
+                            source_files=rel_source_files,
+                            impl_metadata=impl_meta,
+                            implementation_dir=None,
+                            package_dir_name=pkg_dir_name,
+                        )
+                    except ValueError as exc:
+                        report.warnings.append(f"SIP 模块 {pkg_dir_name} 定义身份无法确定，已跳过：{exc}")
+                        continue
                     written_pkg_dirs.add(pkg_out.name)
                     manifest_file = pkg_out / "module.json"
                     if manifest_file.is_file():
@@ -3316,7 +3585,10 @@ class DaVinciProjectImporter:
                     except (OSError, ValueError, TypeError):
                         continue
                     if sub_def and sub_def in written_def_paths:
-                        shutil.rmtree(sub, ignore_errors=True)
+                        if generated_package_removable(sub):
+                            shutil.rmtree(sub, ignore_errors=True)
+                        else:
+                            report.warnings.append(f'保留手工维护或带自定义模板的重复包：{sub}; definition={sub_def}')
 
             if include_resources:
                 extractor = McalResourceExtractor(dv.sip_root)
@@ -3325,7 +3597,7 @@ class DaVinciProjectImporter:
                 chips_dir.mkdir(parents=True, exist_ok=True)
                 for chip_name in sorted(all_resources):
                     yaml_file = chips_dir / f"resources_{chip_name}.yaml"
-                    extractor.extract_and_generate_yaml(chip_name, yaml_file)
+                    extractor.extract_and_generate_yaml(chip_name, yaml_file, all_resources=all_resources)
                     report.mcal_resources_exported.append(yaml_file.as_posix())
 
             bsw_lib_ref = LibraryRef(path=davinci_lib_rel, kind="package", exclude=[])
@@ -3333,116 +3605,18 @@ class DaVinciProjectImporter:
 
         bsw_lib_index = new_project.ensure_module_library(bsw_lib_ref)
 
-        bsw_by_def: Dict[str, ModulePackage] = {
-            p.manifest.definition.rstrip("/"): p for p in bsw_packages_list
-        }
+        sip_providers: Dict[str, List[ModulePackage]] = {}
+        for package in bsw_packages_list:
+            sip_providers.setdefault(package.manifest.definition.rstrip('/'), []).append(package)
+        ambiguous_sip_definitions = {definition: providers for definition, providers in sip_providers.items() if len(providers) > 1}
+        bsw_by_def: Dict[str, ModulePackage] = {definition: providers[0]
+            for definition, providers in sip_providers.items() if len(providers) == 1}
         bsw_candidates_by_name: Dict[str, List[ModulePackage]] = {}
         for p in sorted(
             bsw_packages_list,
             key=lambda pkg: (pkg.manifest.module, pkg.manifest.definition.rstrip("/")),
         ):
             bsw_candidates_by_name.setdefault(p.manifest.module, []).append(p)
-
-        # 2. Optional EB MCAL plugin library + chip discovery BEFORE adding modules
-        eb_plugins_dir: Optional[Path] = None
-        eb_lib_index: Optional[int] = None
-        eb_survey = None
-        if mcal_source_dir is not None:
-            mcal_src = Path(mcal_source_dir)
-            eb_plugins_dir = cls._locate_eb_plugins_dir(mcal_src)
-            if eb_plugins_dir is not None:
-                src_eb_survey = eb_import.survey_plugins(eb_plugins_dir)
-                eb_lib_rel = project_paths.module_source_rel(
-                    new_project, project_paths.MODULE_SOURCE_EB
-                )
-                eb_import_dir = project_paths.module_source_dir(
-                    new_project, project_paths.MODULE_SOURCE_EB
-                )
-                eb_import_dir.mkdir(parents=True, exist_ok=True)
-                src_excluded = set(src_eb_survey.exclude)
-                copied_dirs: Set[str] = set()
-                for src_pkg in src_eb_survey.packages:
-                    if src_pkg.root.name in src_excluded:
-                        continue
-                    target_pkg_dir = eb_import_dir / src_pkg.root.name
-                    if src_pkg.root.resolve() == target_pkg_dir.resolve():
-                        copied_dirs.add(src_pkg.root.name)
-                        continue
-                    if (
-                        into_project is not None
-                        and on_conflict == "keep"
-                        and (
-                            src_pkg.manifest.module in new_project.module_managers
-                            or src_pkg.manifest.module in new_project.module_entries
-                        )
-                        and target_pkg_dir.exists()
-                    ):
-                        copied_dirs.add(src_pkg.root.name)
-                        continue
-                    try:
-                        shutil.copytree(src_pkg.root, target_pkg_dir, dirs_exist_ok=True, symlinks=True)
-                        copied_dirs.add(src_pkg.root.name)
-                    except (OSError, shutil.Error) as exc:
-                        report.warnings.append(f"复制 EB MCAL 插件目录失败 {src_pkg.root.name}：{exc}")
-
-                # Also copy Resource_* chip-property plugin dirs so chip resources stay self-contained
-                for child in sorted(eb_plugins_dir.iterdir(), key=lambda p: p.name):
-                    if not child.is_dir() or child.name in copied_dirs or child.name in src_excluded:
-                        continue
-                    if child.name.lower().startswith("resource") and (child / "resource").is_dir():
-                        target_res_dir = eb_import_dir / child.name
-                        if child.resolve() != target_res_dir.resolve():
-                            try:
-                                shutil.copytree(child, target_res_dir, dirs_exist_ok=True, symlinks=True)
-                            except (OSError, shutil.Error) as exc:
-                                report.warnings.append(f"复制 EB 资源插件目录失败 {child.name}：{exc}")
-
-                eb_survey = eb_import.survey_plugins(eb_import_dir)
-                # Preserve skipped plugin notices from the source survey
-                if src_eb_survey.skipped and not eb_survey.skipped:
-                    eb_survey.skipped = list(src_eb_survey.skipped)
-                eb_lib_ref = LibraryRef(
-                    path=eb_lib_rel,
-                    kind="eb-plugins",
-                    exclude=sorted(eb_survey.exclude),
-                )
-                eb_lib_index = new_project.ensure_module_library(eb_lib_ref)
-                new_project.discover_available_chips()
-                # Select matching chip: prefer exact derivative_uuid match in chip database,
-                # then fall back to device-token prefix match (e.g. THA6206 in Tongxin_THA6206).
-                if new_project.selected_chip is None and new_project.available_chips:
-                    matched_chip = None
-                    if dv.derivative_uuid:
-                        try:
-                            hit = new_project._chip_library().find_chip_by_derivative_uuid(dv.derivative_uuid)
-                        except Exception:
-                            hit = None
-                        if hit is not None and hit.name in new_project.available_chips:
-                            matched_chip = hit.name
-                    if matched_chip is None and dv.derivative_name:
-                        for chip in new_project.available_chips:
-                            prefix = chip.split("_")[0]
-                            if prefix and prefix.lower() in dv.derivative_name.lower():
-                                matched_chip = chip
-                                break
-                    new_project.selected_chip = matched_chip or new_project.available_chips[0]
-                new_project.load_ecu_resources()
-            else:
-                report.warnings.append(
-                    f"未在指定的 MCAL 目录中找到 EB 插件 (plugin.xml)：{mcal_source_dir}"
-                )
-
-        # If no EB MCAL chip was selected (e.g. pure DaVinci BSW import), match chip by derivative_uuid
-        if new_project.selected_chip is None and dv.derivative_uuid:
-            try:
-                hit = new_project._chip_library().find_chip_by_derivative_uuid(dv.derivative_uuid)
-            except Exception:
-                hit = None
-            if hit is not None:
-                if hit.name not in new_project.available_chips:
-                    new_project.available_chips.append(hit.name)
-                new_project.selected_chip = hit.name
-                new_project.load_ecu_resources()
 
         # 3. Determine active BSW modules & record skipped DaVinci MCAL modules
         # Respect dv.active_modules (from ECUC-VALUE-COLLECTION / EcucSplitter) rather than
@@ -3452,45 +3626,21 @@ class DaVinciProjectImporter:
             if dv.active_modules
             else (set(dv.ecuc_split_map.keys()) or set(dv.module_definitions.keys()))
         )
-        mcal_names = set(dv.mcal_modules())
-
-        if declared_modules:
-            target_bsw: List[str] = []
-            for mod_name in sorted(declared_modules):
-                if mod_name in mcal_names:
-                    if mcal_source_dir is not None:
-                        report.skipped_mcal_modules.append({
-                            "module": mod_name,
-                            "reason": f"跳过 DaVinci MCAL（已改用 EB MCAL：{mcal_source_dir}）",
-                        })
-                    elif (
-                        into_project is not None
-                        and (mod_name in new_project.module_managers or mod_name in new_project.module_entries)
-                        and on_conflict in ("auto", "keep")
-                    ):
-                        report.skipped_mcal_modules.append({
-                            "module": mod_name,
-                            "reason": "保留当前工程中已有的 MCAL 模块，跳过 DaVinci 同名 MCAL 模块",
-                        })
-                    else:
-                        mapped_def = dv.module_definitions.get(mod_name, "").rstrip("/")
-                        mapped_canon = mapped_def.rsplit("/", 1)[-1] if mapped_def else ""
-                        if (
-                            mod_name in bsw_candidates_by_name
-                            or mapped_canon in bsw_candidates_by_name
-                            or mapped_def in bsw_by_def
-                        ):
-                            target_bsw.append(mod_name)
-                        else:
-                            report.skipped_mcal_modules.append({
-                                "module": mod_name,
-                                "reason": "未指定 EB MCAL 来源目录，且 SIP 中无对应模块定义",
-                            })
+        # Source ownership is evidence-based; namespaces are not module roles.
+        mcal_names = set(source_decisions)
+        target_bsw: List[str] = []
+        for mod_name in sorted(declared_modules or set(bsw_candidates_by_name)):
+            mapped = dv.module_definitions.get(mod_name, '').rstrip('/')
+            canonical = mapped.rsplit('/', 1)[-1] if mapped else mod_name
+            decision = source_decisions.get(mod_name) or source_decisions.get(canonical)
+            if decision is not None:
+                if decision.status in ('committed', 'retained'):
+                    report.skipped_mcal_modules.append(dict(module=mod_name,
+                        reason=f'跳过 DaVinci 模块（已改用或保留 EB MCAL：{decision.definition}；{decision.reason}）'))
                 else:
-                    target_bsw.append(mod_name)
-        else:
-            # Minimal .dpa without <ModuleDefinitionMappings> or <EcucSplitter>: import all SIP packages
-            target_bsw = sorted(bsw_candidates_by_name.keys())
+                    report.warnings.append(f'{mod_name}: EB source {decision.status}; SIP candidate retained but not substituted: {decision.reason}')
+                continue
+            target_bsw.append(mod_name)
 
         # 4. Import BSW modules with actual DaVinci ECUC configuration values
         serializer = EcucValueSerializer()
@@ -3511,6 +3661,10 @@ class DaVinciProjectImporter:
             )
 
             pkg: Optional[ModulePackage] = None
+            if norm_expected in ambiguous_sip_definitions:
+                providers = ambiguous_sip_definitions[norm_expected]
+                report.failed_modules.append((mod_name, f'Ambiguous SIP definition {norm_expected}: ' + ', '.join(p.root.as_posix() for p in providers)))
+                continue
             if has_specific_expected:
                 pkg = bsw_by_def.get(norm_expected)
                 if pkg is None:
@@ -3676,6 +3830,7 @@ class DaVinciProjectImporter:
             stats["config_source"] = config_source
             stats["definition"] = pkg.manifest.definition
             report.module_stats[actual_name] = stats
+            source_decisions[actual_name] = SourceDecision('committed_sip', pkg.manifest.definition, config_source)
 
             # W12 verification 1: record Active vs Pre inconsistencies from baseline merge
             pre_forced_keys: Set[str] = set()
@@ -3743,244 +3898,6 @@ class DaVinciProjectImporter:
                         **diff,
                     })
 
-        # 5. Import EB MCAL modules (when EB MCAL source directory is supplied and holds plugins)
-        if eb_plugins_dir is not None and eb_lib_index is not None and eb_survey is not None:
-            for skipped_dir in eb_survey.skipped:
-                report.warnings.append(f"EB 插件目录跳过：{skipped_dir.name}（{skipped_dir.reason}）")
-            epc_by_module: Dict[str, List[Any]] = {}
-            epc_seen: Dict[str, Set[Tuple[Path, str, str]]] = {}
-            epc_candidates = sorted(
-                set(EpcFileScanner.find_epc_files(Path(mcal_source_dir), new_project.selected_chip).values()),
-                key=lambda p: p.as_posix(),
-            )
-            # Also collect standalone *.xdm config files if mcal_source_dir is a config/ folder
-            if Path(mcal_source_dir).is_dir():
-                for xdm_path in sorted(Path(mcal_source_dir).glob("*.xdm")):
-                    epc_candidates.append(xdm_path)
-
-            for epc_path in epc_candidates:
-                try:
-                    configs = eb_import.module_configs_in(epc_path)
-                except Exception:
-                    continue
-                for sn, def_ref in configs:
-                    m_name = def_ref.rstrip("/").rsplit("/", 1)[-1] if def_ref else sn
-                    norm_ref = (def_ref or "").rstrip("/")
-                    dedup_key = (epc_path.resolve(), sn, norm_ref)
-                    seen_set = epc_seen.setdefault(m_name, set())
-                    if dedup_key not in seen_set:
-                        seen_set.add(dedup_key)
-                        epc_by_module.setdefault(m_name, []).append(
-                            eb_import.EpcValues(epc_path, sn, def_ref)
-                        )
-
-            excluded = set(eb_survey.exclude)
-            eb_pkgs_by_module: Dict[str, List[ModulePackage]] = {}
-            for pkg in eb_survey.packages:
-                if pkg.root.name in excluded:
-                    continue
-                eb_pkgs_by_module.setdefault(pkg.manifest.module, []).append(pkg)
-
-            for m_name, cand_pkgs in sorted(eb_pkgs_by_module.items()):
-                if m_name in new_project.module_managers or m_name in new_project.module_entries:
-                    if not (into_project is not None and on_conflict == "replace"):
-                        continue
-
-                epcs = epc_by_module.get(m_name, [])
-                pkg: Optional[ModulePackage] = None
-                epc = None
-
-                if not epcs:
-                    if len(cand_pkgs) > 1:
-                        cand_desc = ", ".join(
-                            f"{p.manifest.definition} ({p.root.name})" for p in cand_pkgs
-                        )
-                        report.failed_modules.append((
-                            m_name,
-                            f"Ambiguous EB MCAL variant plugins for '{m_name}' without EPC values: {cand_desc}",
-                        ))
-                        continue
-                    pkg = cand_pkgs[0]
-                else:
-                    exact_pairs = [
-                        (e, p)
-                        for e in epcs
-                        for p in cand_pkgs
-                        if e.definition_ref
-                        and e.definition_ref.rstrip("/") == p.manifest.definition.rstrip("/")
-                    ]
-                    exact_by_def: Dict[str, List[Tuple[Any, ModulePackage]]] = {}
-                    for e, p in exact_pairs:
-                        exact_by_def.setdefault(p.manifest.definition.rstrip("/"), []).append((e, p))
-
-                    if exact_by_def:
-                        if len(exact_by_def) > 1:
-                            cand_desc = ", ".join(
-                                f"{p.manifest.definition} ({p.root.name})"
-                                for pairs in exact_by_def.values()
-                                for _e, p in pairs[:1]
-                            )
-                            report.failed_modules.append((
-                                m_name,
-                                f"Ambiguous exact EPC definitions for EB MCAL '{m_name}': {cand_desc}",
-                            ))
-                            continue
-                        epc, pkg = next(iter(exact_by_def.values()))[0]
-                    else:
-                        fitting_pairs = [
-                            (e, p)
-                            for e in epcs
-                            for p in cand_pkgs
-                            if eb_import.epc_names_definition(e.definition_ref, p.manifest.definition)
-                        ]
-                        fitting_by_def: Dict[str, List[Tuple[Any, ModulePackage]]] = {}
-                        for e, p in fitting_pairs:
-                            fitting_by_def.setdefault(p.manifest.definition.rstrip("/"), []).append((e, p))
-
-                        if len(fitting_by_def) == 1 and len(cand_pkgs) == 1:
-                            epc, pkg = next(iter(fitting_by_def.values()))[0]
-                        elif fitting_by_def:
-                            epc_defs = ", ".join(
-                                sorted({(e.definition_ref or "（未写明）") for e in epcs})
-                            )
-                            cand_desc = ", ".join(
-                                f"{p.manifest.definition} ({p.root.name})" for p in cand_pkgs
-                            )
-                            report.failed_modules.append((
-                                m_name,
-                                f"Ambiguous EB MCAL variant plugins for '{m_name}' "
-                                f"(EPC DEFINITION-REF: {epc_defs}; candidates: {cand_desc})",
-                            ))
-                            continue
-                        else:
-                            epc_defs = ", ".join(
-                                sorted({(e.definition_ref or "（未写明）") for e in epcs})
-                            )
-                            cand_desc = ", ".join(
-                                f"{p.manifest.definition} ({p.root.name})" for p in cand_pkgs
-                            )
-                            report.failed_modules.append((
-                                m_name,
-                                f"EB MCAL '{m_name}' EPC definition mismatch: EPC uses {epc_defs}, "
-                                f"available plugin(s): {cand_desc}",
-                            ))
-                            continue
-
-                same_def_pkgs = [
-                    p
-                    for p in cand_pkgs
-                    if p.manifest.definition.rstrip("/") == pkg.manifest.definition.rstrip("/")
-                ]
-                if len(same_def_pkgs) > 1:
-                    plugin_names = ", ".join(p.root.name for p in same_def_pkgs)
-                    report.failed_modules.append((
-                        m_name,
-                        f"Multiple EB MCAL plugins provide {pkg.manifest.definition}: {plugin_names}",
-                    ))
-                    continue
-
-                mcal_backup = None
-                if m_name in new_project.module_managers or m_name in new_project.module_entries:
-                    existing_mgr = new_project.module_managers.get(m_name)
-                    existing_has_config = (
-                        existing_mgr is not None
-                        and bool(
-                            getattr(existing_mgr.configuration, "containers", None)
-                            or getattr(existing_mgr.configuration, "parameter_values", None)
-                        )
-                    )
-                    if (
-                        epc is None
-                        and existing_has_config
-                        and not pkg.manifest.pre
-                        and not pkg.manifest.rec
-                    ):
-                        continue
-                    mcal_backup = new_project._capture_module_replace_backup(m_name)
-                    new_project._purge_module_for_replace(m_name)
-
-                written_mcal_cfg: Optional[Path] = None
-                if epc is not None and eb_import.epc_names_definition(epc.definition_ref, pkg.manifest.definition):
-                    written_mcal_cfg = project_paths.config_file(new_project, m_name)
-                    written_mcal_cfg.parent.mkdir(parents=True, exist_ok=True)
-                    import shutil
-                    shutil.copyfile(epc.file, written_mcal_cfg)
-                mcal_rejected = [False]
-                if confirm is not None:
-                    def confirm_mcal(preview_text, merge_result, _flag=mcal_rejected):
-                        accepted = bool(confirm(preview_text, merge_result))
-                        if not accepted:
-                            _flag[0] = True
-                        return accepted
-                    mcal_confirm_cb = confirm_mcal
-                else:
-                    mcal_confirm_cb = None
-
-                new_project.last_merge_results.pop(m_name, None)
-                try:
-                    mgr = new_project.add_module_from_package(
-                        pkg=pkg,
-                        lib_index=eb_lib_index,
-                        persist=True,
-                        confirm=mcal_confirm_cb,
-                        reconcile=True,
-                    )
-                    if mcal_rejected[0]:
-                        new_project.remove_module(mgr.module_def.short_name, archive=False)
-                        if written_mcal_cfg is not None:
-                            written_mcal_cfg.unlink(missing_ok=True)
-                        new_project._restore_module_replace_backup(mcal_backup)
-                        report.rejected_modules.append(m_name)
-                        continue
-                    actual_mcal_name = mgr.module_def.short_name
-                    stats = cls._count_module_items(mgr.configuration)
-                    stats["config_source"] = "eb_mcal"
-                    stats["definition"] = pkg.manifest.definition
-                    report.module_stats[actual_mcal_name] = stats
-
-                    mcal_pre_forced: Set[str] = set()
-                    mcal_merge = new_project.last_merge_results.get(actual_mcal_name)
-                    if mcal_merge is not None:
-                        for item in mcal_merge.items:
-                            if item.kind == MergeKind.PRE_FORCED:
-                                mcal_pre_forced.add(item.key)
-                                report.pre_inconsistencies.append({
-                                    "module": actual_mcal_name,
-                                    "kind": item.kind.value,
-                                    "key": item.key,
-                                    "active": item.active_value,
-                                    "pre": item.new_value,
-                                })
-
-                    if epc is not None and written_mcal_cfg is not None:
-                        try:
-                            src_mgr = ConfigurationManager(mgr.module_def)
-                            src_mgr.load_configuration(epc.file)
-                            for diff in compare_module_values(
-                                src_mgr.configuration,
-                                mgr.configuration,
-                                actual_mcal_name,
-                                expected_pre_keys=mcal_pre_forced,
-                            ):
-                                report.value_diffs.append({
-                                    "module": actual_mcal_name,
-                                    "source": "eb_mcal",
-                                    "source_value": diff["source"],
-                                    **diff,
-                                })
-                        except Exception as exc:
-                            logger.warning(
-                                "Failed to compare EB MCAL source values for %s (%s): %s",
-                                actual_mcal_name,
-                                epc.file,
-                                exc,
-                            )
-                except Exception as exc:
-                    if written_mcal_cfg is not None:
-                        written_mcal_cfg.unlink(missing_ok=True)
-                    new_project._restore_module_replace_backup(mcal_backup)
-                    report.failed_modules.append((m_name, str(exc)))
-
         # 5b. Autoload inactive SIP modules that loaded modules reference (e.g. vSet -> CanNm)
         if autoload_referenced_modules:
             cls._autoload_referenced_modules(
@@ -3994,9 +3911,17 @@ class DaVinciProjectImporter:
                 mcal_source_dir=mcal_source_dir,
                 confirm=confirm,
                 imported_at=imported_at,
+                source_decisions=source_decisions,
+                existing_eb_providers=existing_eb_providers,
             )
 
         new_project.deduplicate_library_definitions()
+
+        prev_chips = set(new_project.available_chips)
+        if new_project.selected_chip:
+            prev_chips.add(new_project.selected_chip)
+        discovered_chips = new_project.discover_available_chips()
+        new_project.available_chips = sorted(prev_chips | set(discovered_chips))
 
         # Refresh ECU resources after all modules are loaded so apply_chip_expressions runs on each module_def
         if new_project.module_managers and (new_project.selected_chip or mcal_source_dir is not None):
@@ -4055,6 +3980,8 @@ class DaVinciProjectImporter:
                     _collect_foreign_refs(root_c, m_name)
 
         # 7. Write a single timestamped Markdown report under .history/reports/ and persist project
+        report.source_decisions = {name: dict(status=decision.status, definition=decision.definition, reason=decision.reason)
+                                   for name, decision in sorted(source_decisions.items())}
         md_text = report.to_markdown()
         rpath = eb_import.report_path(new_project, kind="davinci_import")
         try:

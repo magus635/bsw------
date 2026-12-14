@@ -545,6 +545,12 @@ class TestSipMergerByDefinition:
 class TestSipPackageWriter:
     """Write module packages with correct module.json schema."""
 
+    _OS_DEF = (
+        b"<AUTOSAR><AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME>"
+        b"<ELEMENTS><ECUC-MODULE-DEF><SHORT-NAME>Os</SHORT-NAME></ECUC-MODULE-DEF>"
+        b"</ELEMENTS></AR-PACKAGE></AR-PACKAGES></AUTOSAR>"
+    )
+
     def test_package_writer_creates_valid_module_json(self, tmp_path):
         """Generated module.json passes load_manifest validation."""
         from autosar_configurator.core.davinci_importer import SipPackageWriter
@@ -552,13 +558,63 @@ class TestSipPackageWriter:
 
         writer = SipPackageWriter()
 
-        arxml = b"<arxml/>"
+        arxml = self._OS_DEF
         pkg_path = writer.write_package("Os", arxml, output_dir=tmp_path)
 
         # Verify load_manifest accepts it
         manifest = load_manifest(pkg_path)
         assert manifest.module == "Os"
         assert manifest.definition is not None
+
+    @pytest.mark.parametrize("package_dir_name", [None, "Os_Variant"])
+    def test_package_writer_without_templates_does_not_seed_builtin_pack(
+        self, tmp_path, caplog, package_dir_name
+    ):
+        """Fresh SIP packages omit templates without probing removed built-in packs."""
+        import json
+        import logging
+        from autosar_configurator.core.davinci_importer import SipPackageWriter
+        from autosar_configurator.core.packages.manifest import load_manifest
+
+        with caplog.at_level(logging.WARNING, logger="autosar_configurator.core.davinci_importer"):
+            pkg_path = SipPackageWriter.write_package(
+                "Os", self._OS_DEF, output_dir=tmp_path, package_dir_name=package_dir_name
+            )
+
+        assert pkg_path.name == (package_dir_name or "Os")
+        assert not (pkg_path / "templates").exists()
+        assert "templates" not in json.loads((pkg_path / "module.json").read_text(encoding="utf-8"))
+        assert load_manifest(pkg_path).templates is None
+        assert "Built-in template pack" not in caplog.text
+
+    @pytest.mark.parametrize("has_templates_dir", [False, True])
+    def test_package_writer_drops_missing_custom_templates_dir(self, tmp_path, has_templates_dir):
+        """Reimports discard stale template paths and detect an existing default directory."""
+        import json
+        from autosar_configurator.core.davinci_importer import SipPackageWriter
+        from autosar_configurator.core.packages.manifest import load_manifest
+
+        pkg_path = tmp_path / "Os"
+        pkg_path.mkdir()
+        (pkg_path / "module.json").write_text(
+            json.dumps({"templates": "missing_generate_PB"}), encoding="utf-8"
+        )
+        template = pkg_path / "templates" / "Os_Cfg.h"
+        if has_templates_dir:
+            template.parent.mkdir()
+            template.write_bytes(b"// user template\n")
+
+        SipPackageWriter.write_package("Os", self._OS_DEF, output_dir=tmp_path)
+
+        manifest = json.loads((pkg_path / "module.json").read_text(encoding="utf-8"))
+        if has_templates_dir:
+            assert manifest["templates"] == "templates"
+            assert load_manifest(pkg_path).templates == "templates"
+            assert template.read_bytes() == b"// user template\n"
+        else:
+            assert "templates" not in manifest
+            assert load_manifest(pkg_path).templates is None
+            assert not template.parent.exists()
 
     def test_package_writer_puts_def_pre_rec_in_config_without_sources_json(self, tmp_path):
         """Definition, Pre, and Rec files all live under config/; metadata is in module.json (no sources.json)."""

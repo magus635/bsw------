@@ -143,3 +143,49 @@ Uart.AvailableModule_0=Uart1_0
             assert "Port" in resources
             assert "Uart" in resources
             assert len(resources) == 2
+
+    def test_extract_merges_module_keys_scans_democomponents_and_ignores_non_resource_props(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sip_root = Path(tmpdir) / "SIP"
+
+            # Components + DemoComponents provide disjoint Port keys for the same chip
+            comp_res = sip_root / "Components" / "Port" / "GeneratorMsr" / "resource" / "THA6206"
+            comp_res.mkdir(parents=True)
+            (comp_res / "resources.properties").write_text("Port.PinA = A\n", encoding="utf-8")
+
+            demo_res = sip_root / "DemoComponents" / "PortDemo" / "GeneratorMsr" / "resource" / "THA6206"
+            demo_res.mkdir(parents=True)
+            (demo_res / "resources.properties").write_text("Port.PinB = B\n", encoding="utf-8")
+
+            # Bounded EB resource container + Eclipse plugin container layout
+            eb_res = sip_root / "Resource_THA6" / "resource"
+            eb_res.mkdir(parents=True)
+            (eb_res / "CortexR52_THA6206.properties").write_text("Port.PinC = C\n", encoding="utf-8")
+            (eb_res / "build.properties").write_text("Port.ShouldIgnore = X\n", encoding="utf-8")
+
+            eclipse_res = (
+                sip_root / "Define" / "EbPlugins" / "eclipse" / "plugins" / "Resource_Eclipse" / "resource"
+            )
+            eclipse_res.mkdir(parents=True)
+            (eclipse_res / "CortexR52_THA6206.properties").write_text("Port.PinD = D\n", encoding="utf-8")
+
+            # Unbounded nested folder NOT named correctly under bounded locations should be ignored
+            noise_res = sip_root / "Unrelated" / "nested" / "resource"
+            noise_res.mkdir(parents=True)
+            (noise_res / "NoiseChip.properties").write_text("Port.Noise = N\n", encoding="utf-8")
+
+            extractor = McalResourceExtractor(sip_root)
+            all_resources = extractor.extract_all_chips_resources()
+
+            assert "THA6206" in all_resources
+            port_props = all_resources["THA6206"]["Port"]
+            assert port_props["PinA"] == "A"
+            assert port_props["PinB"] == "B"
+            assert port_props["PinC"] == "C"
+            assert port_props["PinD"] == "D"
+            assert "ShouldIgnore" not in port_props
+            assert "NoiseChip" not in all_resources
+
+            out_yaml = Path(tmpdir) / "out.yaml"
+            extractor.extract_and_generate_yaml("THA6206", out_yaml, all_resources=all_resources)
+            assert out_yaml.exists()

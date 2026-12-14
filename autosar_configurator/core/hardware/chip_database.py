@@ -130,6 +130,10 @@ class ChipDefinition:
     checksum: str = field(default="", compare=False)
     content_modified: bool = field(default=False, compare=False)
 
+    # Optional explicit identity evidence; legacy metadata remains untouched.
+    vector_derivative_id: str = ""
+    aliases: List[str] = field(default_factory=list)
+
     def get_port_pins(self, port_name: str) -> List[PortPinDef]:
         """Get pins for a specific port"""
         return self.ports.get(port_name, [])
@@ -394,6 +398,11 @@ class ChipDatabase:
             raise ValueError(f"{yaml_path}: {e}") from e
         chip.resource_version = str(data.get('resource_version', '') or '')
         chip.derivative_uuid = str(data.get('derivative_uuid', '') or '').strip()
+        chip.vector_derivative_id = str(data.get('vector_derivative_id', '') or '').strip()
+        aliases = data.get('aliases') or []
+        if not isinstance(aliases, list) or any(not isinstance(a, str) for a in aliases):
+            raise ValueError(f"{yaml_path}: aliases must be a list of strings")
+        chip.aliases = [a.strip() for a in aliases if a.strip()]
         try:
             chip.selectors = parse_selectors(data.get('selectors'))
         except ValueError as e:
@@ -452,13 +461,13 @@ class ChipDatabase:
 
     def find_chip_by_derivative_uuid(self, derivative_uuid: Optional[str]) -> Optional[ChipDefinition]:
         """Find a chip definition whose ``derivative_uuid`` matches (case-insensitive)."""
-        target = (derivative_uuid or "").strip().lower()
-        if not target:
-            return None
-        for chip in self._chips.values():
-            if (chip.derivative_uuid or "").strip().lower() == target:
-                return chip
-        return None
+        from .chip_identity import ChipCandidate, resolve_chip_identity
+
+        result = resolve_chip_identity(
+            [ChipCandidate(chip, source="library") for chip in self._chips.values()],
+            derivative_uuid=derivative_uuid,
+        )
+        return result.chip
 
     def list_chips(self) -> List[str]:
         """List all available chip names"""

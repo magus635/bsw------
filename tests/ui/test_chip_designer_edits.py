@@ -193,6 +193,55 @@ def test_derivative_uuid_round_trips_and_database_lookup(dialog, ask, tmp_path):
     assert reloaded_db.find_chip_by_derivative_uuid("00000000-0000-0000-0000-000000000000") is None
 
 
+def test_b_identity_fields_survive_designer_save(dialog, ask, tmp_path):
+    import yaml
+
+    path = tmp_path / "CHIP_X.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["vector_derivative_id"] = "VECTOR_X"
+    data["aliases"] = ["Alias_X", "Alias_Y"]
+    data["metadata"]["vector_derivative_id"] = "LEGACY_X"
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    dialog.chip_database = ChipDatabase(tmp_path)
+    assert dialog._load_chip_by_name("CHIP_X")
+    dialog._on_save_clicked()
+    chip = ChipDatabase(tmp_path).get_chip("CHIP_X")
+    assert chip.vector_derivative_id == "VECTOR_X"
+    assert chip.aliases == ["Alias_X", "Alias_Y"]
+    assert chip.metadata["vector_derivative_id"] == "LEGACY_X"
+    assert not chip.derivative_uuid  # never fabricate identity UUIDs
+
+
+def test_b_legacy_designer_golden(qtbot, ask, tmp_path):
+    from autosar_configurator.core.hardware.chip_database import ChipDefinition
+    from autosar_configurator.core.hardware.chip_exporter import ChipDefinitionExporter, chip_checksum
+    from autosar_configurator.core.hardware.project_chip_store import ProjectChipStore
+
+    # Frozen with HEAD 1ffb78f _build_current_chip before B: the designer already
+    # writes its default core fields, so this baseline includes that old behavior.
+    db = ChipDatabase(tmp_path)
+    db.register_chip(ChipDefinition(name="THA6206_LFBGA292", family="THA6", package="LFBGA292",
+                                   metadata={"z": 1, "vector_derivative_id": "Vector_X", "a": 2},
+                                   derivative_uuid="12345678-ABCD"))
+    dlg = ChipDefinitionDesignerDialog(chip_database=db, initial_chip="THA6206_LFBGA292")
+    qtbot.addWidget(dlg)
+    expected = {"name": "THA6206_LFBGA292", "family": "THA6", "package": "LFBGA292", "description": "",
+                "metadata": {"z": 1, "vector_derivative_id": "Vector_X", "a": 2,
+                             "cores": {"count": 2, "available": ["CORE0", "CORE1"], "master": "CORE0"}},
+                "derivative_uuid": "12345678-ABCD"}
+    checksum = "sha256:6ef751009301700656c16a5e7179559f9728abb3dffc5c0322360c28a4352f43"
+    assert ChipDefinitionExporter().to_yaml_dict(dlg._build_current_chip()) == expected
+    assert chip_checksum(dlg._build_current_chip()) == checksum
+    dlg._on_save_clicked()
+    saved = ChipDatabase(tmp_path).get_chip("THA6206_LFBGA292")
+    store = ProjectChipStore(tmp_path / "project")
+    store.save(saved)
+    reloaded = store.load(saved.name)
+    assert ChipDefinitionExporter().to_yaml_dict(reloaded) == expected
+    assert chip_checksum(reloaded) == checksum
+    assert list(reloaded.metadata) == ["z", "vector_derivative_id", "a", "cores"]
+
+
 def test_history_button_state_and_formatting(dialog, ask):
     assert dialog.history_btn.isEnabled()
     _clone(dialog, "CHIP_Y")

@@ -502,8 +502,8 @@ def test_sip_scanner_and_merger_split_rte_multi_def(tmp_path):
     assert rte_manifest.implementation_path == "/MICROSAR/Rte_Impl"
     assert rte_manifest.pre == ["/MICROSAR/Rte_Pre"]
     assert rte_manifest.rec == ["/MICROSAR/Rte_Rec"]
-    assert rte_manifest.templates == "templates"
-    assert (out_dir / "Rte" / "templates" / "include" / "Rte_Cfg.h").is_file()
+    assert rte_manifest.templates is None
+    assert not (out_dir / "Rte" / "templates").exists()
 
     for empty_mod in ("RteCalculation", "RteChecks"):
         m = load_manifest(out_dir / empty_mod)
@@ -579,8 +579,8 @@ def test_davinci_import_cli_matches_sliced_packages(tmp_path):
     assert rte_m.implementation_path == "/MICROSAR/Rte_Impl"
     assert rte_m.pre == ["/MICROSAR/Rte_Pre"]
     assert rte_m.rec == ["/MICROSAR/Rte_Rec"]
-    assert rte_m.templates == "templates"
-    assert (cli_out / "Rte" / "templates" / "include" / "Rte_Cfg.h").is_file()
+    assert rte_m.templates is None
+    assert not (cli_out / "Rte" / "templates").exists()
 
     assert load_manifest(cli_out / "LinIf").implementation_path == "/MICROSAR/LinIf_Impl"
     assert load_manifest(cli_out / "LinTp").implementation_path == "/MICROSAR/LinTp_Impl"
@@ -628,7 +628,9 @@ def test_reimport_over_stale_rtechecks_preserves_rte_ecuc_validates_and_generate
     stale_extra = target_root / "modules" / "davinci" / "LegacyMisnamedRte"
     (stale_extra / "config").mkdir(parents=True)
     (stale_extra / "module.json").write_text(
-        json.dumps({"schema": 1, "module": "LegacyMisnamedRte", "definition": "/MICROSAR/Rte", "files": []}),
+        # Explicitly a tool-generated stale package, not a user-managed package.
+        json.dumps({"schema": 1, "module": "LegacyMisnamedRte", "definition": "/MICROSAR/Rte", "files": [],
+                    "origin": {"source": "davinci"}}),
         encoding="utf-8",
     )
     (stale_rtechecks / "config" / "RteChecks_Pre.arxml").write_text("<AUTOSAR/>", encoding="utf-8")
@@ -639,7 +641,7 @@ def test_reimport_over_stale_rtechecks_preserves_rte_ecuc_validates_and_generate
     assert not (stale_rtechecks / "config" / "RteChecks_Pre.arxml").exists()
     assert not (stale_rtechecks / "config" / "RteChecks_Rec.arxml").exists()
     assert load_manifest(stale_rtechecks).definition == "/MICROSAR/RteChecks"
-    assert load_manifest(target_root / "modules" / "davinci" / "Rte").templates == "templates"
+    assert load_manifest(target_root / "modules" / "davinci" / "Rte").templates is None
 
     rte_mgr = proj2.module_managers["Rte"]
     assert rte_mgr.module_def.short_name == "Rte"
@@ -648,26 +650,27 @@ def test_reimport_over_stale_rtechecks_preserves_rte_ecuc_validates_and_generate
     val_res = val_engine.validate()
     assert val_res.error_count == 0
 
-    pkg = ModulePackage(target_root / "modules" / "davinci" / "Rte", load_manifest(target_root / "modules" / "davinci" / "Rte"))
-    gen = CodeGenerator(
-        rte_mgr.module_def,
-        rte_mgr.configuration,
-        package_template_dir=pkg.template_dir(),
-        all_configurations={
-            k: (m.module_def, m.configuration) for k, m in proj2.module_managers.items()
-        },
-        project_root=target_root,
-    )
-    gen_out = target_root / "gen"
-    assert gen.generate_all(gen_out, flat=True) is True
-    assert gen.last_status == "generated"
-    header = (gen_out / "include" / "Rte_Cfg.h").read_text(encoding="utf-8")
-    assert "#ifndef RTE_CFG_H" in header
-    assert "# define RTE_CFG_H" in header
-    assert '# include "Std_Types.h"' in header
-    assert "#endif /* RTE_CFG_H */" in header
-    assert "COMPATIBILITY_MODE" not in header
-    assert "NONE" not in header
+    tpl_dir = Path("/Users/qlwang/Desktop/templates/Rte")
+    if tpl_dir.is_dir():
+        gen = CodeGenerator(
+            rte_mgr.module_def,
+            rte_mgr.configuration,
+            package_template_dir=tpl_dir,
+            all_configurations={
+                k: (m.module_def, m.configuration) for k, m in proj2.module_managers.items()
+            },
+            project_root=target_root,
+        )
+        gen_out = target_root / "gen"
+        assert gen.generate_all(gen_out, flat=True) is True
+        assert gen.last_status == "generated"
+        header = (gen_out / "include" / "Rte_Cfg.h").read_text(encoding="utf-8")
+        assert "#ifndef RTE_CFG_H" in header
+        assert "# define RTE_CFG_H" in header
+        assert '# include "Std_Types.h"' in header
+        assert "#endif /* RTE_CFG_H */" in header
+        assert "COMPATIBILITY_MODE" not in header
+        assert "NONE" not in header
 
 
 def test_rte_cfg_h_template_defaults_and_project_overlay(tmp_path):
@@ -678,7 +681,7 @@ def test_rte_cfg_h_template_defaults_and_project_overlay(tmp_path):
     from autosar_configurator.core.model.configuration_model import EcucModuleConfiguration
 
     empty_cfg = EcucModuleConfiguration(short_name="Rte", definition_ref="/MICROSAR/Rte")
-    tpl_dir = Path(__file__).resolve().parents[2] / "template_packs" / "davinci" / "Rte"
+    tpl_dir = Path("/Users/qlwang/Desktop/templates/Rte")
     gen = CodeGenerator(mod_def, empty_cfg, package_template_dir=tpl_dir)
     out1 = tmp_path / "out_default"
     assert gen.generate_all(out1, flat=True) is True

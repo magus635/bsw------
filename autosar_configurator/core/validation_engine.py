@@ -39,6 +39,9 @@ class ValidationMessage:
     solving_action_id: Optional[str] = None
     solving_action_label: Optional[str] = None
     solving_payload: Optional[Any] = None
+    # Preserve supplier diagnostic identity independently of the UI severity.
+    diagnostic_code: Optional[str] = None
+    diagnostic_category: Optional[str] = None
     
     def __str__(self) -> str:
         """String representation for display"""
@@ -228,7 +231,11 @@ class ValidationEngine:
         from .rules.system_services_rules import (
             SystemServicesValidationRule,
         )
-        
+        from .rules.pdu_capacity_rules import (
+            PduIdTypeValidationRule,
+            PduLengthTypeValidationRule,
+        )
+
         # Register basic rules
         self.register_rules([
             TypeValidationRule(),
@@ -240,6 +247,8 @@ class ValidationEngine:
             RteSchmValidationRule(),
             CommunicationValidationRule(),
             SystemServicesValidationRule(),
+            PduIdTypeValidationRule(),
+            PduLengthTypeValidationRule(),
         ])
         
     def load_custom_rules(self, file_path: str):
