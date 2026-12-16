@@ -283,7 +283,8 @@ class GenerationController:
             variant_to_use = variant_name if variant_name else "Default"
             ok = generator.generate_all(Path(output_dir), variant=variant_to_use)
 
-            if ok and win.current_project is not None and mod_name == "MemMap":
+            if (ok and win.current_project is not None and mod_name == "MemMap"
+                    and not getattr(generator, "memmap_batch_generated", False)):
                 try:
                     _supplement_memmap_headers(win.current_project, Path(output_dir), flat=False)
                 except Exception:  # noqa: BLE001 - platform MemMap supplement must not abort module generation
@@ -461,7 +462,8 @@ class GenerationController:
                         self.out_path, force=False, variant=variant_to_use, flat=self.flat)
 
                     if generated:
-                        if self.project is not None and self.name == "MemMap":
+                        if (self.project is not None and self.name == "MemMap"
+                                and not getattr(generator, "memmap_batch_generated", False)):
                             try:
                                 _supplement_memmap_headers(self.project, self.out_path, flat=self.flat)
                             except Exception:  # noqa: BLE001 - platform MemMap supplement must not abort MemMap module

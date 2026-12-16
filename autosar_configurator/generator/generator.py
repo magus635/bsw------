@@ -122,6 +122,7 @@ class CodeGenerator:
         self.warnings: List[str] = []
         self.last_errors: List[str] = []
         self.last_error: Optional[str] = None
+        self.memmap_batch_generated = False
 
         # Load ECU resources from .properties files in the project (if not provided)
         if ecu_resources is not None:
@@ -343,6 +344,7 @@ class CodeGenerator:
         self.warnings = []
         self.last_errors = []
         self.last_error = None
+        self.memmap_batch_generated = False
 
         # Update variant_name if provided - this ensures _prepare_context() gets the correct value
         if variant:
@@ -364,8 +366,9 @@ class CodeGenerator:
 
         # Get all templates to process
         template_types = self._discover_template_types(module_name)
+        memmap_pack = self._memmap_pack(module_name)
 
-        if not template_types:
+        if not template_types and memmap_pack is None:
             searched = [str(d) for d in (self.project_template_dir, self.package_template_dir,
                                          self.user_template_dir) if d]
             logger.warning(
@@ -406,6 +409,28 @@ class CodeGenerator:
             else:
                 pending_writes.append((target_parent / out_name, rendered, rel_path))
 
+        if memmap_pack is not None and not failed_files:
+            from .memmap_eb import render_headers
+
+            # EB determines the headers, including those shared by multiple
+            # implementations. Validate the entire batch before writing.
+            try:
+                configs = dict(self.all_configurations)
+                configs["MemMap"] = (self.module_def, self.configuration)
+                headers = render_headers(
+                    memmap_pack, self.project_root or memmap_pack.parent.parent,
+                    configs, self.variant_name, self._effective_variant_overrides(self.variant_name),
+                )
+                claimed = {rel.casefold() for _, _, rel in pending_writes}
+                for name, content in headers.items():
+                    rel_path = f"include/{name}"
+                    if rel_path.casefold() in claimed:
+                        raise ValueError(f"Duplicate MemMap output: {name}")
+                    pending_writes.append((out_module_dir / "include" / name, content, rel_path))
+            except Exception as exc:
+                failed_files.append("MemMap_Files.m")
+                self.last_errors.append(f"MemMap EB: {exc}")
+
         if failed_files:
             self.last_error = "; ".join(self.last_errors) if self.last_errors else f"Failed: {failed_files}"
             logger.error(
@@ -433,8 +458,16 @@ class CodeGenerator:
                 return False
 
         logger.info(f"Generated {len(generated_files)} files to {out_module_dir}")
+        self.memmap_batch_generated = memmap_pack is not None
         self.last_status = 'generated'
         return True
+
+    def _memmap_pack(self, module_name: str) -> Optional[Path]:
+        if module_name != "MemMap":
+            return None
+        from .memmap_eb import find_pack
+
+        return find_pack(self.project_template_dir, self.package_dir_name)
 
     def _overlay_subdir_names(self, module_name: str) -> List[str]:
         """Return overlay directory names in precedence order: variant-specific first, then module."""
@@ -741,6 +774,9 @@ class CodeGenerator:
         """
         template_types = self._discover_template_types(module_name)
         results = []
+        pack = self._memmap_pack(module_name)
+        if pack is not None:
+            results.append({"type": "MemMap_Files.m", "engine": "EB", "path": str(pack / "MemMap_Files.m")})
         
         for t_info in template_types:
             original_path = t_info.get('original_path')

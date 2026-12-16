@@ -220,6 +220,7 @@ def audit_project_templates(
     with tempfile.TemporaryDirectory() as td:
         out_root = Path(td)
         gen_by_name: Dict[str, Tuple[str, Path]] = {}
+        memmap_batch_generated = False
         mod_file_paths: Dict[str, List[Path]] = {}
         mod_status: Dict[str, Tuple[str, str, str]] = {}  # mod -> (tpl_dir_name, status, err)
 
@@ -262,6 +263,8 @@ def audit_project_templates(
                 )
                 # CodeGenerator.generate_all(out_root, flat=False) writes into out_root/<module_def.short_name>
                 ok = gen.generate_all(out_root, force=True)
+                if mod_name == "MemMap":
+                    memmap_batch_generated = getattr(gen, "memmap_batch_generated", False)
                 out_mod_dir = out_root / getattr(mgr.module_def, "short_name", mod_name)
                 if not out_mod_dir.exists() and (out_root / mod_name).exists():
                     out_mod_dir = out_root / mod_name
@@ -284,6 +287,7 @@ def audit_project_templates(
             )
             plat_rep = generate_platform_artifacts(
                 proj, out_root, flat=False, force=True, include_comstack=include_comstack,
+                include_memmap=not memmap_batch_generated and mod_status.get("MemMap", ("", ""))[1] != "ERROR",
             )
             for p in plat_rep.generated_files:
                 rel = p.relative_to(out_root)

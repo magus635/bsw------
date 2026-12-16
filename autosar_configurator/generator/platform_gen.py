@@ -962,6 +962,28 @@ def _project_memmap_template(project: Any, module: str, compiler: str) -> Option
     return content
 
 
+def _project_memmap_headers(project: Any) -> Optional[Dict[str, str]]:
+    """Use the same project EB batch for standalone platform generation."""
+    if not getattr(project, "path", None):
+        return None
+    managers = getattr(project, "module_managers", {}) or {}
+    if "MemMap" not in managers:
+        return None
+    from ..core import project_paths
+    from .memmap_eb import find_pack, render_headers
+
+    overlay, _ = project_paths.template_sources(project, "MemMap")
+    pack = find_pack(overlay, project_paths.package_dir_name(project, "MemMap"))
+    if pack is None:
+        return None
+    configs = {
+        name: (manager.module_def, manager.configuration)
+        for name, manager in managers.items()
+        if getattr(manager, "module_def", None) is not None and getattr(manager, "configuration", None) is not None
+    }
+    return render_headers(pack, project_paths.project_root(project), configs, getattr(project, "active_variant", None))
+
+
 def generate_platform_artifacts(
     project: Any,
     output_dir: Path,
@@ -991,7 +1013,11 @@ def generate_platform_artifacts(
         else:
             report.skipped.append("ComStack_Cfg.h (EcuC not loaded)")
 
-    if include_memmap:
+    memmap_headers = _project_memmap_headers(project) if include_memmap else None
+    if memmap_headers is not None:
+        for name, content in memmap_headers.items():
+            _write_if_changed(_inc("MemMap") / name, content, report, force=force)
+    elif include_memmap:
         mgrs = getattr(project, "module_managers", {}) or {}
         memmap_set = {m for m in mgrs.keys() if m not in _VIRTUAL_MEMMAP_MODULES}
         if mgrs:
