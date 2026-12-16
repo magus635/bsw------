@@ -19,6 +19,10 @@ _CASES = [
     ("project5/StartApplication/StartApplication.dpa", "StartApplication_org2", 46, 1353),
     ("StartApplication5/StartApplication5.dpa", "StartApplication_Motor", 38, 647),
 ]
+_EXCLUDED_HEADERS = (
+    "Brs_MemMap.h", "CanTrcv_MemMap.h", "MemMap_Cfg.h", "Os_MemMap.h",
+    "Resource_MemMap.h", "vBRS_MemMap.h", "vSet_MemMap.h", "VTTMemMap_MemMap.h",
+)
 
 
 def test_section_artifact_overrides_implementation_default(tmp_path):
@@ -105,6 +109,9 @@ def test_memmap_matches_every_java_header(memmap_project, tmp_path):
     assert gen.generate_all(tmp_path), gen.last_error
     assert gen.memmap_batch_generated
     folder = tmp_path / "MemMap/include"
+    assert all(not (folder / name).exists() for name in _EXCLUDED_HEADERS)
+    cfg_source = tmp_path / "MemMap/src/MemMap_Cfg.c"
+    assert "MemMap_Cfg.h" not in cfg_source.read_text(encoding="utf-8")
     refs = [
         path for path in gendata.glob("*MemMap*.h")
         if re.search(r"Module:\s*MemMap\b", path.read_text(encoding="utf-8", errors="replace")[:2500])
@@ -129,8 +136,15 @@ def test_memmap_mapping_changes_follow_model(memmap_project):
     setting = next(n for n in _walk(configs["MemMap"][1].containers)
                    if n.definition_ref.endswith("/MemMapGeneral"))
     setting.parameter_values["MemMapErrorChecks"].value = "AUTOSAR"
+    # A section's explicit destination must not recreate an excluded header.
+    sections = [n for n in _walk(configs["MemMap"][1].containers)
+                if n.definition_ref.endswith("/MemMapAdditionalMemorySection")]
+    assert len(sections) >= len(_EXCLUDED_HEADERS)
+    for section, name in zip(sections, _EXCLUDED_HEADERS):
+        section.parameter_values["MemMapMemorySectionFileName"].value = name
     folder = project_paths.resolve(project, "templates") / "MemMap"
     headers = render_headers(folder, project_paths.project_root(project), configs, project.active_variant)
+    assert set(headers).isdisjoint(_EXCLUDED_HEADERS)
     for name in ("MemMap_Common.h", "MemMap_Compatibility.h", "CanIf_MemMap.h"):
         assert 'rodata = ".TEST_CONST"' in headers[name]
         assert "multiple memory allocation keywords" not in headers[name]
