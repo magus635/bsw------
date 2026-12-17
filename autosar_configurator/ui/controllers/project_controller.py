@@ -1856,11 +1856,19 @@ class ProjectController:
 
             self._load_project_at_path(new_project.path)
 
-            summary_header = (
-                "DaVinci configuration merged into current project successfully."
-                if merge_into_current
-                else "DaVinci project imported successfully."
+            missing = getattr(report, "missing_ecuc_files", {})
+            warnings = getattr(report, "warnings", [])
+            external = getattr(report, "unresolved_foreign_references", [])
+            needs_review = bool(
+                report.failed_modules or missing or warnings or report.rejected_modules
+                or report.unresolved_references or external
             )
+            if needs_review:
+                summary_header = "DaVinci import requires review. See details below."
+            elif merge_into_current:
+                summary_header = "DaVinci configuration merged into current project successfully."
+            else:
+                summary_header = "DaVinci project imported successfully."
             summary = (
                 f"{summary_header}\n\n"
                 f"Source: {dpa_file}\n"
@@ -1871,6 +1879,17 @@ class ProjectController:
                 f"Failed: {len(report.failed_modules)}\n"
                 f"Unresolved references: {len(report.unresolved_references)}"
             )
+            if external:
+                summary += f"\nUnresolved external references: {len(external)}"
+            if missing:
+                local = {name for name in missing if report.module_stats[name]["config_source"] == "local_config"}
+                baseline = set(missing) - local
+                if local:
+                    summary += "\nMissing ECUC files (loaded local configuration): " + ", ".join(sorted(local))
+                if baseline:
+                    summary += "\nMissing ECUC files (SIP baseline only): " + ", ".join(sorted(baseline))
+            if warnings:
+                summary += f"\nWarnings: {len(warnings)}"
             autoloaded = getattr(report, "autoloaded_modules", None)
             if autoloaded:
                 summary += (
@@ -1884,8 +1903,8 @@ class ProjectController:
                 summary += f"\n\n导入报告：{report.report_files[0]}"
 
             box = QMessageBox(self.win)
-            box.setIcon(QMessageBox.Information)
-            box.setWindowTitle("DaVinci Import Complete")
+            box.setIcon(QMessageBox.Warning if needs_review else QMessageBox.Information)
+            box.setWindowTitle("Review DaVinci Import" if needs_review else "DaVinci Import Complete")
             box.setText(summary)
             box.setDetailedText(report.to_markdown())
             box.exec()

@@ -1,12 +1,53 @@
 """Evidence-based EB commits and definition-level SIP filtering for DPA import."""
 from dataclasses import dataclass
 from pathlib import Path
+import shutil
+import tempfile
 from typing import Dict, Optional, Set
 
 from lxml import etree
 
 from . import eb_import, project_paths
 from .config_manager import EpcFileScanner
+
+
+class SipPackageChanges:
+    """Keep the on-disk definitions of existing modules until replacement succeeds.
+
+    Ingestion can rewrite a directory, prune a stale one, or introduce several
+    variant directories for the same module. Track all three as one change.
+    """
+
+    def __init__(self, project):
+        self.existing = set(project.module_entries) | set(project.module_managers)
+        self.owners = {pkg.root.resolve(): name for name, pkg in project.packages.items()}
+        self.pending = {}
+        self.committed = set()
+
+    def protect(self, directory: Path, module: str):
+        owner = self.owners.get(directory.resolve(), module)
+        if owner not in self.existing or directory in self.pending:
+            return
+        # Same filesystem for restoration by rename. Keep backups outside
+        # the library scan and never edit the original files in the backup.
+        backup = Path(tempfile.mkdtemp(prefix=".sip-backup-", dir=directory.parent.parent))
+        try:
+            if directory.exists():
+                shutil.copytree(directory, backup / "original", symlinks=True)
+        except BaseException:
+            shutil.rmtree(backup)
+            raise
+        self.pending[directory] = (owner, backup)
+
+    def finish(self):
+        for directory in list(self.pending):
+            owner, backup = self.pending.pop(directory)
+            if owner not in self.committed:
+                if directory.exists():
+                    directory.rename(backup / "incoming")
+                if (backup / "original").exists():
+                    (backup / "original").rename(directory)
+            shutil.rmtree(backup)
 
 
 @dataclass(frozen=True)
@@ -142,20 +183,17 @@ def incoming_eb_directory(project, survey, merging, source_root=None):
 
 def collect_davinci_configured_definitions(dv) -> Dict[str, Set[str]]:
     """Return {module_name: {definition_ref, ...}} for modules with actual DaVinci ECUC values."""
-    declared = set(dv.active_modules or dv.ecuc_split_map or dv.module_definitions)
     configured: Dict[str, Set[str]] = {}
-    parsed_cache: Dict[Path, list] = {}
-    for mod_name in sorted(declared):
+    for mod_name in sorted(dv.active_modules):
         ecuc_file = dv.resolve_ecuc_file(mod_name)
         if ecuc_file is None:
             continue
-        if ecuc_file not in parsed_cache:
-            try:
-                parsed_cache[ecuc_file] = eb_import.parse_value_configurations(ecuc_file)
-            except (OSError, ValueError, etree.XMLSyntaxError):
-                parsed_cache[ecuc_file] = []
+        try:
+            configs = dv.read_configurations(ecuc_file, mod_name)
+        except (OSError, ValueError, etree.XMLSyntaxError):
+            continue
         mapped_def = (dv.module_definitions.get(mod_name) or '').rstrip('/')
-        for cfg in parsed_cache[ecuc_file]:
+        for cfg in configs:
             has_values = bool(
                 getattr(cfg, 'containers', None)
                 or getattr(cfg, 'parameter_values', None)

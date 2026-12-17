@@ -17,9 +17,27 @@ class ValidationController:
     def __init__(self, win):
         self.win = win
 
-    def validate_configuration(self):
+    @staticmethod
+    def _sync_config_panel(win, messages) -> None:
+        config_panel = getattr(win, "config_panel", None)
+        if config_panel is None:
+            return
+        refresh_refs = getattr(config_panel, "_refresh_reference_status", None)
+        if callable(refresh_refs):
+            refresh_refs()
+        sync_highlights = getattr(config_panel, "sync_validation_highlights", None)
+        if callable(sync_highlights):
+            sync_highlights(messages)
+
+    def validate_configuration(self, *, reveal_dock: bool = True):
         """Validate all modules in the project and show results in the Problems View."""
         win = self.win
+        cancel_reval = getattr(
+            getattr(win, "edit_controller", None), "cancel_pending_revalidation", None
+        )
+        if callable(cancel_reval):
+            cancel_reval()
+
         from ...core.validation_engine import ValidationResult, ValidationEngine
         all_results = ValidationResult()
 
@@ -33,8 +51,10 @@ class ValidationController:
                 engine.register_default_rules()
                 all_results = engine.validate()
             win.problems_view.set_messages(all_results.messages)
-            win.problems_dock.show()
-            win.problems_dock.raise_()
+            if reveal_dock:
+                win.problems_dock.show()
+                win.problems_dock.raise_()
+            self._sync_config_panel(win, all_results.messages)
             if all_results.is_valid:
                 win.statusBar().showMessage("✅ Validation complete: No errors found.", 5000)
                 win.validation_status_label.setText("✅ Valid")
@@ -85,13 +105,11 @@ class ValidationController:
 
         # 3. Update Problems View
         win.problems_view.set_messages(all_results.messages)
-        win.problems_dock.show()
-        win.problems_dock.raise_()
+        if reveal_dock:
+            win.problems_dock.show()
+            win.problems_dock.raise_()
 
-        config_panel = getattr(win, "config_panel", None)
-        refresh_refs = getattr(config_panel, "_refresh_reference_status", None)
-        if callable(refresh_refs):
-            refresh_refs()
+        self._sync_config_panel(win, all_results.messages)
 
         # 4. Update status bar/icons
         if all_results.is_valid:

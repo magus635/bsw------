@@ -55,7 +55,7 @@ class DaVinciImportCLI:
         try:
             # Parse DaVinci project
             logger.info("Loading DaVinci project: %s", parsed.project)
-            davinci = DaVinciProject.from_file(Path(parsed.project))
+            davinci = DaVinciProject.from_file(Path(parsed.project), sip_only=True)
             logger.info("Found SIP root: %s", davinci.sip_root)
             logger.info("Scope: whole-SIP package export, not active-DPA project import")
             for warning in davinci.discovery_warnings:
@@ -76,6 +76,10 @@ class DaVinciImportCLI:
             logger.info("Scanning SIP modules (derivative_uuid=%s)...", effective_uuid or "none")
             scanner = SipScanner(davinci.sip_root)
             all_modules = scanner.scan_all_modules(derivative_uuid=effective_uuid)
+            if not all_modules:
+                logger.warning("No SIP module definitions found under %s", davinci.sip_root)
+            for warning in scanner.warnings:
+                logger.warning("%s", warning)
             logger.info("Found %d module(s): %s", len(all_modules), ", ".join(sorted(all_modules)))
 
             # Import each module

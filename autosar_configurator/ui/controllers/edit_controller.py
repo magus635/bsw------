@@ -8,9 +8,11 @@ state (config_manager, current_project, undo_stack, tree_view, config_panel,
 dep_graph_controller) and Qt parenting.
 """
 from typing import Any, List, Optional
+import inspect
 import logging
 
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtCore import QObject, QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from ..commands import (
     SetParameterCommand, SetReferenceCommand,
@@ -39,29 +41,80 @@ class EditController:
 
     def __init__(self, win):
         self.win = win
+        self._revalidating = False
 
-    # Revalidation is debounced and gated on the Problems dock being visible, so the
-    # user only pays for full validation when they are actually looking at it, and burst
-    # typing coalesces into a single run.  Kept as a class attribute for testability.
-    _revalidate_interval_ms = 600
+    # Revalidation runs on the next event-loop tick (0 ms) so edits get immediate
+    # feedback without destroying emitting editor widgets mid-signal, while edits
+    # within the same tick still coalesce into a single run.
+    _revalidate_interval_ms = 0
+
+    def cancel_pending_revalidation(self) -> None:
+        """Cancel any queued post-edit revalidation timer."""
+        timer = getattr(self, "_revalidate_timer", None)
+        if timer is not None and timer.isActive():
+            timer.stop()
+
+    def _run_scheduled_revalidation(self) -> None:
+        """Execute post-edit validation without forcing a closed Problems dock open."""
+        if self._revalidating:
+            return
+        val_ctrl = getattr(self.win, "validation_controller", None)
+        validate_fn = getattr(val_ctrl, "validate_configuration", None)
+        if not callable(validate_fn):
+            return
+        self._revalidating = True
+        try:
+            try:
+                params = inspect.signature(validate_fn).parameters
+            except (TypeError, ValueError):
+                params = {}
+            if "reveal_dock" in params:
+                validate_fn(reveal_dock=False)
+            else:
+                validate_fn()
+        finally:
+            self._revalidating = False
 
     def _maybe_revalidate_after_edit(self) -> None:
-        """Re-run validation shortly after an edit, when the Problems dock is visible."""
+        """Re-run validation immediately after an edit when validation state is active."""
+        if self._revalidating:
+            return
         win = self.win
-        # Unit-test windows (stubs/MagicMock) without a validation controller are no-ops.
-        if not callable(getattr(win, "validation_controller", None)):
+        val_ctrl = getattr(win, "validation_controller", None)
+        validate_fn = getattr(val_ctrl, "validate_configuration", None)
+        if val_ctrl is None or not callable(validate_fn):
             return
+
         dock = getattr(win, "problems_dock", None)
-        if dock is None or not dock.isVisible():
+        is_visible_fn = getattr(dock, "isVisible", None)
+        dock_visible = bool(callable(is_visible_fn) and is_visible_fn() is True)
+
+        panel = getattr(win, "config_panel", None)
+        has_hl_fn = getattr(panel, "has_highlighted_parameters", None)
+        has_highlights = bool(callable(has_hl_fn) and has_hl_fn() is True)
+
+        counts = getattr(win, "_validation_counts", None)
+        has_active_problems = bool(
+            isinstance(counts, tuple)
+            and len(counts) == 2
+            and (counts[0] > 0 or counts[1] > 0)
+        )
+
+        if not (dock_visible or has_highlights or has_active_problems):
             return
+
+        if QApplication.instance() is None:
+            self._run_scheduled_revalidation()
+            return
+
         timer = getattr(self, "_revalidate_timer", None)
         if timer is None:
-            from PySide6.QtCore import QTimer
-            timer = QTimer(win)
+            parent = win if isinstance(win, QObject) else None
+            timer = QTimer(parent)
             timer.setSingleShot(True)
-            timer.setInterval(self._revalidate_interval_ms)
-            timer.timeout.connect(win.validation_controller.validate_configuration)
+            timer.timeout.connect(self._run_scheduled_revalidation)
             self._revalidate_timer = timer
+        timer.setInterval(self._revalidate_interval_ms)
         timer.start()
 
     def _on_undo_clean_changed(self, clean):
@@ -652,6 +705,7 @@ class EditController:
             self.win.tree_view._select_instance(new_instance)
 
             self.win.dep_graph_controller._update_dependency_graph_if_open()
+            self._maybe_revalidate_after_edit()
 
         except Exception as e:
             QMessageBox.critical(self.win, "Paste Error", f"Failed to paste:\n{str(e)}")

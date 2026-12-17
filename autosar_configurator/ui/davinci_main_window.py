@@ -1243,6 +1243,10 @@ class DaVinciMainWindow(QMainWindow):
         else:
             self.statusbar.showMessage(f"Instance '{instance.short_name}' variant updated, tree refreshed", 3000)
 
+        edit_ctrl = getattr(self, "edit_controller", None)
+        if edit_ctrl is not None:
+            edit_ctrl._maybe_revalidate_after_edit()
+
     def _on_tree_module_config_variant_requested(self, module_name: str, new_variant: str):
         """Handle change of a module's IMPLEMENTATION-CONFIG-VARIANT from the tree context menu."""
         from .commands import SetModuleConfigVariantCommand
@@ -1278,6 +1282,9 @@ class DaVinciMainWindow(QMainWindow):
             f"Module '{module_name}' IMPLEMENTATION-CONFIG-VARIANT → {new_icv}",
             3000,
         )
+        edit_ctrl = getattr(self, "edit_controller", None)
+        if edit_ctrl is not None:
+            edit_ctrl._maybe_revalidate_after_edit()
     
     def _show_user_manual(self):
         """Show user manual dialog"""
@@ -2291,6 +2298,15 @@ class DaVinciMainWindow(QMainWindow):
 
     def _on_undo_stack_index_changed(self, _index: int = -1) -> None:
         self._sync_embedded_workbenches_after_undo()
+        undo_stack = getattr(self, "undo_stack", None)
+        if (
+            undo_stack is not None
+            and undo_stack.count() > 0
+            and getattr(self, "_syncing_embedded_source", None) is None
+        ):
+            edit_ctrl = getattr(self, "edit_controller", None)
+            if edit_ctrl is not None:
+                edit_ctrl._maybe_revalidate_after_edit()
 
     def refresh_analysis_docks(self) -> None:
         """Synchronize Difference Details, Variance Details, and Find / Usage docks."""
