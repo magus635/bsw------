@@ -139,9 +139,23 @@ def _find_param_name_item(panel: DaVinciConfigPanel, param_name: str):
     return None
 
 
-def _is_marked_red(item) -> bool:
+def _is_marked_error(item) -> bool:
     bg = item.data(Qt.BackgroundRole)
     return bg is not None and bg.color().red() >= 180 and bg.color().green() <= 80
+
+
+def _is_marked_warning(item) -> bool:
+    bg = item.data(Qt.BackgroundRole)
+    return (
+        bg is not None
+        and bg.color().red() >= 180
+        and 90 <= bg.color().green() <= 160
+        and bg.color().blue() <= 60
+    )
+
+
+def _is_marked(item) -> bool:
+    return _is_marked_error(item) or _is_marked_warning(item)
 
 
 def test_edit_after_warning_revalidates_immediately_and_clears_red_highlight(qtbot):
@@ -159,29 +173,29 @@ def test_edit_after_warning_revalidates_immediately_and_clears_red_highlight(qtb
         for m in win.problems_view.messages
     )
 
-    # User navigates from Problems view to PduLengthTypeEnum, marking it red.
+    # User navigates from Problems view to PduLengthTypeEnum, marking it with warning color.
     win.config_panel.show_instance(coll, coll_def, ecuc_mgr, project)
     assert win.config_panel.highlight_parameter("PduLengthTypeEnum") is True
     name_item = _find_param_name_item(win.config_panel, "PduLengthTypeEnum")
-    assert _is_marked_red(name_item)
+    assert _is_marked_warning(name_item)
     assert name_item.font().bold()
 
     # User changes PduLengthTypeEnum to UINT16 (valid for max PduLength=512).
     win.edit_controller.handle_parameter_change(coll, "PduLengthTypeEnum", "UINT16")
     QApplication.processEvents()
 
-    # Warning must be gone immediately and red highlight removed.
+    # Warning must be gone immediately and highlight removed.
     assert not any(
         m.rule_name == "PduLengthTypeCapacity" for m in win.problems_view.messages
     )
     assert win._validation_counts == (0, 0)
-    assert not _is_marked_red(name_item)
+    assert not _is_marked(name_item)
     assert not name_item.font().bold()
     assert not name_item.toolTip().startswith("校验问题定位：")
 
 
-def test_edit_to_still_invalid_value_keeps_red_highlight(qtbot):
-    """Changing a warned parameter into an error must immediately update Problems and keep the red highlight."""
+def test_edit_to_still_invalid_value_turns_red_on_error(qtbot):
+    """Changing a warned parameter into an error must immediately update Problems and switch highlight to red."""
     project, ecuc_mgr, coll, coll_def, _, _ = _build_ecuc_project("UINT32", 512)
     win = _HarnessWindow(project, ecuc_mgr)
     qtbot.addWidget(win)
@@ -191,8 +205,9 @@ def test_edit_to_still_invalid_value_keeps_red_highlight(qtbot):
     win.config_panel.show_instance(coll, coll_def, ecuc_mgr, project)
     win.config_panel.highlight_parameter("PduLengthTypeEnum")
     name_item = _find_param_name_item(win.config_panel, "PduLengthTypeEnum")
+    assert _is_marked_warning(name_item)
 
-    # UINT8 is too small for PduLength=512 -> ERROR remains on PduLengthTypeEnum.
+    # UINT8 is too small for PduLength=512 -> ERROR on PduLengthTypeEnum.
     win.edit_controller.handle_parameter_change(coll, "PduLengthTypeEnum", "UINT8")
     QApplication.processEvents()
 
@@ -200,12 +215,12 @@ def test_edit_to_still_invalid_value_keeps_red_highlight(qtbot):
         m.rule_name == "PduLengthTypeCapacity" and m.severity == ValidationSeverity.ERROR
         for m in win.problems_view.messages
     )
-    assert _is_marked_red(name_item)
+    assert _is_marked_error(name_item)
     assert name_item.font().bold()
 
 
 def test_culprit_highlight_clears_when_culprit_parameter_fixed(qtbot):
-    """Jumping to a culprit parameter (PduLength) and fixing it must also clear its red highlight."""
+    """Jumping to a culprit parameter (PduLength) and fixing it must also clear its highlight."""
     project, ecuc_mgr, _, _, pdu, pdu_def = _build_ecuc_project("UINT32", 512)
     win = _HarnessWindow(project, ecuc_mgr)
     qtbot.addWidget(win)
@@ -215,7 +230,7 @@ def test_culprit_highlight_clears_when_culprit_parameter_fixed(qtbot):
     win.config_panel.show_instance(pdu, pdu_def, ecuc_mgr, project)
     assert win.config_panel.highlight_parameter("PduLength") is True
     name_item = _find_param_name_item(win.config_panel, "PduLength")
-    assert _is_marked_red(name_item)
+    assert _is_marked_warning(name_item)
 
     # Raising PduLength to 70000 makes UINT32 the recommended type -> warning disappears.
     win.edit_controller.handle_parameter_change(pdu, "PduLength", 70000)
@@ -224,7 +239,7 @@ def test_culprit_highlight_clears_when_culprit_parameter_fixed(qtbot):
     assert not any(
         m.rule_name == "PduLengthTypeCapacity" for m in win.problems_view.messages
     )
-    assert not _is_marked_red(name_item)
+    assert not _is_marked(name_item)
 
 
 def test_edit_with_hidden_problems_dock_still_validates_silently_and_clears_highlight(qtbot):
@@ -244,7 +259,7 @@ def test_edit_with_hidden_problems_dock_still_validates_silently_and_clears_high
     QApplication.processEvents()
 
     name_item = _find_param_name_item(win.config_panel, "PduLengthTypeEnum")
-    assert not _is_marked_red(name_item)
+    assert not _is_marked(name_item)
     assert win._validation_counts == (0, 0)
     assert not win.problems_dock.isVisible()
 
@@ -267,7 +282,7 @@ def test_clear_highlight_restores_original_deprecated_row_style(qtbot):
     # Highlight twice to ensure repeated calls do not clobber original state or duplicate tooltip.
     panel.highlight_parameter("PduLengthTypeEnum")
     panel.highlight_parameter("PduLengthTypeEnum")
-    assert _is_marked_red(name_item)
+    assert _is_marked_error(name_item)
     assert name_item.toolTip().count("校验问题定位：") == 1
 
     panel.sync_validation_highlights([])
@@ -286,10 +301,10 @@ def test_single_module_validation_syncs_config_panel_highlights(qtbot):
     win.config_panel.show_instance(coll, coll_def, ecuc_mgr, None)
     win.config_panel.highlight_parameter("PduLengthTypeEnum")
     name_item = _find_param_name_item(win.config_panel, "PduLengthTypeEnum")
-    assert _is_marked_red(name_item)
+    assert _is_marked_error(name_item)
 
     win.validation_controller.validate_configuration()
-    assert not _is_marked_red(name_item)
+    assert not _is_marked(name_item)
 
 
 def test_sync_validation_highlights_matches_active_ecuc_prefixed_paths(qtbot):
@@ -309,14 +324,14 @@ def test_sync_validation_highlights_matches_active_ecuc_prefixed_paths(qtbot):
         parameter_name="PduLengthTypeEnum",
     )
     panel.sync_validation_highlights([msg])
-    assert _is_marked_red(name_item)
+    assert _is_marked_warning(name_item)
 
     panel.sync_validation_highlights([])
-    assert not _is_marked_red(name_item)
+    assert not _is_marked(name_item)
 
 
-def test_combobox_user_selection_immediately_clears_warning_and_red_highlight(qtbot):
-    """Changing the real QComboBox cell widget in DaVinciConfigPanel must revalidate and clear the red highlight."""
+def test_combobox_user_selection_immediately_clears_warning_and_highlight(qtbot):
+    """Changing the real QComboBox cell widget in DaVinciConfigPanel must revalidate and clear the highlight."""
     from PySide6.QtWidgets import QComboBox
 
     project, ecuc_mgr, coll, coll_def, _, _ = _build_ecuc_project("UINT32", 512)
@@ -334,7 +349,7 @@ def test_combobox_user_selection_immediately_clears_warning_and_red_highlight(qt
     row = name_item.row()
     combo = win.config_panel.params_table.cellWidget(row, 1)
     assert isinstance(combo, QComboBox)
-    assert _is_marked_red(name_item)
+    assert _is_marked_warning(name_item)
 
     combo.setCurrentText("UINT16")
     QApplication.processEvents()
@@ -342,7 +357,7 @@ def test_combobox_user_selection_immediately_clears_warning_and_red_highlight(qt
     assert not any(
         m.rule_name == "PduLengthTypeCapacity" for m in win.problems_view.messages
     )
-    assert not _is_marked_red(name_item)
+    assert not _is_marked(name_item)
 
 
 def test_validate_action_signal_still_reveals_problems_dock(qtbot):
@@ -385,7 +400,7 @@ def test_undo_after_fix_immediately_revalidates_on_main_window(qtbot, monkeypatc
         m.rule_name == "PduLengthTypeCapacity" for m in win.problems_view.messages
     )
     name_item = _find_param_name_item(win.config_panel, "PduLengthTypeEnum")
-    assert not _is_marked_red(name_item)
+    assert not _is_marked(name_item)
 
     win.undo_stack.undo()
     QApplication.processEvents()
@@ -393,5 +408,165 @@ def test_undo_after_fix_immediately_revalidates_on_main_window(qtbot, monkeypatc
         m.rule_name == "PduLengthTypeCapacity" and m.severity == ValidationSeverity.WARNING
         for m in win.problems_view.messages
     )
+    assert _is_marked_warning(name_item)
     assert win.close()
+
+
+def test_edit_valid_to_error_and_warning_immediately_applies_severity_color(qtbot):
+    """Editing a clean parameter into an ERROR or WARNING must immediately highlight it in red / orange."""
+    from PySide6.QtWidgets import QComboBox
+
+    project, ecuc_mgr, coll, coll_def, _, _ = _build_ecuc_project("UINT16", 512)
+    win = _HarnessWindow(project, ecuc_mgr)
+    qtbot.addWidget(win)
+    win.show()
+
+    win.validation_controller.validate_configuration()
+    win.config_panel.show_instance(coll, coll_def, ecuc_mgr, project)
+    name_item = _find_param_name_item(win.config_panel, "PduLengthTypeEnum")
+    combo = win.config_panel.params_table.cellWidget(name_item.row(), 1)
+    assert isinstance(combo, QComboBox)
+    assert not _is_marked(name_item)
+
+    # Valid -> ERROR (UINT8 too small for PduLength=512) => red highlight immediately.
+    combo.setCurrentText("UINT8")
+    QApplication.processEvents()
+    assert _is_marked_error(name_item)
+    assert name_item.font().bold()
+    assert "PduLengthTypeEnum" in name_item.toolTip()
+
+    # ERROR -> WARNING (UINT32 too large for PduLength=512) => orange highlight immediately.
+    combo.setCurrentText("UINT32")
+    QApplication.processEvents()
+    assert _is_marked_warning(name_item)
+    assert name_item.font().bold()
+
+    # WARNING -> Valid (UINT16) => highlight cleared immediately.
+    combo.setCurrentText("UINT16")
+    QApplication.processEvents()
+    assert not _is_marked(name_item)
+    assert not name_item.font().bold()
+
+
+def test_fix_then_break_again_with_hidden_dock_still_highlights_without_popping_dock(qtbot):
+    """After fixing all issues with Problems dock hidden, breaking a value again must still highlight silently."""
+    project, ecuc_mgr, coll, coll_def, _, _ = _build_ecuc_project("UINT32", 512)
+    win = _HarnessWindow(project, ecuc_mgr)
+    qtbot.addWidget(win)
+    win.show()
+
+    win.validation_controller.validate_configuration()
+    win.config_panel.show_instance(coll, coll_def, ecuc_mgr, project)
+    win.problems_dock.hide()
+
+    # Fix warning -> counts (0, 0), highlight cleared, dock still hidden.
+    win.edit_controller.handle_parameter_change(coll, "PduLengthTypeEnum", "UINT16")
+    QApplication.processEvents()
+    name_item = _find_param_name_item(win.config_panel, "PduLengthTypeEnum")
+    assert not _is_marked(name_item)
+    assert win._validation_counts == (0, 0)
+    assert not win.problems_dock.isVisible()
+
+    # Break back to ERROR -> must still revalidate silently and mark red without popping dock.
+    win.edit_controller.handle_parameter_change(coll, "PduLengthTypeEnum", "UINT8")
+    QApplication.processEvents()
+    assert _is_marked_error(name_item)
+    assert win._validation_counts == (1, 0)
+    assert not win.problems_dock.isVisible()
+
+
+def test_edit_before_any_manual_validation_still_highlights_error_silently(qtbot):
+    """Even before clicking Validate Configuration, editing to an invalid value highlights immediately without opening dock."""
+    project, ecuc_mgr, coll, coll_def, _, _ = _build_ecuc_project("UINT16", 512)
+    win = _HarnessWindow(project, ecuc_mgr)
+    qtbot.addWidget(win)
+    win.show()
+
+    assert win._validation_counts is None
+    assert not win.problems_dock.isVisible()
+    win.config_panel.show_instance(coll, coll_def, ecuc_mgr, project)
+    name_item = _find_param_name_item(win.config_panel, "PduLengthTypeEnum")
+    assert not _is_marked(name_item)
+
+    win.edit_controller.handle_parameter_change(coll, "PduLengthTypeEnum", "UINT8")
+    QApplication.processEvents()
+
+    assert _is_marked_error(name_item)
+    assert win._validation_counts == (1, 0)
+    assert not win.problems_dock.isVisible()
+
+
+def test_switching_containers_applies_cached_validation_highlights(qtbot):
+    """Navigating away and back to a container must keep showing its active validation highlights."""
+    project, ecuc_mgr, coll, coll_def, pdu, pdu_def = _build_ecuc_project("UINT8", 512)
+    win = _HarnessWindow(project, ecuc_mgr)
+    qtbot.addWidget(win)
+    win.show()
+
+    win.validation_controller.validate_configuration()
+
+    # Switch to culprit container -> PduLength automatically marked red (ERROR).
+    win.config_panel.show_instance(pdu, pdu_def, ecuc_mgr, project)
+    pdu_len_item = _find_param_name_item(win.config_panel, "PduLength")
+    assert _is_marked_error(pdu_len_item)
+
+    # Switch back to EcucPduCollection -> PduLengthTypeEnum automatically marked red (ERROR).
+    win.config_panel.show_instance(coll, coll_def, ecuc_mgr, project)
+    enum_item = _find_param_name_item(win.config_panel, "PduLengthTypeEnum")
+    assert _is_marked_error(enum_item)
+
+
+def test_selected_row_still_renders_error_and_warning_colors_in_dark_and_light_themes(qtbot):
+    """Selection styling must never mask rendered red/orange pixels on the highlighted parameter cell."""
+    from PySide6.QtWidgets import QComboBox
+    from autosar_configurator.ui.theme import apply_theme
+
+    for theme_name in ("dark", "light"):
+        project, ecuc_mgr, coll, coll_def, _, _ = _build_ecuc_project("UINT16", 512)
+        win = _HarnessWindow(project, ecuc_mgr)
+        qtbot.addWidget(win)
+        apply_theme(win, theme_name)
+        win.resize(900, 600)
+        win.show()
+
+        win.config_panel.show_instance(coll, coll_def, ecuc_mgr, project)
+        name_item = _find_param_name_item(win.config_panel, "PduLengthTypeEnum")
+        combo = win.config_panel.params_table.cellWidget(name_item.row(), 1)
+        assert isinstance(combo, QComboBox)
+
+        # Keep the edited row actively selected and focused — the exact state where QSS
+        # selection-background-color used to hide Qt.BackgroundRole.
+        win.config_panel.params_table.selectRow(name_item.row())
+        win.config_panel.params_table.setFocus()
+        QApplication.processEvents()
+
+        def rendered_rgb():
+            QApplication.processEvents()
+            rect = win.config_panel.params_table.visualItemRect(name_item)
+            img = win.config_panel.params_table.viewport().grab().toImage()
+            color = img.pixelColor(rect.x() + 2, rect.y() + 2)
+            return color.red(), color.green(), color.blue()
+
+        # Valid -> ERROR (UINT8 for max PduLength=512) => rendered pixels must be bright red.
+        combo.setCurrentText("UINT8")
+        win.config_panel.params_table.selectRow(name_item.row())
+        assert name_item.isSelected()
+        r, g, b = rendered_rgb()
+        assert (r, g, b) == (200, 40, 40), f"{theme_name} ERROR masked by selection: {(r, g, b)}"
+
+        # ERROR -> WARNING (UINT32 for max PduLength=512) => rendered pixels must be orange.
+        combo.setCurrentText("UINT32")
+        win.config_panel.params_table.selectRow(name_item.row())
+        assert name_item.isSelected()
+        r, g, b = rendered_rgb()
+        assert (r, g, b) == (200, 120, 0), f"{theme_name} WARNING masked by selection: {(r, g, b)}"
+
+        # WARNING -> Valid (UINT16) => rendered pixels revert to normal theme selection color.
+        combo.setCurrentText("UINT16")
+        win.config_panel.params_table.selectRow(name_item.row())
+        assert name_item.isSelected()
+        r, g, b = rendered_rgb()
+        assert (r, g, b) not in ((200, 40, 40), (200, 120, 0))
+
+
 

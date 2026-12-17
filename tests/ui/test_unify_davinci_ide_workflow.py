@@ -163,6 +163,65 @@ def test_gap2_problems_inline_and_batch_solving_actions_undoable(qtbot, tmp_path
     assert any("Solving Actions" in str(e) for e in win.console_view.entries)
 
 
+def test_problems_manual_mapping_actions_locate_port_and_exclude_from_batch(qtbot, tmp_path, monkeypatch):
+    from autosar_configurator.generator.rte import RteWorkbenchService
+    from tests.generator.test_rte_phase2_phase3 import build_phase23_project
+
+    project, _, _ = build_phase23_project(tmp_path)
+    win = _make_isolated_window(qtbot, tmp_path, monkeypatch)
+    win.current_project = project
+    win._update_mode_actions()
+    monkeypatch.setattr(RteWorkbenchService, "list_available_com_signals", lambda *_a, **_kw: [])
+    monkeypatch.setattr(RteWorkbenchService, "list_compatible_provider_ports", lambda *_a: [])
+    win.validation_controller.validate_configuration()
+    view = win.problems_view
+    codes = ("SWC_PORT_UNMAPPED_COM", "SERVICE_PORT_UNCONNECTED")
+    rows = [m for m in view.messages if getattr(m.solving_payload, "code", None) in codes]
+    assert {m.solving_payload.code for m in rows} == set(codes)
+    assert all(m.solving_action_id == "goto_tab" for m in rows)
+    view.set_messages(rows)
+    assert not view.fix_all_btn.isEnabled()
+    assert "手动" in view.solve_feedback.text()
+    for i, msg in enumerate(rows):
+        view.tree.itemWidget(view.tree.topLevelItem(i), 4).click()
+        wb = win._open_editor_tabs["wb_rte"]
+        assert wb.tabs.currentIndex() == 3
+        assistants = wb.assistants_tab
+        if msg.solving_payload.code == "SWC_PORT_UNMAPPED_COM":
+            assert assistants.sub_tabs.currentWidget() is assistants.data_mapping_tab
+            assert assistants.data_mapping_tab._current_row().port_name == "SigRP_Proto_VcuCmd"
+        else:
+            assert assistants.sub_tabs.currentWidget() is assistants.service_mapping_tab
+            assert assistants.service_mapping_tab._current_port().requester_port == "UR_CN_CAN00"
+    assert win.undo_stack.count() == 0
+
+
+def test_problems_stale_action_explains_no_change_and_preserves_redo(qtbot, tmp_path, monkeypatch):
+    from autosar_configurator.generator.rte import RteWorkbenchService
+    from tests.generator.test_rte_phase2_phase3 import build_phase23_project
+
+    project, _, _ = build_phase23_project(tmp_path)
+    win = _make_isolated_window(qtbot, tmp_path, monkeypatch)
+    win.current_project = project
+    win._update_mode_actions()
+    win.validation_controller.validate_configuration()
+    view = win.problems_view
+    msg = next(m for m in view.messages if m.solving_action_id == "auto_match_data_mapping")
+    view.set_messages([msg])
+    view.fix_all_btn.click()
+    assert win.undo_stack.canUndo()
+    win.undo_stack.undo()
+    assert win.undo_stack.canRedo()
+    monkeypatch.setattr(RteWorkbenchService, "list_available_com_signals", lambda *_a, **_kw: [])
+    view.set_messages([msg])
+    view.tree.itemWidget(view.tree.topLevelItem(0), 4).click()
+    assert "ComSignal" in view.solve_feedback.text()
+    view.set_messages([msg])
+    view.fix_all_btn.click()
+    assert "未" in view.solve_feedback.text()
+    assert win.undo_stack.canRedo()
+
+
 def test_gap2_difference_variance_and_nonmodal_find_usage_docks(qtbot, tmp_path, monkeypatch):
     project, _, _ = _build_synthetic_project(tmp_path)
 

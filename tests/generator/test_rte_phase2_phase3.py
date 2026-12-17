@@ -591,6 +591,34 @@ def test_swc_parser_extract_fd_flag_and_signal_group(tmp_path):
     assert idx.isig_mapping_to_sys_sig.get("/PDU/FdMsg_Tx/GrpAB_Map") == "/Signal/GrpAB_Sys"
 
 
+def test_solving_action_targets_one_element_and_skips_ambiguous_matches(tmp_path, monkeypatch):
+    from autosar_configurator.generator.rte.workbench_service import DataMappingRow
+
+    project, _, _ = build_phase23_project(tmp_path)
+    svc = RteWorkbenchService(project)
+    rows = [DataMappingRow("MotorCtrl", "Motor", f"Input_{de}", de, "RX", "uint8") for de in ("Speed", "Power")]
+    signals = [("Speed_Rx", "RX", ""), ("Power_Rx", "RX", ""), ("Speed_Tx", "TX", "")]
+    monkeypatch.setattr(svc, "list_data_mapping_rows", lambda: rows)
+    monkeypatch.setattr(svc, "list_available_com_signals", lambda: signals)
+    changes = []
+    monkeypatch.setattr(svc, "set_data_mapping", lambda comp, port, sig, **kw: changes.append((sig, kw["data_element"])))
+    actions = [d for d in svc.collect_diagnostics() if d.code == "SWC_PORT_UNMAPPED_COM"]
+    assert len(actions) == 2
+    assert svc.apply_solving_action(actions[0].solving_action_id, actions[0])[0]
+    assert changes == [("Speed_Rx", "Speed")]
+    signals.append(("Other_Rx", "RX", "Speed"))
+    assert not svc.apply_solving_action(actions[0].solving_action_id, actions[0])[0]
+    assert len(changes) == 1
+    actions = [d for d in svc.collect_diagnostics() if d.code == "SWC_PORT_UNMAPPED_COM"]
+    assert [d.solving_action_id for d in actions] == ["goto_tab", "auto_match_data_mapping"]
+    assert "多个" in actions[0].suggested_fix
+    # A port-level overlay cannot safely represent two independent element mappings.
+    rows[0].port_name = rows[1].port_name
+    assert not svc.apply_solving_action("auto_match_data_mapping", actions[1])[0]
+    assert svc.auto_match_data_mappings() == 0
+    assert len(changes) == 1
+
+
 def test_data_mapping_service_mapping_auto_match_and_dpa_roundtrip(tmp_path):
     project, proj_dir, ws = build_phase23_project(tmp_path)
     svc = RteWorkbenchService(project)

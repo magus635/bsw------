@@ -284,6 +284,8 @@ class DataMappingTab(QWidget):
         self.reload()
         if matched > 0:
             self.config_changed.emit()
+        else:
+            self.summary_label.setText("无可唯一匹配的 ComSignal，请手动选择")
 
 
 class ServiceMappingTab(QWidget):
@@ -541,6 +543,8 @@ class ServiceMappingTab(QWidget):
         self.reload()
         if connected > 0:
             self.config_changed.emit()
+        else:
+            self.summary_label.setText("无可唯一匹配的提供方，请检查接口并手动选择")
 
 
 class BatchAssistantsTab(QWidget):
@@ -577,6 +581,33 @@ class BatchAssistantsTab(QWidget):
 
     def select_service_mapping(self) -> None:
         self.sub_tabs.setCurrentWidget(self.service_mapping_tab)
+
+    def focus_target(self, key: Tuple[str, ...]) -> None:
+        """Reveal the diagnostic's exact row even if previous filters hid it."""
+        if len(key) == 3:
+            self.select_data_mapping()
+            tab = self.data_mapping_tab
+            tab.dir_combo.setCurrentIndex(0)
+            tab.status_combo.setCurrentIndex(0)
+            tab.search_edit.setText(" ".join(key))
+            tab._apply_filters()
+            rows, table = tab._visible_rows, tab.table
+        else:
+            self.select_service_mapping()
+            tab = self.service_mapping_tab
+            tab.only_service_check.setChecked(False)
+            tab.only_issues_check.setChecked(False)
+            tab.search_edit.setText(" ".join(key))
+            tab._apply_filters()
+            rows, table = tab._visible_ports, tab.ports_table
+        table.clearSelection()
+        for index, row in enumerate(rows):
+            if row.target_key == key:
+                table.selectRow(index)
+                table.scrollToItem(table.item(index, 0), QAbstractItemView.PositionAtCenter)
+                table.setFocus()
+                return
+        tab.summary_label.setText("目标端口已变化，请重新验证配置")
 
     def _on_dm_changed(self) -> None:
         if self._syncing:

@@ -1,7 +1,7 @@
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QTreeWidget,
     QTreeWidgetItem, QLabel, QHeaderView, QToolButton,
-    QFrame, QMenu, QPushButton
+    QFrame, QMenu, QPushButton, QSizePolicy
 )
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIcon, QColor
@@ -19,6 +19,8 @@ class ProblemsView(QWidget):
     solve_requested = Signal(object)  # ValidationMessage
     solve_all_requested = Signal()
     culprit_requested = Signal(str)  # '<container path>.<parameter>' of the root cause
+
+    _WORKBENCH_RULES = ("RteSchmRule", "CommunicationRule", "SystemServicesRule")
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -57,7 +59,10 @@ class ProblemsView(QWidget):
         toolbar_layout.addWidget(self.error_btn)
         toolbar_layout.addWidget(self.warning_btn)
         toolbar_layout.addWidget(self.info_btn)
-        toolbar_layout.addStretch()
+        self.solve_feedback = QLabel()
+        self.solve_feedback.setTextFormat(Qt.PlainText)
+        self.solve_feedback.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        toolbar_layout.addWidget(self.solve_feedback, 1)
 
         self.fix_all_btn = QToolButton()
         self.fix_all_btn.setText("⚡ 执行全部可用修复 (0)")
@@ -79,6 +84,7 @@ class ProblemsView(QWidget):
         self.tree.setRootIsDecorated(False)
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._show_context_menu)
+        self.tree.itemClicked.connect(self._on_item_clicked)
         self.tree.itemDoubleClicked.connect(self._on_item_double_clicked)
         
         layout.addWidget(self.tree)
@@ -94,6 +100,10 @@ class ProblemsView(QWidget):
         action_id = getattr(msg, "solving_action_id", None)
         return bool(action_id and action_id not in ("goto_tab", "rescan_inputs"))
 
+    def show_solve_feedback(self, text: str) -> None:
+        self.solve_feedback.setText(text)
+        self.solve_feedback.setToolTip(text)
+
     def _update_counts(self):
         errors = sum(1 for m in self.messages if m.severity == ValidationSeverity.ERROR)
         warnings = sum(1 for m in self.messages if m.severity == ValidationSeverity.WARNING)
@@ -105,6 +115,8 @@ class ProblemsView(QWidget):
         self.info_btn.setText(f"{infos} Info")
         self.fix_all_btn.setText(f"⚡ 执行全部可用修复 ({fixable})")
         self.fix_all_btn.setEnabled(fixable > 0)
+        manual = sum(1 for m in self.messages if getattr(m, "solving_action_id", None) == "goto_tab")
+        self.show_solve_feedback(f"{manual} 项需手动处理，点击对应行的 Action 前往配置" if manual else "")
         
     def _refresh_view(self):
         self.tree.clear()
@@ -201,12 +213,25 @@ class ProblemsView(QWidget):
                 act.triggered.connect(lambda: self.problem_activated.emit(msg))
             menu.exec(self.tree.viewport().mapToGlobal(pos))
 
-    def _on_item_double_clicked(self, item, column):
-        """Handle item double click for navigation"""
-        data = item.data(0, Qt.UserRole)
-        if data:
-            path, param = data
-            self.item_requested.emit(path or "", param or "")
+    def _activate_item(self, item):
+        """Emit navigation signals for a problem row without flickering Basic Editor for workbench rules."""
+        if item is None:
+            return
         msg = item.data(0, Qt.UserRole + 1)
+        rule_name = getattr(msg, "rule_name", None) if msg is not None else None
+        if rule_name not in self._WORKBENCH_RULES:
+            data = item.data(0, Qt.UserRole)
+            if data:
+                path, param = data
+                self.item_requested.emit(path or "", param or "")
         if msg is not None:
             self.problem_activated.emit(msg)
+
+    def _on_item_clicked(self, item, column):
+        """Single-clicking the Description column jumps directly to the problem location."""
+        if column == 0:
+            self._activate_item(item)
+
+    def _on_item_double_clicked(self, item, column):
+        """Handle item double click for navigation"""
+        self._activate_item(item)

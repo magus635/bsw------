@@ -171,7 +171,16 @@ def _read_ecuc_configurations(path: Path, selected_ref: Optional[str], module_na
         }
         if len(candidates) > 1:
             raise ValueError(f"Ambiguous ECUC paths for {module_name} in {path}: {sorted(candidates)}")
-    return ArxmlParser().parse_all_module_configurations(root)
+    configs = ArxmlParser().parse_all_module_configurations(root)
+    if selected_ref:
+        return configs
+    # A split may contain Active and the same definition's Pre/Rec blocks.
+    # Match the configuration identity first, including repeated fragments
+    # of that identity. Only infer by definition when no exact name exists.
+    named = [cfg for cfg in configs if cfg.short_name == module_name]
+    if named:
+        return named
+    return [cfg for cfg in configs if SipMerger._infer_value_collection_role(cfg.short_name) is None]
 
 
 class DaVinciProject:
@@ -3023,13 +3032,10 @@ class DaVinciProjectImporter:
         reuse_eb_libraries: bool = True,
     ) -> Tuple[Any, DaVinciImportReport]:
         """Import a DaVinci .dpa project into a new or existing Format 8 WorkspaceProject."""
-        from datetime import datetime
-        from . import project_paths, eb_import
-        from .packages.library import LibraryRef, scan_library
-        from .packages.package import ModulePackage
-        from .packages.manifest import infer_package
-        from .serializer.ecuc_serializer import EcucValueSerializer
-        from .config_manager import EpcFileScanner, ProjectType
+        from . import project_paths
+        from .config_manager import ProjectType
+        from .davinci_import_transaction import check_destination, import_transaction
+        from .davinci_source_resolution import SipPackageChanges
 
         if on_conflict not in ("auto", "keep", "replace"):
             raise ValueError(
@@ -3057,53 +3063,49 @@ class DaVinciProjectImporter:
             new_project = into_project
             out_dpa = new_project.path
             project_root = project_paths.project_root(new_project)
-            if dv.derivative_uuid:
-                new_project.derivative_uuid = dv.derivative_uuid
-            if dv.derivative_name:
-                new_project.derivative_name = dv.derivative_name
         else:
             if target_dir is None:
                 raise ValueError("target_dir is required when into_project is not specified")
             proj_name = (project_name or dpa_path.stem or "DaVinciImport").strip()
+            if not proj_name or proj_name in (".", "..") or Path(proj_name).name != proj_name or "\\" in proj_name:
+                raise ValueError(f"无效的工程名称：{proj_name!r}")
             project_root = Path(target_dir) / proj_name
-            project_root.mkdir(parents=True, exist_ok=True)
             out_dpa = project_root / f"{proj_name}.dpa"
 
-            new_project = workspace_manager.create_project(
-                name=proj_name,
-                path=out_dpa,
-                format_version=8,
-            )
-            new_project.project_type = ProjectType.VECTOR
-            new_project.derivative_uuid = dv.derivative_uuid
-            new_project.derivative_name = dv.derivative_name
-
-        from .davinci_source_resolution import SipPackageChanges
-
-        sip_changes = SipPackageChanges(new_project)
+        check_destination(dpa_path, out_dpa, merging=into_project is not None)
         try:
-            return cls._populate_davinci_project(
-                sip_changes=sip_changes,
-                workspace_manager=workspace_manager,
-                dv=dv,
-                dpa_path=dpa_path,
-                new_project=new_project,
-                project_root=project_root,
-                out_dpa=out_dpa,
-                mcal_source_dir=mcal_source_dir,
-                include_resources=include_resources,
-                sip_library_dir=sip_library_dir,
-                confirm=confirm,
-                into_project=into_project,
-                on_conflict=on_conflict,
-                autoload_referenced_modules=autoload_referenced_modules,
-                reuse_eb_libraries=reuse_eb_libraries,
-            )
+            if into_project is None:
+                new_project = workspace_manager.create_project(name=proj_name, path=out_dpa, format_version=8)
+                new_project.project_type = ProjectType.VECTOR
+            with import_transaction(new_project, merging=into_project is not None):
+                if dv.derivative_uuid:
+                    new_project.derivative_uuid = dv.derivative_uuid
+                if dv.derivative_name:
+                    new_project.derivative_name = dv.derivative_name
+                sip_changes = SipPackageChanges(new_project)
+                try:
+                    return cls._populate_davinci_project(
+                        sip_changes=sip_changes,
+                        workspace_manager=workspace_manager,
+                        dv=dv,
+                        dpa_path=dpa_path,
+                        new_project=new_project,
+                        project_root=project_root,
+                        out_dpa=out_dpa,
+                        mcal_source_dir=mcal_source_dir,
+                        include_resources=include_resources,
+                        sip_library_dir=sip_library_dir,
+                        confirm=confirm,
+                        into_project=into_project,
+                        on_conflict=on_conflict,
+                        autoload_referenced_modules=autoload_referenced_modules,
+                        reuse_eb_libraries=reuse_eb_libraries,
+                    )
+                finally:
+                    sip_changes.finish()
         except BaseException:
             workspace_manager.current_project = previous_wm_project
             raise
-        finally:
-            sip_changes.finish()
 
     @staticmethod
     def _detect_sip_implementation_dir(files: List[SipFile]) -> Optional[str]:
@@ -3174,7 +3176,7 @@ class DaVinciProjectImporter:
         if source_decisions is None:
             source_decisions = {}
         decided: Set[str] = set()
-        failed_names = {name for name, _err in report.failed_modules}
+        failed_names = {name for name, _err in report.failed_modules} | set(report.rejected_modules)
         while True:
             pending: Dict[str, Tuple[str, str]] = {}
             for holder, mgr in sorted(new_project.module_managers.items()):
@@ -3246,23 +3248,19 @@ class DaVinciProjectImporter:
                     )
                     continue
 
-                from . import project_paths
-                from .baseline import session as baseline_session
-
                 pkg_mod_name = pkg.manifest.module or target
                 if (
                     pkg_mod_name in new_project.module_managers
                     or pkg_mod_name in new_project.module_entries
                 ):
                     continue
-                if getattr(new_project, "path", None) is not None:
-                    orphan_cfg = project_paths.config_file(new_project, pkg_mod_name)
-                    if orphan_cfg.is_file():
-                        orphan_cfg.unlink(missing_ok=True)
-                        baseline_session.base_snapshot_path(new_project, pkg_mod_name).unlink(missing_ok=True)
-                        baseline_session.base_layers_path(new_project, pkg_mod_name).unlink(missing_ok=True)
-
+                backup = new_project._capture_module_replace_backup(pkg_mod_name)
                 try:
+                    # Autoload adopts the SIP baseline. An earlier removal may
+                    # have left a local Active and two companion files on disk.
+                    if new_project.path is not None:
+                        for local_file in backup["files"]:
+                            local_file.unlink(missing_ok=True)
                     mgr = new_project.add_module_from_package(
                         pkg=pkg,
                         lib_index=bsw_lib_index,
@@ -3271,6 +3269,7 @@ class DaVinciProjectImporter:
                         reconcile=True,
                     )
                 except Exception as exc:
+                    new_project._restore_module_replace_backup(backup)
                     report.failed_modules.append((target, f"补载失败（{where}）：{exc}"))
                     continue
 
@@ -3864,8 +3863,9 @@ class DaVinciProjectImporter:
                 ))
                 continue
 
-            if replacing:
+            if replacing or extracted_cfg is not None:
                 replace_backup = new_project._capture_module_replace_backup(target_name)
+            if replacing:
                 new_project._purge_module_for_replace(target_name)
 
             config_source = "sip_baseline"

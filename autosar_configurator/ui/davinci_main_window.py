@@ -2276,6 +2276,9 @@ class DaVinciMainWindow(QMainWindow):
             callback()
         finally:
             self._syncing_embedded_source = None
+        edit_ctrl = getattr(self, "edit_controller", None)
+        if edit_ctrl is not None:
+            edit_ctrl._maybe_revalidate_after_edit()
 
     def _push_live_multi_module_edit(self, source_widget, before_snaps, after_snaps, desc: str, callback) -> None:
         from .commands import ReplaceMultipleModulesCommand
@@ -2295,6 +2298,9 @@ class DaVinciMainWindow(QMainWindow):
             callback()
         finally:
             self._syncing_embedded_source = None
+        edit_ctrl = getattr(self, "edit_controller", None)
+        if edit_ctrl is not None:
+            edit_ctrl._maybe_revalidate_after_edit()
 
     def _on_undo_stack_index_changed(self, _index: int = -1) -> None:
         self._sync_embedded_workbenches_after_undo()

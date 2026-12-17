@@ -85,23 +85,32 @@ class EditController:
         if val_ctrl is None or not callable(validate_fn):
             return
 
-        dock = getattr(win, "problems_dock", None)
-        is_visible_fn = getattr(dock, "isVisible", None)
-        dock_visible = bool(callable(is_visible_fn) and is_visible_fn() is True)
+        from .validation_controller import ValidationController
 
-        panel = getattr(win, "config_panel", None)
-        has_hl_fn = getattr(panel, "has_highlighted_parameters", None)
-        has_highlights = bool(callable(has_hl_fn) and has_hl_fn() is True)
-
-        counts = getattr(win, "_validation_counts", None)
-        has_active_problems = bool(
-            isinstance(counts, tuple)
-            and len(counts) == 2
-            and (counts[0] > 0 or counts[1] > 0)
+        is_real_validator = isinstance(val_ctrl, ValidationController)
+        has_loaded_model = bool(
+            getattr(win, "current_project", None) is not None
+            or getattr(win, "config_manager", None) is not None
         )
 
-        if not (dock_visible or has_highlights or has_active_problems):
-            return
+        if not (is_real_validator and has_loaded_model):
+            dock = getattr(win, "problems_dock", None)
+            is_visible_fn = getattr(dock, "isVisible", None)
+            dock_visible = bool(callable(is_visible_fn) and is_visible_fn() is True)
+
+            panel = getattr(win, "config_panel", None)
+            has_hl_fn = getattr(panel, "has_highlighted_parameters", None)
+            has_highlights = bool(callable(has_hl_fn) and has_hl_fn() is True)
+
+            counts = getattr(win, "_validation_counts", None)
+            has_active_problems = bool(
+                isinstance(counts, tuple)
+                and len(counts) == 2
+                and (counts[0] > 0 or counts[1] > 0)
+            )
+
+            if not (dock_visible or has_highlights or has_active_problems):
+                return
 
         if QApplication.instance() is None:
             self._run_scheduled_revalidation()
