@@ -916,6 +916,74 @@ def render_ioc_h(
     return "\n".join(lines)
 
 
+def _project_memmap_template(project: Any, module: str, compiler: str) -> Optional[str]:
+    """Render an optional module-supplied MemMap body in the platform stage.
+
+    The project template owns the section names and mappings. Expose the
+    implementation's ordered memory section names and the underlying ECUC
+    nodes, while keeping a single output owner for <Module>_MemMap.h.
+    """
+    from ..core import project_paths
+    from ..core.model.configuration_model import override_layer
+    from .eb.renderer import Renderer
+
+    if not getattr(project, "path", None):
+        return None
+    root = project_paths.resolve(project, "templates")
+    package = project_paths.package_dir_name(project, module)
+    for name in dict.fromkeys((package, module)):
+        if not name:
+            continue
+        template = root / name / f"{module}_MemMap.m"
+        if template.is_file():
+            break
+    else:
+        return None
+
+    engine = Renderer(strict=True, template_dir=template.parent)
+    variant = getattr(project, "active_variant", None)
+    layer = override_layer(variant) if variant else None
+    for key in dict.fromkeys((module, "MemMap", "vLinkGen")):
+        manager = project.module_managers.get(key)
+        config = getattr(manager, "configuration", None)
+        if config is not None and getattr(manager, "module_def", None) is not None:
+            overrides = getattr(config, "variant_overrides", {}).get(layer) if layer else None
+            engine.load_module(manager.module_def, config, variant=variant, variant_overrides=overrides)
+    pkg = (getattr(project, "packages", None) or {}).get(module)
+    metadata = (pkg.read_impl_metadata() or {}) if pkg else {}
+    sections = " ".join(s["short_name"] for s in metadata.get("memory_sections", []) if s.get("short_name"))
+    content = engine.render(
+        template.read_text(encoding="utf-8-sig"), module_name=module,
+        initial_variables={"Compiler": compiler, "MemorySections": sections},
+        template_file=str(template),
+    )
+    if not content.strip():
+        raise ValueError(f"Empty MemMap template output from {template}")
+    return content
+
+
+def _project_memmap_headers(project: Any) -> Optional[Dict[str, str]]:
+    """Use the same project EB batch for standalone platform generation."""
+    if not getattr(project, "path", None):
+        return None
+    managers = getattr(project, "module_managers", {}) or {}
+    if "MemMap" not in managers:
+        return None
+    from ..core import project_paths
+    from .memmap_eb import find_pack, render_headers
+
+    overlay, _ = project_paths.template_sources(project, "MemMap")
+    pack = find_pack(overlay, project_paths.package_dir_name(project, "MemMap"))
+    if pack is None:
+        return None
+    configs = {
+        name: (manager.module_def, manager.configuration)
+        for name, manager in managers.items()
+        if getattr(manager, "module_def", None) is not None and getattr(manager, "configuration", None) is not None
+    }
+    return render_headers(pack, project_paths.project_root(project), configs, getattr(project, "active_variant", None))
+
+
 def generate_platform_artifacts(
     project: Any,
     output_dir: Path,
@@ -945,7 +1013,11 @@ def generate_platform_artifacts(
         else:
             report.skipped.append("ComStack_Cfg.h (EcuC not loaded)")
 
-    if include_memmap:
+    memmap_headers = _project_memmap_headers(project) if include_memmap else None
+    if memmap_headers is not None:
+        for name, content in memmap_headers.items():
+            _write_if_changed(_inc("MemMap") / name, content, report, force=force)
+    elif include_memmap:
         mgrs = getattr(project, "module_managers", {}) or {}
         memmap_set = {m for m in mgrs.keys() if m not in _VIRTUAL_MEMMAP_MODULES}
         if mgrs:
@@ -953,6 +1025,15 @@ def generate_platform_artifacts(
         if "vBRS" in mgrs:
             memmap_set.add("Brs")
         for mod_name in sorted(memmap_set):
+            if mod_name == "Rte":
+                from .rte.eb_overlay import render_project_memmap
+
+                mapped = render_project_memmap(project, compiler)
+            else:
+                mapped = _project_memmap_template(project, mod_name, compiler)
+            if mapped is not None:
+                _write_if_changed(_inc("MemMap") / f"{mod_name}_MemMap.h", mapped, report, force=force)
+                continue
             if mod_name == "EcuM":
                 extra = _ecum_partition_sections(project)
             elif mod_name == "Rte":

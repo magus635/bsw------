@@ -213,6 +213,7 @@ class CsOperationDef:
     ar_path: str
     arguments: List[CsArgumentDef] = field(default_factory=list)
     has_errors: bool = False
+    error_names: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -271,6 +272,9 @@ class SwcPortData:
     queue_length_by_de: Dict[str, int] = field(default_factory=dict)  # data_elem_name (or "*") -> queue length
     init_values: Dict[str, str] = field(default_factory=dict)  # data_elem_name -> init_val str
     port_arg_values: List[Tuple[str, str]] = field(default_factory=list)  # (type_ref, literal_val)
+    mode_switch_ack: bool = False
+    # Per data element, preserve the declared field order and any SHORT-LABELs.
+    record_values: Dict[str, List[Tuple[str, str]]] = field(default_factory=dict)
 
 
 @dataclass
@@ -531,6 +535,7 @@ class SwcSystemIndex:
         self.constants_by_path: Dict[str, str] = {}
         self.data_constrs_by_path: Dict[str, Tuple[Optional[str], Optional[str]]] = {}
         self.compu_methods: Dict[str, List[Tuple[str, int]]] = {}
+        self.compu_masks: Dict[str, List[Tuple[str, str, int]]] = {}
         self.compu_linear: Dict[str, Tuple[float, float, float]] = {}
         self.mode_groups_by_path: Dict[str, ModeGroupData] = {}
         self.interfaces_by_path: Dict[str, PortInterfaceData] = {}
@@ -1535,6 +1540,15 @@ class SwcSystemIndex:
                             )
                     if parsed_val is not None:
                         literals.append((sym, parsed_val))
+                        mask = _child_text(cs, "MASK")
+                        if mask:
+                            label = _child_text(cs, "SHORT-LABEL") or sym
+                            try:
+                                bits = int(mask, 0)
+                            except ValueError:
+                                logger.warning("Invalid COMPU-SCALE mask %r for %s", mask, p)
+                            else:
+                                self.compu_masks.setdefault(p, []).append((sym, label, bits))
         if literals:
             self.compu_methods[p] = literals
         # Parse LINEAR rational coefficients (phys = (num0 + num1 * raw) / denom)
@@ -1643,7 +1657,12 @@ class SwcSystemIndex:
                         if asn:
                             args.append(CsArgumentDef(name=asn, type_ref=tref, direction=d))
                 has_err = next((ch for ch in op if _local(ch.tag) == "POSSIBLE-ERROR-REFS" and len(ch) > 0), None) is not None
-                ops[osn] = CsOperationDef(name=osn, ar_path=op_path, arguments=args, has_errors=has_err)
+                error_names = [
+                    ref.text.strip().rsplit("/", 1)[-1] for ref in op.iter()
+                    if _local(ref.tag) == "POSSIBLE-ERROR-REF" and ref.text
+                ]
+                ops[osn] = CsOperationDef(name=osn, ar_path=op_path, arguments=args,
+                                          has_errors=has_err, error_names=error_names)
         app_errors: List[Tuple[str, int]] = []
         seen_errs: Set[str] = set()
         pe_el = next((ch for ch in elem if _local(ch.tag) == "POSSIBLE-ERRORS"), None)
@@ -1698,14 +1717,18 @@ class SwcSystemIndex:
                 return sub_conds
         return []
 
-    def _extract_init_value(self, com_spec: etree._Element) -> Optional[str]:
+    def _initial_spec(self, com_spec: etree._Element) -> Optional[etree._Element]:
         init_els = [ch for ch in com_spec if _local(ch.tag) == "INIT-VALUE"]
         if not init_els:
             return None
         for init_el in init_els:
             if not self._init_elem_pb_conditions(init_el):
-                return self._extract_init_value_from_elem(init_el)
-        return self._extract_init_value_from_elem(init_els[0])
+                return init_el
+        return init_els[0]
+
+    def _extract_init_value(self, com_spec: etree._Element) -> Optional[str]:
+        spec = self._initial_spec(com_spec)
+        return self._extract_init_value_from_elem(spec) if spec is not None else None
 
     def _extract_variant_init_values(self, com_spec: etree._Element) -> List[Tuple[List[Tuple[str, int]], str]]:
         out: List[Tuple[List[Tuple[str, int]], str]] = []
@@ -1743,15 +1766,27 @@ class SwcSystemIndex:
                     or _child_text(port_el, "REQUIRED-INTERFACE-TREF")
                 )
                 init_vals: Dict[str, str] = {}
+                records: Dict[str, List[Tuple[str, str]]] = {}
                 is_queued_port = False
                 queue_len_by_de: Dict[str, int] = {}
                 for cs_tag in ("NONQUEUED-SENDER-COM-SPEC", "NONQUEUED-RECEIVER-COM-SPEC"):
                     for cs in port_el.iter():
                         if _local(cs.tag) == cs_tag:
                             de_ref = _child_text(cs, "DATA-ELEMENT-REF")
-                            iv = self._extract_init_value(cs)
-                            if de_ref and iv is not None:
-                                init_vals[_ar_leaf(de_ref)] = iv
+                            spec = self._initial_spec(cs)
+                            if not de_ref or spec is None:
+                                continue
+                            key = _ar_leaf(de_ref)
+                            iv = self._extract_init_value_from_elem(spec)
+                            if iv is not None:
+                                init_vals[key] = iv
+                            fields = spec.find("{*}RECORD-VALUE-SPECIFICATION/{*}FIELDS")
+                            if fields is not None:
+                                records[key] = [
+                                    (_child_text(field, "SHORT-LABEL") or "",
+                                     self._extract_init_value_from_elem(field) or "")
+                                    for field in fields if isinstance(field.tag, str)
+                                ]
                 for cs_tag in ("QUEUED-SENDER-COM-SPEC", "QUEUED-RECEIVER-COM-SPEC"):
                     for cs in port_el.iter():
                         if _local(cs.tag) == cs_tag:
@@ -1767,6 +1802,7 @@ class SwcSystemIndex:
                             else:
                                 queue_len_by_de.setdefault(de_leaf, 1)
                 ports[psn] = SwcPortData(
+                    mode_switch_ack=any(_local(ch.tag) == "MODE-SWITCHED-ACK" for ch in port_el.iter()),
                     short_name=psn,
                     ar_path=pp,
                     direction=direction,
@@ -1774,6 +1810,7 @@ class SwcSystemIndex:
                     is_queued=is_queued_port,
                     queue_length_by_de=queue_len_by_de,
                     init_values=init_vals,
+                    record_values=records,
                 )
 
         runnables: List[SwcRunnableData] = []

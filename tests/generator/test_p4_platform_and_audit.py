@@ -64,7 +64,9 @@ def _build_platform_project(tmp_path: Path):
     # ComStack generation is template-driven: bind the rule-recovered EcuC template
     # pack as the project's EcuC overlay so render_comstack_cfg_h() and
     # generate_platform_artifacts() resolve it through the normal project source.
-    tpl_src = Path("/Users/qlwang/Desktop/templates/EcuC")
+    tpl_src = Path(__file__).resolve().parents[3] / "project5/StartApplication/templates/EcuC"
+    if not (tpl_src / "include/ComStack_Cfg.h").is_file():
+        tpl_src = Path.home() / "Desktop/templates/EcuC"
     tpl_dst = proj_dir / "templates" / "EcuC"
     shutil.copytree(tpl_src, tpl_dst, dirs_exist_ok=True)
 
