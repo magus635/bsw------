@@ -18,6 +18,7 @@ class ProblemsView(QWidget):
     problem_activated = Signal(object)  # ValidationMessage
     solve_requested = Signal(object)  # ValidationMessage
     solve_all_requested = Signal()
+    culprit_requested = Signal(str)  # '<container path>.<parameter>' of the root cause
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -129,15 +130,29 @@ class ProblemsView(QWidget):
             
             resource = msg.parameter_name if msg.parameter_name else (msg.container_path.split('/')[-1] if msg.container_path else "Module")
             
+            culprit = getattr(msg, "culprit_path", None)
+            location_text = (
+                f"{msg.container_path or ''}  ▶  {culprit}" if culprit else (msg.container_path or "")
+            )
             item = QTreeWidgetItem([
                 msg.message,
                 resource,
-                msg.container_path or "",
+                location_text,
                 msg.rule_name,
                 "",
             ])
 
             item.setForeground(0, color)
+            # 定位列(Resource/Path)使用同色加粗并带浅色底，使出错位置在列表中一眼可辨
+            if msg.severity in (ValidationSeverity.ERROR, ValidationSeverity.WARNING):
+                location_font = item.font(1)
+                location_font.setBold(True)
+                tint = QColor(color)
+                tint.setAlpha(40)
+                for column in (1, 2):
+                    item.setForeground(column, color)
+                    item.setBackground(column, tint)
+                    item.setFont(column, location_font)
             item.setData(0, Qt.UserRole, (msg.container_path, msg.parameter_name))
             item.setData(0, Qt.UserRole + 1, msg)
             if msg.suggested_fix:
@@ -172,8 +187,12 @@ class ProblemsView(QWidget):
         }
         label = action_labels.get(rule_name)
         has_auto_solve = msg is not None and self.is_automated_solving_message(msg)
-        if label or has_auto_solve:
+        culprit = getattr(msg, "culprit_path", None) if msg is not None else None
+        if label or has_auto_solve or culprit:
             menu = QMenu(self)
+            if culprit:
+                culprit_act = menu.addAction(f"🔴 跳转到问题成因：{culprit}")
+                culprit_act.triggered.connect(lambda: self.culprit_requested.emit(culprit))
             if has_auto_solve:
                 solve_act = menu.addAction(getattr(msg, "solving_action_label", None) or "⚡ 立即自动修复")
                 solve_act.triggered.connect(lambda: self.solve_requested.emit(msg))

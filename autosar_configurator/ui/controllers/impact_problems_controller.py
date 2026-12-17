@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 from typing import Dict, List
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QDockWidget, QMessageBox
 
@@ -242,23 +242,41 @@ class ImpactProblemsController:
             QMessageBox.critical(win, "Impact Analysis Error", error_msg)
 
     # ----- Problems dock -----------------------------------------------------
+    # The dock is created hidden and only revealed by validation.  Without an
+    # explicit size Qt keeps the size hint (a couple of table rows) and the
+    # panel reads as a strip that cannot be resized.  We therefore give it a
+    # readable height the first time it is shown and never touch it again: from
+    # then on the QMainWindow separator (made visible/larger in theme.py) is
+    # the user's resize handle.
+    _PROBLEMS_DOCK_DEFAULT_HEIGHT = 240
+    _PROBLEMS_DOCK_HEIGHT_RATIO = 0.26
+
     def _setup_problems_view(self):
         """Setup the centralized Problems View bottom dock."""
         win = self.win
         win.problems_dock = QDockWidget("Problems", win)
         win.problems_dock.setObjectName("ProblemsDock")
         win.problems_dock.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.TopDockWidgetArea)
+        win.problems_dock.setFeatures(
+            QDockWidget.DockWidgetFeature.DockWidgetMovable
+            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
+            | QDockWidget.DockWidgetFeature.DockWidgetClosable
+        )
 
         from ..widgets.problems_view import ProblemsView
         win.problems_view = ProblemsView()
         win.problems_view.item_requested.connect(self._on_problems_item_requested)
         win.problems_view.problem_activated.connect(self._on_problem_activated)
+        win.problems_view.culprit_requested.connect(self._on_problem_culprit_requested)
         win.problems_view.solve_requested.connect(self._on_problem_solve_requested)
         win.problems_view.solve_all_requested.connect(self._on_problem_solve_all_requested)
         win.problems_dock.setWidget(win.problems_view)
 
         win.addDockWidget(Qt.BottomDockWidgetArea, win.problems_dock)
         win.problems_dock.hide()
+
+        win._problems_dock_auto_sized = False
+        win.problems_dock.visibilityChanged.connect(self._on_problems_dock_visibility_changed)
 
         # Add to view menu
         win.toggle_problems_action = win.problems_dock.toggleViewAction()
@@ -270,6 +288,34 @@ class ImpactProblemsController:
             if action.text() == "View":
                 action.menu().addAction(win.toggle_problems_action)
                 break
+
+    def _on_problems_dock_visibility_changed(self, visible: bool) -> None:
+        """Give the Problems dock a readable height the first time it is shown."""
+        win = self.win
+        if not visible or getattr(win, "_problems_dock_auto_sized", True):
+            return
+        win._problems_dock_auto_sized = True
+        # Defer: resizeDocks() is ignored while the dock area is still settling
+        # from the show() that triggered this signal.
+        QTimer.singleShot(0, self._apply_problems_dock_default_height)
+
+    def _apply_problems_dock_default_height(self) -> None:
+        """Resize the dock area to a readable default (only before any user drag)."""
+        win = self.win
+        dock = getattr(win, "problems_dock", None)
+        if dock is None or not dock.isVisible() or dock.isFloating():
+            return
+        try:
+            height = int(win.height())
+        except (TypeError, ValueError):
+            return
+        if height <= 0:
+            return
+        target = max(
+            self._PROBLEMS_DOCK_DEFAULT_HEIGHT,
+            int(height * self._PROBLEMS_DOCK_HEIGHT_RATIO),
+        )
+        win.resizeDocks([dock], [target], Qt.Vertical)
 
     def _setup_bottom_aux_docks(self):
         """Setup bottom auxiliary tabified docks: Unresolved References, Difference, Variance, Find/Usage & Workflow Log."""
@@ -372,10 +418,18 @@ class ImpactProblemsController:
         # 1. Expand/select in tree
         win.tree_view.select_item_by_path(container_path)
 
-        # 2. Highlight in config panel if it's a parameter
+        # 2. Highlight the offending parameter row in the config panel
         if parameter_name:
-            # Note: We rely on the selection triggering the load
-            pass
+            config_panel = getattr(win, "config_panel", None)
+            if config_panel is not None:
+                config_panel.highlight_parameter(parameter_name)
+
+    def _on_problem_culprit_requested(self, culprit_path: str):
+        """Jump to the exact object that caused a finding (``<container path>.<parameter>``)."""
+        container_path, _, parameter_name = (culprit_path or "").rpartition(".")
+        if not container_path:
+            container_path, parameter_name = culprit_path, ""
+        self._on_problems_item_requested(container_path, parameter_name)
 
     def _on_problem_activated(self, msg):
         """Route workbench validation findings straight into the matching workbench tab."""

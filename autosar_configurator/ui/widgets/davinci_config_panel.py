@@ -1281,6 +1281,31 @@ class DaVinciConfigPanel(QWidget):
         """Check if parameter is boolean type"""
         return param_def.param_type == EcucParameterType.BOOLEAN
     
+    def highlight_parameter(self, param_name: str) -> bool:
+        """Mark a parameter row in red and scroll to it; return True if the row exists.
+
+        The row is only decorated, never edited, and the mark disappears when the
+        table is repopulated for another selection.
+        """
+        if not param_name or not hasattr(self, "params_table"):
+            return False
+        for row in range(self.params_table.rowCount()):
+            name_item = self.params_table.item(row, 0)
+            if name_item is None or name_item.data(Qt.UserRole) != param_name:
+                continue
+            self.params_table.setRowHidden(row, False)
+            highlight = QColor(200, 40, 40)
+            name_item.setBackground(highlight)
+            name_item.setForeground(QColor("white"))
+            font = name_item.font()
+            font.setBold(True)
+            name_item.setFont(font)
+            name_item.setToolTip(f"校验问题定位：{param_name}\n\n" + name_item.toolTip())
+            self.params_table.selectRow(row)
+            self.params_table.scrollToItem(name_item, QAbstractItemView.PositionAtCenter)
+            return True
+        return False
+
     def _filter_parameters(self):
         """Filter parameters based on search text and type filter"""
         if not hasattr(self, 'params_table'):
