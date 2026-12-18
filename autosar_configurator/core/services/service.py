@@ -2712,6 +2712,37 @@ class SystemServicesWorkbenchService:
                         )
                     )
 
+            if getattr(self.project, "path", None):
+                from ...generator.ecum_callouts import (
+                    check_ecum_callout_drift,
+                    default_ecum_callout_stubs_path,
+                )
+
+                stubs_path = default_ecum_callout_stubs_path(self.project)
+                if stubs_path.is_file():
+                    drift = check_ecum_callout_drift(self.project, stubs_path)
+                    if not drift.in_sync:
+                        parts: List[str] = []
+                        if drift.error:
+                            parts.append(drift.error)
+                        if drift.missing_headers:
+                            parts.append(f"缺少头文件: {', '.join(drift.missing_headers)}")
+                        if drift.function_diffs:
+                            parts.append(f"回调不一致: {', '.join(sorted(drift.function_diffs))}")
+                        detail = "；".join(parts) or "内容已过期"
+                        diags.append(
+                            ServiceDiagnostic(
+                                severity="warning",
+                                code="ECUM_CALLOUT_STUBS_OUT_OF_SYNC",
+                                message=f"EcuM_Callout_Stubs.c 与当前 EcuMDriverInitList 配置不一致（{detail}）",
+                                module_name="EcuM",
+                                container_path="",
+                                parameter_name="",
+                                workbench_tab=0,
+                                suggested_fix="在系统服务工作台页签 1 点击「同步 Callout_Stubs.c」更新初始化序列（自动保留 USERBLOCK）",
+                            )
+                        )
+
         # --- Tab 1: BswM ---
         bswm_cfg = self._cfg("BswM")
         if bswm_cfg is not None:

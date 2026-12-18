@@ -354,3 +354,50 @@ def test_add_ecum_init_item_supports_additional_code(qtbot, tmp_path):
         if wb.ecum_tab.init_table.item(r, 2).text() == "ClockLockSequence"
     ]
     assert rows and "Mcu_InitClock(0);" in rows[0]
+
+
+def test_ecum_sync_callout_stubs_button_and_drift_diagnostic(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox as _QMsgBox
+
+    project, _ = build_synthetic_services_project(tmp_path)
+    wb = SystemServicesWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    info_calls = []
+    monkeypatch.setattr(_QMsgBox, "information", lambda _p, title, text: info_calls.append((title, text)))
+
+    # 1. Sync writes <project>/integration/EcuM_Callout_Stubs.c
+    wb.ecum_tab.btn_sync_callouts.click()
+    stubs_path = project.path.parent / "integration" / "EcuM_Callout_Stubs.c"
+    assert stubs_path.is_file()
+    assert info_calls and "EcuM_Callout_Stubs.c" in info_calls[-1][0]
+    assert not any(d.code == "ECUM_CALLOUT_STUBS_OUT_OF_SYNC" for d in wb.service.collect_diagnostics())
+
+    # Preserve custom user code inside <USERBLOCK EcuM_StartOS>
+    txt = stubs_path.read_text(encoding="utf-8").replace(
+        "  StartOS(appMode);",
+        "  /* KEEP_USER_OS */\n  StartOS(appMode);",
+    )
+    stubs_path.write_text(txt, encoding="utf-8")
+
+    # 2. Mutating EcuMDriverInitList triggers ECUM_CALLOUT_STUBS_OUT_OF_SYNC diagnostic & health badge
+    wb.service.add_ecum_init_item(
+        "EcuMDriverInitListOne",
+        "UserPostInit",
+        "Code",
+        header="UserPost.h",
+        additional_code="UserPost_Init();",
+    )
+    wb.ecum_tab.reload()
+    wb._update_header_summary()
+    diags = wb.service.collect_diagnostics()
+    assert any(d.code == "ECUM_CALLOUT_STUBS_OUT_OF_SYNC" for d in diags)
+    assert wb.btn_fix_ecum.isVisible() is True
+
+    # 3. Re-syncing clears the drift warning and keeps USERBLOCK contents verbatim
+    wb.ecum_tab.btn_sync_callouts.click()
+    assert not any(d.code == "ECUM_CALLOUT_STUBS_OUT_OF_SYNC" for d in wb.service.collect_diagnostics())
+    synced = stubs_path.read_text(encoding="utf-8")
+    assert "UserPost_Init();" in synced
+    assert "/* KEEP_USER_OS */" in synced

@@ -260,6 +260,7 @@ def audit_project_templates(
                     selected_chip=getattr(proj, "selected_chip", None),
                     project_root=proj_root,
                     package_dir_name=tpl_dir_name,
+                    memory_map_config=getattr(proj, "memory_map_config", None),
                 )
                 # CodeGenerator.generate_all(out_root, flat=False) writes into out_root/<module_def.short_name>
                 ok = gen.generate_all(out_root, force=True)

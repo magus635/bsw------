@@ -193,12 +193,15 @@ class EcuMTab(QWidget):
         self.btn_add_init = QPushButton("新增初始化项...")
         self.btn_del_init = QPushButton("删除选中")
         self.btn_locate_init = QPushButton("定位")
+        self.btn_sync_callouts = QPushButton("同步 Callout_Stubs.c")
+        self.btn_sync_callouts.setToolTip("根据当前 EcuM / EcuC 初始化列表生成或同步 EcuM_Callout_Stubs.c，自动保留 <USERBLOCK> 用户代码")
 
         self.btn_move_up.clicked.connect(lambda: self._on_move_init(-1))
         self.btn_move_down.clicked.connect(lambda: self._on_move_init(1))
         self.btn_add_init.clicked.connect(self._on_add_init)
         self.btn_del_init.clicked.connect(self._on_del_init)
         self.btn_locate_init.clicked.connect(self._on_locate_init)
+        self.btn_sync_callouts.clicked.connect(self._on_sync_callouts)
 
         bar.addStretch()
         bar.addWidget(self.btn_move_up)
@@ -206,6 +209,7 @@ class EcuMTab(QWidget):
         bar.addWidget(self.btn_add_init)
         bar.addWidget(self.btn_del_init)
         bar.addWidget(self.btn_locate_init)
+        bar.addWidget(self.btn_sync_callouts)
         il.addLayout(bar)
 
         self.init_table = QTableWidget(0, 7)
@@ -414,6 +418,30 @@ class EcuMTab(QWidget):
         meta = self._selected_init_meta()
         if meta and meta[2]:
             self.navigate_requested.emit(meta[2])
+
+    def _on_sync_callouts(self) -> None:
+        from ...generator.ecum_callouts import sync_ecum_callout_stubs
+
+        try:
+            res = sync_ecum_callout_stubs(self.service.project)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "同步 EcuM_Callout_Stubs.c 失败", str(exc))
+            return
+
+        parent = self.parentWidget()
+        while parent is not None:
+            if hasattr(parent, "_update_header_summary"):
+                parent._update_header_summary()
+                break
+            parent = parent.parentWidget()
+
+        if res.unchanged:
+            msg = f"EcuM_Callout_Stubs.c 已与当前配置一致，无需修改：\n{res.path}"
+        else:
+            backup_note = f"\n旧文件已备份至：{res.backup}" if res.backup else ""
+            ub_note = f"\n已保留 {len(res.preserved_userblocks)} 个 <USERBLOCK> 块" if res.preserved_userblocks else ""
+            msg = f"已同步写入：{res.path}{backup_note}{ub_note}"
+        QMessageBox.information(self, "已同步 EcuM_Callout_Stubs.c", msg)
 
     def _on_ws_sel(self) -> None:
         sel = self.ws_table.selectionModel().selectedRows()

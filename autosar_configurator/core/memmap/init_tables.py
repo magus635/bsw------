@@ -273,7 +273,7 @@ def _header_banner(filename: str, description: str) -> List[str]:
     ]
 
 
-def _render_vlinkgen_cfg_h(result: InitTableResult) -> str:
+def _render_vlinkgen_cfg_h(result: InitTableResult, *, brs_cfg_header: str = "vBrsCfg.h") -> str:
     counts = {
         "VLINKGEN_CFG_NUM_ZERO_INIT_EARLY_BLOCKS": len(result.early_blocks) + 1,
         "VLINKGEN_CFG_NUM_ZERO_INIT_ONE_BLOCKS": 1,
@@ -301,7 +301,7 @@ def _render_vlinkgen_cfg_h(result: InitTableResult) -> str:
         " *  INCLUDES",
         " *********************************************************************************************************************/",
         "",
-        '# include "vBrsCfg.h"',
+        f'# include "{brs_cfg_header}"',
         "",
         "/**********************************************************************************************************************",
         " *  GLOBAL CONSTANT MACROS",
@@ -311,6 +311,8 @@ def _render_vlinkgen_cfg_h(result: InitTableResult) -> str:
         f"# define VLINKGEN_CFG_MAJOR_VERSION                   {VLINKGEN_MAJOR_VERSION}u",
         "/*! Configuration minor version identification. */",
         f"# define VLINKGEN_CFG_MINOR_VERSION                   {VLINKGEN_MINOR_VERSION}u",
+        "",
+        "/* 64bit support is disabled (#define VLINKGEN_CFG_64BIT_MODE_ENABLED) */",
         "",
         "/* Number of entries for different initialization tables (including terminating empty entry) */",
     ])
@@ -636,6 +638,8 @@ def build_init_tables(
     cores: Optional[Sequence[int]] = None,
     startup_core: Optional[int] = None,
     physical_to_logical: Optional[Dict[int, int]] = None,
+    brs_cfg_header: str = "vBrsCfg.h",
+    memory_mode_64bit: bool = False,
 ) -> InitTableResult:
     """Derive, validate, and render vLinkGen 2.19 init tables from ``plan``.
 
@@ -646,6 +650,21 @@ def build_init_tables(
     compiler_key = entry.key
     if not entry.supports_init_tables:
         return InitTableResult(compiler_key, (), refusals=[f"{entry.label} 尚未支持生成 vLinkGen 初始化表"])
+    if not isinstance(brs_cfg_header, str) or not brs_cfg_header.strip() or any(
+        ch in brs_cfg_header for ch in '/\\"\n\r'
+    ):
+        return InitTableResult(
+            compiler_key, (), refusals=[f"无效的 vBRS 头文件名称：{brs_cfg_header!r}"]
+        )
+    brs_header = brs_cfg_header.strip()
+    if memory_mode_64bit:
+        return InitTableResult(
+            compiler_key,
+            (),
+            refusals=[
+                "vLinkGenGeneral/vLinkGen64BitMemoryMode=true，但内置 vLinkGen 2.19 初始化表当前仅支持 32 位地址模式（uint32）"
+            ],
+        )
     errors = stack_errors(plan)
     # vLinkGen 2.19 uses uint32 for both the start and the exclusive end.
     used = {w.name for w in plan.windows}
@@ -816,7 +835,12 @@ def build_init_tables(
     )
     if not refusals:
         result.files = [
-            GeneratedFile(compiler_key, "vLinkGen_Cfg.h", entry.directory, _render_vlinkgen_cfg_h(result)),
+            GeneratedFile(
+                compiler_key,
+                "vLinkGen_Cfg.h",
+                entry.directory,
+                _render_vlinkgen_cfg_h(result, brs_cfg_header=brs_header),
+            ),
             GeneratedFile(compiler_key, "vLinkGen_Lcfg.h", entry.directory, _render_vlinkgen_lcfg_h(result)),
             GeneratedFile(compiler_key, "vLinkGen_Lcfg.c", entry.directory, _render_vlinkgen_lcfg_c(result)),
         ]

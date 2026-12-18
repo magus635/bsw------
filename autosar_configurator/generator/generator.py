@@ -378,19 +378,41 @@ class CodeGenerator:
             return False
 
         self._startup_variables = {}
-        if module_name == "vBRS" or module_name == "MemMap":
+        if module_name in ("vBRS", "MemMap", "vLinkGen"):
             # A long-lived generator may be reused after saving the platform layout.
             self._memmap_cfg_cache_key = self._chip_def_cache_key = _UNSET
+            from ..core.memmap.init_tables import GENERATE_INIT_TABLES_OPTION
             from .startup_inputs import memmap_compiler, validate_layout_chip, vbrs_template_variables
             try:
                 layout = self._resolve_memory_map_config(strict=True)
-                self._startup_variables["Compiler"] = memmap_compiler(layout)
-                if module_name == "vBRS" and any(t.get("startup_inputs") == "vBRS" for t in template_types):
-                    self._startup_variables.update(vbrs_template_variables(self))
-                elif module_name == "vBRS" and any(t.get("template_name") == "vBRS_Cfg.h" for t in template_types):
-                    vbrs_template_variables(self, header_only=True)
+                if module_name == "vLinkGen":
+                    if layout is not None and layout.options.get(GENERATE_INIT_TABLES_OPTION, False):
+                        from .startup_inputs import _BUILTIN_VLINKGEN_OUTPUTS, _template_minor_version
+
+                        out_names = [t.get("output_name") or f"{module_name}_{t['type']}" for t in template_types]
+                        collisions = [n for n in out_names if n.lower() in _BUILTIN_VLINKGEN_OUTPUTS]
+                        if collisions:
+                            ver = _template_minor_version(
+                                [Path(t["original_path"]) for t in template_types if t.get("original_path")]
+                            )
+                            ver_note = (
+                                f"（模板版本 {ver[0]}.{ver[1]} 与内置 2.19 不一致）"
+                                if ver and ver != (2, 19)
+                                else ""
+                            )
+                            raise ValueError(
+                                "启动契约冲突：memorymap.json 已开启 generate_init_tables，"
+                                f"与工程 vLinkGen 模板同时生成 {', '.join(sorted(collisions))}{ver_note}。"
+                                "请关闭 generate_init_tables 或移除冲突模板"
+                            )
                 else:
-                    validate_layout_chip(layout, self.selected_chip, self._resolve_chip_definition(strict=True))
+                    self._startup_variables["Compiler"] = memmap_compiler(layout)
+                    if module_name == "vBRS" and any(t.get("startup_inputs") == "vBRS" for t in template_types):
+                        self._startup_variables.update(vbrs_template_variables(self))
+                    elif module_name == "vBRS" and any(t.get("template_name") == "vBRS_Cfg.h" for t in template_types):
+                        vbrs_template_variables(self, header_only=True)
+                    else:
+                        validate_layout_chip(layout, self.selected_chip, self._resolve_chip_definition(strict=True))
             except ValueError as exc:
                 self.last_error = str(exc)
                 self.last_errors.append(self.last_error)

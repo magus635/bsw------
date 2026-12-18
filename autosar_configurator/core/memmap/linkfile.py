@@ -80,7 +80,9 @@ def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_re
                        needs: Iterable = (), layout: Optional[List[dict]] = None, source: str = "memorymap.json",
                        *, include_init_tables: bool = False, cores: Optional[Sequence[int]] = None,
                        startup_core: Optional[int] = None,
-                       physical_to_logical: Optional[Dict[int, int]] = None) -> Generation:
+                       physical_to_logical: Optional[Dict[int, int]] = None,
+                       brs_cfg_header: str = "vBrsCfg.h",
+                       memory_mode_64bit: bool = False) -> Generation:
     """Plan, check and generate the text.  Nothing is written.
 
     When ``include_init_tables`` is True (or ``config.options["generate_init_tables"]`` is set),
@@ -112,6 +114,8 @@ def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_re
         init_res = build_init_tables(
             plan, config, chip_regions, entry.key, cores=cores, startup_core=startup_core,
             physical_to_logical=physical_to_logical,
+            brs_cfg_header=brs_cfg_header,
+            memory_mode_64bit=memory_mode_64bit,
         )
         refusals.extend(init_res.refusals)
         warnings.extend(init_res.warnings)

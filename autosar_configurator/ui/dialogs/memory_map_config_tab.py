@@ -1227,23 +1227,35 @@ class ConfigTab(QWidget):
                 raise ConfigError(f"无法读取所选芯片 {project.selected_chip} 的内存窗口，请检查芯片定义")
             if chip is not None and list(chip.memory_regions) != self.chip_windows():
                 raise ConfigError("芯片内存窗口与扫描结果不一致，请重新扫描后再生成")
-            if (self.session.config.options.get(lf.GENERATE_INIT_TABLES_OPTION)
-                    and "vBRS" in (getattr(project, "module_managers", None) or {})):
-                from ...generator.platform_gen import resolve_vbrs_inputs
+            memory_mode_64bit = False
+            if self.session.config.options.get(lf.GENERATE_INIT_TABLES_OPTION):
+                from ...generator.startup_inputs import validate_vlinkgen_startup_contract, vlinkgen_64bit_mode
 
-                working = copy(project)
-                working.memory_map_config = self.session.config
-                ctx = resolve_vbrs_inputs(working)
-                if not ctx or not ctx["cores"]:
-                    raise ValueError("vBRS 未提供有效的启动核映射")
-                physical_to_logical = {physical: logical for logical, physical, _, _ in ctx["cores"]}
-                if len(physical_to_logical) != len(ctx["cores"]):
-                    raise ValueError("vBRS 物理核编号重复")
+                contract_errors = validate_vlinkgen_startup_contract(project, generate_init_tables=True)
+                if contract_errors:
+                    self.show_messages(
+                        f"无法生成：{len(contract_errors)} 个启动契约冲突，请先解决",
+                        contract_errors,
+                    )
+                    return None
+                memory_mode_64bit = vlinkgen_64bit_mode(project)
+                if "vBRS" in (getattr(project, "module_managers", None) or {}):
+                    from ...generator.platform_gen import resolve_vbrs_inputs
+
+                    working = copy(project)
+                    working.memory_map_config = self.session.config
+                    ctx = resolve_vbrs_inputs(working)
+                    if not ctx or not ctx["cores"]:
+                        raise ValueError("vBRS 未提供有效的启动核映射")
+                    physical_to_logical = {physical: logical for logical, physical, _, _ in ctx["cores"]}
+                    if len(physical_to_logical) != len(ctx["cores"]):
+                        raise ValueError("vBRS 物理核编号重复")
             generation = lf.prepare_generation(self.compiler_key(), self.session.config, self.rows(),
                                                self.chip_windows(), self.result.needs,
                                                factory.layout if factory else None,
                                                cores=list(physical_to_logical) if physical_to_logical else None,
-                                               physical_to_logical=physical_to_logical)
+                                               physical_to_logical=physical_to_logical,
+                                               memory_mode_64bit=memory_mode_64bit)
         except ValueError as e:
             self._error(str(e))
             return None
