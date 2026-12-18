@@ -48,7 +48,7 @@ class CompilerEntry:
 
 def _registry() -> Tuple[CompilerEntry, ...]:
     from . import ads
-    why = "{label} 链接文件的格式还没有读过厂商样例，按 design.md D2 不凭想象生成；在后续变更中做"
+    why = "尚无 {label} 链接脚本生成器，请使用该工具链的外部链接脚本"
     return (
         CompilerEntry(ADS, "ADS (armclang)", "Ads", ads.FILE_NAME, ads.generate),
         CompilerEntry(GHS, "GHS", "Ghs", "link.ld", None, f"{NOT_YET}：" + why.format(label="GHS")),
@@ -70,6 +70,7 @@ def compiler(key: str) -> CompilerEntry:
         UnsupportedCompiler: the tool does not know the compiler
     """
     found: Dict[str, CompilerEntry] = {e.key: e for e in _registry()}
+    key = str(key).lower()
     if key not in found:
         raise UnsupportedCompiler(f"不认识的编译器：{key}（可选 {', '.join(found)}）")
     return found[key]

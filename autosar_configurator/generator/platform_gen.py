@@ -1106,14 +1106,18 @@ def generate_platform_artifacts(
     force: bool = False,
 ) -> PlatformGenReport:
     """Write ``ComStack_Cfg.h``, batch ``<Mod>_MemMap.h``, ``vBRS``, and optional ``Ioc.h``."""
-    from .startup_inputs import memmap_compiler, project_layout
+    from .startup_inputs import memmap_compiler, project_startup_inputs
 
     # Validate startup inputs before creating any platform outputs.
     vbrs_map = render_vbrs_files(project) if include_vbrs else {}
     if include_memmap:
-        compiler = memmap_compiler(project_layout(project), compiler)
+        _, layout = project_startup_inputs(project, require_chip=False)
+        compiler = memmap_compiler(layout, compiler)
     report = PlatformGenReport()
     out_root = Path(output_dir)
+    # A later module may lack a template for the selected compiler. Finish
+    # rendering the entire batch before replacing any files from the prior build.
+    pending: List[Tuple[Path, str]] = []
 
     def _inc(mod_folder: str) -> Path:
         return (out_root / "include") if flat else (out_root / mod_folder / "include")
@@ -1124,14 +1128,14 @@ def generate_platform_artifacts(
     if include_comstack:
         cs = render_comstack_cfg_h(project)
         if cs is not None:
-            _write_if_changed(_inc("EcuC") / "ComStack_Cfg.h", cs, report, force=force)
+            pending.append((_inc("EcuC") / "ComStack_Cfg.h", cs))
         else:
             report.skipped.append("ComStack_Cfg.h (EcuC not loaded)")
 
     memmap_headers = _project_memmap_headers(project, compiler) if include_memmap else None
     if memmap_headers is not None:
         for name, content in memmap_headers.items():
-            _write_if_changed(_inc("MemMap") / name, content, report, force=force)
+            pending.append((_inc("MemMap") / name, content))
     elif include_memmap:
         mgrs = getattr(project, "module_managers", {}) or {}
         memmap_set = {m for m in mgrs.keys() if m not in _VIRTUAL_MEMMAP_MODULES}
@@ -1147,16 +1151,16 @@ def generate_platform_artifacts(
             else:
                 mapped = _project_memmap_template(project, mod_name, compiler)
             if mapped is not None:
-                _write_if_changed(_inc("MemMap") / f"{mod_name}_MemMap.h", mapped, report, force=force)
-                continue
-            if mod_name == "EcuM":
-                extra = _ecum_partition_sections(project)
-            elif mod_name == "Rte":
-                extra = _rte_partition_sections(project)
+                content = mapped
             else:
-                extra = ()
-            content = render_module_memmap_h(mod_name, compiler=compiler, extra_sections=extra)
-            _write_if_changed(_inc("MemMap") / f"{mod_name}_MemMap.h", content, report, force=force)
+                if mod_name == "EcuM":
+                    extra = _ecum_partition_sections(project)
+                elif mod_name == "Rte":
+                    extra = _rte_partition_sections(project)
+                else:
+                    extra = ()
+                content = render_module_memmap_h(mod_name, compiler=compiler, extra_sections=extra)
+            pending.append((_inc("MemMap") / f"{mod_name}_MemMap.h", content))
 
     if include_vbrs:
         if not vbrs_map:
@@ -1169,13 +1173,15 @@ def generate_platform_artifacts(
                     dst = _inc("vBRS") / fname
                 else:
                     dst = out_root / fname
-                _write_if_changed(dst, content, report, force=force)
+                pending.append((dst, content))
 
     if include_ioc:
         ioc_h = render_ioc_h(project)
         if ioc_h is not None:
-            _write_if_changed(_inc("Os") / "Ioc.h", ioc_h, report, force=force)
+            pending.append((_inc("Os") / "Ioc.h", ioc_h))
         else:
             report.skipped.append("Ioc.h (no OsIocCommunication or RTE IOC channels)")
 
+    for dst, content in pending:
+        _write_if_changed(dst, content, report, force=force)
     return report

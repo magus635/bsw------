@@ -109,6 +109,23 @@ def test_chip_switch_and_stale_layout_refuse_before_any_write(project, tmp_path)
     assert not out.exists()
 
 
+@pytest.mark.parametrize("contents", ["name: [broken", "name: OtherChip", "", "family: THA6"])
+def test_project_startup_inputs_rejects_corrupt_local_chip(tmp_path, contents):
+    from autosar_configurator.generator.startup_inputs import project_startup_inputs
+
+    project_root = tmp_path / "project"
+    (project_root / "chips").mkdir(parents=True)
+    (project_root / "chips" / "THA6206_LFBGA292.yaml").write_text(
+        contents, encoding="utf-8")
+    project = SimpleNamespace(
+        path=project_root / "project.dpa",
+        selected_chip="THA6206_LFBGA292",
+    )
+
+    with pytest.raises(ValueError, match="工程芯片文件"):
+        project_startup_inputs(project)
+
+
 def test_startup_variant_isolated_from_base(project):
     project.active_variant = "Custom"
     cfg = project.module_managers["vBRS"].configuration

@@ -495,7 +495,9 @@ def project_regions(project) -> Tuple[List[MemoryRegionDef], bool, str]:
     from ..hardware.project_chip_store import SOURCE_PROJECT
 
     try:
-        source, chip = chip_for_project(project, getattr(project, "chip_database", None))
+        source, chip = chip_for_project(project, strict=True)
+    except ValueError as exc:
+        return [], False, str(exc)
     except Exception as e:  # noqa: BLE001 - the check runs without chip data
         logger.warning("Chip data not available for the memory map check: %s", e)
         return [], False, ""

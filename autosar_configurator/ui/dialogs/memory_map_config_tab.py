@@ -1191,6 +1191,9 @@ class ConfigTab(QWidget):
         if self.result is None:
             self._error("还没有扫描结果：先在上方开始扫描，生成要用到段和链接符号需求")
             return None
+        if self.session.load_error:
+            self._error(f"内存布局读取失败，请修复后重新打开或保存有效布局再生成。{self.session.load_error}")
+            return None
         base = project_dir(self.session.project)
         if base is None:
             self._error("工程还没有保存位置，无法确定集成工程目录")
@@ -1198,7 +1201,15 @@ class ConfigTab(QWidget):
         factory = self.factory()
         physical_to_logical = None
         try:
+            from ...core.hardware.ecu_resource_resolver import chip_for_project
+
+            self.session.validate_chip()
             project = self.session.project
+            _, chip = chip_for_project(project, strict=True)
+            if chip is None and getattr(project, "selected_chip", None):
+                raise ConfigError(f"无法读取所选芯片 {project.selected_chip} 的内存窗口，请检查芯片定义")
+            if chip is not None and list(chip.memory_regions) != self.chip_windows():
+                raise ConfigError("芯片内存窗口与扫描结果不一致，请重新扫描后再生成")
             if (self.session.config.options.get(lf.GENERATE_INIT_TABLES_OPTION)
                     and "vBRS" in (getattr(project, "module_managers", None) or {})):
                 from ...generator.platform_gen import resolve_vbrs_inputs

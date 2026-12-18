@@ -21,25 +21,32 @@ def project_layout(project) -> Optional[MemoryMapConfig]:
     return None
 
 
-def project_startup_inputs(project):
+def validate_layout_chip(layout, selected, chip):
+    """A MemMap-only project can have a selected chip without a YAML definition."""
+    if selected and chip is not None and chip.name != selected:
+        raise ValueError(f"selected_chip={selected!r} conflicts with chip definition {chip.name}")
+    name = selected or getattr(chip, "name", None)
+    if name and layout and layout.chip and layout.chip != name:
+        raise ValueError(f"memorymap.json chip={layout.chip} conflicts with selected chip {name}")
+
+
+def project_startup_inputs(project, *, require_chip=True):
     chip = getattr(project, "chip_definition", None)
     selected = getattr(project, "selected_chip", None)
     if chip is None and selected:
-        chip = chip_for_project(project)[1]
-    if selected and (chip is None or chip.name != selected):
+        chip = chip_for_project(project, strict=True)[1]
+    if require_chip and selected and chip is None:
         raise ValueError(f"Cannot resolve selected_chip={selected!r} to a matching chip definition")
     layout = project_layout(project)
-    if chip and layout and layout.chip and layout.chip != chip.name:
-        raise ValueError(f"memorymap.json chip={layout.chip} conflicts with selected chip {chip.name}")
+    validate_layout_chip(layout, selected, chip)
     return chip, layout
 
 
 def memmap_compiler(layout: Optional[MemoryMapConfig], requested: Optional[str] = None) -> str:
     """Keep explicit legacy API values, but never override a conflicting saved selection."""
-    saved = layout.options.get("compiler") if layout is not None else None
-    if saved is None and requested:
-        return requested
-    key = compiler_entry(str(saved if saved is not None else ADS)).key
+    if layout is None or "compiler" not in layout.options:
+        return requested or ADS
+    key = compiler_entry(layout.options["compiler"]).key
     if requested and requested.lower() != key:
         raise ValueError(f"MemMap compiler {requested} conflicts with memorymap.json compiler {key}")
     return key
@@ -90,7 +97,7 @@ def vbrs_template_variables(generator, *, header_only=False) -> dict:
     modules["vBRS"] = SimpleNamespace(configuration=generator.configuration)
     project = SimpleNamespace(
         active_variant=generator.variant_name, vbrs_overrides=generator.variant_overrides,
-        selected_chip=generator.selected_chip, chip_definition=generator._resolve_chip_definition(),
+        selected_chip=generator.selected_chip, chip_definition=generator._resolve_chip_definition(strict=True),
         memory_map_config=generator._resolve_memory_map_config(), module_managers=modules,
     )
     if header_only:

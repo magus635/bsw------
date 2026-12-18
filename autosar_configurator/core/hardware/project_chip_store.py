@@ -54,15 +54,19 @@ class ProjectChipStore:
         except ValueError:
             return False
 
-    def load(self, chip_name: str) -> Optional[ChipDefinition]:
-        """The project's copy of ``chip_name``, or None if absent or unreadable."""
+    def load(self, chip_name: str, *, strict: bool = False) -> Optional[ChipDefinition]:
+        """Load a project chip copy. Strict callers distinguish corrupt copies from absent files."""
         if not self.has(chip_name):
             return None
         try:
-            return ChipDatabase()._load_chip_from_yaml(self.path_for(chip_name))
-        except Exception as e:  # noqa: BLE001 - a broken copy must not stop the project loading
-            logger.warning("Project chip file %s could not be read: %s",
-                           self.path_for(chip_name), e)
+            chip = ChipDatabase()._load_chip_from_yaml(self.path_for(chip_name))
+            if strict and (chip is None or chip.name != chip_name):
+                raise ValueError(f"芯片名称应为 {chip_name}，实际为 {getattr(chip, 'name', None)!r}")
+            return chip
+        except Exception as e:  # noqa: BLE001 - project loading may keep legacy fallback behavior
+            logger.warning("Project chip file %s could not be read: %s", self.path_for(chip_name), e)
+            if strict:
+                raise ValueError(f"工程芯片文件 {self.path_for(chip_name)} 无法读取：{e}") from e
             return None
 
     def save(self, chip: ChipDefinition) -> Path:

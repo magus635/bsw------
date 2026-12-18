@@ -381,15 +381,16 @@ class CodeGenerator:
         if module_name == "vBRS" or module_name == "MemMap":
             # A long-lived generator may be reused after saving the platform layout.
             self._memmap_cfg_cache_key = self._chip_def_cache_key = _UNSET
-            from .startup_inputs import memmap_compiler, vbrs_template_variables
+            from .startup_inputs import memmap_compiler, validate_layout_chip, vbrs_template_variables
             try:
-                self._startup_variables["Compiler"] = memmap_compiler(self._resolve_memory_map_config(strict=True))
+                layout = self._resolve_memory_map_config(strict=True)
+                self._startup_variables["Compiler"] = memmap_compiler(layout)
                 if module_name == "vBRS" and any(t.get("startup_inputs") == "vBRS" for t in template_types):
                     self._startup_variables.update(vbrs_template_variables(self))
-                elif module_name == "vBRS" and any(
-                    t.get("template_name") == "vBRS_Cfg.h" for t in template_types
-                ):
+                elif module_name == "vBRS" and any(t.get("template_name") == "vBRS_Cfg.h" for t in template_types):
                     vbrs_template_variables(self, header_only=True)
+                else:
+                    validate_layout_chip(layout, self.selected_chip, self._resolve_chip_definition(strict=True))
             except ValueError as exc:
                 self.last_error = str(exc)
                 self.last_errors.append(self.last_error)
@@ -836,25 +837,29 @@ class CodeGenerator:
             merged.update(self.variant_overrides)
         return merged
 
-    def _resolve_chip_definition(self) -> Optional[Any]:
+    def _resolve_chip_definition(self, *, strict: bool = False) -> Optional[Any]:
         """Return explicit chip_definition or lazily look up selected_chip (never inventing values)."""
         if self.chip_definition is not None:
             return self.chip_definition
         if not self.selected_chip:
             return None
         cache_key = (self.project_root, self.selected_chip)
-        if self._chip_def_cache_key == cache_key:
+        # Strict generation must re-read the project copy so an earlier permissive
+        # lookup cannot hide a corrupt local definition behind a cached fallback.
+        if not strict and self._chip_def_cache_key == cache_key:
             return self._chip_def_cache_val
         try:
             chip = None
             if self.project_root is not None:
                 from ..core.hardware.project_chip_store import ProjectChipStore
-                chip = ProjectChipStore(self.project_root).load(self.selected_chip)
+                chip = ProjectChipStore(self.project_root).load(self.selected_chip, strict=strict)
             if chip is None:
                 from ..core.hardware.chip_database import ChipDatabase
                 builtin_dir = Path(__file__).resolve().parent.parent / "data" / "chips"
                 chip = ChipDatabase(builtin_dir).get_chip(self.selected_chip)
         except Exception as e:
+            if strict:
+                raise ValueError(f"无法解析所选芯片 {self.selected_chip!r}：{e}") from e
             logger.warning(f"Failed to resolve chip definition '{self.selected_chip}': {e}")
             chip = None
         self._chip_def_cache_key = cache_key
@@ -868,7 +873,7 @@ class CodeGenerator:
         if self.project_root is None:
             return None
         cache_key = self.project_root
-        if self._memmap_cfg_cache_key == cache_key:
+        if not strict and self._memmap_cfg_cache_key == cache_key:
             return self._memmap_cfg_cache_val
         try:
             from ..core.memmap.config import config_path, load_config

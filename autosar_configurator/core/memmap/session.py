@@ -28,7 +28,9 @@ def chip_cores(project) -> Optional[int]:
     """The core count of the project's chip (``metadata.cores.count``); None when unknown."""
     from ..hardware.ecu_resource_resolver import chip_for_project
     try:
-        chip = chip_for_project(project, getattr(project, "chip_database", None))[1]
+        chip = chip_for_project(project, strict=True)[1]
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
     except Exception:  # noqa: BLE001 - without chip data nothing is trimmed
         return None
     cores = ((getattr(chip, "metadata", None) or {}).get("cores") or {}) if chip is not None else {}
@@ -60,6 +62,15 @@ class LayoutSession:
 
     # --- bringing it up to date ---------------------------------------------------
 
+    def validate_chip(self) -> None:
+        """Only a confirmed chip migration may rebind a saved layout."""
+        selected = getattr(self.project, "selected_chip", None)
+        if self.config.chip and self.config.chip != selected:
+            raise ConfigError(
+                f"memorymap.json 属于 {self.config.chip}，当前芯片为 {selected or '未选择'}。"
+                "请在工程属性中确认芯片切换并重新打开内存布局。"
+            )
+
     def update(self, result: CheckResult) -> Prepared:
         """Bring the configuration up to date with a scan result and the project's chip.
 
@@ -67,6 +78,7 @@ class LayoutSession:
         the session as changed only when it did.
         """
         from .config import config_dict
+        self.validate_chip()
         before = config_dict(self.config)
         chip = getattr(self.project, "selected_chip", None) or ""
         self.prepared = prepare(self.config, chip, result.needs, chip_cores(self.project))
@@ -114,6 +126,7 @@ class LayoutSession:
         """
         if self.path is None:
             raise ConfigError("工程还没有保存位置，无法保存内存布局配置")
+        self.validate_chip()
         save_config(self.config, self.path)
         self.dirty = False
         self.load_error = ""

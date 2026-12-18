@@ -91,7 +91,7 @@ def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_re
         UnsupportedCompiler: the compiler has no generator (no plan is checked, no text made)
     """
     entry = compiler(compiler_key)
-    if "compiler" in config.options and config.options["compiler"] != entry.key:
+    if "compiler" in config.options and compiler(config.options["compiler"]).key != entry.key:
         raise UnsupportedCompiler(f"链接器 {entry.key} 与内存布局中的编译器 {config.options['compiler']} 不一致")
     if not entry.supported:
         raise UnsupportedCompiler(f"{entry.label} {entry.reason}")

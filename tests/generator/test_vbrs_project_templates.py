@@ -27,6 +27,22 @@ def test_header_validation_before_writes(tmp_path):
     assert not (tmp_path / "gen").exists()
 
 
+@pytest.mark.parametrize("header", ["vBRS_Cfg.h", "vBRS_Custom.h"])
+def test_local_chip_error_stops_project_overlay_before_render(tmp_path, header):
+    mod, cfg = _load_vbrs_fixture_config(FIXTURE_ROOT / "sample_default")
+    pack = tmp_path / "templates/vBRS/include"
+    pack.mkdir(parents=True)
+    (pack / header).write_text("/* generated */")
+    chip = tmp_path / "chips/THA6206_LFBGA292.yaml"
+    chip.parent.mkdir()
+    chip.write_text("family: THA6")
+    gen = CodeGenerator(mod, cfg, project_root=tmp_path, selected_chip=chip.stem,
+                        project_template_dir=tmp_path / "templates", ecu_resources={})
+    assert not gen.generate_all(tmp_path / "gen")
+    assert str(chip) in gen.last_error
+    assert not (tmp_path / "gen").exists()
+
+
 def test_current_project_overlay_and_microsar_core_references(tmp_path):
     root = Path(__file__).resolve().parents[3] / "test3/StartApplication1"
     if not (root / "templates/vBRS/include/vBRS_Cfg.h").exists():

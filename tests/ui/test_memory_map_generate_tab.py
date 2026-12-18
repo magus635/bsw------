@@ -122,6 +122,52 @@ def test_refused_generation_writes_nothing(qtbot, tmp_path, chip_regions, no_que
     assert any(BSS0 in line and "待重新放置" in line for line in tab.messages())
 
 
+def test_invalid_layout_cannot_default_to_ads(qtbot, tmp_path, chip_regions, no_question, confirm):
+    from autosar_configurator.core.memmap.config import config_path
+
+    path = config_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("{broken")
+    shown = confirm(True)
+    tab = _tab(qtbot, tmp_path, chip_regions)
+    assert tab.generate_linker_file() is None
+    assert "memorymap.json" in tab.message_label.text()
+    assert not shown and not _target(tmp_path).exists()
+    assert path.read_text() == "{broken"
+
+
+def test_chip_switch_after_scan_blocks_linker_preview(qtbot, tmp_path, chip_regions, no_question, confirm):
+    shown = confirm(True)
+    tab = _tab(qtbot, tmp_path, chip_regions)
+    tab.session.project.selected_chip = "AnotherChip"
+    assert tab.generate_linker_file() is None
+    assert "AnotherChip" in tab.message_label.text()
+    assert not shown and not _target(tmp_path).exists()
+
+
+def test_changed_windows_after_scan_require_new_scan(qtbot, tmp_path, chip_regions, no_question, confirm):
+    from dataclasses import replace
+
+    shown = confirm(True)
+    tab = _tab(qtbot, tmp_path, chip_regions)
+    first = tab.result.regions[0]
+    tab.result.regions[0] = replace(first, start=first.start + 0x100)
+    assert tab.generate_linker_file() is None
+    assert "重新扫描" in tab.message_label.text()
+    assert not shown and not _target(tmp_path).exists()
+
+
+def test_invalid_chip_after_scan_blocks_linker_preview(qtbot, tmp_path, chip_regions, no_question, confirm):
+    shown = confirm(True)
+    tab = _tab(qtbot, tmp_path, chip_regions)
+    path = tmp_path / "chips" / f"{tab.session.project.selected_chip}.yaml"
+    path.parent.mkdir()
+    path.write_text("name: [broken")
+    assert tab.generate_linker_file() is None
+    assert str(path) in tab.message_label.text()
+    assert not shown and not _target(tmp_path).exists()
+
+
 def test_cancel_at_the_preview_writes_nothing(qtbot, tmp_path, chip_regions, no_question, confirm):
     shown = confirm(False)
     tab = _tab(qtbot, tmp_path, chip_regions)
@@ -206,12 +252,15 @@ def test_startup_options_and_compiler_persistence(qtbot, tmp_path, chip_regions,
 def test_vbrs_mapping_uses_current_layout_and_writes_steering(
         qtbot, tmp_path, no_question, confirm, monkeypatch):
     from dataclasses import replace
+    from autosar_configurator.core.hardware.chip_database import ChipDatabase, ChipDefinition
     from autosar_configurator.generator import platform_gen
     from tests.core.test_vlinkgen_init_tables import _tha6206_chip_windows, _tha6206_config
 
     windows = _tha6206_chip_windows()
     windows[0] = replace(windows[0], block_init_core=0)
     project = _project(tmp_path)
+    project.chip_database = ChipDatabase()
+    project.chip_database.register_chip(ChipDefinition(name=project.selected_chip, memory_regions=windows))
     project.module_managers = {"vBRS": object()}
     tab = _tab(qtbot, tmp_path, windows, project)
     tab.session.config = _tha6206_config()

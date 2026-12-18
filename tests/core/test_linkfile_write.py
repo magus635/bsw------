@@ -138,6 +138,15 @@ def test_refused_generation_has_no_text(tmp_path):
     assert generation.refused and generation.file is None
 
 
+def test_saved_compiler_uses_the_same_case_insensitive_key_as_the_ui():
+    config = _config()
+    config.options["compiler"] = "ADS"
+    assert linkfile.prepare_generation("ads", config, [], CHIP).compiler == "ads"
+    config.options["compiler"] = None
+    with pytest.raises(UnsupportedCompiler):
+        linkfile.prepare_generation("ads", config, [], CHIP)
+
+
 def test_unsupported_compiler_refused_before_planning(tmp_path):
     with pytest.raises(UnsupportedCompiler):
         linkfile.prepare_generation("ghs", _config(), [], CHIP)

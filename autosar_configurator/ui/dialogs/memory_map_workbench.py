@@ -742,12 +742,17 @@ class MemoryMapWorkbench(QDialog):
         self.notes_label.setText("\n".join(result.notes))
         self.diagnostics.set_result(result)
         self.layout_tab.set_result(result)
+        layout_error = ""
         if self.session is not None:
             try:
                 self.session.update(result)
+            except ConfigError as exc:
+                layout_error = str(exc)
             except Exception:  # noqa: BLE001 - the other tabs must still show the result
                 logger.exception("Memory layout configuration could not be prepared")
         self.config_tab.set_result(result)
+        if layout_error:
+            self.config_tab.show_messages(layout_error)
         self.settings_edited()
 
     # --- layout configuration ----------------------------------------------------

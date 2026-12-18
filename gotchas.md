@@ -67,3 +67,5 @@
 - Resolve the active project's template directory before selecting parity fixtures. The StartApplication1 two-file vBRS overlay and the four-file BrsHw reference pack have distinct output contracts.
 - For multi-core projects, OsApplicationCoreRef may target an EcuC core definition. Resolve OsCoreEcucCoreRef and OsCorePhysicalCoreRef before classifying the core.
 - In vLinkGen tests, make the CPUXATCM fixture satisfy its ECC block-init requirements before testing unrelated startup options. EB count() returns a floating-point number, so emit integer C literals from validated integer inputs.
+- A project chip loader may return None for an empty YAML or a missing name. Strict generation must reject these copies and re-read local inputs after a permissive lookup. Keep the selected chip's memory windows in sync with synthetic scan fixtures.
+- Run repository tests with python -m pytest from the project root so test collection can import autosar_configurator.
