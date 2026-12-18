@@ -185,3 +185,50 @@ def test_describe_differences_limits_lines_but_counts_all():
     b = ChipDefinition(name="C", ecu_resources={"M": {f"k{i}": 2 for i in range(20)}})
     lines, total = describe_differences(a, b, limit=5)
     assert len(lines) == 5 and total == 20
+
+
+def test_describe_differences_includes_metadata_and_memory_regions():
+    from autosar_configurator.core.hardware.memory_regions import MemoryRegionDef
+
+    proj = ChipDefinition(
+        name="THA6206_LFBGA292",
+        metadata={"cpu_frequency": 120000000, "cores": {"count": 2, "available": ["CORE0", "CORE1"]}},
+        memory_regions=[
+            MemoryRegionDef("CPU0ATCM", 0x30000000, 0x10000, "ram", 0, False),
+            MemoryRegionDef("OLD_WIN", 0x40000000, 0x4000, "ram", None, True),
+        ],
+        ecu_resources={"Mcu": {"Clock": 120}},
+    )
+    lib = ChipDefinition(
+        name="THA6206_LFBGA292",
+        metadata={
+            "cpu_frequency": 400000000,
+            "core_type": "CORTEX_R52",
+            "vector_derivative_id": "Tongxin_THA6206",
+            "cores": {"count": 2, "available": ["CORE0", "CORE2"]},
+        },
+        memory_regions=[
+            MemoryRegionDef(
+                "CPU0ATCM", 0x30000000, 0x20000, "ram", 0, False, ecc_granularity=8, block_init_core=0
+            ),
+            MemoryRegionDef("NEW_WIN", 0x50000000, 0x8000, "flash", None, True),
+        ],
+        ecu_resources={"Mcu": {"Clock": 400}},
+    )
+
+    lines, total = describe_differences(proj, lib, limit=20)
+    # 4 metadata + 3 memory_regions + 1 ecu_resource = 8
+    assert total == 8
+    joined = "\n".join(lines)
+    assert "metadata.cpu_frequency: project=120000000 / library=400000000" in joined
+    assert "metadata.core_type: project=<absent> / library=CORTEX_R52" in joined
+    assert "metadata.vector_derivative_id: project=<absent> / library=Tongxin_THA6206" in joined
+    assert "metadata.cores.available:" in joined
+    assert "memory_regions.CPU0ATCM:" in joined and "size: project=0x10000 / library=0x20000" in joined
+    assert "ecc_granularity: project=None / library=8" in joined
+    assert "memory_regions.OLD_WIN:" in joined and "library=<absent>" in joined
+    assert "memory_regions.NEW_WIN:" in joined and "project=<absent>" in joined
+    assert "Mcu.Clock: project=120 / library=400" in joined
+
+    limited_lines, limited_total = describe_differences(proj, lib, limit=3)
+    assert len(limited_lines) == 3 and limited_total == 8

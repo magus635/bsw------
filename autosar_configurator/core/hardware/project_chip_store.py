@@ -93,24 +93,85 @@ def chip_from_properties(chip_name: str, flat_resources: dict) -> ChipDefinition
     return ChipDefinition(name=chip_name, ecu_resources=nested)
 
 
+def _flatten_metadata(data: dict, prefix: str = "") -> dict:
+    """Flatten nested metadata dicts into dot-separated keys for diffing."""
+    flat: dict = {}
+    for key, value in (data or {}).items():
+        full_key = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(value, dict) and value:
+            flat.update(_flatten_metadata(value, full_key))
+        else:
+            flat[full_key] = value
+    return flat
+
+
+def _format_region(region) -> str:
+    return f"{region.type} [{region.start:#x}, {region.end:#x}) core={region.core}"
+
+
+def _region_field_diffs(proj_reg, lib_reg) -> List[str]:
+    fields = (
+        "start", "size", "type", "core", "cacheable",
+        "memory", "window", "ecc_granularity", "block_init_core", "source",
+    )
+    diffs: List[str] = []
+    for fname in fields:
+        pv = getattr(proj_reg, fname, None)
+        lv = getattr(lib_reg, fname, None)
+        if pv == lv:
+            continue
+        p_txt = f"{pv:#x}" if fname in ("start", "size") and isinstance(pv, int) else str(pv)
+        l_txt = f"{lv:#x}" if fname in ("start", "size") and isinstance(lv, int) else str(lv)
+        diffs.append(f"{fname}: project={p_txt} / library={l_txt}")
+    return diffs
+
+
 def describe_differences(project_chip: ChipDefinition, library_chip: ChipDefinition,
                          limit: int = 12) -> Tuple[List[str], int]:
-    """ECU resource keys whose value differs between the project's copy and the library's.
+    """Metadata, memory region, and ECU resource keys differing between project and library.
 
     Returns:
-        (first ``limit`` lines like "Os.Key: project=1 / library=2", total number of differences)
+        (first ``limit`` human-readable lines, total number of differences)
     """
-    mine = flatten_ecu_resources(project_chip.ecu_resources)
-    theirs = flatten_ecu_resources(library_chip.ecu_resources)
     lines: List[str] = []
     total = 0
-    for key in sorted(set(mine) | set(theirs)):
-        a, b = mine.get(key, "<absent>"), theirs.get(key, "<absent>")
-        if a == b:
-            continue
+
+    def _record(line: str) -> None:
+        nonlocal total
         total += 1
         if len(lines) < limit:
-            lines.append(f"{key}: project={_short(a)} / library={_short(b)}")
+            lines.append(line)
+
+    # 1. Metadata (e.g. cpu_frequency, core_type, vector_derivative_id, cores)
+    proj_meta = _flatten_metadata(project_chip.metadata or {})
+    lib_meta = _flatten_metadata(library_chip.metadata or {})
+    for key in sorted(set(proj_meta) | set(lib_meta)):
+        a, b = proj_meta.get(key, "<absent>"), lib_meta.get(key, "<absent>")
+        if a != b:
+            _record(f"metadata.{key}: project={_short(a)} / library={_short(b)}")
+
+    # 2. Memory regions (by region name)
+    proj_regs = {r.name: r for r in (project_chip.memory_regions or ())}
+    lib_regs = {r.name: r for r in (library_chip.memory_regions or ())}
+    for name in sorted(set(proj_regs) | set(lib_regs)):
+        pr, lr = proj_regs.get(name), lib_regs.get(name)
+        if pr is None:
+            _record(f"memory_regions.{name}: project=<absent> / library={_format_region(lr)}")
+        elif lr is None:
+            _record(f"memory_regions.{name}: project={_format_region(pr)} / library=<absent>")
+        else:
+            field_diffs = _region_field_diffs(pr, lr)
+            if field_diffs:
+                _record(f"memory_regions.{name}: " + "; ".join(field_diffs))
+
+    # 3. ECU resources
+    mine = flatten_ecu_resources(project_chip.ecu_resources)
+    theirs = flatten_ecu_resources(library_chip.ecu_resources)
+    for key in sorted(set(mine) | set(theirs)):
+        a, b = mine.get(key, "<absent>"), theirs.get(key, "<absent>")
+        if a != b:
+            _record(f"{key}: project={_short(a)} / library={_short(b)}")
+
     return lines, total
 
 
