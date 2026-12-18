@@ -3,9 +3,10 @@
 <title>AUTOSAR 内存映射设计说明｜THA6206</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1020px;padding:4vw;color:#173149;font:16px/1.8 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere}header,pre{background:#102e46;color:white;padding:1.5em;border-radius:12px}header small{color:#7ee1d1;letter-spacing:2px}h1{font-size:clamp(26px,4vw,42px);margin:.25em 0}h2{margin:2em 0 .6em;border-top:2px solid #147b76;padding-top:.5em;font-size:23px}a,b{color:#006d68}nav{display:flex;flex-wrap:wrap;gap:1em;padding:1em 0}code,pre,td{font:14px/1.7 Consolas,monospace}pre{white-space:pre-wrap;word-break:break-all}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px}article,aside{background:#eaf6f4;padding:15px;border-left:3px solid #17847d}article b{display:block}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:8px;border-bottom:1px solid #dbe6ed}th{background:#e2edf3}tr:nth-child(even){background:#f5f8fa}input{padding:10px;width:min(100%,380px);margin:10px 0;font:inherit}li{margin:.55em 0}footer{margin-top:2em;color:#506579} @media(max-width:600px){td,th{font-size:12px;padding:4px}table{table-layout:fixed}}@media print{body{padding:0;font-size:10pt}nav,input,output{display:none}header,pre{color:black;background:white;border:1px solid #ccc}header small{color:black}h2{break-after:avoid}tr,pre,article{break-inside:avoid}td{font-size:9pt}tr[hidden]{display:table-row}}
+.panel{border:1px solid #a6bac8;padding:1em;background:#f5f8fa;border-radius:10px;font-size:14px;break-inside:avoid}kbd{display:inline-block;border:1px solid #a6bac8;background:white;border-radius:4px;padding:1px 8px;margin:3px 0;font:inherit}.tabs{margin:1em 0;border-bottom:2px solid #147b76}.panes{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center}.panes>div{background:white;padding:8px;min-width:0}h3{margin-top:1.6em;break-after:avoid}@media(max-width:620px){.panes{grid-template-columns:1fr}}
 </style>
 <header><small>BSW / AUTOSAR · THA6206_LFBGA292</small><h1>内存映射设计说明</h1>从 CAN 变量声明到 CPU0 私有内存，追踪编译器、配置工具和链接器各自负责的步骤。</header>
-<nav><a href="#flow">01 工作原理</a><a href="#can">02 CAN 示例</a><a href="#rules">03 分配规则</a><a href="#boot">04 启动行为</a><a href="#check">05 验证与排查</a><a href="#layout">06 区域速查</a></nav>
+<nav><a href="#flow">01 工作原理</a><a href="#can">02 CAN 示例</a><a href="#rules">03 分配规则</a><a href="#boot">04 启动行为</a><a href="#check">05 验证与排查</a><a href="#ui">06 操作指南</a><a href="#layout">07 区域速查</a></nav>
 <h2 id="flow">01　谁决定变量的地址？</h2>
 <p>模块用宏声明存储需求，编译器把变量放进命名段。配置工具根据工程规则生成链接脚本。<b>链接器结合段大小、对齐和排列顺序，确定每个保留符号的地址。</b></p>
 <section><article><b>① 源代码</b>用 START_SEC 和 STOP_SEC 标记一组声明。</article><article><b>② 编译器</b>按 MemMap 头文件的指令，把声明放入目标文件的段。</article><article><b>③ 链接脚本</b>用选择器将匹配的段归入执行区域。</article><article><b>④ 链接结果</b>在 .map 文件中查看符号、地址和实际占用。</article></section>
@@ -41,7 +42,49 @@ static uint32 Can_Status;
 <li><b>段落到了错误的区域</b>　先核对手动分配和首条命中规则，再检查构建使用的脚本。重点核对核归属和缓存属性，例如默认全局非缓存 BSS 对应 <code>GLOBAL_UNCACHED_BSS</code>，窗口为 <code>GMU_DEVICE</code>。</li>
 <li><b>地址正确但初值异常</b>　对照 .map、启动复制表和清零范围，确认 DATA、BSS 和 NOINIT 的处理。缓存属性还需与实际硬件配置一致。</li></ol>
 <p><a href="../autosar_configurator/core/memmap/check.py">静态检查</a>会对照源码、头文件、scatter 文件和芯片资源。<a href="../autosar_configurator/core/memmap/scatter.py">解析器</a>不求值预处理条件，部分地址表达式只取首项。当前<a href="../autosar_configurator/core/memmap/generators/__init__.py">生成器注册表</a>仅启用 ADS。本文未进行目标工程链接或上板验证。</p>
-<h2 id="layout">06　默认执行区域速查</h2>
+<h2 id="ui">06　操作指南｜跟踪并验证 CAN 段</h2>
+<p>先打开项目，选择 <strong>Tools → 内存映射...</strong>，进入“内存映射”工作台。只想了解现有工程时，完成前两步即可。需要调整分配并生成脚本时，再继续后面的步骤。</p>
+<aside><b>先分清三个结果</b><br>“布局”回答上次扫描的脚本把段放在哪里。“配置”回答下次生成时准备放在哪里。最终地址要看实际构建产生的 <code>.map</code> 文件。</aside>
+<h3>工作台示意图</h3>
+<div class="panel">
+<strong>内存映射</strong>　<small>按功能简化，非实时界面</small>
+<p>源码目录　<kbd>添加目录…</kbd>　<kbd>移除</kbd><br>MemMap 头目录　<kbd>添加目录…</kbd>　<kbd>移除</kbd><br>链接文件　<code>…/scatter.scat</code>　<kbd>选择…</kbd>　<kbd>清除</kbd></p>
+<kbd>开始扫描</kbd>　<kbd>取消</kbd>
+<div class="tabs">诊断　　 布局　　 <b>配置</b></div>
+<div class="panes"><div><b>左侧 · 输出段</b><br><code>.mcal_bss_asil_d_unspecified_core0</code><br>种类 BSS　核心 0　模块 CAN</div><div><kbd>＋</kbd> <kbd>−</kbd></div><div><b>右侧 · 存储 / 窗口 / 执行区域</b><br><code>CPU0BTCM<br>└ PRIVATE_BSS_CORE0</code></div></div>
+<p><kbd>规则…</kbd>　<kbd>加载区域…</kbd>　<kbd>从链接文件导入…</kbd>　<kbd>保存配置</kbd></p>
+编译器　ADS (armclang)　<kbd>生成链接文件…</kbd>
+</div>
+<h3>第 1 步　指定扫描范围，对应<a href="#flow">源代码与编译段</a></h3>
+<ol><li>在“源码目录”点“添加目录…”，加入包含 CAN 源码的目录。按需补充 MCAL、SDK、OS 内核和应用目录。工程生成目录会自动扫描。</li>
+<li>源码目录中的 <code>*MemMap*.h</code> 会一并读取。如果 <code>Can_MemMap.h</code> 单独存放，在“MemMap 头目录”补加它所在的目录。</li>
+<li>在“链接文件”点“选择…”，选择当前构建使用的 ADS <code>.scat</code> 或 <code>.sct</code>。没有现成脚本时可先扫描源代码，待生成后再核对放置。</li>
+<li>点“开始扫描”，等到显示已扫描文件数、用到的段数和输出段数。若段数为零，先检查路径是否存在、源码是否包含段宏，再查看“诊断”中是否有超过 2 MB 的未扫描文件。</li></ol>
+<h3>第 2 步　在“布局”追踪<a href="#can">示例变量所属的段</a></h3>
+<p>将“分组”切换到“按模块”，在“模块”选 CAN 对应项，“核心”选“核心 0”，“种类”选 BSS。先取消“只看有问题的”，避免隐藏正常结果。选中 <code>.mcal_bss_asil_d_unspecified_core0</code>，查看下方明细。</p>
+<table><thead><tr><th>界面字段</th><th>要核对的内容</th><th>对应原理</th></tr></thead><tbody>
+<tr><td>映射自 / 使用</td><td>核对 CAN 的逻辑段名及源码文件、行号。</td><td>从 START_SEC 宏追到输出段。</td></tr>
+<tr><td>属性 / 来源模块</td><td>核对 BSS、核心 0 和 CAN。多个模块可能共用该段。</td><td>这些属性决定哪些规则能匹配。</td></tr>
+<tr><td>放置</td><td>切换到“按物理区域”，核对执行区域和内存窗口。默认示例预期为 PRIVATE_BSS_CORE0 和 CPU0BTCM。</td><td>由所选链接脚本的选择器和区域起点推导。</td></tr>
+</tbody></table>
+<p>有问题时，双击下方的问题行跳到“诊断”。也可以在“诊断”按“类别”和“级别”筛选，选中关联输出段的问题，点“在布局中显示”。没有对应输出段的发现可用“在诊断中查看”。需要留档时，分别点“导出布局…”和“导出检查清单…”保存 Markdown 文件。</p>
+<h3>第 3 步　在“配置”核对<a href="#rules">规则与手动放置</a></h3>
+<p>左表按输出段列出“状态”和“目标”，右树列出存储、窗口和执行区域。找到示例段，若目标已是 <code>PRIVATE_BSS_CORE0</code> 且符合工程要求，保留原分配即可。</p>
+<ul><li><b>沿用已有脚本</b>　若要把现有 ADS 脚本作为配置起点，点“从链接文件导入…”，核对预览后确认。导入只新增区域和手动放置，保留原有配置和规则。对提示为推测的区域种类，在“执行区域属性”复核。上方选择链接文件只用于扫描。</li>
+<li><b>单独调整一个段</b>　左侧选输出段，右侧选具体执行区域，点“+”。核对目标和状态。点“−”撤销手动放置，重新按规则分配。共用该段的其他模块也会受到影响。</li>
+<li><b>批量调整同类段</b>　点“规则…”，选“核 0 的 BSS”，核对种类 BSS、核心 0、目标区域 PRIVATE_BSS_CORE0。各条件同时生效，留空表示不限。用“上移”“下移”确保专用的 no_init 规则排在普通 BSS 之前。编辑后点“修改所选规则”，新增时点“添加为新规则”。关闭后对照左表。若结果没变，先查手动放置。</li></ul>
+<h3>第 4 步　核对窗口与<a href="#boot">加载区域</a></h3>
+<p>要移动整个执行区域，在右树选中它，从“窗口”选择目标，点“放到此窗口”。该操作会影响区域内全部段。若只需更改区域起点、大小或加载归属，在“执行区域属性”核对对应字段，点“应用”。偏移、固定地址和大小按十六进制填写。</p>
+<p>点“加载区域…”查看镜像窗口和大小上限，例如默认 <code>ROM_CODE</code> 使用 <code>CPUXPFLASH0</code>。运行时使用的 <code>CPU0BTCM</code> 在右侧执行区域树核对。若看到“待重新放置”，检查芯片窗口、目标区域及种类是否仍适用。</p>
+<h3>第 5 步　保存、生成并<a href="#check">复查</a></h3>
+<ol><li>点“保存配置”，将工程设置保存到 <code>linkedFile/memorymap.json</code>。此时已有链接脚本仍保持原样。</li>
+<li>在“编译器”选择“ADS (armclang)”。若工程使用工具生成的启动表，勾选“同时生成启动初始化表”，核对负责初始化共享区域的核，并确认启动代码会使用这些表。</li>
+<li>点“生成链接文件…”。若提示“无法生成”，先处理列出的问题。预览时核对写入路径、覆盖和备份提示，再检查文件内容中目标区域及其段选择器。确认后点“写入”。</li>
+<li>用“打开所在目录”找到生成文件。回到工作台上方，点“选择…”指向刚写出的 <code>scatter.scat</code>，再次点“开始扫描”。回到“布局”重复第 2 步。</li>
+<li>确认构建系统使用同一路径的脚本，重新链接并查看 .map。若示例变量保留在镜像中，核对它的地址落在目标区域内；若需要验证清零行为，再检查启动表和启动后的变量值。</li></ol>
+<aside><b>配置正确，布局仍显示旧位置？</b> 依次检查是否已点“写入”、上方是否选中了新文件、是否已重新扫描。若布局正确但 .map 不同，再核对构建命令中的脚本路径和条件编译选项。</aside>
+<p>界面源码　<a href="../autosar_configurator/ui/davinci_main_window.py">菜单入口</a> · <a href="../autosar_configurator/ui/dialogs/memory_map_workbench.py">扫描、诊断与布局</a> · <a href="../autosar_configurator/ui/dialogs/memory_map_config_tab.py">配置与生成</a></p>
+<h2 id="layout">07　默认执行区域速查</h2>
 <p>下表取自 THA6206_LFBGA292 默认配置 v2。顺序值用于同一窗口内的布局，不能换算成字节偏移。打印时列出全部区域。</p>
 <label>筛选区域、窗口或类型　<input type="search" placeholder="例如 CORE0、GMU 或 bss"></label> <output>50 项</output>
 <table><thead><tr><th>执行区域</th><th>内存窗口</th><th>类型</th><th>顺序</th></tr></thead><tbody id="rows">
