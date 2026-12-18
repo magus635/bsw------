@@ -600,17 +600,36 @@ class SystemServicesWorkbenchService:
         return changed
 
     def _ecum_module_is_loaded(self, module_id: str) -> Tuple[bool, bool]:
-        if not module_id:
+        clean_id = (module_id or "").strip()
+        if not clean_id:
             return True, False
-        if module_id in ECUM_PSEUDO_MODULES:
+        if clean_id in ECUM_PSEUDO_MODULES:
             return True, True
-        loaded_keys = set(self._managers().keys())
-        if module_id in loaded_keys:
-            return True, False
-        # Some Vector drivers/wrappers carry an 'If' or vendor suffix in init tables (e.g. VX1000If -> VX1000)
-        for lk in loaded_keys:
-            if module_id == f"{lk}If" or module_id.startswith(f"{lk}_"):
-                return True, False
+        target = clean_id.lower()
+        # Match loaded managers bidirectionally across underscore-delimited vendor infixes
+        # (e.g. 'Sbc' <-> 'Sbc_30_Tlf35584'), 'If' wrappers ('VX1000If' -> 'VX1000'), and
+        # definition leaf names ('/MICROSAR/Sbc_30_Tlf35584/Sbc' -> 'Sbc').
+        for lk, mgr in self._managers().items():
+            mdef = getattr(mgr, "module_def", None)
+            cfg = getattr(mgr, "configuration", None)
+            candidates = (
+                lk,
+                getattr(mdef, "short_name", None),
+                getattr(cfg, "short_name", None),
+                _ar_leaf(getattr(mdef, "definition_ref", None)),
+                _ar_leaf(getattr(cfg, "definition_ref", None)),
+            )
+            for cand in candidates:
+                if not cand:
+                    continue
+                cand_l = cand.strip().lower()
+                if (
+                    cand_l == target
+                    or target == f"{cand_l}if"
+                    or target.startswith(f"{cand_l}_")
+                    or cand_l.startswith(f"{target}_")
+                ):
+                    return True, False
         return False, False
 
     def list_ecum_init_items(self) -> List[EcuMInitItemRow]:

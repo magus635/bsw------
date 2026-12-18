@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AUTOSAR 内存映射设计说明｜THA6206</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1020px;padding:4vw;color:#173149;font:16px/1.8 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere}header,pre{background:#102e46;color:white;padding:1.5em;border-radius:12px}header small{color:#7ee1d1;letter-spacing:2px}h1{font-size:clamp(26px,4vw,42px);margin:.25em 0}h2{margin:2em 0 .6em;border-top:2px solid #147b76;padding-top:.5em;font-size:23px}a,b{color:#006d68}nav{display:flex;flex-wrap:wrap;gap:1em;padding:1em 0}code,pre,td{font:14px/1.7 Consolas,monospace}pre{white-space:pre-wrap;word-break:break-all}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px}article,aside{background:#eaf6f4;padding:15px;border-left:3px solid #17847d}article b{display:block}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:8px;border-bottom:1px solid #dbe6ed}th{background:#e2edf3}tr:nth-child(even){background:#f5f8fa}input{padding:10px;width:min(100%,380px);margin:10px 0;font:inherit}li{margin:.55em 0}footer{margin-top:2em;color:#506579} @media(max-width:600px){td,th{font-size:12px;padding:4px}table{table-layout:fixed}}@media print{body{padding:0;font-size:10pt}nav,input,output{display:none}header,pre{color:black;background:white;border:1px solid #ccc}header small{color:black}h2{break-after:avoid}tr,pre,article{break-inside:avoid}td{font-size:9pt}tr[hidden]{display:table-row}}
+</style>
+<header><small>BSW / AUTOSAR · THA6206_LFBGA292</small><h1>内存映射设计说明</h1>从 CAN 变量声明到 CPU0 私有内存，追踪编译器、配置工具和链接器各自负责的步骤。</header>
+<nav><a href="#flow">01 工作原理</a><a href="#can">02 CAN 示例</a><a href="#rules">03 分配规则</a><a href="#boot">04 启动行为</a><a href="#check">05 验证与排查</a><a href="#layout">06 区域速查</a></nav>
+<h2 id="flow">01　谁决定变量的地址？</h2>
+<p>模块用宏声明存储需求，编译器把变量放进命名段。配置工具根据工程规则生成链接脚本。<b>链接器结合段大小、对齐和排列顺序，确定每个保留符号的地址。</b></p>
+<section><article><b>① 源代码</b>用 START_SEC 和 STOP_SEC 标记一组声明。</article><article><b>② 编译器</b>按 MemMap 头文件的指令，把声明放入目标文件的段。</article><article><b>③ 链接脚本</b>用选择器将匹配的段归入执行区域。</article><article><b>④ 链接结果</b>在 .map 文件中查看符号、地址和实际占用。</article></section>
+<p>同一个段可以包含多个变量，多个模块也可以共用段名。因此，执行区域的起始地址通常不能直接用作变量地址。</p>
+<h2 id="can">02　跟踪一个 Core0 的 CAN 变量</h2>
+<p>以下用示意变量 <code>Can_Status</code> 演示<a href="../tests/core/test_memory_layout.py">测试用例</a>中的宏与段名。假设变量参与最终链接，且工程沿用默认规则。</p>
+<pre>#define CAN_START_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED
+#include "Can_MemMap.h"
+
+static uint32 Can_Status;
+
+#define CAN_STOP_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED
+#include "Can_MemMap.h"</pre>
+<p><code>VAR_CLEARED</code> 表示启动时清零，<code>ASIL_D</code> 是安全等级标识，<code>CORE0</code> 指明核归属，<code>UNSPECIFIED</code> 表示宏未指定宽度类别。变量本身的类型仍由 C 声明决定。</p>
+<p>第一次包含头文件时，匹配的分支启用 BSS 段。第二次包含时，STOP 宏结束这次分段，避免影响后续声明。编译器相关指令由 <code>Compiler.h</code> 封装。</p>
+<pre>MEMMAP_START_BSS(".mcal_bss_asil_d_unspecified_core0")</pre>
+<aside><b>默认映射路径</b><br><code>Can_Status → .mcal_bss_asil_d_unspecified_core0 → PRIVATE_BSS_CORE0 → CPU0BTCM</code><br>若要确认实际地址，在本次构建的 .map 中搜索段名，再定位变量或所属目标文件。</aside>
+<h2 id="rules">03　配置工具怎样分配段？</h2>
+<ol><li><a href="../autosar_configurator/core/memmap/usage.py">usage.py</a> 扫描源码中的段宏，<a href="../autosar_configurator/core/memmap/headers.py">headers.py</a> 解析头文件，把逻辑段关联到编译段名。</li>
+<li>首次配置时，工具从<a href="../autosar_configurator/data/memmap/THA6206_LFBGA292_default.json">芯片默认配置</a>复制布局与规则。工程配置保存在集成目录的 <code>linkedFile/memorymap.json</code>，后续调整以工程配置为准。</li>
+<li><a href="../autosar_configurator/core/memmap/rules.py">rules.py</a> 优先采用手动指定的执行区域。没有手动指定时，按列表顺序采用第一条匹配规则。无匹配时显示“未分配”。换芯片后若目标消失或类型不兼容，原记录保留并标为“需重新分配”。</li>
+<li><a href="../autosar_configurator/core/memmap/plan.py">plan.py</a> 汇总加载区域、执行区域和段选择器。<a href="../autosar_configurator/core/memmap/generators/ads.py">ADS 生成器</a>输出 <code>scatter.scat</code>。<a href="../autosar_configurator/core/memmap/linkfile.py">写入流程</a>先检查并提供预览，替换已有文件前先备份。</li></ol>
+<aside><b>为什么规则顺序很重要？</b> 默认配置先将 Core0 中名称匹配 <code>*no_init*</code> 的 BSS 归入 <code>PRIVATE_NO_INIT_CORE0</code>，再将普通 Core0 BSS 归入 <code>PRIVATE_BSS_CORE0</code>。如果把通用规则移到前面，需要保留的数据也可能进入清零区域。</aside>
+<h2 id="boot">04　加载位置与运行位置</h2>
+<p>加载区域描述镜像存放在哪里，执行区域描述程序运行时从哪里取指或访问数据。默认布局的两个加载区域为 <code>ROM_CODE</code>（CPUXPFLASH0，3 MiB）和 <code>DFLASH_CODE</code>（DFLASH_NORMAL，64 KiB）。这些数值是配置容量，实际占用取决于链接结果。</p>
+<table><thead><tr><th>段类型</th><th>典型位置</th><th>启动时的处理</th></tr></thead><tbody>
+<tr><td>CODE / CONST</td><td>Flash</td><td>通常直接取指或读取常量。RAM 代码需另行安排加载。</td></tr>
+<tr><td>DATA</td><td>Flash → RAM</td><td>将镜像中的初值复制到运行地址。</td></tr>
+<tr><td>BSS</td><td>RAM</td><td>启动代码清零，无须逐字节保存零值。</td></tr>
+<tr><td>NOINIT</td><td>RAM</td><td>跳过常规初始化。复位后能否保留内容还取决于硬件和启动流程。</td></tr></tbody></table>
+<h2 id="check">05　如何验证映射结果？</h2>
+<ol><li><b>找不到段</b>　检查 START / STOP 是否成对，头文件是否包含对应分支，编译条件是否启用了这段代码。</li>
+<li><b>段落到了错误的区域</b>　先核对手动分配和首条命中规则，再检查构建使用的脚本。重点核对核归属和缓存属性，例如默认全局非缓存 BSS 对应 <code>GLOBAL_UNCACHED_BSS</code>，窗口为 <code>GMU_DEVICE</code>。</li>
+<li><b>地址正确但初值异常</b>　对照 .map、启动复制表和清零范围，确认 DATA、BSS 和 NOINIT 的处理。缓存属性还需与实际硬件配置一致。</li></ol>
+<p><a href="../autosar_configurator/core/memmap/check.py">静态检查</a>会对照源码、头文件、scatter 文件和芯片资源。<a href="../autosar_configurator/core/memmap/scatter.py">解析器</a>不求值预处理条件，部分地址表达式只取首项。当前<a href="../autosar_configurator/core/memmap/generators/__init__.py">生成器注册表</a>仅启用 ADS。本文未进行目标工程链接或上板验证。</p>
+<h2 id="layout">06　默认执行区域速查</h2>
+<p>下表取自 THA6206_LFBGA292 默认配置 v2。顺序值用于同一窗口内的布局，不能换算成字节偏移。打印时列出全部区域。</p>
+<label>筛选区域、窗口或类型　<input type="search" placeholder="例如 CORE0、GMU 或 bss"></label> <output>50 项</output>
+<table><thead><tr><th>执行区域</th><th>内存窗口</th><th>类型</th><th>顺序</th></tr></thead><tbody id="rows">
+<tr><td>INT_VECTOR_TABLE</td><td>CPUXATCM</td><td>code</td><td>1</td></tr>
+<tr><td>EX_CODE</td><td>CPUXPFLASH0</td><td>code</td><td>1</td></tr>
+<tr><td>EX_CONST_DATA</td><td>CPUXPFLASH0</td><td>const</td><td>2</td></tr>
+<tr><td>UNDEFINE_RAM_DATA</td><td>GMU_NORMAL</td><td>data</td><td>1</td></tr>
+<tr><td>UNDEFINE_RAM_BSS</td><td>GMU_NORMAL</td><td>bss</td><td>2</td></tr>
+<tr><td>UNCLEAR_RAM_BSS</td><td>GMU_NORMAL</td><td>noinit</td><td>3</td></tr>
+<tr><td>LMU1_CACHED_DATA</td><td>LMU1_NORMAL</td><td>data</td><td>1</td></tr>
+<tr><td>LMU1_CACHED_BSS</td><td>LMU1_NORMAL</td><td>bss</td><td>2</td></tr>
+<tr><td>LMU2_CACHED_DATA</td><td>LMU2_NORMAL</td><td>data</td><td>1</td></tr>
+<tr><td>LMU2_CACHED_BSS</td><td>LMU2_NORMAL</td><td>bss</td><td>2</td></tr>
+<tr><td>LMU3_CACHED_DATA</td><td>LMU3_NORMAL</td><td>data</td><td>1</td></tr>
+<tr><td>LMU3_CACHED_BSS</td><td>LMU3_NORMAL</td><td>bss</td><td>2</td></tr>
+<tr><td>PRIVATE_CODE_CORE0</td><td>CPU0BTCM</td><td>code</td><td>1</td></tr>
+<tr><td>PRIVATE_DATA_CORE0</td><td>CPU0BTCM</td><td>data</td><td>2</td></tr>
+<tr><td>PRIVATE_BSS_CORE0</td><td>CPU0BTCM</td><td>bss</td><td>3</td></tr>
+<tr><td>PRIVATE_NO_INIT_CORE0</td><td>CPU0BTCM</td><td>noinit</td><td>4</td></tr>
+<tr><td>PRIVATE_CODE_CORE1</td><td>CPU1BTCM</td><td>code</td><td>1</td></tr>
+<tr><td>PRIVATE_DATA_CORE1</td><td>CPU1BTCM</td><td>data</td><td>2</td></tr>
+<tr><td>PRIVATE_BSS_CORE1</td><td>CPU1BTCM</td><td>bss</td><td>3</td></tr>
+<tr><td>PRIVATE_NO_INIT_CORE1</td><td>CPU1BTCM</td><td>noinit</td><td>4</td></tr>
+<tr><td>GLOBAL_UNCACHED_DATA</td><td>GMU_DEVICE</td><td>data</td><td>2</td></tr>
+<tr><td>GLOBAL_UNCACHED_BSS</td><td>GMU_DEVICE</td><td>bss</td><td>3</td></tr>
+<tr><td>GLOBAL_UNCACHED_NOINIT</td><td>GMU_DEVICE</td><td>noinit</td><td>4</td></tr>
+<tr><td>LMU1_UNCACHED_DATA</td><td>LMU1_DEVICE</td><td>data</td><td>1</td></tr>
+<tr><td>LMU1_UNCACHED_BSS</td><td>LMU1_DEVICE</td><td>bss</td><td>2</td></tr>
+<tr><td>LMU2_UNCACHED_DATA</td><td>LMU2_DEVICE</td><td>data</td><td>1</td></tr>
+<tr><td>LMU2_UNCACHED_BSS</td><td>LMU2_DEVICE</td><td>bss</td><td>2</td></tr>
+<tr><td>LMU3_UNCACHED_DATA</td><td>LMU3_DEVICE</td><td>data</td><td>1</td></tr>
+<tr><td>LMU3_UNCACHED_BSS</td><td>LMU3_DEVICE</td><td>bss</td><td>2</td></tr>
+<tr><td>CORE0_USER_STACK</td><td>CPU0BTCM</td><td>stack</td><td>10</td></tr>
+<tr><td>CORE0_HYP_STACK</td><td>CPU0BTCM</td><td>stack</td><td>11</td></tr>
+<tr><td>CORE0_KERNEL_STACK</td><td>CPU0BTCM</td><td>stack</td><td>12</td></tr>
+<tr><td>CORE0_ABORT_STACK</td><td>CPU0BTCM</td><td>stack</td><td>13</td></tr>
+<tr><td>CORE0_UNDEFINED_STACK</td><td>CPU0BTCM</td><td>stack</td><td>14</td></tr>
+<tr><td>CORE0_IRQ_STACK</td><td>CPU0BTCM</td><td>stack</td><td>15</td></tr>
+<tr><td>CORE0_FIQ_STACK</td><td>CPU0BTCM</td><td>stack</td><td>16</td></tr>
+<tr><td>CORE1_USER_STACK</td><td>CPU1BTCM</td><td>stack</td><td>10</td></tr>
+<tr><td>CORE1_HYP_STACK</td><td>CPU1BTCM</td><td>stack</td><td>11</td></tr>
+<tr><td>CORE1_KERNEL_STACK</td><td>CPU1BTCM</td><td>stack</td><td>12</td></tr>
+<tr><td>CORE1_ABORT_STACK</td><td>CPU1BTCM</td><td>stack</td><td>13</td></tr>
+<tr><td>CORE1_UNDEFINED_STACK</td><td>CPU1BTCM</td><td>stack</td><td>14</td></tr>
+<tr><td>CORE1_IRQ_STACK</td><td>CPU1BTCM</td><td>stack</td><td>15</td></tr>
+<tr><td>CORE1_FIQ_STACK</td><td>CPU1BTCM</td><td>stack</td><td>16</td></tr>
+<tr><td>EX_CODE_CORE1</td><td>CPUXPFLASH0</td><td>code</td><td>3</td></tr>
+<tr><td>EX_CONST_DATA_CORE1</td><td>CPUXPFLASH0</td><td>const</td><td>4</td></tr>
+<tr><td>CODE_CLONE</td><td>CPUXATCM</td><td>code</td><td>2</td></tr>
+<tr><td>DATA_CLONE</td><td>CPUXCTCM</td><td>data</td><td>1</td></tr>
+<tr><td>BSS_CLONE</td><td>CPUXCTCM</td><td>bss</td><td>2</td></tr>
+<tr><td>RAM_CODE</td><td>GMU_DEVICE</td><td>code</td><td>1</td></tr>
+<tr><td>DFLASH_DATA</td><td>DFLASH_NORMAL</td><td>const</td><td>1</td></tr>
+</tbody></table>
+<footer>BSW 配置工具 · 2026-12-18　文档可离线阅读。源码链接按仓库 docs 目录的相对路径解析。　<a href="#">返回顶部 ↑</a></footer>
+<script>
+document.querySelector('input').oninput=function(){
+ const q=this.value.trim().toLowerCase();let count=0;
+ for(const row of document.querySelectorAll('#rows tr')){
+ row.hidden=!row.textContent.toLowerCase().includes(q);if(!row.hidden)count++;
+ }
+ document.querySelector('output').textContent=count+' 项';
+}
+</script></html>
