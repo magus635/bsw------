@@ -76,6 +76,9 @@ STARTUP_STACK_MARGIN_KEY = "startup_stack_margin"  # options: extra margin beyon
 DEFAULT_MODE_STACK_SIZE = 0x80
 DEFAULT_STARTUP_STACK_MARGIN = 0x100
 MODE_STACK_COUNT = 6
+DEFAULT_STACK_SIZE = 0x1000
+DEFAULT_ADS_TARGET = "arm-arm-none-eabi"
+DEFAULT_ADS_MARCH = "armv8-a"
 STARTUP_CORE_KEY = "startup_core"
 MODE_STACK_COUNT_KEY = "mode_stack_count"
 STARTUP_STACK_REGIONS_KEY = "startup_stack_regions"
@@ -162,6 +165,16 @@ def startup_stack_regions(config: "MemoryMapConfig", cores: Iterable[int]) -> Di
         owners[name] = core
         names[core] = name
     return names
+
+
+def ads_preprocessor(config: "MemoryMapConfig") -> tuple[str, str]:
+    """Accept individual target and architecture tokens, never a command line."""
+    target = config.options.get("ads_target", DEFAULT_ADS_TARGET)
+    march = config.options.get("ads_march", DEFAULT_ADS_MARCH)
+    for key, value in (("ads_target", target), ("ads_march", march)):
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", value):
+            raise ConfigError(f"{key} 必须是单个非空的目标参数，不能包含空格或命令行选项")
+    return target, march
 
 
 def startup_stack_min_size(config: "MemoryMapConfig") -> int:
@@ -685,6 +698,7 @@ def _parse(data: Any) -> MemoryMapConfig:
         options=dict(data.get("options", {})), load_regions=load_regions)
     startup_core(config)
     startup_stack_min_size(config)
+    ads_preprocessor(config)
     return config
 
 

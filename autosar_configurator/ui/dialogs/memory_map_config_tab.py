@@ -85,6 +85,7 @@ from ...core.memmap.plan import LOAD_REGION_NAME, reserve_missing_cores, set_res
 from ...core.memmap.regions import NO_LONGER_NEEDED
 from ...core.memmap.session import project_dir
 from ...core.memmap.symbols import startup_needs
+from .memory_map_startup_dialog import StartupSettingsDialog
 from .memory_region_editor import parse_hex
 
 logger = logging.getLogger(__name__)
@@ -509,8 +510,24 @@ class ConfigTab(QWidget):
             spin.valueChanged.connect(lambda value, k=key: self._set_generation_option(k, value))
             row.addWidget(QLabel(label))
             row.addWidget(spin)
+        self.startup_button = QPushButton("启动设置…")
+        self.startup_button.setToolTip("设置各核的栈与向量、区域初始化及 ADS 预处理参数")
+        self.startup_button.clicked.connect(self.open_startup_settings)
+        row.addWidget(self.startup_button)
         row.addStretch()
         return row
+
+    def open_startup_settings(self):
+        if self.session is None:
+            return
+        try:
+            dialog = StartupSettingsDialog(self.session.config, self.chip_windows(), self)
+        except ConfigError as exc:
+            self._error(str(exc))
+            return
+        if dialog.exec() == QDialog.Accepted and dialog.changed:
+            self._done("启动设置已更新，请保存配置")
+        dialog.deleteLater()
 
     def _reset_filters(self):
         for combo in (self.module_combo, self.core_combo):
@@ -721,7 +738,7 @@ class ConfigTab(QWidget):
                        self.rename_region_button, self.remove_region_button, self.rules_button, self.save_button,
                        self.loads_button, self.import_button, self.generate_button, self.compiler_combo,
                        self.reserve_check, self.init_tables_check, self.startup_core_spin,
-                       self.mode_stack_count_spin):
+                       self.mode_stack_count_spin, self.startup_button):
             button.setEnabled(has)
         self.dirty_label.setText("有未保存的改动" if has and self.session.dirty else "")
 
@@ -1249,7 +1266,13 @@ class ConfigTab(QWidget):
         scan = self.result
         if generation.companion_files:
             scan = replace(scan, needs=startup_needs(scan.needs, self.session.config, physical_to_logical))
-        check = lf.self_check_result(generation.file.text, scan, path.name)
+        check = lf.self_check_result(
+            generation.file.text,
+            scan,
+            path.name,
+            compiler_key=generation.compiler,
+            plan=generation.plan,
+        )
         self.last_self_check = check
         self.show_messages(*self_check_lines(path, shown, check, generation.warnings), error=not check.clean)
         return path

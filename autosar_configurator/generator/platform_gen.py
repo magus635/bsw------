@@ -249,11 +249,19 @@ def render_module_memmap_h(
     compiler: str = "ads",
     extra_sections: Sequence[Tuple[str, str, str]] = (),
 ) -> str:
-    """Render ``<Mod>_MemMap.h`` compatible with MICROSAR section-open guards and LlvmHighTec."""
+    """Render ``<Mod>_MemMap.h`` compatible with MICROSAR section-open guards and LlvmHighTec.
+
+    Targets using Clang section pragmas (``ads``, ``armclang``, ``llvmhightec``, ``clang``,
+    ``llvm``) emit real section-placement pragmas. ``host``/``none`` emit pragma-free guard-only
+    headers explicitly intended for host C99 syntax checks; real target compilers without pragma
+    support (such as ``gcc``) are rejected unless an EB MemMap template is provided.
+    """
     mod_ident = "".join(ch if ch.isalnum() else "_" for ch in module_name)
     mod_upper = mod_ident.upper()
-    use_clang_pragma = compiler.lower() in {"ads", "armclang", "llvmhightec", "clang", "llvm"}
-    if not use_clang_pragma and compiler.lower() != "gcc":
+    compiler_norm = (compiler or "").strip().lower()
+    use_clang_pragma = compiler_norm in {"ads", "armclang", "llvmhightec", "clang", "llvm"}
+    host_noop = compiler_norm in {"host", "none"}
+    if not use_clang_pragma and not host_noop:
         raise ValueError(f"Missing MemMap template for compiler {compiler!r} and module {mod_ident}")
 
     sections: List[Tuple[str, str, str]] = list(_MEMMAP_SECTIONS)
@@ -276,8 +284,13 @@ def render_module_memmap_h(
         ):
             entries.append((mod_ident, sec, kind, elf_sec))
 
+    header_comment = (
+        "/* AUTOSAR BSW Configurator generated host stub Memory Mapping header (pragma-free for C99 host checks, no include guard by design) */"
+        if host_noop
+        else "/* AUTOSAR BSW Configurator generated Memory Mapping header (no include guard by design) */"
+    )
     lines: List[str] = [
-        "/* AUTOSAR BSW Configurator generated Memory Mapping header (no include guard by design) */",
+        header_comment,
         "#ifndef MICROSAR_DISABLE_MEMMAP",
         "# define MEMMAP_ERROR",
     ]
@@ -395,11 +408,9 @@ def validate_vbrs_header(project):
                 raise ValueError(f"vBRS: {chip.name} {key}={actual} conflicts with {param}={declared}")
 
 
-def _vbrs_cores(project, layout, multicore):
-    from ..core.memmap.config import STACK, startup_core, startup_stack_min_size, startup_stack_regions
-
+def _os_core_records(project):
+    """Resolve logical/physical IDs before the scan has created any stack regions."""
     os_cfg = _cfg_for(project, "Os")
-    boot = startup_core(layout)
     mappings = _iter_by_def(os_cfg, "OsCoreIdMappingConfig")
     direct = _iter_by_def(os_cfg, "OsCore")
     refs = {_ref_leaf(app, "OsApplicationCoreRef") for app in _iter_by_def(os_cfg, "OsApplication")}
@@ -426,32 +437,67 @@ def _vbrs_cores(project, layout, multicore):
             known_refs.update(aliases)
             asr = bool(refs & aliases) or bool(_ref_leaf(item, "OsKernelApplication")) or (not mappings and not refs)
             ids.append((logical, physical, _param_bool(item, "OsCoreIsAutosar", asr)))
-    elif multicore is False:
-        ids.append((0, boot, False))
-    else:
-        raise ValueError("vBRS requires an Os core mapping or explicit single-core mode")
     unknown = refs - known_refs
     if unknown:
         raise ValueError(f"vBRS core mapping: unknown OsApplicationCoreRef {sorted(unknown)}")
     if len({i[0] for i in ids}) != len(ids) or len({i[1] for i in ids}) != len(ids):
         raise ValueError("vBRS core mapping: duplicate logical or physical ID")
+    return ids
+
+
+def startup_core_mapping(project, layout):
+    """Mapping used when scanning BrsHw labels before stack placement."""
+    from ..core.memmap.config import startup_core
+    from .startup_inputs import startup_variant
+
+    project = startup_variant(project)
+    ids = _os_core_records(project)
+    if ids:
+        return {physical: logical for logical, physical, _ in ids}
+    general = _first_by_def(_cfg_for(project, "vBRS"), "vBRSGeneral")
+    if _param_bool(general, "vBRSEnableMultiCoreSupport", None) is False:
+        return {startup_core(layout): 0}
+    return None
+
+
+def _vbrs_cores(project, layout, multicore):
+    from ..core.memmap.config import DEFAULT_STACK_SIZE, STACK, startup_core, startup_stack_min_size, startup_stack_regions
+    from ..core.memmap.factory import layout_sizes, load_factory
+
+    boot = startup_core(layout)
+    ids = _os_core_records(project)
+    has_os_mapping = bool(ids)
+    if not ids:
+        if multicore is not False:
+            raise ValueError("vBRS requires an Os core mapping or explicit single-core mode")
+        ids.append((0, boot, False))
     if boot not in {i[1] for i in ids}:
         raise ValueError(f"vBRS core mapping: missing startup_core {boot}")
     result = []
     stacks = startup_stack_regions(layout, (physical for _, physical, _ in ids))
     minimum = max(1, startup_stack_min_size(layout))
+    sizes = None
     for logical, physical, asr in sorted(ids):
         name = stacks[physical]
         region = layout.region(name)
         if not region or region.kind != STACK:
             raise ValueError(f"vBRS: missing startup stack {name}")
-        size = _integer(region.size, name, minimum)
+        size = region.size
+        if size is None:
+            if sizes is None:
+                chip = layout.chip or getattr(project, "selected_chip", None) or getattr(
+                    getattr(project, "chip_definition", None), "name", "")
+                factory = load_factory(chip)
+                sizes = layout_sizes(factory.layout if factory else None)
+            size = sizes.get(name, DEFAULT_STACK_SIZE)
+        size = _integer(size, name, minimum)
         result.append((logical, physical, asr, size))
-    return result, bool(mappings or direct)
+    return result, has_os_mapping
 
 
 def resolve_vbrs_inputs(project: Any) -> Optional[Dict[str, Any]]:
     """Resolve both vBRS generation paths without assuming a target platform."""
+    from ..core.memmap.regions import available_core_ids
     from .startup_inputs import project_startup_inputs, startup_variant
 
     project = startup_variant(project)
@@ -506,10 +552,9 @@ def resolve_vbrs_inputs(project: Any) -> Optional[Dict[str, Any]]:
     core_ids = [row[1] for row in cores]
     if len(cores) > core_amount:
         raise ValueError("vBRS: Os core mapping exceeds cores.count")
-    available = core_meta.get("available", [])
-    if available and all(re.fullmatch(r"CORE[0-9]+", str(c)) for c in available):
-        if not set(core_ids).issubset({int(c[4:]) for c in available}):
-            raise ValueError("vBRS: Os core mapping conflicts with chip cores.available")
+    available = available_core_ids(core_meta)
+    if available is not None and not set(core_ids).issubset(available):
+        raise ValueError("vBRS: Os core mapping conflicts with chip cores.available")
     # Preserve the eight compatibility flags required by the original BRS makefiles,
     # and include sparse higher physical IDs without allocating up to max(ID).
     used_cores = {idx: int(idx in core_ids) for idx in sorted(set(range(8)) | set(core_ids))}

@@ -149,7 +149,7 @@ def test_saved_compiler_uses_the_same_case_insensitive_key_as_the_ui():
 
 def test_unsupported_compiler_refused_before_planning(tmp_path):
     with pytest.raises(UnsupportedCompiler):
-        linkfile.prepare_generation("ghs", _config(), [], CHIP)
+        linkfile.prepare_generation("hightec", _config(), [], CHIP)
 
 
 # --- writing ------------------------------------------------------------------------------------
@@ -243,3 +243,102 @@ def test_written_bytes_are_identical_each_time(tmp_path):
     linkfile.write_linker_file(b, second.file.text)
     assert a.read_bytes() == b.read_bytes()
     assert b"\r\n" not in a.read_bytes()
+
+
+def test_ads_preprocessor_wired_into_scatter_and_invalid_option_refused():
+    from dataclasses import replace
+    from tests.core.test_vlinkgen_init_tables import _tha6206_chip_windows, _tha6206_config
+
+    cfg_plain = _config()
+    cfg_plain.options["ads_target"] = "aarch64-arm-none-eabi"
+    cfg_plain.options["ads_march"] = "armv8-r"
+    gen_plain = linkfile.prepare_generation("ads", cfg_plain, [], CHIP)
+    assert not gen_plain.refused
+    assert gen_plain.file.text.splitlines()[0] == "#! armclang --target=aarch64-arm-none-eabi -march=armv8-r -E -x c"
+
+    windows = _tha6206_chip_windows()
+    windows[0] = replace(windows[0], block_init_core=0)
+    cfg_init = _tha6206_config()
+    cfg_init.options["ads_target"] = "arm-arm-none-eabi"
+    cfg_init.options["ads_march"] = "armv8-r"
+    gen_init = linkfile.prepare_generation("ads", cfg_init, [], windows, include_init_tables=True, cores=[0, 1])
+    assert not gen_init.refused
+    assert gen_init.file.text.splitlines()[0] == "#! armclang --target=arm-arm-none-eabi -march=armv8-r -E -x c"
+    assert len(gen_init.companion_files) == 4
+
+    cfg_bad = _config()
+    cfg_bad.options["ads_march"] = "armv8-r --bad"
+    gen_bad = linkfile.prepare_generation("ads", cfg_bad, [], CHIP)
+    assert gen_bad.refused and gen_bad.file is None
+    assert any("ads_march" in msg for msg in gen_bad.refusals)
+
+
+def test_ghs_end_to_end_self_check_clean_unplaced_and_missing_symbol(tmp_path):
+    src = _project(tmp_path)
+    scan = check.run_check([src], regions=CHIP)
+    generation = linkfile.prepare_generation("ghs", _config(), scan.rows, CHIP, scan.needs)
+    assert not generation.refused and generation.warnings == []
+    assert (generation.file.file_name, generation.file.directory) == ("link.ld", "Ghs")
+
+    target = linkfile.target_path(tmp_path, "ghs")
+    assert target.as_posix().endswith("/IntegrationProject/linkedFile/Ghs/link.ld")
+    linkfile.write_generation_files(tmp_path, generation)
+    assert target.is_file()
+
+    by_text = linkfile.self_check_text(
+        generation.file.text, [src], regions=CHIP, compiler_key="ghs", plan=generation.plan
+    )
+    by_file = linkfile.self_check(target, [src], regions=CHIP, compiler_key="ghs", plan=generation.plan)
+    by_scan = linkfile.self_check_result(
+        generation.file.text, scan, target.name, compiler_key="ghs", plan=generation.plan
+    )
+    for res in (by_text, by_file, by_scan):
+        assert res.result.placement_checked
+        assert res.clean and res.missing_symbols == [] and res.unplaced == []
+
+    # Unplaced output section is reported through GHS quick & full self-checks.
+    (tmp_path / "with_const").mkdir()
+    src_const = _project(tmp_path / "with_const", with_const=True)
+    scan_const = check.run_check([src_const], regions=CHIP)
+    gen_const = linkfile.prepare_generation("ghs", _config(), scan_const.rows, CHIP, scan_const.needs)
+    assert any(".mcal_const_asil_d_32" in w for w in gen_const.warnings)
+    res_unplaced = linkfile.self_check_result(
+        gen_const.file.text, scan_const, "link.ld", compiler_key="ghs", plan=gen_const.plan
+    )
+    assert not res_unplaced.clean
+    assert [f.text.split("（")[0] for f in res_unplaced.unplaced] == [".mcal_const_asil_d_32"]
+
+    # Missing reserved symbol is caught when reserve_missing_cores is off.
+    cfg_no_reserve = _config()
+    pl.set_reserve_missing_cores(cfg_no_reserve, False)
+    gen_no_res = linkfile.prepare_generation("ghs", cfg_no_reserve, scan.rows, CHIP, scan.needs)
+    res_missing = linkfile.self_check_text(
+        gen_no_res.file.text, [src], regions=CHIP, compiler_key="ghs", plan=gen_no_res.plan
+    )
+    assert not res_missing.clean
+    assert any("PRIVATE_DATA_CORE2" in f.text for f in res_missing.missing_symbols)
+
+
+def test_ghs_refuses_init_tables_and_value_error_cleanly(tmp_path):
+    from tests.core.test_vlinkgen_init_tables import _tha6206_chip_windows, _tha6206_config
+
+    cfg = _tha6206_config()
+    windows = _tha6206_chip_windows()
+    gen_init = linkfile.prepare_generation("ghs", cfg, [], windows, include_init_tables=True, cores=[0, 1])
+    assert gen_init.refused
+    assert gen_init.file is None
+    assert gen_init.companion_files == []
+
+    # ValueError from ghs.layout (COPY requested on a NOLOAD/BSS region) becomes a clean refusal.
+    src = _project(tmp_path)
+    scan = check.run_check([src], regions=CHIP)
+    bad_cfg = _config()
+    bad_cfg.region("UNDEFINE_RAM_DATA").kind = "bss"
+    gen_bad = linkfile.prepare_generation("ghs", bad_cfg, scan.rows, CHIP, scan.needs)
+    assert gen_bad.refused and gen_bad.file is None and gen_bad.companion_files == []
+    assert any("UNDEFINE_RAM_DATA" in msg for msg in gen_bad.refusals)
+
+
+def test_self_check_unsupported_compiler_raises():
+    with pytest.raises(UnsupportedCompiler):
+        linkfile.self_check_text("", [], compiler_key="hightec")

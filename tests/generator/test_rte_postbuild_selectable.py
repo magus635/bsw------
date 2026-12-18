@@ -775,11 +775,11 @@ def test_pb_clang_c99_compile_and_dual_variant_runtime_execution(tmp_path):
     assert (src / "Rte_PBcfg.c").is_file()
 
     stubs = tmp_path / "stubs"
-    rte_mm_gcc = render_module_memmap_h("Rte", compiler="GCC", extra_sections=_rte_partition_sections(proj))
+    rte_mm_host = render_module_memmap_h("Rte", compiler="host", extra_sections=_rte_partition_sections(proj))
     _write_autosar_stubs(
         stubs,
         com_signals=("TrqMeas_Tx", "VcuCmd_Rx", "SigLow", "SigHigh", "SigRxHigh"),
-        rte_memmap_text=rte_mm_gcc,
+        rte_memmap_text=rte_mm_host,
     )
     std_types = (stubs / "Std_Types.h").read_text(encoding="utf-8")
     std_types = std_types.replace(
@@ -797,7 +797,7 @@ def test_pb_clang_c99_compile_and_dual_variant_runtime_execution(tmp_path):
         """),
         encoding="utf-8",
     )
-    (stubs / "ComM_MemMap.h").write_text(render_module_memmap_h("ComM", compiler="GCC"), encoding="utf-8")
+    (stubs / "ComM_MemMap.h").write_text(render_module_memmap_h("ComM", compiler="host"), encoding="utf-8")
     ioc_text = render_ioc_h(proj)
     assert ioc_text, "Expected Ioc.h for cross-core Window_FL -> HighOnlySwc link"
     (stubs / "Ioc.h").write_text(ioc_text, encoding="utf-8")

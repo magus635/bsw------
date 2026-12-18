@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QSplitter,
@@ -97,11 +98,16 @@ def _add_ecum_init_item(
     mod_ed.setReadOnly(bool(module))
     svc_ed = QLineEdit(default_name)
     hdr_ed = QLineEdit(f"{module}.h" if module else "")
+    code_ed = QPlainTextEdit()
+    code_ed.setObjectName("additionalCodeEdit")
+    code_ed.setPlaceholderText("可选 C 初始化代码（如 Mcu_InitClock(...);）")
+    code_ed.setMaximumHeight(72)
     form.addRow("目标列表:", list_cb)
     form.addRow("条目名称:", name_ed)
     form.addRow("ModuleID:", mod_ed)
     form.addRow("初始化函数:", svc_ed)
     form.addRow("头文件:", hdr_ed)
+    form.addRow("附加代码:", code_ed)
     btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
     btns.accepted.connect(dlg.accept)
     btns.rejected.connect(dlg.reject)
@@ -109,12 +115,14 @@ def _add_ecum_init_item(
     if dlg.exec() != QDialog.Accepted:
         return False
     try:
+        clean_mod = mod_ed.text().strip() or "Code"
         service.add_ecum_init_item(
             list_cb.currentText(),
-            name_ed.text().strip() or f"{mod_ed.text().strip()}_Init",
-            mod_ed.text().strip() or "Code",
+            name_ed.text().strip() or f"{clean_mod}_Init",
+            clean_mod,
             service_name=svc_ed.text().strip(),
             header=hdr_ed.text().strip(),
+            additional_code=code_ed.toPlainText().strip(),
         )
         return True
     except (PreLockedError, ValueError, RuntimeError) as exc:

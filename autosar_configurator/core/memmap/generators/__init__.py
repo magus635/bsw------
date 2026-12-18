@@ -40,6 +40,8 @@ class CompilerEntry:
     file_name: str
     generate: Optional[Callable[[Plan], str]] = None
     reason: str = ""                                # why it cannot be chosen, when it cannot
+    supports_init_tables: bool = False
+    check_format: str = ""
 
     @property
     def supported(self) -> bool:
@@ -47,11 +49,12 @@ class CompilerEntry:
 
 
 def _registry() -> Tuple[CompilerEntry, ...]:
-    from . import ads
+    from . import ads, ghs
     why = "尚无 {label} 链接脚本生成器，请使用该工具链的外部链接脚本"
     return (
-        CompilerEntry(ADS, "ADS (armclang)", "Ads", ads.FILE_NAME, ads.generate),
-        CompilerEntry(GHS, "GHS", "Ghs", "link.ld", None, f"{NOT_YET}：" + why.format(label="GHS")),
+        CompilerEntry(ADS, "ADS (armclang)", "Ads", ads.FILE_NAME, ads.generate,
+                      supports_init_tables=True, check_format="scatter"),
+        CompilerEntry(GHS, "GHS", "Ghs", ghs.FILE_NAME, ghs.generate, check_format="ghs"),
         CompilerEntry(HIGHTEC, "HighTec", "HighTec", "link.ld", None, f"{NOT_YET}：" + why.format(label="HighTec")),
         CompilerEntry(IAR, "IAR", "Iar", "link.icf", None, f"{NOT_YET}：" + why.format(label="IAR")),
         CompilerEntry(TASKING, "Tasking", "Tasking", "link.lsl", None, f"{NOT_YET}：" + why.format(label="Tasking")),

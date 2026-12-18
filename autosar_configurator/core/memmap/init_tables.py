@@ -39,7 +39,7 @@ from .config import (
     vector_region_for,
 )
 from .generators import ADS, GeneratedFile, compiler as compiler_entry
-from .plan import FLASH, Plan, PlanRegion
+from .plan import FLASH, Plan, PlanRegion, stack_errors
 from .symbols import (
     brs_excvec_label,
     brs_startup_stack_label,
@@ -643,6 +643,21 @@ def build_init_tables(
     ``result.files`` is empty.
     """
     entry = compiler_entry(compiler_key)
+    compiler_key = entry.key
+    if not entry.supports_init_tables:
+        return InitTableResult(compiler_key, (), refusals=[f"{entry.label} 尚未支持生成 vLinkGen 初始化表"])
+    errors = stack_errors(plan)
+    # vLinkGen 2.19 uses uint32 for both the start and the exclusive end.
+    used = {w.name for w in plan.windows}
+    for win in chip_regions:
+        if (win.name in used or win.block_init_core is not None) and (
+                win.start < 0 or win.end > 0xFFFFFFFF):
+            errors.append(f"窗口 {win.name} 的地址范围 [{win.start:#x}, {win.end:#x}) 超出 vLinkGen 的 uint32")
+    for region in plan.regions:
+        if region.address is not None and not 0 <= region.address <= 0xFFFFFFFF:
+            errors.append(f"区域 {region.name} 的固定地址超出 vLinkGen 的 uint32")
+    if errors:
+        return InitTableResult(compiler_key, (), refusals=errors)
     try:
         if startup_core is None:
             startup_core = configured_startup_core(config)
@@ -771,7 +786,7 @@ def build_init_tables(
                     refusals.append(f"启动栈区域 {stack_name} 不能放在 Flash 窗口 {swin.name}")
                 elif isinstance(swin.core, int) and swin.core != cid:
                     refusals.append(
-                        f"启动栈区域 {stack_name} 位于核心 {swin.core} 的窗口 {swin.name}，应位于核心 {cid} 的 TCM"
+                        f"启动栈区域 {stack_name} 位于核心 {swin.core} 的窗口 {swin.name}，核心 {cid} 无法作为其所有者"
                     )
             if stack_reg.size < min_stack:
                 refusals.append(

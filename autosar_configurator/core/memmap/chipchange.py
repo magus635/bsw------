@@ -5,7 +5,7 @@ When the project's chip changes, the windows the execution regions lie on may no
 the new chip, or exist with other attributes.  This module compares the configuration with the
 old and the new chip's memory regions and says, per execution region:
 
-* kept: the window is on the new chip with the same type, core and cache attribute;
+* kept: the physical memory, window range and initialization attributes still match;
 * to be placed again: it is not, or one of those differs.  Such a region is **never moved to
   another window by itself** (silently picking the uncached window, say, would change the
   program's behaviour) and its placements are never removed;
@@ -63,6 +63,18 @@ def _difference(old: MemoryRegionDef, new: Optional[MemoryRegionDef]) -> str:
     if new is None:
         return f"新芯片没有窗口 {old.name}"
     reasons = []
+    if new.memory_name != old.memory_name:
+        reasons.append(f"物理内存 {old.memory_name} → {new.memory_name}")
+    if new.window != old.window:
+        reasons.append(f"窗口用途 {old.window or '未指定'} → {new.window or '未指定'}")
+    if new.start != old.start:
+        reasons.append(f"基址 {old.start:#x} → {new.start:#x}")
+    if new.size != old.size:
+        reasons.append(f"容量 {old.size:#x} → {new.size:#x}")
+    if new.ecc_granularity != old.ecc_granularity:
+        reasons.append(f"ECC 粒度 {old.ecc_granularity} → {new.ecc_granularity}")
+    if new.block_init_core != old.block_init_core:
+        reasons.append(f"块初始化核 {old.block_init_core} → {new.block_init_core}")
     if new.type != old.type:
         reasons.append(f"类型 {old.type} → {new.type}")
     if new.core != old.core:

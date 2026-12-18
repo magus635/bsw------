@@ -445,13 +445,17 @@ class ProjectController:
                     or not session.config.regions):
                 return
             database = getattr(project, "chip_database", None)
-            old_chip = chip_for_project(project, database)[1]
+            session.validate_chip()
+            old_chip = chip_for_project(project, database, strict=True)[1]
             new_project = SimpleNamespace(path=getattr(project, "path", None), selected_chip=chip_name,
                                           chip_database=database)
-            new_chip = chip_for_project(new_project, database)[1]
+            new_chip = chip_for_project(new_project, database, strict=True)[1]
             change = chipchange.compare(session.config,
                                         list(getattr(old_chip, "memory_regions", None) or []),
                                         list(getattr(new_chip, "memory_regions", None) or []))
+        except ValueError as exc:
+            report.layout_lines = [f"内存布局无法迁移，保留原配置。{exc}"]
+            return
         except Exception:  # noqa: BLE001 - the preview must not block the change
             logger.exception("Could not preview the memory layout for chip %s", chip_name)
             return

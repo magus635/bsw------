@@ -20,13 +20,15 @@ from .config import (
     DEFAULT_LIMIT_ALIGN,
     FACTORY,
     REQUIRED_ORIGIN,
+    STARTUP_STACK_REGIONS_KEY,
+    VECTOR_REGIONS_KEY,
     ConfigError,
     ExecRegion,
     LoadRegion,
     MemoryMapConfig,
     Rule,
 )
-from .regions import FROM_CODE, RequiredRegions, merge_required, required_regions
+from .regions import CoreSelection, FROM_CODE, RequiredRegions, merge_required, required_regions
 from .rules import install_factory
 from .symbols import startup_needs
 
@@ -105,16 +107,33 @@ def factory_load_regions(factory: FactoryData) -> List[LoadRegion]:
     return [LoadRegion(e["name"], e["window"], int(str(e["size"]), 0)) for e in factory.load_regions]
 
 
-def prepare(config: MemoryMapConfig, chip: str, needs, cores: Optional[int],
-            directory: Optional[Path] = None) -> "Prepared":
+def layout_sizes(layout: Optional[List[dict]]) -> Dict[str, int]:
+    """Factory sizes shared by the linker plan and BrsHw core records."""
+    return {e["name"]: int(str(e["size"]), 0) for e in (layout or []) if e.get("size") is not None}
+
+
+def prepare(config: MemoryMapConfig, chip: str, needs, cores: CoreSelection,
+            directory: Optional[Path] = None, *,
+            physical_to_logical: Optional[Dict[int, int]] = None) -> "Prepared":
     """Bring ``config`` up for ``chip``: the required regions from the code (or the factory
     layout), the factory rules if the project never had any.  Changes ``config`` in place.
     """
     factory = load_factory(chip, directory)
     layout = factory.layout if factory else None
+    startup_targets = set()
     if config.options.get("generate_init_tables"):
-        needs = startup_needs(needs, config)
-    result = required_regions(needs, cores, layout)
+        needs = startup_needs(needs, config, physical_to_logical)
+        # Explicit bindings take precedence over a target's legacy numeric suffix.
+        available = range(cores) if isinstance(cores, int) else cores
+        for key in (STARTUP_STACK_REGIONS_KEY, VECTOR_REGIONS_KEY):
+            mapping = config.options.get(key, {})
+            if not isinstance(mapping, dict):
+                raise ConfigError(f"{key} 必须是核号到区域名的映射")
+            for core, name in mapping.items():
+                if (str(core).isdecimal() and isinstance(name, str)
+                        and (available is None or int(core) in available)):
+                    startup_targets.add(name)
+    result = required_regions(needs, cores, layout, startup_targets=startup_targets)
     gone = merge_required(config, result)
     config.chip = chip
     installed = False

@@ -885,9 +885,9 @@ def test_full_e2e_clang_strict_syntax_and_runtime_behavior(tmp_path):
     comp_inc = inc / "Components"
     src = out / "Rte/src"
     stubs = tmp_path / "stubs"
-    rte_mm_gcc = render_module_memmap_h("Rte", compiler="GCC", extra_sections=_rte_partition_sections(proj))
-    _write_autosar_stubs(stubs, com_signals=("TrqMeas_Tx", "VcuCmd_Rx", "Speed_Rx"), rte_memmap_text=rte_mm_gcc)
-    (stubs / "ComM_MemMap.h").write_text(render_module_memmap_h("ComM", compiler="GCC"), encoding="utf-8")
+    rte_mm_host = render_module_memmap_h("Rte", compiler="host", extra_sections=_rte_partition_sections(proj))
+    _write_autosar_stubs(stubs, com_signals=("TrqMeas_Tx", "VcuCmd_Rx", "Speed_Rx"), rte_memmap_text=rte_mm_host)
+    (stubs / "ComM_MemMap.h").write_text(render_module_memmap_h("ComM", compiler="host"), encoding="utf-8")
 
     mc_c = tmp_path / "swc_motorctrl.c"
     mc_c.write_text(

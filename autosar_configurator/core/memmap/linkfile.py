@@ -23,13 +23,14 @@ from typing import Dict, Iterable, List, Optional, Sequence
 
 from ..hardware.memory_regions import MemoryRegionDef
 from .check import SYMBOL, UNPLACED, CheckResult, Finding, _check_symbols, run_check
-from .config import INTEGRATION_DIR, LINKED_FILE_DIR, MemoryMapConfig
+from .config import INTEGRATION_DIR, LINKED_FILE_DIR, ConfigError, MemoryMapConfig, ads_preprocessor
 from .generators import ADS, GeneratedFile, UnsupportedCompiler, compiler, generate
 from .init_tables import (
     ADS_DATACOMPRESSOR_NOTE,
     GENERATE_INIT_TABLES_OPTION,
     build_init_tables,
 )
+from . import ghs_reader
 from .plan import Plan, build_plan, check_plan
 from .scatter import parse_scatter, placements
 from .symbols import startup_needs
@@ -100,6 +101,12 @@ def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_re
         needs = startup_needs(needs, config, physical_to_logical)
     plan = build_plan(config, rows, chip_regions, needs, layout, source)
     refusals, warnings = check_plan(plan)
+    preprocessor = None
+    if entry.key == ADS:
+        try:
+            preprocessor = ads_preprocessor(config)
+        except ConfigError as exc:
+            refusals.append(str(exc))
     init_res = None
     if with_init:
         init_res = build_init_tables(
@@ -111,17 +118,24 @@ def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_re
 
     generation = Generation(entry.key, plan, refusals, warnings)
     if not refusals:
-        if with_init and entry.key == ADS:
+        if entry.key == ADS:
             from .generators import ads as ads_gen
             generation.file = GeneratedFile(
                 entry.key, entry.file_name, entry.directory,
-                ads_gen.generate(plan, include_init_tables=True),
+                ads_gen.generate(plan, include_init_tables=with_init, preprocessor=preprocessor),
             )
-            generation.notes.append(ADS_DATACOMPRESSOR_NOTE)
-            generation.warnings.append(ADS_DATACOMPRESSOR_NOTE)
+            if with_init:
+                generation.notes.append(ADS_DATACOMPRESSOR_NOTE)
+                generation.warnings.append(ADS_DATACOMPRESSOR_NOTE)
         else:
-            generation.file = generate(entry.key, plan)
-        if init_res is not None:
+            try:
+                generation.file = generate(entry.key, plan)
+            except UnsupportedCompiler:
+                raise
+            except ValueError as exc:
+                lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
+                generation.refusals.extend(lines or [str(exc)])
+        if init_res is not None and not generation.refused:
             generation.companion_files = list(init_res.files)
     return generation
 
@@ -214,33 +228,64 @@ class SelfCheck:
         return not self.missing_symbols and not self.unplaced
 
 
+def _check_entry(compiler_key: str):
+    entry = compiler(compiler_key)
+    if not entry.supported:
+        raise UnsupportedCompiler(f"{entry.label} {entry.reason}")
+    if entry.check_format not in {"scatter", "ghs"}:
+        raise UnsupportedCompiler(f"{entry.label} 暂不支持生成后自检")
+    return entry
+
+
 def self_check(linker_file: Path, source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
-               regions: Optional[List[MemoryRegionDef]] = None, base: Optional[Path] = None) -> SelfCheck:
+               regions: Optional[List[MemoryRegionDef]] = None, base: Optional[Path] = None,
+               compiler_key: str = ADS, plan: Optional[Plan] = None) -> SelfCheck:
     """Run the memory map check with ``linker_file`` as the linker file."""
-    return SelfCheck(run_check(source_dirs, header_dirs, Path(linker_file), regions, False, base))
+    entry = _check_entry(compiler_key)
+    linker_path = Path(linker_file)
+    if entry.check_format == "scatter":
+        return SelfCheck(run_check(source_dirs, header_dirs, linker_path, regions, False, base))
+    scan = run_check(source_dirs, header_dirs, None, regions, False, base)
+    text = linker_path.read_text(encoding="utf-8", errors="replace")
+    return self_check_result(text, scan, linker_path.name, compiler_key=entry.key, plan=plan)
 
 
 def self_check_text(text: str, source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
                     regions: Optional[List[MemoryRegionDef]] = None, base: Optional[Path] = None,
-                    file_name: str = "scatter.scat") -> SelfCheck:
+                    file_name: Optional[str] = None, compiler_key: str = ADS,
+                    plan: Optional[Plan] = None) -> SelfCheck:
     """Run the check against ``text`` before it is written (a temporary copy is checked)."""
+    entry = _check_entry(compiler_key)
+    resolved_name = file_name or entry.file_name
     with tempfile.TemporaryDirectory() as directory:
-        path = Path(directory) / file_name
+        path = Path(directory) / resolved_name
         path.write_bytes(_bytes(text))
-        return self_check(path, source_dirs, header_dirs, regions, base)
+        return self_check(path, source_dirs, header_dirs, regions, base,
+                          compiler_key=entry.key, plan=plan)
 
 
-def self_check_result(text: str, scan: CheckResult, file_name: str = "scatter.scat") -> SelfCheck:
+def self_check_result(text: str, scan: CheckResult, file_name: Optional[str] = None,
+                      compiler_key: str = ADS, plan: Optional[Plan] = None) -> SelfCheck:
     """The self-check against a scan already made, without reading the sources again.
 
-    ``text`` is read with the checker's own scatter reader; the link symbols are checked as
-    ``run_check`` does (``check._check_symbols`` on the scan's needs) and every scanned output
-    section is looked up with the checker's ``scatter.placements``.  The scan's own findings
-    and rows are not changed.  Quick enough to run in the window right after generating.
+    Dispatches by ``compiler(compiler_key).check_format``: ``"scatter"`` uses the ADS scatter
+    reader and checks link symbols and section placements; ``"ghs"`` delegates to
+    ``ghs_reader.check_output``.  The scan's own findings and rows are not changed.
     """
-    scatter = parse_scatter(text, file_name)
-    checked = CheckResult(linker_file=file_name, needs=list(scan.needs), regions=list(scan.regions),
-                          source_dirs=list(scan.source_dirs), header_dirs=list(scan.header_dirs),
+    entry = _check_entry(compiler_key)
+    resolved_name = file_name or entry.file_name
+    if entry.check_format == "ghs":
+        checked = CheckResult(linker_file=resolved_name, needs=list(scan.needs), regions=list(scan.regions),
+                              rows=list(scan.rows), source_dirs=list(scan.source_dirs),
+                              header_dirs=list(scan.header_dirs))
+        ghs_reader.check_output(text, checked, plan=plan)
+        checked.findings.sort(key=Finding.sort_key)
+        return SelfCheck(checked)
+
+    scatter = parse_scatter(text, resolved_name)
+    checked = CheckResult(linker_file=resolved_name, needs=list(scan.needs), regions=list(scan.regions),
+                          rows=list(scan.rows), source_dirs=list(scan.source_dirs),
+                          header_dirs=list(scan.header_dirs),
                           scatter_regions=[r.name for r in scatter.regions],
                           scatter_addresses={r.name: r.address for r in scatter.regions},
                           scatter_read=True, placement_checked=True)

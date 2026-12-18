@@ -24,14 +24,14 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from ..hardware.memory_regions import Core, MemoryRegionDef
 from .check import SectionRow
-from .config import (AFTER, CONFIG_FILE, DEFAULT_LIMIT_ALIGN, FIXED, OFFSET, RESERVED, STACK, MemoryMapConfig,
-                     region_doubts)
-from .rules import AGAIN, BY_RULE, MANUAL, NOT_PLACED, Placement, place_all
+from .config import (AFTER, CONFIG_FILE, DEFAULT_LIMIT_ALIGN, DEFAULT_STACK_SIZE, FIXED, OFFSET,
+                     RESERVED, STACK, MemoryMapConfig, region_doubts)
+from .factory import layout_sizes
+from .rules import AGAIN, AGAIN_KEY, BY_RULE, MANUAL, NOT_PLACED, Placement, place_all
 from .symbols import LIMIT_REGION_SUFFIX, USES, RegionNeed
 
 RESERVE_MISSING_CORES = "reserve_missing_cores"     # key in MemoryMapConfig.options, default on
 LOAD_REGION_NAME = "ROM_CODE"                       # the vendor's name for its one load region
-DEFAULT_STACK_SIZE = 0x1000                         # the vendor's stack size
 RESERVED_ALIGN = 64                                 # the vendor's alignment for reserved regions
 EMPTY_KINDS = (STACK, RESERVED)                     # regions written as EMPTY, taking no sections
 FLASH = "flash"
@@ -62,6 +62,7 @@ class Window:
     core: Core = None
     ecc_granularity: Optional[int] = None
     block_init_core: Optional[int] = None
+    memory: Optional[str] = None
 
     @property
     def symbol(self) -> str:
@@ -135,6 +136,7 @@ class Plan:
     empty_load_regions: Tuple[str, ...] = ()    # configured but holding nothing: left out, warned
     forward_after: Tuple[Tuple[str, str], ...] = ()     # (region, previous) in a later load region: warned
     doubts: Tuple[str, ...] = ()                # config.region_doubts: warned, never refused
+    reassign: Tuple[str, ...] = ()
 
     def region(self, name: str) -> Optional[PlanRegion]:
         return next((r for r in self.regions if r.name == name), None)
@@ -190,7 +192,7 @@ def build_plan(config: MemoryMapConfig, rows: Iterable[SectionRow],
         # one, the safe side (an unused empty region is harmless, a missing one fails to link).
         return name in limited if needs_scanned else True
 
-    sizes = {e["name"]: int(str(e["size"]), 0) for e in (layout or []) if e.get("size") is not None}
+    sizes = layout_sizes(layout)
     chip = {r.name: r for r in chip_regions}
 
     # the load regions: the configured ones in their order, else one ROM_CODE (made below)
@@ -293,7 +295,7 @@ def build_plan(config: MemoryMapConfig, rows: Iterable[SectionRow],
 
     return Plan(chip=config.chip, source=source, load_regions=tuple(loads),
                 windows=tuple(
-                    Window(w.name, w.start, w.size, w.type, w.core, w.ecc_granularity, w.block_init_core)
+                    Window(w.name, w.start, w.size, w.type, w.core, w.ecc_granularity, w.block_init_core, w.memory)
                     for w in windows
                 ),
                 regions=tuple(plan_regions), reserved=reserved, placements=placements,
@@ -301,7 +303,8 @@ def build_plan(config: MemoryMapConfig, rows: Iterable[SectionRow],
                 missing_needed=missing, needs_scanned=needs_scanned, reserve_missing_cores=on,
                 unknown_load_regions=tuple(unknown_load), unknown_load_windows=unknown_load_windows,
                 empty_load_regions=empty_loads, forward_after=forward,
-                doubts=tuple(region_doubts(config, chip_regions)))
+                doubts=tuple(region_doubts(config, chip_regions)),
+                reassign=tuple(sorted(set(config.options.get(AGAIN_KEY, ())) & {r.name for r in config.regions})))
 
 
 def plan_from_check(config: MemoryMapConfig, result, layout: Optional[List[dict]] = None,
@@ -316,14 +319,72 @@ DEFAULT_LAYOUT_WARNING = ("必需区域来自芯片的默认布局，未经代�
                           "因此无法知道哪些区域需要界限区域，已为每个区域写界限区域")
 
 
+def stack_errors(plan: Plan) -> List[str]:
+    """Check known stack extents. A section's maximum size is not its linked size."""
+    windows = {w.name: w for w in plan.windows}
+    ends = {}
+    spans = []
+    errors = []
+    # Follow the placement chain even when the load-region order differs.
+    pending = [r for r in plan.regions if r.empty]
+    while pending:
+        waiting = []
+        for region in pending:
+            win = windows[region.window]
+            if region.address is not None:
+                start = region.address
+            elif region.start_window is not None:
+                start = win.base + region.offset
+            elif region.after in ends:
+                start = ends[region.after]
+                if region.align > 0:
+                    start += -start % region.align
+            else:
+                waiting.append(region)
+                continue
+            end = ends[region.name] = start + region.size
+            if region.kind != STACK or region.size <= 0:
+                continue
+            if start < win.base or end > win.base + win.size:
+                errors.append(f"栈 {region.name} [{start:#x}, {end:#x}) 超出窗口 {win.name}")
+            for other, previous, low, high in spans:
+                same_memory = (win.memory or win.name) == (previous.memory or previous.name)
+                distinct_cores = (
+                    isinstance(win.core, int)
+                    and not isinstance(win.core, bool)
+                    and isinstance(previous.core, int)
+                    and not isinstance(previous.core, bool)
+                    and win.core != previous.core
+                )
+                # Alias windows of one physical memory use offsets from their respective bases,
+                # except per-core private memories belonging to distinct cores.
+                shift = win.base - previous.base if (same_memory and not distinct_cores) else 0
+                if start < high + shift and low + shift < end:
+                    errors.append(f"栈 {other} 与 {region.name} 的地址范围重叠")
+            spans.append((region.name, win, start, end))
+        if len(waiting) == len(pending):
+            break
+        pending = waiting
+    for region in plan.regions:
+        if region.kind == STACK:
+            win = windows[region.window]
+            if region.size <= 0 or (region.name not in ends and region.size > win.size):
+                errors.append(f"栈 {region.name} 大小无效或超过窗口 {win.name}")
+            if win.type == FLASH:
+                errors.append(f"栈 {region.name} 不能放在 Flash 窗口 {win.name}")
+    return errors
+
+
 def check_plan(plan: Plan) -> Tuple[List[str], List[str]]:
     """(refusals, warnings).  With any refusal nothing is generated (design.md D5)."""
-    refusals: List[str] = []
+    refusals = stack_errors(plan)
     warnings: List[str] = []
     if not plan.regions:
         refusals.append("配置里没有落在芯片存储窗口上的执行区域，无法生成")
     for p in plan.by_status(AGAIN):
         refusals.append(f"段 {p.section} 待重新放置（指向 {p.target}，该区域已不存在或不接收它）")
+    for name in plan.reassign:
+        refusals.append(f"区域 {name} 待重新放置，请确认新芯片的内存窗口和地址")
     for name in plan.no_window:
         refusals.append(f"区域 {name} 没有落到任何存储窗口，生成不出它的起点")
     for name, window in plan.unknown_windows:

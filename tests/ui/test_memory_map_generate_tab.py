@@ -55,9 +55,9 @@ def test_only_ads_can_be_chosen(qtbot, tmp_path, chip_regions, no_question):
     assert keys == ["ads", "ghs", "hightec", "iar", "tasking"]
     assert tab.compiler_key() == "ads"
     enabled = [combo.model().item(i).isEnabled() for i in range(combo.count())]
-    assert enabled == [True, False, False, False, False]
-    assert "尚未支持" in combo.itemText(1)
-    assert "尚未支持" in combo.itemData(1, Qt.ToolTipRole)       # the reason
+    assert enabled == [True, True, False, False, False]
+    assert "尚未支持" in combo.itemText(2)
+    assert "尚未支持" in combo.itemData(2, Qt.ToolTipRole)       # the reason
 
 
 def test_the_reserve_option_is_on_and_saved_when_switched_off(qtbot, tmp_path, chip_regions, no_question):
@@ -279,3 +279,25 @@ def test_vbrs_mapping_uses_current_layout_and_writes_steering(
     assert not hasattr(project, "memory_map_config")
     steer = (_target(tmp_path).parent / "vLinkGen_ads.steer").read_text()
     assert "RESOLVE _OS_EXCVEC_CORE3_CODE_START AS Image$$OS_EXCVEC_CORE0_CODE$$Base" in steer
+
+
+def test_ghs_generation_writes_link_ld_and_runs_ghs_self_check(qtbot, tmp_path, chip_regions, no_question, confirm):
+    from autosar_configurator.core.memmap import linkfile
+
+    shown = confirm(True)
+    tab = _tab(qtbot, tmp_path, chip_regions)
+    ghs_idx = tab.compiler_combo.findData("ghs")
+    assert ghs_idx >= 0
+    tab.compiler_combo.setCurrentIndex(ghs_idx)
+    assert tab.compiler_key() == "ghs"
+
+    path = tab.generate_linker_file()
+    expected = linkfile.target_path(tmp_path, "ghs")
+    assert path == expected and path.name == "link.ld" and path.is_file()
+    assert len(shown) == 1
+    assert "MEMORY" in path.read_text(encoding="utf-8")
+    assert tab.last_self_check is not None and tab.last_self_check.clean
+    assert "自检通过" in tab.message_label.text()
+
+    tab.init_tables_check.setChecked(True)
+    assert tab.generate_linker_file() is None

@@ -356,3 +356,106 @@ def test_import_then_generate_gives_the_same_file():
                for n in preview.not_imported)
     assert apply_import(fresh, preview) == []
     assert ads.generate(_plan(fresh, needs=[], chip=CHIP2)) == first
+
+
+def test_stack_errors_distinct_cores_aliases_align_and_overflow():
+    from autosar_configurator.core.hardware.memory_regions import LOCAL
+
+    windows = [
+        MemoryRegionDef("CPUXPFLASH0", 0x08000000, 0x300000, "flash", None, True),
+        MemoryRegionDef("CPU0BTCM", 0x30100000, 0x10000, "ram", 0, False, memory="BTCM"),
+        MemoryRegionDef("CPU1BTCM", 0x30200000, 0x10000, "ram", 1, False, memory="BTCM"),
+        MemoryRegionDef("LOCAL_BTCM", 0xB0000000, 0x10000, "ram", LOCAL, False, memory="BTCM"),
+    ]
+
+    # Two stacks inside one LOCAL window: overlapping vs disjoint.
+    cfg_overlap = MemoryMapConfig(chip="THA6206_LFBGA292")
+    cfg_overlap.load_regions = [LoadRegion("ROM_CODE", "CPUXPFLASH0", 0x300000)]
+    cfg_overlap.regions = [
+        ExecRegion("EX_CODE", "PFLASH0", "CPUXPFLASH0", "code", 1, required=True),
+        ExecRegion("STACK_LOC1", "LOCAL_BTCM", "LOCAL_BTCM", "stack", 10, align=8, size=0x1000,
+                   start_mode=FIXED, address=0xB0000000, required=True),
+        ExecRegion("STACK_LOC2", "LOCAL_BTCM", "LOCAL_BTCM", "stack", 11, align=8, size=0x1000,
+                   start_mode=FIXED, address=0xB0000800, required=True),
+    ]
+    assert any("重叠" in e for e in pl.stack_errors(pl.build_plan(cfg_overlap, [], windows, [])))
+
+    cfg_disjoint = MemoryMapConfig(chip="THA6206_LFBGA292")
+    cfg_disjoint.load_regions = [LoadRegion("ROM_CODE", "CPUXPFLASH0", 0x300000)]
+    cfg_disjoint.regions = [
+        ExecRegion("EX_CODE", "PFLASH0", "CPUXPFLASH0", "code", 1, required=True),
+        ExecRegion("STACK_LOC1", "LOCAL_BTCM", "LOCAL_BTCM", "stack", 10, align=8, size=0x800,
+                   start_mode=FIXED, address=0xB0000000, required=True),
+        ExecRegion("STACK_LOC2", "LOCAL_BTCM", "LOCAL_BTCM", "stack", 11, align=8, size=0x1000,
+                   start_mode=FIXED, address=0xB0000800, required=True),
+    ]
+    assert pl.stack_errors(pl.build_plan(cfg_disjoint, [], windows, [])) == []
+
+    # align=0 on a chained `after` stack must not ZeroDivisionError, and overflow emits only "超出窗口".
+    cfg_align = MemoryMapConfig(chip="THA6206_LFBGA292")
+    cfg_align.load_regions = [LoadRegion("ROM_CODE", "CPUXPFLASH0", 0x300000)]
+    cfg_align.regions = [
+        ExecRegion("EX_CODE", "PFLASH0", "CPUXPFLASH0", "code", 1, required=True),
+        ExecRegion("STACK_PRE", "CPU0BTCM", "CPU0BTCM", "stack", 10, align=8, size=0x100, required=True),
+        ExecRegion("STACK_BIG", "CPU0BTCM", "CPU0BTCM", "stack", 11, align=0, size=0x20000, required=True),
+    ]
+    plan_align = pl.build_plan(cfg_align, [], windows, [])
+    assert plan_align.region("STACK_BIG").after == "STACK_PRE"
+    overflow_errs = pl.stack_errors(plan_align)
+    assert len(overflow_errs) == 1 and "超出窗口" in overflow_errs[0]
+
+    cfg_zero = MemoryMapConfig(chip="THA6206_LFBGA292")
+    cfg_zero.load_regions = [LoadRegion("ROM_CODE", "CPUXPFLASH0", 0x300000)]
+    cfg_zero.regions = [
+        ExecRegion("EX_CODE", "PFLASH0", "CPUXPFLASH0", "code", 1, required=True),
+        ExecRegion("STACK_EMPTY", "CPU0BTCM", "CPU0BTCM", "stack", 10, align=8, size=0, required=True),
+    ]
+    sz_errs = pl.stack_errors(pl.build_plan(cfg_zero, [], windows, []))
+    assert len(sz_errs) == 1 and "大小无效" in sz_errs[0]
+
+
+def test_stack_errors_distinct_cores_share_logical_memory_name_without_false_overlap():
+    from autosar_configurator.core.hardware.memory_regions import LOCAL, MemoryRegionDef
+    from autosar_configurator.core.memmap.config import ExecRegion, LoadRegion, MemoryMapConfig
+
+    windows = [
+        MemoryRegionDef("CPUXPFLASH0", 0x08000000, 0x300000, "flash", None, True),
+        MemoryRegionDef("CPUXATCM", 0x00000000, 0x10000, "ram", LOCAL, False, memory="ATCM"),
+        MemoryRegionDef("CPU0ATCM", 0x30000000, 0x10000, "ram", 0, False, memory="ATCM"),
+        MemoryRegionDef("CPU0BTCM", 0x30100000, 0x30000, "ram", 0, False, memory="BTCM"),
+        MemoryRegionDef("CPU1BTCM", 0x30500000, 0x30000, "ram", 1, False, memory="BTCM"),
+    ]
+    cfg = MemoryMapConfig(chip="THA6206_LFBGA292")
+    cfg.load_regions = [LoadRegion("ROM_CODE", "CPUXPFLASH0", 0x300000)]
+    cfg.regions = [
+        ExecRegion("EX_CODE", "PFLASH0", "CPUXPFLASH0", "code", 1, required=True),
+        ExecRegion("STACK_C0", "CPU0BTCM", "CPU0BTCM", "stack", 10, align=8, size=0x1000, required=True),
+        ExecRegion("STACK_C1", "CPU1BTCM", "CPU1BTCM", "stack", 10, align=8, size=0x1000, required=True),
+    ]
+    plan_ok = pl.build_plan(cfg, [], windows, [])
+    assert pl.stack_errors(plan_ok) == []
+
+    # local alias window + core 0 physical alias of the same physical ATCM still conflict.
+    cfg_alias = MemoryMapConfig(chip="THA6206_LFBGA292")
+    cfg_alias.load_regions = [LoadRegion("ROM_CODE", "CPUXPFLASH0", 0x300000)]
+    cfg_alias.regions = [
+        ExecRegion("EX_CODE", "PFLASH0", "CPUXPFLASH0", "code", 1, required=True),
+        ExecRegion("STACK_LOCAL", "ATCM", "CPUXATCM", "stack", 10, align=8, size=0x1000, required=True),
+        ExecRegion("STACK_C0", "CPU0ATCM", "CPU0ATCM", "stack", 10, align=8, size=0x1000, required=True),
+    ]
+    errs_alias = pl.stack_errors(pl.build_plan(cfg_alias, [], windows, []))
+    assert len(errs_alias) == 1 and "重叠" in errs_alias[0]
+
+    # Single resolved out-of-bounds stack reports window bounds once without duplicate generic size error,
+    # and align=0 after a stack does not divide by zero.
+    cfg_bounds = MemoryMapConfig(chip="THA6206_LFBGA292")
+    cfg_bounds.load_regions = [LoadRegion("ROM_CODE", "CPUXPFLASH0", 0x300000)]
+    cfg_bounds.regions = [
+        ExecRegion("EX_CODE", "PFLASH0", "CPUXPFLASH0", "code", 1, required=True),
+        ExecRegion("STACK_OVF", "CPU0ATCM", "CPU0ATCM", "stack", 10, align=8, size=0x20000, required=True),
+        ExecRegion("STACK_ALIGN0", "CPU0BTCM", "CPU0BTCM", "stack", 10, align=0, size=0x100, required=True),
+    ]
+    errs_bounds = pl.stack_errors(pl.build_plan(cfg_bounds, [], windows, []))
+    assert [e for e in errs_bounds if "STACK_OVF" in e] == [
+        "栈 STACK_OVF [0x30000000, 0x30020000) 超出窗口 CPU0ATCM"
+    ]

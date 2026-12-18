@@ -18,7 +18,7 @@ The ``<name>_LIMIT`` regions are never part of this: the generator makes them.
 """
 import re
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Optional
+from typing import Collection, Dict, Iterable, List, Optional, Union
 
 from .config import (
     BSS,
@@ -28,6 +28,7 @@ from .config import (
     REQUIRED_ORIGIN,
     RESERVED,
     STACK,
+    ConfigError,
     ExecRegion,
     MemoryMapConfig,
 )
@@ -40,6 +41,27 @@ NO_LONGER_NEEDED = "no-longer-needed"
 _CORE = re.compile(r"(?:^|_)(?:CORE|C)(\d+)(?:_|$)", re.I)
 _STACK_NAME = re.compile(r"(?:^|_)STACK(?:_|$)", re.I)
 _CODE_NAME = re.compile(r"(?:^|_)CODE(?:_|$)|VECTOR", re.I)
+
+CoreSelection = Optional[Union[int, Collection[int]]]
+
+
+def available_core_ids(cores: dict) -> Optional[frozenset[int]]:
+    """Use explicit physical IDs where provided. Older chips may only declare a count."""
+    available = cores.get("available")
+    if not available:
+        return None
+    if not isinstance(available, (tuple, list)):
+        raise ConfigError("metadata.cores.available 必须是物理核列表")
+    ids = set()
+    for value in available:
+        match = re.fullmatch(r"(?:CORE)?([0-9]+)", str(value).strip(), re.I)
+        if not match:
+            raise ConfigError(f"metadata.cores.available 中的物理核编号无效：{value!r}")
+        ids.add(int(match.group(1)))
+    count = cores.get("count")
+    if len(ids) != len(available) or (count is not None and str(count) != str(len(ids))):
+        raise ConfigError(f"metadata.cores.available 存在重复编号或与 cores.count={count} 不符")
+    return frozenset(ids)
 
 
 @dataclass
@@ -88,11 +110,14 @@ def _region(name: str, kind: str, layout: Dict[str, dict]) -> ExecRegion:
     return layout_region({**entry, "kind": entry.get("kind", kind)})
 
 
-def required_regions(needs: Iterable[RegionNeed], cores: Optional[int],
-                     default_layout: Optional[List[dict]] = None) -> RequiredRegions:
-    """The required regions for ``needs`` on a chip with ``cores`` cores (None: unknown, so
-    nothing is trimmed), placed on the windows ``default_layout`` gives them where it knows them.
+def required_regions(needs: Iterable[RegionNeed], cores: CoreSelection,
+                     default_layout: Optional[List[dict]] = None, *,
+                     startup_targets: Collection[str] = ()) -> RequiredRegions:
+    """Trim missing physical IDs, retaining explicitly mapped startup regions.
+
+    An integer is the legacy dense core count. None disables trimming.
     """
+    available = range(cores) if isinstance(cores, int) else cores
     layout = {e["name"]: e for e in (default_layout or [])}
     result = RequiredRegions()
     named: Dict[str, str] = {}
@@ -105,7 +130,7 @@ def required_regions(needs: Iterable[RegionNeed], cores: Optional[int],
         named = {name: entry.get("kind", DATA) for name, entry in layout.items()}
     for name in sorted(named):
         core = core_of(name)
-        if cores is not None and core is not None and core >= cores:
+        if available is not None and core is not None and core not in available and name not in startup_targets:
             result.trimmed.append(name)
             continue
         result.regions.append(_region(name, named[name], layout))

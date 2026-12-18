@@ -316,3 +316,41 @@ def test_system_services_guide_dialog_adapts_to_active_tab(qtbot, tmp_path, monk
     assert dlg.current_guide_key == "tab0"
     assert "EcuMWakeupSource" in dlg.browser.toPlainText()
 
+
+
+def test_add_ecum_init_item_supports_additional_code(qtbot, tmp_path):
+    from PySide6.QtWidgets import QPlainTextEdit
+
+    project, _ = build_synthetic_services_project(tmp_path)
+    wb = SystemServicesWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    def fill_dialog():
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, QDialog)
+        name, module, function, header = dialog.findChildren(QLineEdit)
+        add_code = dialog.findChild(QPlainTextEdit, "additionalCodeEdit")
+        assert add_code is not None
+        module.setText("")
+        name.setText("ClockLockSequence")
+        function.setText("")
+        header.setText("Mcu.h")
+        add_code.setPlainText("Mcu_InitClock(0);\nwhile (MCU_PLL_LOCKED != Mcu_GetPllStatus());")
+        dialog.accept()
+
+    QTimer.singleShot(0, fill_dialog)
+    wb.ecum_tab.btn_add_init.click()
+
+    item = next(x for x in wb.service.list_ecum_init_items() if x.short_name == "ClockLockSequence")
+    assert item.module_id == "Code"
+    assert item.header_file == "Mcu.h"
+    assert "Mcu_InitClock(0);" in item.additional_code
+    assert "while (MCU_PLL_LOCKED != Mcu_GetPllStatus());" in item.additional_code
+
+    rows = [
+        wb.ecum_tab.init_table.item(r, 4).text()
+        for r in range(wb.ecum_tab.init_table.rowCount())
+        if wb.ecum_tab.init_table.item(r, 2).text() == "ClockLockSequence"
+    ]
+    assert rows and "Mcu_InitClock(0);" in rows[0]

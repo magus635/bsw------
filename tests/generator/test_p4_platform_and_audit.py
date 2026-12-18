@@ -561,3 +561,57 @@ def test_audit_reports_template_execution_error_platform_files_and_clang_gate(tm
     )
     monkeypatch.setattr("tools.audit_templates.audit_project_templates", lambda *_a, **_kw: fake_rep)
     assert audit_cli_main(["--dpa", str(project.path), "--clang", "--fail-on-error"]) == 1
+
+
+def test_render_module_memmap_h_rejects_gcc_and_allows_explicit_host_stub(tmp_path):
+    project, _proj_dir = _build_platform_project(tmp_path)
+
+    for bad_compiler in ("gcc", "GCC", "ghs", ""):
+        with pytest.raises(ValueError, match="Missing MemMap template"):
+            render_module_memmap_h("Rte", compiler=bad_compiler)
+
+    out_dir = tmp_path / "gen_gcc_refused"
+    with pytest.raises(ValueError, match="Missing MemMap template"):
+        generate_platform_artifacts(
+            project,
+            out_dir,
+            flat=False,
+            include_memmap=True,
+            include_comstack=False,
+            include_vbrs=False,
+            compiler="GCC",
+        )
+    assert not out_dir.exists() or list(out_dir.rglob("*")) == []
+
+    host_hdr = render_module_memmap_h("Rte", compiler="host")
+    assert "host stub Memory Mapping header" in host_hdr
+    assert "pragma-free" in host_hdr
+    assert "# pragma clang section" not in host_hdr
+    assert "#ifndef MICROSAR_DISABLE_MEMMAP" in host_hdr
+    assert "# error" in host_hdr or "#  error" in host_hdr
+    assert "# pragma clang section" not in host_hdr
+    assert "pragma clang section" not in host_hdr
+
+
+def test_render_module_memmap_h_rejects_gcc_and_requires_explicit_host(tmp_path):
+    assert render_module_memmap_h("BswM", compiler="ads")
+    host_mm = render_module_memmap_h("BswM", compiler="host")
+    assert "host stub Memory Mapping header" in host_mm
+    assert "# pragma clang section" not in host_mm
+
+    project, _ = _build_platform_project(tmp_path)
+    out_dir = tmp_path / "rejected_gcc"
+    for bad_compiler in ("gcc", "ghs", "unsupported"):
+        with pytest.raises(ValueError, match="Missing MemMap template"):
+            render_module_memmap_h("BswM", compiler=bad_compiler)
+        with pytest.raises(ValueError, match="Missing MemMap template"):
+            generate_platform_artifacts(
+                project,
+                out_dir,
+                flat=False,
+                include_memmap=True,
+                include_comstack=False,
+                include_vbrs=False,
+                compiler=bad_compiler,
+            )
+    assert not out_dir.exists()

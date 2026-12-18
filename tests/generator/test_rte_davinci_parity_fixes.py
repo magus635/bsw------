@@ -336,7 +336,7 @@ def test_fix1_union_typedef_and_external_type_emitter_filtering(tmp_path: Path):
         """),
         encoding="utf-8",
     )
-    generate_platform_artifacts(project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False, compiler="GCC")
+    generate_platform_artifacts(project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False, compiler="host")
     _compile_c99(check_c, [stubs, out_dir / "Rte/include", out_dir / "MemMap/include"])
 
 
@@ -705,7 +705,7 @@ def test_fix2_cs_errors_adt_limits_included_types_mappings_and_mode_macros(tmp_p
     _write_c99_stubs(stubs)
     (out_dir / "Rte/include/Dcm_MemMap.h").write_text("/* stub */\n", encoding="utf-8")
     (out_dir / "Rte/include/AppCtrl_MemMap.h").write_text("/* stub */\n", encoding="utf-8")
-    generate_platform_artifacts(project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False, compiler="GCC")
+    generate_platform_artifacts(project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False, compiler="host")
     # Application headers guard against being included together, so each SWC is checked in its own TU.
     dcm_c = tmp_path / "check_dcm.c"
     dcm_c.write_text(
@@ -775,7 +775,7 @@ def test_fix3_memmap_sections_and_eb_template_supplement(tmp_path: Path):
     cfg_h.parent.mkdir(parents=True, exist_ok=True)
     cfg_h.write_text("/* EB template MemMap_Cfg.h */\n#define MEMMAP_CFG_SENTINEL 1\n", encoding="utf-8")
 
-    rep = _supplement_memmap_headers(project, out_dir, flat=False, compiler="GCC")
+    rep = _supplement_memmap_headers(project, out_dir, flat=False, compiler="host")
     rte_mm = out_dir / "MemMap/include/Rte_MemMap.h"
     canif_mm = out_dir / "MemMap/include/CanIf_MemMap.h"
     assert rte_mm in rep.generated_files
@@ -959,7 +959,7 @@ def test_fix4_mcal_settings_and_schm_header_autodiscovery_and_generation(
     _write_c99_stubs(stubs)
     (out_dir / "Rte/include/Can_MemMap.h").write_text("/* stub */\n", encoding="utf-8")
     generate_platform_artifacts(
-        project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False, compiler="GCC"
+        project, out_dir, flat=False, include_memmap=True, include_comstack=False, include_vbrs=False, compiler="host"
     )
     include_dirs = [stubs, out_dir / "Rte/include", out_dir / "MemMap/include"]
     _compile_c99(out_dir / "Rte/src/Rte.c", include_dirs)
