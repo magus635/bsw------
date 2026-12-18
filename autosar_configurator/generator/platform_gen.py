@@ -1,4 +1,4 @@
-"""Model-driven platform generators for ComStack_Cfg.h, <Mod>_MemMap.h, and vBRS / LlvmHighTec."""
+"""Model-driven platform generators for ComStack_Cfg.h, <Mod>_MemMap.h, and vBRS."""
 
 from dataclasses import dataclass, field
 import logging
@@ -95,15 +95,6 @@ def _ref_leaf(c: Any, name: str) -> str:
     return ""
 
 
-def _to_mhz(freq_raw: Optional[int], default_mhz: int) -> int:
-    if freq_raw is None or freq_raw <= 0:
-        return default_mhz
-    if freq_raw >= 10_000:
-        # Values >= 10 kHz are expressed in Hz in ECUC (no target MCU runs at >= 10 GHz MHz).
-        return max(1, int(round(freq_raw / 1_000_000)))
-    return freq_raw
-
-
 def _sanitize_c_ident(raw: str, default: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_]+", "_", str(raw or "").strip()).strip("_")
     if not cleaned:
@@ -111,19 +102,6 @@ def _sanitize_c_ident(raw: str, default: str) -> str:
     if cleaned[0].isdigit():
         return f"_{cleaned}"
     return cleaned
-
-
-def _extract_core_id(core_c: Any, fallback_idx: int) -> int:
-    explicit = _param_int(core_c, "OsCoreId")
-    if explicit is None:
-        explicit = _param_int(core_c, "EcucCoreId")
-    if explicit is not None and explicit >= 0:
-        return explicit
-    for candidate in (getattr(core_c, "short_name", ""), _ref_leaf(core_c, "OsCoreEcucCoreRef")):
-        m = re.search(r"(\d+)$", str(candidate or "").strip())
-        if m:
-            return int(m.group(1))
-    return fallback_idx
 
 
 def _cfg_for(project: Any, module_name: str) -> Optional[Any]:
@@ -268,13 +246,15 @@ _MEMMAP_SECTIONS: Tuple[Tuple[str, str, str], ...] = (
 def render_module_memmap_h(
     module_name: str,
     *,
-    compiler: str = "LlvmHighTec",
+    compiler: str = "ads",
     extra_sections: Sequence[Tuple[str, str, str]] = (),
 ) -> str:
     """Render ``<Mod>_MemMap.h`` compatible with MICROSAR section-open guards and LlvmHighTec."""
     mod_ident = "".join(ch if ch.isalnum() else "_" for ch in module_name)
     mod_upper = mod_ident.upper()
-    use_clang_pragma = any(k in (compiler or "").lower() for k in ("llvm", "clang", "hightec"))
+    use_clang_pragma = compiler.lower() in {"ads", "armclang", "llvmhightec", "clang", "llvm"}
+    if not use_clang_pragma and compiler.lower() != "gcc":
+        raise ValueError(f"Missing MemMap template for compiler {compiler!r} and module {mod_ident}")
 
     sections: List[Tuple[str, str, str]] = list(_MEMMAP_SECTIONS)
     seen_secs = {sec for sec, _k, _e in sections}
@@ -355,82 +335,200 @@ def render_module_memmap_h(
 # ----------------------------------------------------------------------
 
 
-def _extract_vbrs_context(project: Any) -> Optional[Dict[str, Any]]:
+def _integer(raw: Any, field: str, minimum: int = 0) -> int:
+    if not re.fullmatch(r"[0-9]+", str(raw).strip()) or int(raw) < minimum:
+        raise ValueError(f"vBRS: {field} must be an integer >= {minimum}, got {raw!r}")
+    return int(raw)
+
+
+def _clock(raw: Any, field: str) -> int:
+    """Vector encodes whole MHz as MHz and preserves other frequencies in Hz."""
+    hz = _integer(raw, field, 1)
+    return hz // 1_000_000 if hz % 1_000_000 == 0 else hz
+
+
+def _vbrs_derivative(project):
+    vbase_cfg = _cfg_for(project, "vBaseEnv")
+    selected = _ref_leaf(_first_by_def(vbase_cfg, "vBaseEnvGeneral"), "vBaseEnvTestedDerivativeRef")
+    candidates = _iter_by_def(vbase_cfg, "vBaseEnvDerivativeInformation")
+    if selected:
+        candidates = [c for c in candidates if selected in (c.short_name, _param_val(c, "vBaseEnvTestedDerivative"))]
+    if len(candidates) > 1 or (selected and not candidates):
+        raise ValueError(f"vBRS: ambiguous or unresolved vBaseEnvTestedDerivativeRef {selected!r}")
+    return candidates[0] if candidates else None
+
+
+def _referenced_core_id(item, field, candidates, key):
+    """Resolve the actual ECUC reference, including its parent when leaf names repeat."""
+    ref = item.reference_values.get(field)
+    target = ref.value_ref.rstrip("/") if ref and ref.value_ref else ""
+    if not target:
+        return None
+    hits = [node for node in candidates if node.short_name == _ar_leaf(target)]
+    if len(hits) > 1:
+        hits = [node for node in hits if target.endswith("/" + node.get_path().split("/", 2)[-1])]
+    if len(hits) != 1:
+        raise ValueError(f"vBRS core mapping: ambiguous or missing {field} {target}")
+    return _integer(_param_val(hits[0], key), key)
+
+
+def validate_vbrs_header(project):
+    """Two-file EB headers need HW inputs, but do not consume linker stack regions."""
+    from .startup_inputs import project_startup_inputs, startup_variant
+
+    project = startup_variant(project)
+    chip, _ = project_startup_inputs(project)
+    hw = _first_by_def(_cfg_for(project, "vBRS"), "vBRSHwConfig")
+    for key in ("vBRSOscClock", "vBRSTimebaseClock", "vBRSPeriphClock"):
+        _clock(_param_val(hw, key), key)
+    if not re.fullmatch(r"[A-Za-z0-9_]+", str(_param_val(hw, "vBRSCompilerInstructionSet", ""))):
+        raise ValueError("vBRS: missing or invalid vBRSCompilerInstructionSet")
+    if _param_bool(hw, "vBRSCompilerEnableFPU", None) is None:
+        raise ValueError("vBRS: missing or invalid vBRSCompilerEnableFPU")
+    deriv = _vbrs_derivative(project)
+    if chip and deriv:
+        for key, param in (("cpu_frequency", "vBaseEnvCpuMaxFrequency"),
+                           ("vector_derivative_id", "vBaseEnvTestedDerivative"),
+                           ("core_type", "vBaseEnvCpuCore")):
+            actual, declared = chip.metadata.get(key), _param_val(deriv, param)
+            if actual is not None and declared is not None and str(actual) != str(declared):
+                raise ValueError(f"vBRS: {chip.name} {key}={actual} conflicts with {param}={declared}")
+
+
+def _vbrs_cores(project, layout, multicore):
+    from ..core.memmap.config import STACK, startup_core, startup_stack_min_size, startup_stack_regions
+
+    os_cfg = _cfg_for(project, "Os")
+    boot = startup_core(layout)
+    mappings = _iter_by_def(os_cfg, "OsCoreIdMappingConfig")
+    direct = _iter_by_def(os_cfg, "OsCore")
+    refs = {_ref_leaf(app, "OsApplicationCoreRef") for app in _iter_by_def(os_cfg, "OsApplication")}
+    refs.discard("")
+    ids = []
+    known_refs = set()
+    ecuc = _iter_by_def(_cfg_for(project, "EcuC"), "EcucCoreDefinition")
+    physical_cores = _iter_by_def(os_cfg, "OsPhysicalCore")
+    if mappings or direct:
+        for item in mappings or direct:
+            logical = _referenced_core_id(item, "OsCoreId" if mappings else "OsCoreEcucCoreRef",
+                                          ecuc, "EcucCoreId")
+            physical = _referenced_core_id(item, "OsCorePhysicalCoreRef", physical_cores, "OsPhysicalCoreId")
+            for field, resolved in (("OsCoreId", logical), ("OsPhysicalCoreId", physical)):
+                value = _param_val(item, field)
+                if resolved is not None and value is not None and resolved != _integer(value, field):
+                    raise ValueError(f"vBRS core mapping: conflicting {field} for {item.short_name}")
+            if logical is None:
+                logical = _integer(_param_val(item, "OsCoreId"), "OsCoreId")
+            if physical is None:
+                physical = _integer(_param_val(item, "OsPhysicalCoreId", None if mappings else logical),
+                                    "OsPhysicalCoreId")
+            aliases = {item.short_name, _ref_leaf(item, "OsCoreId" if mappings else "OsCoreEcucCoreRef")}
+            known_refs.update(aliases)
+            asr = bool(refs & aliases) or bool(_ref_leaf(item, "OsKernelApplication")) or (not mappings and not refs)
+            ids.append((logical, physical, _param_bool(item, "OsCoreIsAutosar", asr)))
+    elif multicore is False:
+        ids.append((0, boot, False))
+    else:
+        raise ValueError("vBRS requires an Os core mapping or explicit single-core mode")
+    unknown = refs - known_refs
+    if unknown:
+        raise ValueError(f"vBRS core mapping: unknown OsApplicationCoreRef {sorted(unknown)}")
+    if len({i[0] for i in ids}) != len(ids) or len({i[1] for i in ids}) != len(ids):
+        raise ValueError("vBRS core mapping: duplicate logical or physical ID")
+    if boot not in {i[1] for i in ids}:
+        raise ValueError(f"vBRS core mapping: missing startup_core {boot}")
+    result = []
+    stacks = startup_stack_regions(layout, (physical for _, physical, _ in ids))
+    minimum = max(1, startup_stack_min_size(layout))
+    for logical, physical, asr in sorted(ids):
+        name = stacks[physical]
+        region = layout.region(name)
+        if not region or region.kind != STACK:
+            raise ValueError(f"vBRS: missing startup stack {name}")
+        size = _integer(region.size, name, minimum)
+        result.append((logical, physical, asr, size))
+    return result, bool(mappings or direct)
+
+
+def resolve_vbrs_inputs(project: Any) -> Optional[Dict[str, Any]]:
+    """Resolve both vBRS generation paths without assuming a target platform."""
+    from .startup_inputs import project_startup_inputs, startup_variant
+
+    project = startup_variant(project)
     vbrs_cfg = _cfg_for(project, "vBRS")
     if vbrs_cfg is None:
         return None
+    chip, layout = project_startup_inputs(project)
     vbrs_gen = _first_by_def(vbrs_cfg, "vBRSGeneral")
     hw_cfg = _first_by_def(vbrs_cfg, "vBRSHwConfig")
     mem_init = _first_by_def(vbrs_cfg, "vBRSMemoryInit")
+    deriv = _vbrs_derivative(project)
+    metadata = chip.metadata if chip is not None else {}
+    core_meta = metadata.get("cores", {})
+    if not isinstance(core_meta, dict):
+        raise ValueError("vBRS: invalid chip metadata.cores")
 
-    vbase_cfg = _cfg_for(project, "vBaseEnv")
-    vbase_gen = _first_by_def(vbase_cfg, "vBaseEnvGeneral")
-    sel_deriv_name = _ref_leaf(vbase_gen, "vBaseEnvTestedDerivativeRef")
-    deriv_c = None
-    for d in _iter_by_def(vbase_cfg, "vBaseEnvDerivativeInformation"):
-        if d.short_name == sel_deriv_name or _param_val(d, "vBaseEnvTestedDerivative") == sel_deriv_name:
-            deriv_c = d
-            break
-    if deriv_c is None:
-        deriv_c = _first_by_def(vbase_cfg, "vBaseEnvDerivativeInformation")
+    def platform_value(key, param):
+        value = _param_val(deriv, param)
+        if chip is None:
+            if value is None:
+                raise ValueError(f"vBRS: missing chip {key} or {param}")
+            return value
+        chip_value = metadata.get(key) if key != "cores.count" else core_meta.get("count")
+        if chip_value is None:
+            raise ValueError(f"vBRS: missing chip metadata.{key}")
+        if value is not None and str(value) != str(chip_value):
+            raise ValueError(f"vBRS: {param}={value} conflicts with chip {key}={chip_value}")
+        return chip_value
 
-    os_cfg = _cfg_for(project, "Os")
-    os_cores = _iter_by_def(os_cfg, "OsCore")
-    osos = _first_by_def(os_cfg, "OsOS")
-
-    derivative = _sanitize_c_ident(
-        str(_param_val(deriv_c, "vBaseEnvTestedDerivative", sel_deriv_name or "Tongxin_THA6206")),
-        "Tongxin_THA6206",
-    )
-    cpu_core = _sanitize_c_ident(
-        str(_param_val(deriv_c, "vBaseEnvCpuCore", "CORTEX_R52")),
-        "CORTEX_R52",
-    )
-    cpu_max_mhz = _to_mhz(_param_int(deriv_c, "vBaseEnvCpuMaxFrequency"), 400)
-
-    if os_cores:
-        seen_ids: List[int] = []
-        for idx, c in enumerate(os_cores):
-            cid = _extract_core_id(c, idx)
-            if cid not in seen_ids:
-                seen_ids.append(cid)
-        core_ids = sorted(seen_ids)
-        core_amount = len(core_ids)
-    else:
-        core_amount = max(
-            1,
-            _param_int(osos, "OsNumberOfCores") or _param_int(deriv_c, "vBaseEnvCpuCoreAmount") or 1,
-        )
-        core_ids = list(range(core_amount))
-
-    core_id_set = set(core_ids)
-    used_cores: List[int] = [1 if idx in core_id_set else 0 for idx in range(8)]
-
-    osc_mhz = _to_mhz(_param_int(hw_cfg, "vBRSOscClock"), 25)
-    tb_mhz = _to_mhz(_param_int(hw_cfg, "vBRSTimebaseClock"), cpu_max_mhz)
-    periph_mhz = _to_mhz(_param_int(hw_cfg, "vBRSPeriphClock"), osc_mhz)
-    instr_set = _sanitize_c_ident(str(_param_val(hw_cfg, "vBRSCompilerInstructionSet", "ARM")).upper(), "ARM")
-    fpu_used = _param_bool(hw_cfg, "vBRSCompilerEnableFPU", True)
-    if os_cfg is not None and not fpu_used:
-        # Respect explicit False unless OS task enables FPU
-        if any(_param_bool(t, "OsTaskUsesFpu", False) for t in _iter_by_def(os_cfg, "OsTask")):
-            fpu_used = True
-
+    derivative = platform_value("vector_derivative_id", "vBaseEnvTestedDerivative")
+    cpu_core = platform_value("core_type", "vBaseEnvCpuCore")
+    cpu_max_mhz = _clock(platform_value("cpu_frequency", "vBaseEnvCpuMaxFrequency"), "cpu_frequency")
+    core_amount = _integer(platform_value("cores.count", "vBaseEnvCpuCoreAmount"), "cores.count", 1)
+    if layout is None:
+        raise ValueError("vBRS: missing memorymap.json startup stacks")
+    osc_mhz = _clock(_param_val(hw_cfg, "vBRSOscClock"), "vBRSOscClock")
+    tb_mhz = _clock(_param_val(hw_cfg, "vBRSTimebaseClock"), "vBRSTimebaseClock")
+    periph_mhz = _clock(_param_val(hw_cfg, "vBRSPeriphClock"), "vBRSPeriphClock")
+    instr_set = _param_val(hw_cfg, "vBRSCompilerInstructionSet")
+    for key, value in (("vector_derivative_id", derivative), ("core_type", cpu_core),
+                       ("vBRSCompilerInstructionSet", instr_set)):
+        if not isinstance(value, str) or not re.fullmatch("[A-Za-z0-9_]+", value):
+            raise ValueError(f"vBRS: missing or invalid {key}")
+    instr_set = instr_set.upper()
+    fpu_used = _param_bool(hw_cfg, "vBRSCompilerEnableFPU", None)
+    if fpu_used is None:
+        raise ValueError("vBRS: missing or invalid vBRSCompilerEnableFPU")
+    if not fpu_used and any(_param_bool(t, "OsTaskUsesFpu") for t in _iter_by_def(_cfg_for(project, "Os"), "OsTask")):
+        raise ValueError("vBRSCompilerEnableFPU=false conflicts with OsTaskUsesFpu")
     multicore = _param_bool(vbrs_gen, "vBRSEnableMultiCoreSupport", core_amount > 1)
+    cores, has_os_mapping = _vbrs_cores(project, layout, multicore)
+    core_ids = [row[1] for row in cores]
+    if len(cores) > core_amount:
+        raise ValueError("vBRS: Os core mapping exceeds cores.count")
+    available = core_meta.get("available", [])
+    if available and all(re.fullmatch(r"CORE[0-9]+", str(c)) for c in available):
+        if not set(core_ids).issubset({int(c[4:]) for c in available}):
+            raise ValueError("vBRS: Os core mapping conflicts with chip cores.available")
+    # Preserve the eight compatibility flags required by the original BRS makefiles,
+    # and include sparse higher physical IDs without allocating up to max(ID).
+    used_cores = {idx: int(idx in core_ids) for idx in sorted(set(range(8)) | set(core_ids))}
     first_inst = _param_bool(vbrs_gen, "vBRSFirstInstance", True)
     exec_inst = str(_param_val(vbrs_gen, "vBRSExecutionInstance", "Application")).strip()
     fbl_exc_ram = _param_bool(vbrs_gen, "vBRSFblSupportExceptionTableInRam", False)
     hyp_guest = _param_bool(vbrs_gen, "vBRSHypervisorGuest", False)
 
     return {
-        "hw_version": 404,
+        "hw_version": _integer(metadata.get("brs_hw_config_version", 404), "brs_hw_config_version", 1),
+        "has_os_mapping": has_os_mapping,
         "osc_mhz": osc_mhz,
         "tb_mhz": tb_mhz,
         "periph_mhz": periph_mhz,
         "derivative": derivative,
         "cpu_core": cpu_core,
         "cpu_max_mhz": cpu_max_mhz,
-        "core_amount": max(1, core_amount),
+        "core_amount": core_amount,
+        "cores": cores,
         "core_ids": core_ids,
         "used_cores": used_cores,
         "instr_set": instr_set,
@@ -447,21 +545,19 @@ def _extract_vbrs_context(project: Any) -> Optional[Dict[str, Any]]:
         "init_64bit": _param_bool(mem_init, "vBRSInitEnable64BitInitPattern", False),
         "disable_mem_init": _param_bool(mem_init, "vBRSDisableMemoryInitGlobally", False),
         "support_leds": _param_bool(vbrs_gen, "vBRSEnableSupportLEDs", False),
-        "testsuite": False,
-        "fbl_support": "fbl" in exec_inst.lower(),
-        "hsm_support": "hsm" in exec_inst.lower(),
-        "hypervisor_support": False,
+        "fbl_support": exec_inst in ("FBL", "FBL_Updater", "BM", "BM_FBL"),
+        "hsm_support": exec_inst in ("HSM", "HSM_Updater"),
+        "hypervisor_support": exec_inst == "Hypervisor",
     }
 
 
 def render_vbrs_files(project: Any) -> Dict[str, str]:
     """Render ``vBrsCfg.h``, ``vBrs_Lcfg.h``, ``vBrs_Lcfg.c``, and ``Makefile.config.generated``."""
-    ctx = _extract_vbrs_context(project)
+    ctx = resolve_vbrs_inputs(project)
     if ctx is None:
         return {}
 
-    n_cores = ctx["core_amount"]
-    core_ids: List[int] = ctx["core_ids"]
+    n_cores = len(ctx["cores"])
     # 1. vBrsCfg.h
     cfg_h: List[str] = [
         "#ifndef _VBRSCFG_H_",
@@ -477,6 +573,8 @@ def render_vbrs_files(project: Any) -> Dict[str, str]:
     ]
     if ctx["first_inst"]:
         cfg_h.append("#define BRS_FIRST_EXECUTION_INSTANCE")
+    if ctx["hypervisor_support"]:
+        cfg_h.append("#define BRS_ENABLE_HYPERVISOR_SUPPORT")
     if ctx["hyp_guest"]:
         cfg_h.append("#define BRS_HYPERVISOR_GUEST_EXECUTION_INSTANCE")
     if ctx["multicore"]:
@@ -496,7 +594,7 @@ def render_vbrs_files(project: Any) -> Dict[str, str]:
         f"#define BRS_DERIVATIVE_{ctx['derivative']}",
         f"#define BRS_CPU_CORE_{ctx['cpu_core']}",
         f"#define BRS_CPU_MAX_FREQUENCY {ctx['cpu_max_mhz']}",
-        f"#define BRS_CPU_CORE_AMOUNT {n_cores}",
+        f"#define BRS_CPU_CORE_AMOUNT {ctx['core_amount']}",
         f"#define BRS_INSTRUCTION_SET_{ctx['instr_set']}",
     ])
     if ctx["fpu_used"]:
@@ -541,29 +639,37 @@ def render_vbrs_files(project: Any) -> Dict[str, str]:
         "",
         "#if (BRSHW_SOURCECODE_TEMPLATE_VERSION >= 0x0103u)",
     ]
-    for cid in core_ids:
-        lcfg_c.extend([
-            f"extern Brs_AddressOfConstType BRSHW_DEFINE_STARTUP_STACK({cid});",
-            f"extern Brs_AddressOfConstType BRSHW_DEFINE_EXCVEC({cid});",
-            f"extern Brs_AddressOfConstType BRSHW_DEFINE_INTVEC({cid});",
-        ])
+    ram_vector = not ctx["has_os_mapping"] and ctx["fbl_exc_ram"] and ctx["exec_inst"] not in ("Application", "HSM")
+    if ram_vector:
+        lcfg_c.append("extern uint32 _Brs_ExcVectRam_START;")
+    for logical_id, phys_id, asr, _ in ctx["cores"]:
+        lcfg_c.append(f"extern Brs_AddressOfConstType BRSHW_DEFINE_STARTUP_STACK({phys_id});")
+        if asr:
+            lcfg_c.extend([
+                f"extern Brs_AddressOfConstType BRSHW_DEFINE_EXCVEC({logical_id});",
+                f"extern Brs_AddressOfConstType BRSHW_DEFINE_INTVEC({logical_id});",
+            ])
     lcfg_c.extend([
         f"const uint32 BrsMain_CoreConfig_Size = {n_cores}u;",
         "",
         f"const brsMain_CoreType BrsMain_CoreConfig[{n_cores}u] =",
         "{",
     ])
-    for logical_id, phys_id in enumerate(core_ids):
-        comma = "," if logical_id + 1 < n_cores else ""
+    for i, (logical_id, phys_id, asr, size) in enumerate(ctx["cores"]):
+        comma = "," if i + 1 < n_cores else ""
+        exc = f"(Brs_AddressOfConstType)(&BRSHW_DEFINE_EXCVEC({logical_id}))" if asr else "BRS_DEFINE_ADDRESS_UNUSED"
+        if ram_vector:
+            exc = "(Brs_AddressOfConstType)&_Brs_ExcVectRam_START"
+        irq = f"(Brs_AddressOfConstType)(&BRSHW_DEFINE_INTVEC({logical_id}))" if asr else "BRS_DEFINE_ADDRESS_UNUSED"
         lcfg_c.extend([
             "  {",
             f"    /* .LogicalCoreId        = */ {logical_id}u,",
             f"    /* .PhysicalCoreId       = */ {phys_id}u,",
             f"    /* .StartupStackEndLabel = */ (Brs_AddressOfConstType)(&BRSHW_DEFINE_STARTUP_STACK({phys_id})),",
-            "    /* .StartupStackSize     = */ 1024u,",
-            "    /* .CoreIsAsr            = */ ASR,",
-            f"    /* .ExcVecLabel          = */ (Brs_AddressOfConstType)(&BRSHW_DEFINE_EXCVEC({phys_id})),",
-            f"    /* .IntVecLabel          = */ (Brs_AddressOfConstType)(&BRSHW_DEFINE_INTVEC({phys_id}))",
+            f"    /* .StartupStackSize     = */ {size}u,",
+            f"    /* .CoreIsAsr            = */ {'ASR' if asr else 'NON_ASR'},",
+            f"    /* .ExcVecLabel          = */ {exc},",
+            f"    /* .IntVecLabel          = */ {irq}",
             f"  }}{comma}",
         ])
     lcfg_c.extend([
@@ -579,17 +685,20 @@ def render_vbrs_files(project: Any) -> Dict[str, str]:
         f"TIMEBASE_CLOCK = {ctx['tb_mhz']}",
         f"PERIPH_CLOCK = {ctx['periph_mhz']}",
         f"DERIVATIVE = {ctx['derivative']}",
-        f"BRS_CPU_CORE_AMOUNT = {n_cores}",
+        f"BRS_CPU_CORE_AMOUNT = {ctx['core_amount']}",
     ]
-    for cid in range(8):
+    for cid in ctx["used_cores"]:
         mk.append(f"BRS_CPU_CORE_{cid}_USED = {ctx['used_cores'][cid]}")
     mk.extend([
         f"CPU_CORE = {ctx['cpu_core']}",
         f"INSTRUCTION_SET = {ctx['instr_set']}",
         f"FPU_USED = {1 if ctx['fpu_used'] else 0}",
-        r"APP_SOURCE_LST += $(GENDATA_DIR)\vBrs_Lcfg.c",
+    ])
+    if ctx["exec_inst"] != "FlashDriver":
+        mk.append(r"APP_SOURCE_LST += $(GENDATA_DIR)\vBrs_Lcfg.c")
+    mk.extend([
         f"BRS_ENABLE_HSM_SUPPORT = {1 if ctx['hsm_support'] else 0}",
-        f"BRS_ENABLE_FBL_SUPPORT = {1 if ctx['fbl_support'] else 0}",
+        f"BRS_ENABLE_FBL_SUPPORT = {1 if ctx['fbl_support'] or ctx['exec_inst'] == 'HSM_Updater' else 0}",
         f"BRS_ENABLE_HYPERVISOR_SUPPORT = {1 if ctx['hypervisor_support'] else 0}",
         f"BRS_FBL_EXCEPTIONTABLE_IN_RAM = {1 if ctx['fbl_exc_ram'] else 0}",
         f"BRS_FIRST_EXECUTION_INSTANCE = {1 if ctx['first_inst'] else 0}",
@@ -962,7 +1071,7 @@ def _project_memmap_template(project: Any, module: str, compiler: str) -> Option
     return content
 
 
-def _project_memmap_headers(project: Any) -> Optional[Dict[str, str]]:
+def _project_memmap_headers(project: Any, compiler: str) -> Optional[Dict[str, str]]:
     """Use the same project EB batch for standalone platform generation."""
     if not getattr(project, "path", None):
         return None
@@ -981,7 +1090,7 @@ def _project_memmap_headers(project: Any) -> Optional[Dict[str, str]]:
         for name, manager in managers.items()
         if getattr(manager, "module_def", None) is not None and getattr(manager, "configuration", None) is not None
     }
-    return render_headers(pack, project_paths.project_root(project), configs, getattr(project, "active_variant", None))
+    return render_headers(pack, project_paths.project_root(project), configs, getattr(project, "active_variant", None), compiler=compiler)
 
 
 def generate_platform_artifacts(
@@ -993,10 +1102,16 @@ def generate_platform_artifacts(
     include_comstack: bool = True,
     include_vbrs: bool = True,
     include_ioc: bool = False,
-    compiler: str = "LlvmHighTec",
+    compiler: Optional[str] = None,
     force: bool = False,
 ) -> PlatformGenReport:
     """Write ``ComStack_Cfg.h``, batch ``<Mod>_MemMap.h``, ``vBRS``, and optional ``Ioc.h``."""
+    from .startup_inputs import memmap_compiler, project_layout
+
+    # Validate startup inputs before creating any platform outputs.
+    vbrs_map = render_vbrs_files(project) if include_vbrs else {}
+    if include_memmap:
+        compiler = memmap_compiler(project_layout(project), compiler)
     report = PlatformGenReport()
     out_root = Path(output_dir)
 
@@ -1013,7 +1128,7 @@ def generate_platform_artifacts(
         else:
             report.skipped.append("ComStack_Cfg.h (EcuC not loaded)")
 
-    memmap_headers = _project_memmap_headers(project) if include_memmap else None
+    memmap_headers = _project_memmap_headers(project, compiler) if include_memmap else None
     if memmap_headers is not None:
         for name, content in memmap_headers.items():
             _write_if_changed(_inc("MemMap") / name, content, report, force=force)
@@ -1044,7 +1159,6 @@ def generate_platform_artifacts(
             _write_if_changed(_inc("MemMap") / f"{mod_name}_MemMap.h", content, report, force=force)
 
     if include_vbrs:
-        vbrs_map = render_vbrs_files(project)
         if not vbrs_map:
             report.skipped.append("vBRS (vBRS not loaded)")
         else:

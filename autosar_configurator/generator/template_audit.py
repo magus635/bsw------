@@ -273,7 +273,7 @@ def audit_project_templates(
                 for f in files:
                     gen_by_name[f.name] = (mod_name, f)
                 if getattr(gen, "last_status", None) == "failed" or (not ok and getattr(gen, "last_status", None) != "skipped"):
-                    mod_status[mod_name] = (tpl_dir_name, "ERROR", "Template execution failed")
+                    mod_status[mod_name] = (tpl_dir_name, "ERROR", gen.last_error or "Template execution failed")
                 else:
                     mod_status[mod_name] = (tpl_dir_name, "OK" if files else "SKIPPED", "")
             except Exception as exc:
@@ -285,11 +285,26 @@ def audit_project_templates(
             include_comstack = "ComStack_Cfg.h" not in gen_by_name and (
                 ecuc_status is None or ecuc_status[1] != "ERROR"
             )
-            plat_rep = generate_platform_artifacts(
-                proj, out_root, flat=False, force=True, include_comstack=include_comstack,
-                include_memmap=not memmap_batch_generated and mod_status.get("MemMap", ("", ""))[1] != "ERROR",
-            )
-            for p in plat_rep.generated_files:
+            # Never overwrite an EB output or turn a refused template into a success.
+            platform_files = []
+            for module, enabled in (
+                ("EcuC", include_comstack),
+                ("MemMap", not memmap_batch_generated and mod_status.get("MemMap", ("", ""))[1] != "ERROR"),
+                ("vBRS", mod_status.get("vBRS", ("", ""))[1] == "SKIPPED"),
+            ):
+                if not enabled:
+                    continue
+                try:
+                    result = generate_platform_artifacts(
+                        proj, out_root, force=True, include_comstack=module == "EcuC",
+                        include_memmap=module == "MemMap", include_vbrs=module == "vBRS",
+                    )
+                    platform_files.extend(result.generated_files)
+                except ValueError as exc:
+                    if module not in mod_status:
+                        raise
+                    mod_status[module] = (mod_status[module][0], "ERROR", str(exc))
+            for p in platform_files:
                 rel = p.relative_to(out_root)
                 owner = rel.parts[0] if len(rel.parts) > 1 else ("vBRS" if p.name.startswith("Makefile") else "Platform")
                 if owner not in mod_file_paths:

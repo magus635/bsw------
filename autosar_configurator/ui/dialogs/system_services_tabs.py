@@ -80,6 +80,48 @@ def _configure_table(table: QTableWidget) -> None:
 # ----------------------------------------------------------------------
 
 
+def _add_ecum_init_item(
+    parent: QWidget, service: SystemServicesWorkbenchService, *,
+    list_name: Optional[str] = None, module: str = "",
+) -> bool:
+    dlg = QDialog(parent)
+    dlg.setWindowTitle("新增 EcuM 初始化项")
+    form = QFormLayout(dlg)
+    list_cb = QComboBox()
+    for ln in ECUM_INIT_LIST_NAMES:
+        list_cb.addItem(ln)
+    list_cb.setCurrentText(list_name or "EcuMDriverInitListOne")
+    default_name = f"{module}_Init" if module else ""
+    name_ed = QLineEdit(default_name)
+    mod_ed = QLineEdit(module)
+    mod_ed.setReadOnly(bool(module))
+    svc_ed = QLineEdit(default_name)
+    hdr_ed = QLineEdit(f"{module}.h" if module else "")
+    form.addRow("目标列表:", list_cb)
+    form.addRow("条目名称:", name_ed)
+    form.addRow("ModuleID:", mod_ed)
+    form.addRow("初始化函数:", svc_ed)
+    form.addRow("头文件:", hdr_ed)
+    btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    btns.accepted.connect(dlg.accept)
+    btns.rejected.connect(dlg.reject)
+    form.addRow(btns)
+    if dlg.exec() != QDialog.Accepted:
+        return False
+    try:
+        service.add_ecum_init_item(
+            list_cb.currentText(),
+            name_ed.text().strip() or f"{mod_ed.text().strip()}_Init",
+            mod_ed.text().strip() or "Code",
+            service_name=svc_ed.text().strip(),
+            header=hdr_ed.text().strip(),
+        )
+        return True
+    except (PreLockedError, ValueError, RuntimeError) as exc:
+        QMessageBox.warning(parent, "新增失败", str(exc))
+        return False
+
+
 class EcuMTab(QWidget):
     """Manage EcuM general settings, ordered DriverInit lists, wakeup sources, and causes."""
 
@@ -345,40 +387,9 @@ class EcuMTab(QWidget):
                 break
 
     def _on_add_init(self) -> None:
-        dlg = QDialog(self)
-        dlg.setWindowTitle("新增 EcuM 初始化项")
-        form = QFormLayout(dlg)
-        list_cb = QComboBox()
-        for ln in ECUM_INIT_LIST_NAMES:
-            list_cb.addItem(ln)
-        list_cb.setCurrentText(self.init_list_combo.currentData() or "EcuMDriverInitListOne")
-        name_ed = QLineEdit()
-        mod_ed = QLineEdit()
-        svc_ed = QLineEdit()
-        hdr_ed = QLineEdit()
-        form.addRow("目标列表:", list_cb)
-        form.addRow("条目名称:", name_ed)
-        form.addRow("ModuleID:", mod_ed)
-        form.addRow("初始化函数:", svc_ed)
-        form.addRow("头文件:", hdr_ed)
-        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        btns.accepted.connect(dlg.accept)
-        btns.rejected.connect(dlg.reject)
-        form.addRow(btns)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        try:
-            self.service.add_ecum_init_item(
-                list_cb.currentText(),
-                name_ed.text().strip() or f"{mod_ed.text().strip()}_Init",
-                mod_ed.text().strip() or "Code",
-                service_name=svc_ed.text().strip(),
-                header=hdr_ed.text().strip(),
-            )
+        if _add_ecum_init_item(self, self.service, list_name=self.init_list_combo.currentData()):
             self.reload()
             self.config_changed.emit()
-        except (PreLockedError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(self, "新增失败", str(exc))
 
     def _on_del_init(self) -> None:
         meta = self._selected_init_meta()
@@ -1656,7 +1667,7 @@ class DetCddTab(QWidget):
         c_box = QGroupBox("CDD 与平台服务扩展模块 (vBRS / vBaseEnv / vSet / VX1000 / Crc / CDD)")
         cl = QVBoxLayout(c_box)
         cbar = QHBoxLayout()
-        self.btn_reg_ecum = QPushButton("注册选中模块到 EcuM InitListOne")
+        self.btn_reg_ecum = QPushButton("注册选中模块到 EcuM…")
         self.btn_locate_cdd = QPushButton("在基础编辑器中定位")
         self.btn_reg_ecum.clicked.connect(self._on_reg_ecum)
         self.btn_locate_cdd.clicked.connect(self._on_locate_cdd)
@@ -1766,20 +1777,9 @@ class DetCddTab(QWidget):
 
     def _on_reg_ecum(self) -> None:
         row = self._selected_cdd()
-        if not row:
-            return
-        try:
-            self.service.add_ecum_init_item(
-                "EcuMDriverInitListOne",
-                f"{row.module_name}_Init",
-                row.module_name,
-                service_name=f"{row.module_name}_Init",
-                header=f"{row.module_name}.h",
-            )
+        if row and _add_ecum_init_item(self, self.service, module=row.module_name):
             self.reload()
             self.config_changed.emit()
-        except (PreLockedError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(self, "注册失败", str(exc))
 
     def _on_locate_cdd(self) -> None:
         row = self._selected_cdd()

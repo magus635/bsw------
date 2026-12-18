@@ -19,7 +19,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, List, Optional, Sequence
 
 from ..hardware.memory_regions import MemoryRegionDef
 from .check import SYMBOL, UNPLACED, CheckResult, Finding, _check_symbols, run_check
@@ -32,6 +32,7 @@ from .init_tables import (
 )
 from .plan import Plan, build_plan, check_plan
 from .scatter import parse_scatter, placements
+from .symbols import startup_needs
 
 BACKUP_SUFFIX = ".bak"
 ENCODING = "utf-8"
@@ -77,7 +78,8 @@ def target_path(project_dir: Path, compiler_key: str) -> Path:
 def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_regions: Sequence[MemoryRegionDef],
                        needs: Iterable = (), layout: Optional[List[dict]] = None, source: str = "memorymap.json",
                        *, include_init_tables: bool = False, cores: Optional[Sequence[int]] = None,
-                       startup_core: int = 0) -> Generation:
+                       startup_core: Optional[int] = None,
+                       physical_to_logical: Optional[Dict[int, int]] = None) -> Generation:
     """Plan, check and generate the text.  Nothing is written.
 
     When ``include_init_tables`` is True (or ``config.options["generate_init_tables"]`` is set),
@@ -89,15 +91,20 @@ def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_re
         UnsupportedCompiler: the compiler has no generator (no plan is checked, no text made)
     """
     entry = compiler(compiler_key)
+    if "compiler" in config.options and config.options["compiler"] != entry.key:
+        raise UnsupportedCompiler(f"链接器 {entry.key} 与内存布局中的编译器 {config.options['compiler']} 不一致")
     if not entry.supported:
         raise UnsupportedCompiler(f"{entry.label} {entry.reason}")
+    with_init = bool(include_init_tables or config.options.get(GENERATE_INIT_TABLES_OPTION, False))
+    if with_init:
+        needs = startup_needs(needs, config, physical_to_logical)
     plan = build_plan(config, rows, chip_regions, needs, layout, source)
     refusals, warnings = check_plan(plan)
-    with_init = bool(include_init_tables or config.options.get(GENERATE_INIT_TABLES_OPTION, False))
     init_res = None
     if with_init:
         init_res = build_init_tables(
-            plan, config, chip_regions, entry.key, cores=cores, startup_core=startup_core
+            plan, config, chip_regions, entry.key, cores=cores, startup_core=startup_core,
+            physical_to_logical=physical_to_logical,
         )
         refusals.extend(init_res.refusals)
         warnings.extend(init_res.warnings)
@@ -120,7 +127,7 @@ def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_re
 
 
 def write_generation_files(project_dir: Path, generation: Generation) -> List[Preview]:
-    """Atomically write the linker file and all companion init-table files of ``generation``.
+    """Write each file atomically for ``generation``.
 
     Raises:
         ValueError: generation was refused or produced no main file

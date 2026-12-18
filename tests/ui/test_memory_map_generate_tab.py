@@ -176,3 +176,57 @@ def test_the_preview_dialog(qtbot, tmp_path, chip_regions, no_question, confirm)
     dialog = GenerationPreviewDialog(generation, preview)
     qtbot.addWidget(dialog)
     assert dialog.text.toPlainText() == generation.file.text and dialog.text.isReadOnly()
+
+
+def test_startup_options_and_compiler_persistence(qtbot, tmp_path, chip_regions, no_question):
+    project = _project(tmp_path)
+    tab = _tab(qtbot, tmp_path, chip_regions, project)
+    assert tab.startup_core_spin.value() == 0
+    assert tab.mode_stack_count_spin.value() == 6
+    tab.startup_core_spin.setValue(1)
+    tab.mode_stack_count_spin.setValue(0)
+    tab.init_tables_check.setChecked(True)
+    assert tab.save()
+    loaded = LayoutSession.open(project)
+    assert loaded.config.options["startup_core"] == 1
+    assert loaded.config.options["mode_stack_count"] == 0
+    assert loaded.config.options["generate_init_tables"] is True
+    for key in ("hightec", "other_toolchain"):
+        loaded.config.options["compiler"] = key
+        tab.session = loaded
+        tab._fill_generation()
+        assert tab.compiler_key() == key
+        assert not loaded.dirty
+        assert tab.generate_linker_file() is None
+    tab.compiler_combo.setCurrentIndex(0)
+    assert loaded.config.options["compiler"] == "ads"
+    assert loaded.dirty
+
+
+def test_vbrs_mapping_uses_current_layout_and_writes_steering(
+        qtbot, tmp_path, no_question, confirm, monkeypatch):
+    from dataclasses import replace
+    from autosar_configurator.generator import platform_gen
+    from tests.core.test_vlinkgen_init_tables import _tha6206_chip_windows, _tha6206_config
+
+    windows = _tha6206_chip_windows()
+    windows[0] = replace(windows[0], block_init_core=0)
+    project = _project(tmp_path)
+    project.module_managers = {"vBRS": object()}
+    tab = _tab(qtbot, tmp_path, windows, project)
+    tab.session.config = _tha6206_config()
+    tab.init_tables_check.setChecked(True)
+    tab.result.rows = []
+    confirm(True)
+
+    def resolve(working):
+        assert working is not project and working.memory_map_config is tab.session.config
+        return {"cores": [(3, 0, True, 1024), (2, 1, True, 1024)]}
+
+    monkeypatch.setattr(platform_gen, "resolve_vbrs_inputs", lambda working: None)
+    assert tab.generate_linker_file() is None and not _target(tmp_path).exists()
+    monkeypatch.setattr(platform_gen, "resolve_vbrs_inputs", resolve)
+    assert tab.generate_linker_file() == _target(tmp_path)
+    assert not hasattr(project, "memory_map_config")
+    steer = (_target(tmp_path).parent / "vLinkGen_ads.steer").read_text()
+    assert "RESOLVE _OS_EXCVEC_CORE3_CODE_START AS Image$$OS_EXCVEC_CORE0_CODE$$Base" in steer

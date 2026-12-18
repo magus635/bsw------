@@ -9,7 +9,7 @@ region and keeps the compiler conventions in one table, so that the check and,
 later, the generation of linker files use the same definitions.
 """
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Tuple
 
 from .usage import _C_COMMENT, _DIRECTIVE, _guard, _logical_lines
@@ -246,6 +246,34 @@ def merge(references: List[Reference]) -> List[RegionNeed]:
         need.uses = sorted({u for ref in need.references for u in ref.uses}, key=USES.index)
         need.references.sort(key=lambda r: (r.path.lower(), r.line, r.how))
     return [needs[name] for name in sorted(needs)]
+
+
+def startup_needs(needs, config, physical_to_logical=None):
+    """Resolve only BrsHw labels redirected by the steering file, never raw Image$$ references."""
+    from .config import STARTUP_STACK_REGIONS_KEY, VECTOR_REGIONS_KEY, vector_region_for
+
+    aliases = {}
+    for key, label in ((STARTUP_STACK_REGIONS_KEY, brs_startup_stack_label),
+                       (VECTOR_REGIONS_KEY, brs_excvec_label)):
+        if key == VECTOR_REGIONS_KEY and physical_to_logical is not None:
+            for physical, logical in physical_to_logical.items():
+                aliases[brs_excvec_label(logical)] = vector_region_for(config, physical)
+            continue
+        mapping = config.options.get(key)
+        if isinstance(mapping, dict):
+            for core, target in mapping.items():
+                if str(core).isdecimal() and isinstance(target, str):
+                    aliases[label(int(core))] = target
+    if not aliases:
+        return list(needs)
+    unchanged = []
+    refs = []
+    for need in needs:
+        if not need.references:
+            unchanged.append(need)
+        for ref in need.references:
+            refs.append(replace(ref, region=aliases[ref.how]) if ref.how in aliases else ref)
+    return unchanged + merge(refs)
 
 
 def symbols_for(compiler: str, region: str, uses) -> List[str]:

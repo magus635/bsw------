@@ -3,7 +3,7 @@
 from unittest.mock import patch
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QLineEdit, QMessageBox
 
 from autosar_configurator.core.services import SystemServicesWorkbenchService
 from autosar_configurator.core.validation_engine import ValidationMessage, ValidationSeverity
@@ -80,8 +80,30 @@ def test_system_services_workbench_five_tabs_edits_and_revert(qtbot, tmp_path):
         if wb.det_cdd_tab.cdd_table.item(r, 0).text() == "CddMotor"
     )
     wb.det_cdd_tab.cdd_table.selectRow(cdd_row)
+    QTimer.singleShot(0, lambda: QApplication.activeModalWidget().reject())
     wb.det_cdd_tab.btn_reg_ecum.click()
-    assert any(x.module_id == "CddMotor" for x in wb.service.list_ecum_init_items())
+    assert not any(x.module_id == "CddMotor" for x in wb.service.list_ecum_init_items())
+
+    def configure_init():
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, QDialog)
+        stage = dialog.findChild(QComboBox)
+        assert stage.currentText() == "EcuMDriverInitListOne"
+        name, module, function, header = dialog.findChildren(QLineEdit)
+        assert module.isReadOnly() and module.text() == "CddMotor"
+        assert name.text() == function.text() == "CddMotor_Init"
+        assert header.text() == "CddMotor.h"
+        stage.setCurrentText("EcuMDriverInitListTwo")
+        name.setText("MotorStart")
+        function.setText("Motor_Boot")
+        header.setText("Motor.h")
+        dialog.accept()
+
+    QTimer.singleShot(0, configure_init)
+    wb.det_cdd_tab.btn_reg_ecum.click()
+    item = next(x for x in wb.service.list_ecum_init_items() if x.module_id == "CddMotor")
+    assert item.list_name == "EcuMDriverInitListTwo"
+    assert (item.short_name, item.service_name, item.header_file) == ("MotorStart", "Motor_Boot", "Motor.h")
 
     # Revert restores initial snapshot cleanly
     wb.revert_btn.click()
@@ -241,7 +263,7 @@ def test_system_services_guide_dialog_adapts_to_active_tab(qtbot, tmp_path, monk
         (1, "tab1", "BswMActionList", "ModeRequestPort"),
         (2, "tab2", "StackMonitoring", "ScheduleTable"),
         (3, "tab3", "DcmDslBufferSize", "DcmDsdService"),
-        (4, "tab4", "DetEnableDet", "注册选中模块到 EcuM InitListOne"),
+        (4, "tab4", "DetEnableDet", "注册选中模块到 EcuM…"),
     ]
 
     for tab_idx, expected_key, tok1, tok2 in cases:

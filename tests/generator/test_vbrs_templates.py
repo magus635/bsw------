@@ -31,7 +31,7 @@ from autosar_configurator.core.model.definition_model import (  # noqa: E402
 )
 from autosar_configurator.generator.generator import CodeGenerator  # noqa: E402
 
-VBRS_PACK_DIR = Path("/Users/qlwang/Desktop/templates/vBRS")
+VBRS_PACK_DIR = REPO_ROOT / "tests" / "fixtures" / "vbrs_reference_pack"
 FIXTURE_ROOT = REPO_ROOT / "tests" / "fixtures" / "vbrs"
 CHIPS_DIR = REPO_ROOT / "autosar_configurator" / "data" / "chips"
 

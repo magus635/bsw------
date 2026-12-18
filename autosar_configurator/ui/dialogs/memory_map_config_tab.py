@@ -17,11 +17,12 @@ tabs describe the linker file on disk and do not follow the configuration until 
 is generated; the tab says so.
 """
 import logging
+from copy import copy
 from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel, QMimeData, Qt, QUrl, Signal
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QMimeData, QSignalBlocker, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -41,6 +42,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -69,15 +71,20 @@ from ...core.memmap.config import (
     LoadRegion,
     MemoryMapConfig,
     Rule,
+    MODE_STACK_COUNT_KEY,
+    STARTUP_CORE_KEY,
+    mode_stack_count,
+    startup_core,
     region_doubts,
 )
 from ...core.memmap import linkfile as lf
 from ...core.memmap.factory import load_factory
-from ...core.memmap.generators import NOT_YET, UnsupportedCompiler, compilers
+from ...core.memmap.generators import ADS, NOT_YET, compilers
 from ...core.memmap.import_scatter import ImportPreview, apply_import, preview_import
 from ...core.memmap.plan import LOAD_REGION_NAME, reserve_missing_cores, set_reserve_missing_cores
 from ...core.memmap.regions import NO_LONGER_NEEDED
 from ...core.memmap.session import project_dir
+from ...core.memmap.symbols import startup_needs
 from .memory_region_editor import parse_hex
 
 logger = logging.getLogger(__name__)
@@ -155,6 +162,11 @@ def generation_preview_lines(generation, shown) -> List[str]:
     lines = [f"写入：{shown.path}", f"{what}；{shown.size} 字节", "",
              f"加载区域 {len(plan.load_regions)} 个，执行区域 {len(plan.regions)} 个，"
              f"保留区域 {len(plan.reserved)} 个，界限区域 {len(plan.limit_regions())} 个", ""]
+    for companion in generation.companion_files:
+        preview = lf.preview(shown.path.parent / companion.file_name, companion.text)
+        action = "内容未变" if preview.unchanged else (
+            f"替换并备份为 {preview.backup.name}" if preview.replaces else "新建")
+        lines.append(f"{companion.file_name}（{action}，{preview.size} 字节）")
     if generation.warnings:
         lines.append(f"警告（{len(generation.warnings)}，不阻止生成）")
         lines.extend(f"  {w}" for w in generation.warnings)
@@ -393,6 +405,7 @@ class ConfigTab(QWidget):
         self.message_list.setVisible(False)
         outer.addWidget(self.message_list)
         outer.addLayout(self._build_generation())
+        outer.addLayout(self._build_startup_options())
 
         row = QHBoxLayout()
         self.rules_button = QPushButton("规则…")
@@ -463,6 +476,7 @@ class ConfigTab(QWidget):
             if not entry.supported:
                 self.compiler_combo.model().item(index).setEnabled(False)
                 self.compiler_combo.setItemData(index, entry.reason, Qt.ToolTipRole)
+        self.compiler_combo.currentIndexChanged.connect(self._compiler_changed)
         row.addWidget(self.compiler_combo)
         self.reserve_check = QCheckBox("为芯片没有的核写保留区域")
         self.reserve_check.setChecked(True)
@@ -477,6 +491,25 @@ class ConfigTab(QWidget):
         self.open_dir_button.setEnabled(False)
         self.open_dir_button.clicked.connect(self.open_generated_dir)
         row.addWidget(self.open_dir_button)
+        return row
+
+    def _build_startup_options(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        self.init_tables_check = QCheckBox("同时生成启动初始化表")
+        self.init_tables_check.toggled.connect(
+            lambda on: self._set_generation_option(lf.GENERATE_INIT_TABLES_OPTION, on))
+        row.addWidget(self.init_tables_check)
+        self.startup_core_spin = QSpinBox()
+        self.mode_stack_count_spin = QSpinBox()
+        self.startup_core_spin.setToolTip("未指定归属核的共享区域由该核初始化")
+        self.mode_stack_count_spin.setToolTip("无模式栈时设为 0，最小栈大小仅保留配置的余量")
+        for label, spin, key in (("启动核", self.startup_core_spin, STARTUP_CORE_KEY),
+                                 ("模式栈数量", self.mode_stack_count_spin, MODE_STACK_COUNT_KEY)):
+            spin.setRange(0, 2147483647)
+            spin.valueChanged.connect(lambda value, k=key: self._set_generation_option(k, value))
+            row.addWidget(QLabel(label))
+            row.addWidget(spin)
+        row.addStretch()
         return row
 
     def _reset_filters(self):
@@ -687,7 +720,8 @@ class ConfigTab(QWidget):
         for button in (self.place_button, self.unplace_button, self.window_button, self.add_region_button,
                        self.rename_region_button, self.remove_region_button, self.rules_button, self.save_button,
                        self.loads_button, self.import_button, self.generate_button, self.compiler_combo,
-                       self.reserve_check):
+                       self.reserve_check, self.init_tables_check, self.startup_core_spin,
+                       self.mode_stack_count_spin):
             button.setEnabled(has)
         self.dirty_label.setText("有未保存的改动" if has and self.session.dirty else "")
 
@@ -1100,6 +1134,17 @@ class ConfigTab(QWidget):
     def _fill_generation(self):
         if self.session is None:
             return
+        config = self.session.config
+        with QSignalBlocker(self.compiler_combo):
+            key = str(config.options.get("compiler", ADS)).lower()
+            index = self.compiler_combo.findData(key)
+            self.compiler_combo.setPlaceholderText(f"不支持：{key}" if index < 0 else "")
+            self.compiler_combo.setCurrentIndex(index)
+        with QSignalBlocker(self.init_tables_check):
+            self.init_tables_check.setChecked(bool(config.options.get(lf.GENERATE_INIT_TABLES_OPTION, False)))
+        with QSignalBlocker(self.startup_core_spin), QSignalBlocker(self.mode_stack_count_spin):
+            self.startup_core_spin.setValue(startup_core(config))
+            self.mode_stack_count_spin.setValue(mode_stack_count(config))
         self.reserve_check.blockSignals(True)
         self.reserve_check.setChecked(reserve_missing_cores(self.session.config))
         self.reserve_check.blockSignals(False)
@@ -1116,7 +1161,21 @@ class ConfigTab(QWidget):
         self._update_buttons()
         self.config_changed.emit()
 
+    def _set_generation_option(self, key, value):
+        if self.session is None or self.session.config.options.get(key) == value:
+            return
+        self.session.config.options[key] = value
+        self.session.changed()
+        self._update_buttons()
+        self.config_changed.emit()
+
+    def _compiler_changed(self, index):
+        if index >= 0:
+            self._set_generation_option("compiler", self.compiler_combo.itemData(index))
+
     def compiler_key(self) -> str:
+        if self.compiler_combo.currentIndex() < 0 and self.session is not None:
+            return str(self.session.config.options.get("compiler", ""))
         return self.compiler_combo.currentData() or ""
 
     def confirm_generation(self, generation: lf.Generation, shown: lf.Preview) -> bool:
@@ -1137,11 +1196,27 @@ class ConfigTab(QWidget):
             self._error("工程还没有保存位置，无法确定集成工程目录")
             return None
         factory = self.factory()
+        physical_to_logical = None
         try:
+            project = self.session.project
+            if (self.session.config.options.get(lf.GENERATE_INIT_TABLES_OPTION)
+                    and "vBRS" in (getattr(project, "module_managers", None) or {})):
+                from ...generator.platform_gen import resolve_vbrs_inputs
+
+                working = copy(project)
+                working.memory_map_config = self.session.config
+                ctx = resolve_vbrs_inputs(working)
+                if not ctx or not ctx["cores"]:
+                    raise ValueError("vBRS 未提供有效的启动核映射")
+                physical_to_logical = {physical: logical for logical, physical, _, _ in ctx["cores"]}
+                if len(physical_to_logical) != len(ctx["cores"]):
+                    raise ValueError("vBRS 物理核编号重复")
             generation = lf.prepare_generation(self.compiler_key(), self.session.config, self.rows(),
                                                self.chip_windows(), self.result.needs,
-                                               factory.layout if factory else None)
-        except UnsupportedCompiler as e:
+                                               factory.layout if factory else None,
+                                               cores=list(physical_to_logical) if physical_to_logical else None,
+                                               physical_to_logical=physical_to_logical)
+        except ValueError as e:
             self._error(str(e))
             return None
         if generation.refused:
@@ -1154,13 +1229,16 @@ class ConfigTab(QWidget):
             self.show_messages("已取消生成，没有写任何文件", error=False)
             return None
         try:
-            lf.write_linker_file(path, generation.file.text)
+            lf.write_generation_files(base, generation)
         except lf.LinkFileError as e:
-            self._error(f"生成失败，原来的文件没有改动：{e}")
+            self._error(f"生成失败，请检查已写入的文件和备份：{e}")
             return None
         self.generated_path = path
         self.open_dir_button.setEnabled(True)
-        check = lf.self_check_result(generation.file.text, self.result, path.name)
+        scan = self.result
+        if generation.companion_files:
+            scan = replace(scan, needs=startup_needs(scan.needs, self.session.config, physical_to_logical))
+        check = lf.self_check_result(generation.file.text, scan, path.name)
         self.last_self_check = check
         self.show_messages(*self_check_lines(path, shown, check, generation.warnings), error=not check.clean)
         return path

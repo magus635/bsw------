@@ -377,6 +377,26 @@ class CodeGenerator:
             self.last_status = 'skipped'
             return False
 
+        self._startup_variables = {}
+        if module_name == "vBRS" or module_name == "MemMap":
+            # A long-lived generator may be reused after saving the platform layout.
+            self._memmap_cfg_cache_key = self._chip_def_cache_key = _UNSET
+            from .startup_inputs import memmap_compiler, vbrs_template_variables
+            try:
+                self._startup_variables["Compiler"] = memmap_compiler(self._resolve_memory_map_config(strict=True))
+                if module_name == "vBRS" and any(t.get("startup_inputs") == "vBRS" for t in template_types):
+                    self._startup_variables.update(vbrs_template_variables(self))
+                elif module_name == "vBRS" and any(
+                    t.get("template_name") == "vBRS_Cfg.h" for t in template_types
+                ):
+                    vbrs_template_variables(self, header_only=True)
+            except ValueError as exc:
+                self.last_error = str(exc)
+                self.last_errors.append(self.last_error)
+                self.last_status = "failed"
+                logger.error("Generation refused for %s: %s", module_name, exc)
+                return False
+
         # Render all templates in memory first so a refusal/error leaves zero partial files on disk.
         pending_writes: List[Tuple[Path, str, str]] = []
         failed_files: List[str] = []
@@ -420,6 +440,7 @@ class CodeGenerator:
                 headers = render_headers(
                     memmap_pack, self.project_root or memmap_pack.parent.parent,
                     configs, self.variant_name, self._effective_variant_overrides(self.variant_name),
+                    compiler=self._startup_variables["Compiler"],
                 )
                 claimed = {rel.casefold() for _, _, rel in pending_writes}
                 for name, content in headers.items():
@@ -604,6 +625,7 @@ class CodeGenerator:
                         'type': out_name,
                         'rel_dir': rel_dir,
                         'explicit_rel_dir': True,
+                        'startup_inputs': raw.get('startup_inputs'),
                         'template_name': tpl_path.name,
                         'output_name': out_name,
                         'original_path': str(tpl_path),
@@ -839,7 +861,7 @@ class CodeGenerator:
         self._chip_def_cache_val = chip
         return chip
 
-    def _resolve_memory_map_config(self) -> Optional[Any]:
+    def _resolve_memory_map_config(self, *, strict: bool = False) -> Optional[Any]:
         """Return explicit memory_map_config or lazily load project memorymap.json."""
         if self.memory_map_config is not None:
             return self.memory_map_config
@@ -853,6 +875,8 @@ class CodeGenerator:
             cfg_path = config_path(self.project_root)
             cfg = load_config(cfg_path) if cfg_path.is_file() else None
         except Exception as e:
+            if strict:
+                raise ValueError(f"Invalid memorymap.json: {e}") from e
             logger.warning(f"Failed to load memory map config from '{self.project_root}': {e}")
             cfg = None
         self._memmap_cfg_cache_key = cache_key
@@ -1075,6 +1099,7 @@ class CodeGenerator:
 
         # Prepare context
         context = self._prepare_context()
+        context.update(getattr(self, "_startup_variables", {}))
         context['header_guard'] = f"{module_name.upper()}_{template_type.replace('.', '_').upper()}"
 
         template_name = t_info['template_name']

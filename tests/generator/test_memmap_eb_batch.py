@@ -106,3 +106,23 @@ def test_bad_memmap_plan_never_partially_writes(tmp_path, plan):
     assert list(out.rglob("*.h")) == [original]
     assert original.read_text() == "unchanged"
     assert not (out / "outside.h").exists()
+
+
+def test_saved_compiler_shared_between_batch_and_platform(tmp_path):
+    from autosar_configurator.core.memmap.config import MemoryMapConfig, config_path, save_config
+
+    pack, generator, project = _inputs(tmp_path)
+    (pack / "MemMap_Files.m").write_text('Demo.h|[!"$Compiler"!]\n')
+    (pack / "MemMap_Render.m").write_text('[!"$Compiler"!] [!"$Records"!]\n')
+    for key in ("ads", "ghs"):
+        save_config(MemoryMapConfig(options={"compiler": key}), config_path(tmp_path))
+        assert generator.generate_all(tmp_path / "out"), generator.last_error
+        assert (tmp_path / "out/MemMap/include/Demo.h").read_text().strip() == f"{key} {key}"
+        result = generate_platform_artifacts(project, tmp_path / "out", include_comstack=False)
+        assert result.unchanged_files and not result.generated_files
+    with pytest.raises(ValueError, match="conflicts"):
+        generate_platform_artifacts(project, tmp_path / "conflict", compiler="ads")
+    config_path(tmp_path).write_text("{invalid")
+    assert not generator.generate_all(tmp_path / "invalid")
+    assert "memorymap.json" in generator.last_error
+    assert not (tmp_path / "invalid").exists()

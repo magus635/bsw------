@@ -60,3 +60,10 @@
 - In zsh a variable holding several paths is not split into words (`ruff check $FILES` passes one long path). Use an array, `${=FILES}`, or run the snippet with `bash -c`.
 - macOS has no `timeout` command. Use the tool's own timeout instead of wrapping commands in `timeout N`.
 - A `null` in chip YAML is not always a placeholder: vendor `.properties` lines like `Gtm.TriggerXModule4:` are legitimately empty (49 such values in the library). Count the real data before turning "is `None`" into a warning rule.
+
+## 2026-12-18
+
+- For AUTOSAR integration questions, distinguish target ECU startup (vBRS, vLinkGen, EcuM) from the desktop launcher before tracing code. Check template and fallback generation separately.
+- Resolve the active project's template directory before selecting parity fixtures. The StartApplication1 two-file vBRS overlay and the four-file BrsHw reference pack have distinct output contracts.
+- For multi-core projects, OsApplicationCoreRef may target an EcuC core definition. Resolve OsCoreEcucCoreRef and OsCorePhysicalCoreRef before classifying the core.
+- In vLinkGen tests, make the CPUXATCM fixture satisfy its ECC block-init requirements before testing unrelated startup options. EB count() returns a floating-point number, so emit integer C literals from validated integer inputs.

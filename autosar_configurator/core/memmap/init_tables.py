@@ -31,6 +31,10 @@ from .config import (
     STACK,
     MemoryMapConfig,
     canonical_init_stage,
+    ConfigError,
+    mode_stack_count,
+    startup_core as configured_startup_core,
+    startup_stack_regions,
     startup_stack_min_size,
     vector_region_for,
 )
@@ -630,7 +634,8 @@ def build_init_tables(
     compiler_key: str = ADS,
     *,
     cores: Optional[Sequence[int]] = None,
-    startup_core: int = 0,
+    startup_core: Optional[int] = None,
+    physical_to_logical: Optional[Dict[int, int]] = None,
 ) -> InitTableResult:
     """Derive, validate, and render vLinkGen 2.19 init tables from ``plan``.
 
@@ -638,7 +643,22 @@ def build_init_tables(
     ``result.files`` is empty.
     """
     entry = compiler_entry(compiler_key)
-    resolved_cores = _resolve_cores(plan, chip_regions, cores, startup_core)
+    try:
+        if startup_core is None:
+            startup_core = configured_startup_core(config)
+        resolved_cores = _resolve_cores(plan, chip_regions, cores, startup_core)
+        if startup_core not in resolved_cores or startup_core < 0:
+            raise ConfigError(f"启动核 {startup_core} 不在有效核心列表 {resolved_cores} 中")
+        min_stack = startup_stack_min_size(config)
+        stack_names = startup_stack_regions(config, resolved_cores)
+        if physical_to_logical is None:
+            physical_to_logical = {cid: cid for cid in resolved_cores}
+        if (set(physical_to_logical) != set(resolved_cores)
+                or len(set(physical_to_logical.values())) != len(resolved_cores)
+                or any(cid < 0 for cid in physical_to_logical.values())):
+            raise ConfigError("物理核与逻辑核必须一一对应")
+    except ConfigError as exc:
+        return InitTableResult(compiler_key, (), refusals=[str(exc)])
     zero_groups: Dict[str, List[ZeroInitEntry]] = {k: [] for k, *_ in ZERO_GROUP_STAGES}
     init_groups: Dict[str, List[CopyInitEntry]] = {k: [] for k, *_ in INIT_GROUP_STAGES}
     early_blocks: List[BlockInitEntry] = []
@@ -654,6 +674,9 @@ def build_init_tables(
     # 1. Early zero-init blocks from chip windows marked with block_init_core
     for win in sorted(chip_regions, key=lambda w: w.name):
         if win.block_init_core is None:
+            continue
+        if win.block_init_core not in resolved_cores:
+            refusals.append(f"窗口 {win.name} 的块初始化核 {win.block_init_core} 不在有效核心列表 {resolved_cores} 中")
             continue
         if win.ecc_granularity not in VALID_ECC_GRANULARITIES:
             refusals.append(
@@ -698,6 +721,9 @@ def build_init_tables(
             continue
 
         owners = _owners_for_region(region, win, resolved_cores, startup_core)
+        if any(cid not in resolved_cores for cid in owners):
+            refusals.append(f"区域 {region.name} 的初始化核 {owners} 不在有效核心列表 {resolved_cores} 中")
+            continue
         emitted_any = False
         if needs_copy:
             start_s, end_s, rom_start_s, rom_end_s = init_copy_symbols(compiler_key, region.name)
@@ -732,9 +758,7 @@ def build_init_tables(
         init_groups[stage_key].sort(key=lambda e: (e.region_name, e.core))
 
     # 3. Per-core start-up stack (STACK_C<n>) & exception vector region checks
-    min_stack = startup_stack_min_size(config)
-    for cid in resolved_cores:
-        stack_name = f"STACK_C{cid}"
+    for cid, stack_name in stack_names.items():
         stack_reg = plan.region(stack_name)
         if stack_reg is None:
             refusals.append(f"核心 {cid} 缺少启动栈区域 {stack_name}")
@@ -751,7 +775,7 @@ def build_init_tables(
                     )
             if stack_reg.size < min_stack:
                 refusals.append(
-                    f"启动栈区域 {stack_name} 大小 0x{stack_reg.size:X} 小于 6 个模式栈加余量的最小要求 0x{min_stack:X}"
+                    f"启动栈区域 {stack_name} 大小 0x{stack_reg.size:X} 小于 {mode_stack_count(config)} 个模式栈加余量的最小要求 0x{min_stack:X}"
                 )
             else:
                 symbol_mappings.append((brs_startup_stack_label(cid), stack_limit_symbol(compiler_key, stack_name)))
@@ -761,7 +785,7 @@ def build_init_tables(
         if vec_reg is None:
             refusals.append(f"核心 {cid} 指定的异常向量表区域 {vec_name} 不存在")
         else:
-            symbol_mappings.append((brs_excvec_label(cid), region_base_symbol(compiler_key, vec_name)))
+            symbol_mappings.append((brs_excvec_label(physical_to_logical[cid]), region_base_symbol(compiler_key, vec_name)))
 
     symbol_mappings.sort(key=lambda pair: pair[0])
 

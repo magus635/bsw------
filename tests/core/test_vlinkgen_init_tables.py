@@ -1,5 +1,6 @@
 """Tests for startup init tables (vLinkGen_Cfg.h / vLinkGen_Lcfg.h / vLinkGen_Lcfg.c),
 coverage/alignment/stack/vector checks, and ADS --datacompressor=off integration."""
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -252,3 +253,82 @@ def test_shared_vector_region_steering_file_datacompressor_and_atomic_write(tmp_
     for p in previews:
         assert p.path.is_file()
 
+
+
+def test_boot_core_and_named_stack_override_with_no_mode_stacks():
+    windows = _tha6206_chip_windows()
+    windows[0] = replace(windows[0], block_init_core=0)
+    cfg = _tha6206_config()
+    cfg.options.update(startup_core=1, mode_stack_count=0, startup_stack_regions={"1": "BOOT_RAM"})
+    cfg.region("STACK_C1").name = "BOOT_RAM"
+    cfg.set_size("BOOT_RAM", 0x100)
+    cfg.set_owner_core("UNDEFINE_RAM_DATA", 0)
+    plan = pl.build_plan(cfg, [], windows, [])
+    result = build_init_tables(plan, cfg, windows)
+    assert not result.refused, result.refusals
+    assert ("_STACK_C1_LIMIT", "Image$$BOOT_RAM$$ZI$$Limit") in result.symbol_mappings
+    owners = {(entry.region_name, entry.core) for entry in result.zero_groups["ONE"]}
+    assert ("GLOBAL_UNCACHED_BSS", 1) in owners
+    assert ("PRIVATE_BSS_CORE0", 0) in owners
+    assert ("UNDEFINE_RAM_DATA", 0) in owners
+    overridden = build_init_tables(plan, cfg, windows, startup_core=0)
+    assert any(e.region_name == "GLOBAL_UNCACHED_BSS" and e.core == 0 for e in overridden.zero_groups["ONE"])
+    cfg.options["mode_stack_count"] = 1
+    assert any("BOOT_RAM" in r for r in build_init_tables(plan, cfg, windows).refusals)
+
+
+@pytest.mark.parametrize("options", [
+    {"startup_core": 2}, {"mode_stack_count": -1}, {"startup_stack_regions": {"1": "NO_STACK"}},
+])
+def test_invalid_startup_options_block_generation(options):
+    cfg = _tha6206_config()
+    cfg.options.update(options)
+    windows = _tha6206_chip_windows()
+    windows[0] = replace(windows[0], block_init_core=0)
+    gen = linkfile.prepare_generation("ads", cfg, [], windows,
+                                      include_init_tables=True, cores=[0, 1])
+    assert gen.refused and not gen.companion_files and gen.file is None
+
+
+def test_stack_alias_only_redirects_steered_labels():
+    from autosar_configurator.core.memmap.symbols import merge, scan_needs, startup_needs
+
+    cfg = _tha6206_config()
+    cfg.options["startup_stack_regions"] = {"1": "BOOT_RAM"}
+    needs = merge(scan_needs("extern int _STACK_C1_LIMIT;\nextern int Image$$STACK_C1$$Base;", "test.c"))
+    redirected = startup_needs(needs, cfg)
+    assert [(n.region, n.uses) for n in redirected] == [("BOOT_RAM", ["stack"]), ("STACK_C1", ["base"])]
+    assert [n.region for n in needs] == ["STACK_C1"]
+
+
+def test_distinct_physical_stacks_and_logical_vectors():
+    windows = _tha6206_chip_windows()
+    windows[0] = replace(windows[0], block_init_core=0)
+    cfg = _tha6206_config()
+    plan = pl.build_plan(cfg, [], windows)
+    res = build_init_tables(plan, cfg, windows, cores=[0, 1], physical_to_logical={0: 3, 1: 2})
+    assert not res.refused, res.refusals
+    labels = dict(res.symbol_mappings)
+    assert labels["_STACK_C0_LIMIT"] == "Image$$STACK_C0$$ZI$$Limit"
+    assert labels["_OS_EXCVEC_CORE3_CODE_START"] == "Image$$OS_EXCVEC_CORE0_CODE$$Base"
+    assert labels["_OS_EXCVEC_CORE2_CODE_START"] == "Image$$OS_EXCVEC_CORE1_CODE$$Base"
+    assert build_init_tables(plan, cfg, windows, physical_to_logical={0: 1, 1: 1}).refused
+    cfg.options["startup_stack_regions"] = {"1": "STACK_C0"}
+    assert any("不能共用" in r for r in build_init_tables(plan, cfg, windows).refusals)
+
+
+def test_reject_stale_init_owners_and_compiler_selection():
+    from autosar_configurator.core.memmap.generators import UnsupportedCompiler
+
+    windows = _tha6206_chip_windows()
+    windows[0] = replace(windows[0], block_init_core=9)
+    cfg = _tha6206_config()
+    cfg.set_owner_core("GLOBAL_UNCACHED_BSS", 7)
+    plan = pl.build_plan(cfg, [], windows)
+    result = build_init_tables(plan, cfg, windows, cores=[0, 1])
+    assert result.refused and not result.files
+    assert any("CPUXATCM" in msg and "9" in msg for msg in result.refusals)
+    assert any("GLOBAL_UNCACHED_BSS" in msg and "7" in msg for msg in result.refusals)
+    cfg.options["compiler"] = "iar"
+    with pytest.raises(UnsupportedCompiler, match="iar"):
+        linkfile.prepare_generation("ads", cfg, [], windows)

@@ -28,6 +28,7 @@ from .config import (
 )
 from .regions import FROM_CODE, RequiredRegions, merge_required, required_regions
 from .rules import install_factory
+from .symbols import startup_needs
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "memmap"
 FILE_SUFFIX = "_default.json"
@@ -111,6 +112,8 @@ def prepare(config: MemoryMapConfig, chip: str, needs, cores: Optional[int],
     """
     factory = load_factory(chip, directory)
     layout = factory.layout if factory else None
+    if config.options.get("generate_init_tables"):
+        needs = startup_needs(needs, config)
     result = required_regions(needs, cores, layout)
     gone = merge_required(config, result)
     config.chip = chip
