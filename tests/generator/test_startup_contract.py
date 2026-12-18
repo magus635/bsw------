@@ -133,7 +133,7 @@ def test_code_generator_refuses_vlinkgen_overlay_only_when_init_tables_enabled(t
     # Enabling generate_init_tables in memorymap.json blocks conflicting vLinkGen_Cfg.h EB output.
     mmap_cfg = _tha6206_config()
     mmap_cfg.options[linkfile.GENERATE_INIT_TABLES_OPTION] = True
-    save_config(config_path(tmp_path), mmap_cfg)
+    save_config(mmap_cfg, config_path(tmp_path))
 
     out_blocked = tmp_path / "gen_blocked"
     gen2 = CodeGenerator(

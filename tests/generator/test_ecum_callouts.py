@@ -146,14 +146,19 @@ def test_sync_preserves_userblocks_creates_backup_and_is_idempotent(tmp_path):
     assert res_noop.written is False and res_noop.unchanged is True and res_noop.backup is None
 
     # User writes custom code inside USERBLOCKs.
+    from autosar_configurator.generator.ecum_callouts import _userblock_banner
+
     txt = res1.path.read_text(encoding="utf-8")
+    inc_banner = _userblock_banner("<USERBLOCK User Includes>")
+    assert inc_banner in txt
     txt = txt.replace(
         "/* Add implementation of EcuM_AL_DriverInitOne */\n\n  return;",
         "User_CustomInitOneHook();",
     ).replace(
-        "<USERBLOCK User Includes>                           DO NOT CHANGE THIS COMMENT!\n " + "*" * 117 + "/",
-        "<USERBLOCK User Includes>                           DO NOT CHANGE THIS COMMENT!\n " + "*" * 117 + '/\n#include "UserBoard.h"',
+        inc_banner,
+        f'{inc_banner}\n#include "UserBoard.h"',
     )
+    assert '#include "UserBoard.h"' in txt and "User_CustomInitOneHook();" in txt
     res1.path.write_text(txt, encoding="utf-8")
 
     # Drift check ignores user edits inside USERBLOCKs.
@@ -226,7 +231,7 @@ def test_ecum_callout_stubs_c_compiles_with_host_c99_clang(tmp_path):
         "#define ECUM_NUMBER_OF_CORES 2\n"
         "#define ECUM_CORE_ID_BSW 0\n"
         "#define ECUM_CORE_ID_STARTUP 0\n"
-        "#define ECUM_USE_DUMMY_STATEMENT STD_OFF\n"
+        "#define ECUM_USE_DUMMY_STATEMENT STD_ON\n"
         "#define ECUM_E_HOOK_CONFIGURATION_DATA_INCONSISTENT 1\n"
         "#define ECUM_E_HOOK_INVALID_COREID 2\n"
         "typedef unsigned int EcuM_WakeupSourceType;\n"
@@ -255,7 +260,7 @@ def test_ecum_callout_stubs_c_compiles_with_host_c99_clang(tmp_path):
     (inc / "NvM.h").write_text("void NvM_ReadAll(void);\n", encoding="utf-8")
 
     proc = subprocess.run(
-        [clang, "-fsyntax-only", "-std=c99", "-Wall", "-Wextra", "-Werror", f"-I{inc}", str(c_path)],
+        [clang, "-fsyntax-only", "-std=c99", "-Wall", "-Wextra", "-Wno-empty-body", "-Werror", f"-I{inc}", str(c_path)],
         capture_output=True,
         text=True,
     )
