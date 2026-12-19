@@ -364,3 +364,363 @@ def test_parse_elf32_extracts_vma_lma_and_verifies(tmp_path):
     chips = [MemoryRegionDef("GMU", 0x10000000, 0x1000, "ram", None, True)]
     verify_map(report, chip_regions=chips)
     assert report.findings == []
+
+
+def test_defines_filters_inactive_branches_in_source_and_header(tmp_path):
+    src = tmp_path / "src"
+    hdr = tmp_path / "hdr"
+    src.mkdir()
+    hdr.mkdir()
+    (hdr / "App_MemMap.h").write_text(
+        '#if defined(CHIP_A)\n'
+        '  #if defined APP_START_SEC_VAR\n'
+        '  MEMMAP_START_BSS(".app_chip_a")\n'
+        '  #endif\n'
+        '#elif defined(CHIP_B)\n'
+        '  #if defined APP_START_SEC_VAR\n'
+        '  MEMMAP_START_BSS(".app_chip_b")\n'
+        '  #endif\n'
+        '#endif\n',
+        encoding="utf-8",
+    )
+    (src / "App.c").write_text(
+        '#if defined(CHIP_A)\n'
+        '#define APP_START_SEC_VAR\n'
+        '#include "App_MemMap.h"\n'
+        'int a;\n'
+        '#define APP_STOP_SEC_VAR\n'
+        '#include "App_MemMap.h"\n'
+        '#elif defined(CHIP_B)\n'
+        '#define APP_START_SEC_OTHER\n'
+        '#include "App_MemMap.h"\n'
+        'int b;\n'
+        '#define APP_STOP_SEC_OTHER\n'
+        '#include "App_MemMap.h"\n'
+        '#endif\n',
+        encoding="utf-8",
+    )
+    res = run_check([src], [hdr], base=tmp_path, defines={"CHIP_A": "1"})
+    assert [r.output for r in res.rows] == [".app_chip_a"]
+    assert res.by_category("unmapped") == []
+
+
+def test_section_attributes_overrides_naming_convention(tmp_path):
+    src = tmp_path / "src"
+    hdr = tmp_path / "hdr"
+    src.mkdir()
+    hdr.mkdir()
+    (hdr / "Vendor_MemMap.h").write_text(
+        '#if defined VENDOR_START_SEC_CUSTOM\n'
+        'MEMMAP_START_BSS(".vendor_custom")\n'
+        '#endif\n',
+        encoding="utf-8",
+    )
+    (src / "Vendor.c").write_text(
+        '#define VENDOR_START_SEC_CUSTOM\n'
+        '#include "Vendor_MemMap.h"\n'
+        'int v;\n'
+        '#define VENDOR_STOP_SEC_CUSTOM\n'
+        '#include "Vendor_MemMap.h"\n',
+        encoding="utf-8",
+    )
+    scat = tmp_path / "v.scat"
+    scat.write_text(
+        '#define RAM_C 0x10000000\n'
+        'LR RAM_C 0x10000 { R RAM_C 0x1000 { *(.vendor_custom) } }\n',
+        encoding="utf-8",
+    )
+    chips = [MemoryRegionDef("GMU_SHARED", 0x10000000, 0x10000, "ram", 1, True)]
+    res = run_check(
+        [src], [hdr], scat, chips, base=tmp_path,
+        section_attributes={".vendor_custom": {"core": 0, "cacheable": False, "module": "ThirdParty"}},
+    )
+    assert res.rows[0].modules == ("ThirdParty",)
+    assert res.rows[0].core == 0
+    assert res.rows[0].non_cacheable is True
+    assert res.by_category(CORE)
+    assert res.by_category(CACHE)
+
+
+def test_check_project_reads_map_defines_and_section_attributes(tmp_path):
+    from types import SimpleNamespace
+    from autosar_configurator.core.memmap.check import check_project
+    from autosar_configurator.core.memmap.config import config_path, save_config
+
+    src = tmp_path / "src"
+    hdr = tmp_path / "hdr"
+    src.mkdir()
+    hdr.mkdir()
+    (hdr / "App_MemMap.h").write_text(
+        '#if defined(CHIP_A)\n'
+        '  #if defined APP_START_SEC_CUSTOM\n'
+        '  MEMMAP_START_BSS(".custom_a")\n'
+        '  #endif\n'
+        '#elif defined(CHIP_B)\n'
+        '  #if defined APP_START_SEC_CUSTOM\n'
+        '  MEMMAP_START_BSS(".custom_b")\n'
+        '  #endif\n'
+        '#endif\n',
+        encoding="utf-8",
+    )
+    (src / "App.c").write_text(
+        '#define APP_START_SEC_CUSTOM\n#include "App_MemMap.h"\nint a;\n'
+        '#define APP_STOP_SEC_CUSTOM\n#include "App_MemMap.h"\n',
+        encoding="utf-8",
+    )
+    map_path = tmp_path / "app.map"
+    map_path.write_text(ADS_MAP, encoding="utf-8")
+    cfg = MemoryMapConfig(
+        chip="TEST",
+        options={
+            "map_file": str(map_path),
+            "defines": {"CHIP_A": "1"},
+            "section_attributes": {".custom_a": {"module": "CustomMod", "core": 0, "cacheable": False}},
+        },
+    )
+    cfg_file = config_path(tmp_path)
+    cfg_file.parent.mkdir(parents=True, exist_ok=True)
+    save_config(cfg, cfg_file)
+
+    project = SimpleNamespace(
+        path=tmp_path / "proj.dpa",
+        memmap_source_dirs=[str(src)],
+        memmap_header_dirs=[str(hdr)],
+        memmap_linker_file=None,
+    )
+    res = check_project(project)
+    assert [r.output for r in res.rows] == [".custom_a"]
+    assert res.rows[0].modules == ("CustomMod",)
+    assert res.rows[0].core == 0
+    assert res.rows[0].non_cacheable is True
+    assert res.map_report is not None
+    assert res.by_category(MAP)
+
+
+def test_section_metadata_validation_flags_conflicts_and_inferred_rows(tmp_path):
+    src = tmp_path / "src"
+    hdr = tmp_path / "hdr"
+    src.mkdir()
+    hdr.mkdir()
+    (hdr / "Can_MemMap.h").write_text(
+        '#if defined CAN_START_SEC_CORE0_NOCACHE\n'
+        'MEMMAP_START_BSS(".can_core0_nocache")\n'
+        '#elif defined CAN_START_SEC_OTHER\n'
+        'MEMMAP_START_BSS(".can_other")\n'
+        '#endif\n',
+        encoding="utf-8",
+    )
+    (src / "Can.c").write_text(
+        '#define CAN_START_SEC_CORE0_NOCACHE\n#include "Can_MemMap.h"\nint a;\n'
+        '#define CAN_STOP_SEC_CORE0_NOCACHE\n#include "Can_MemMap.h"\n'
+        '#define CAN_START_SEC_OTHER\n#include "Can_MemMap.h"\nint b;\n'
+        '#define CAN_STOP_SEC_OTHER\n#include "Can_MemMap.h"\n',
+        encoding="utf-8",
+    )
+    res = run_check(
+        [src], [hdr], base=tmp_path,
+        section_attributes={".can_core0_nocache": {"core": 1, "cacheable": True}},
+    )
+    by_out = {r.output: r for r in res.rows}
+    assert by_out[".can_core0_nocache"].attrs_source == "explicit"
+    assert by_out[".can_other"].attrs_source == "inferred"
+    assert any("core=1" in f.text and "core=0" in f.text for f in res.by_category(CORE))
+    assert any("冲突" in f.text for f in res.by_category(CACHE))
+    assert any(".can_other" in n and "按命名约定推导" in n for n in res.notes)
+
+
+def test_strict_section_attributes_forbids_naming_fallback(tmp_path):
+    from autosar_configurator.core.memmap.check import ERROR, USAGE
+
+    src = tmp_path / "src"
+    hdr = tmp_path / "hdr"
+    src.mkdir()
+    hdr.mkdir()
+    (hdr / "Can_MemMap.h").write_text(
+        '#if defined CAN_START_SEC_OTHER\nMEMMAP_START_BSS(".can_other")\n#endif\n',
+        encoding="utf-8",
+    )
+    (src / "Can.c").write_text(
+        '#define CAN_START_SEC_OTHER\n#include "Can_MemMap.h"\nint b;\n'
+        '#define CAN_STOP_SEC_OTHER\n#include "Can_MemMap.h"\n',
+        encoding="utf-8",
+    )
+    res = run_check([src], [hdr], base=tmp_path, strict_section_attributes=True)
+    usage = res.by_category(USAGE)
+    assert len(usage) == 1
+    assert usage[0].severity == ERROR
+    assert ".can_other" in usage[0].text
+    assert "禁止按命名约定推导" in usage[0].text
+
+    res_ok = run_check(
+        [src], [hdr], base=tmp_path,
+        section_attributes={".can_other": {"module": "Can", "core": 0, "cacheable": True}},
+        strict_section_attributes=True,
+    )
+    assert res_ok.by_category(USAGE) == []
+
+
+def test_mixed_selector_exact_match_beats_wildcard():
+    from autosar_configurator.core.memmap.scatter import placements
+
+    text = """
+#define RAM 0x10000000
+LR RAM 0x10000 {
+    R1 RAM 0x1000 { *(.can_data, .os_*) }
+    R2 RAM+0x2000 0x1000 { *(.can_*) }
+}
+"""
+    sc = parse_scatter(text, "mix.scat")
+    found = placements(sc, ".can_data", "DATA")
+    assert [p.region.name for p in found] == ["R1"]
+    assert found[0].match_kind == "exact"
+
+
+def test_ambiguous_attributes_keeps_possible_when_candidate_unknown_and_dedups(tmp_path):
+    src = tmp_path / "src"
+    hdr = tmp_path / "hdr"
+    src.mkdir()
+    hdr.mkdir()
+    (hdr / "Can_MemMap.h").write_text(
+        '#if defined CAN_START_SEC_CORE0\nMEMMAP_START_BSS(".can_core0")\n#endif\n',
+        encoding="utf-8",
+    )
+    (src / "Can.c").write_text(
+        '#define CAN_START_SEC_CORE0\n#include "Can_MemMap.h"\nint x;\n'
+        '#define CAN_STOP_SEC_CORE0\n#include "Can_MemMap.h"\n',
+        encoding="utf-8",
+    )
+    scat = tmp_path / "amb.scat"
+    scat.write_text(
+        '#define RAM_BAD 0x10000000\n'
+        'LR RAM_BAD 0x10000 {\n'
+        '  R1 RAM_BAD 0x1000 { .ANY(+BSS)\n .ANY(+ZI) }\n'
+        '  R_UNK UNKNOWN_SYM 0x1000 { .ANY(+BSS) }\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    chips = [MemoryRegionDef("GMU_C1", 0x10000000, 0x10000, "ram", 1, True)]
+    res = run_check([src], [hdr], scat, chips, base=tmp_path)
+    core_f = res.by_category(CORE)
+    assert len(core_f) == 1
+    assert core_f[0].possible is True
+    assert "候选：R1）" in core_f[0].text
+
+
+def test_resolve_map_ambiguities_preserves_metadata_conflict(tmp_path):
+    src = tmp_path / "src"
+    hdr = tmp_path / "hdr"
+    src.mkdir()
+    hdr.mkdir()
+    (hdr / "Can_MemMap.h").write_text(
+        '#if defined CAN_START_SEC_CORE0\nMEMMAP_START_BSS(".can_core0")\n#endif\n',
+        encoding="utf-8",
+    )
+    (src / "Can.c").write_text(
+        '#define CAN_START_SEC_CORE0\n#include "Can_MemMap.h"\nint x;\n'
+        '#define CAN_STOP_SEC_CORE0\n#include "Can_MemMap.h"\n',
+        encoding="utf-8",
+    )
+    scat = tmp_path / "m.scat"
+    scat.write_text(
+        '#define RAM0 0x10000000\n#define RAM1 0x20000000\n'
+        'LR RAM0 0x10000 {\n'
+        '  R0 RAM0 0x1000 { .ANY(+BSS) }\n'
+        '  R1 RAM1 0x1000 { .ANY(+BSS) }\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    map_path = tmp_path / "app.map"
+    map_path.write_text(
+        'Load Region LR (Exec base: 0x10000000, Load base: 0x10000000, Size: 0x100, Max: 0x1000, ABSOLUTE)\n'
+        '  Execution Region R1 (Exec base: 0x20000000, Load base: 0x20000000, Size: 0x10, Max: 0x1000, ABSOLUTE)\n'
+        '    0x20000000   0x00000010   Zero   RW          1    .can_core0   can.o\n',
+        encoding="utf-8",
+    )
+    chips = [
+        MemoryRegionDef("GMU0", 0x10000000, 0x10000, "ram", 0, False),
+        MemoryRegionDef("GMU1", 0x20000000, 0x10000, "ram", 1, False),
+    ]
+    res = run_check(
+        [src], [hdr], scat, chips, base=tmp_path, map_file=map_path,
+        section_attributes={".can_core0": {"core": 1}},
+    )
+    # Metadata conflict (explicit core=1 vs name core=0) must survive .map ambiguity resolution
+    assert any("冲突" in f.text for f in res.by_category(CORE))
+    assert res.rows[0].placement.source == "map"
+    assert res.rows[0].placement.region == "R1"
+    assert res.rows[0].placement.ambiguous is False
+    from autosar_configurator.core.memmap.layout import placement_text
+    assert "来源：.map" in placement_text(res.rows[0], res)
+
+
+def test_corrupt_elf_does_not_crash_run_check(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    bad_elf = tmp_path / "broken.elf"
+    bad_elf.write_bytes(b"\x7fELF\x01\x01truncated")
+    res = run_check([src], (), base=tmp_path, map_file=bad_elf)
+    assert res.map_report is None
+    assert any("无法读取或解析" in n and "broken.elf" in n for n in res.notes)
+
+
+def test_elf_section_names_not_treated_as_execution_regions(tmp_path):
+    import struct
+    from autosar_configurator.core.memmap.map_check import load_map
+
+    shstrtab = b"\x00.shstrtab\x00.can_core0\x00"
+    ph_off = 52
+    str_off = ph_off + 32
+    sh_off = str_off + len(shstrtab)
+    ehdr = bytearray(52)
+    ehdr[0:4] = b"\x7fELF"
+    ehdr[4], ehdr[5], ehdr[6] = 1, 1, 1
+    struct.pack_into("<II", ehdr, 28, ph_off, sh_off)
+    struct.pack_into("<HHHHH", ehdr, 42, 32, 1, 40, 3, 1)
+    ph = struct.pack("<IIIIIIII", 1, 0, 0x10000000, 0x10000000, 0x0, 0x100, 6, 4)
+    sh0 = struct.pack("<IIIIIIIIII", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    sh1 = struct.pack("<IIIIIIIIII", 1, 3, 0, 0, str_off, len(shstrtab), 0, 0, 1, 0)
+    sh2 = struct.pack("<IIIIIIIIII", 11, 8, 0x3, 0x10000000, 0, 0x20, 0, 0, 4, 0)
+    elf_path = tmp_path / "app.elf"
+    elf_path.write_bytes(bytes(ehdr) + ph + shstrtab + sh0 + sh1 + sh2)
+
+    report = load_map(elf_path)
+    assert report.sections[0].region == ""
+    chips = [MemoryRegionDef("GMU0", 0x10000000, 0x10000, "ram", 0, False)]
+    verify_map(report, chip_regions=chips, expected_placements={".can_core0": "R0"})
+    assert report.findings == []
+
+
+def test_ambiguous_candidates_are_preserved_and_map_resolves_them(tmp_path):
+    src = tmp_path / "src"
+    hdr = tmp_path / "hdr"
+    src.mkdir()
+    hdr.mkdir()
+    (hdr / "Can_MemMap.h").write_text(
+        '#if defined CAN_START_SEC_CODE\nMEMMAP_START_TEXT(".can_text")\n#endif\n',
+        encoding="utf-8",
+    )
+    (src / "Can.c").write_text(
+        '#define CAN_START_SEC_CODE\n#include "Can_MemMap.h"\nvoid f(void) {}\n'
+        '#define CAN_STOP_SEC_CODE\n#include "Can_MemMap.h"\n',
+        encoding="utf-8",
+    )
+    scat = tmp_path / "test.scat"
+    scat.write_text(
+        '#define RAM 0x30000000\n'
+        'LR RAM 0x2000 { R1 RAM 0x1000 { .ANY(+RO-CODE) } R2 RAM 0x1000 { .ANY(+RO-CODE) } }\n',
+        encoding="utf-8",
+    )
+    result = run_check([src], [hdr], scat, base=tmp_path, map_file=tmp_path / "app.map")
+    row = result.rows[0]
+    assert row.placement is not None
+    assert row.placement.ambiguous is True
+    assert row.placement.region == ""
+    assert row.placement.candidates == ("R1", "R2")
+
+    (tmp_path / "app.map").write_text(ADS_MAP, encoding="utf-8")
+    result = run_check([src], [hdr], scat, base=tmp_path, map_file=tmp_path / "app.map")
+    row = result.rows[0]
+    assert row.placement is not None
+    assert row.placement.ambiguous is False
+    assert row.placement.region == "EX_CODE"
+    assert row.placement.source == "map"

@@ -283,7 +283,9 @@ def parse_elf(data: bytes, path: str = "") -> MapReport:
         kind = "Zero" if sh_type == SHT_NOBITS else ("Code" if (sh_flags & SHF_EXECINSTR) else "Data")
         lma = _lma_for(sh_addr)
         region = MapRegion(name=name, exec_addr=sh_addr, load_addr=lma, size=sh_size)
-        sec = MapSection(name=name, base=sh_addr, size=sh_size, kind=kind, idx=idx, region=name)
+        # ELF section headers do not carry linker execution-region names; leave
+        # ``section.region`` empty so section names are never mistaken for regions.
+        sec = MapSection(name=name, base=sh_addr, size=sh_size, kind=kind, idx=idx, region="")
         region.sections.append(sec)
         report.regions.append(region)
         report.sections.append(sec)
@@ -350,18 +352,19 @@ def verify_map(
                 f"与 {b.name}（{b.exec_addr:#x}..{b.end_addr:#x}）",
             ))
 
-    # 3. Orphan section check
-    known_regions = {r.name for r in report.regions}
-    for sec in report.sections:
-        if not sec.region or sec.region not in known_regions:
-            findings.append(MapFinding(
-                ORPHAN, WARNING, sec.region or "<none>",
-                f"发现未归属执行区域的 orphan 段 {sec.name}（{sec.base:#x}, {sec.size:#x}）",
-                section=sec.name,
-            ))
+    # 3. Orphan section check (skipped for ELF: section headers lack execution-region names)
+    if report.format != "elf":
+        known_regions = {r.name for r in report.regions}
+        for sec in report.sections:
+            if not sec.region or sec.region not in known_regions:
+                findings.append(MapFinding(
+                    ORPHAN, WARNING, sec.region or "<none>",
+                    f"发现未归属执行区域的 orphan 段 {sec.name}（{sec.base:#x}, {sec.size:#x}）",
+                    section=sec.name,
+                ))
 
     # 4. Expected placement check (static intention vs post-link fact)
-    if expected_placements:
+    if expected_placements and report.format != "elf":
         actual_by_sec: Dict[str, List[str]] = {}
         for sec in report.sections:
             actual_by_sec.setdefault(sec.name, [])

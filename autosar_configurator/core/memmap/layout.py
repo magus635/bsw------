@@ -236,10 +236,15 @@ def placement_text(row: SectionRow, result: Optional[CheckResult] = None) -> str
         if result is not None and not result.placement_checked and result.unchecked_reason:
             return f"未检查放置（{result.unchecked_reason}）"
         return "没有区域接收"
+    if place.ambiguous:
+        chip = place.chip_region or "芯片区域未知"
+        more = f"；另被 {'、'.join(place.candidates[1:])} 选中" if len(place.candidates) > 1 else ""
+        return f"候选区域 {place.candidates[0] if place.candidates else ''}（{chip}，待编译后事实确认）{more}"
     how = "显式" if place.explicit else f"通配 {place.selector}"
     chip = place.chip_region or "芯片区域未知"
+    src = f"，来源：.{place.source}" if place.source in ("map", "elf") else ""
     more = f"；另被 {'、'.join(place.also)} 选中" if place.also else ""
-    return f"{place.region}（{chip}，{how}）{more}"
+    return f"{place.region}（{chip}，{how}{src}）{more}"
 
 
 def row_attributes(row: SectionRow) -> str:

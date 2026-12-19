@@ -368,6 +368,7 @@ class Placement:
     region: ExecRegion
     selector: Selector
     explicit: bool              # selected by name, not only by attribute or .ANY
+    match_kind: str = "attribute"  # exact | wildcard | attribute | any
 
 
 def _name_matches(pattern: str, name: str) -> bool:
@@ -377,7 +378,7 @@ def _name_matches(pattern: str, name: str) -> bool:
 def placements(scatter: ScatterFile, output: str, kind: str) -> List[Placement]:
     """Where output section ``output`` of ``kind`` goes: the regions selecting it by
     name, else those taking it by attribute (``*(+BSS)``), else ``.ANY``."""
-    explicit, by_attribute, by_any = [], [], []
+    exact, wildcard, by_attribute, by_any = [], [], [], []
     accepted = KIND_ATTRIBUTES.get(kind, ())
     for region in scatter.regions:
         for selector in region.selectors:
@@ -385,12 +386,17 @@ def placements(scatter: ScatterFile, output: str, kind: str) -> List[Placement]:
             # a placement for this output section without an object-file argument.
             # Keep it out of the global inference path instead of treating it as
             # a selector for every object containing ``.text``.
-            if selector.all_files and any(_name_matches(p, output) for p in selector.names):
-                explicit.append(Placement(region, selector, True))
+            matched = [p for p in selector.names if _name_matches(p, output)]
+            if selector.all_files and matched:
+                is_exact = any(not any(ch in p for ch in "*?[") for p in matched)
+                bucket = exact if is_exact else wildcard
+                bucket.append(Placement(region, selector, True,
+                                        "exact" if is_exact else "wildcard"))
             elif not selector.names and selector.all_files:
                 takes = (not selector.attributes if selector.is_any else False) or any(
                     a in accepted for a in selector.attributes)
                 if takes:
                     (by_any if selector.is_any else by_attribute).append(
-                        Placement(region, selector, False))
-    return explicit or by_attribute or by_any
+                        Placement(region, selector, False,
+                                  "any" if selector.is_any else "attribute"))
+    return exact or wildcard or by_attribute or by_any
