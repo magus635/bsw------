@@ -6,6 +6,7 @@ sections from linker ``.map`` files (ARM/ADS ``armlink`` and Green Hills
 ``elxr`` dialects) to close the verification loop beyond static scatter checks.
 """
 import re
+import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -192,9 +193,101 @@ def parse_map(text: str, path: str = "", fmt: str = "auto") -> MapReport:
 
 
 def load_map(path: Path, fmt: str = "auto") -> MapReport:
-    """Read and parse a ``.map`` file from disk."""
-    text = path.read_text(encoding="utf-8", errors="replace")
+    """Read and parse a linker ``.map`` or ``.elf`` file from disk."""
+    raw = path.read_bytes()
+    if fmt == "elf" or (fmt == "auto" and raw[:4] == b"\x7fELF"):
+        return parse_elf(raw, str(path))
+    text = raw.decode("utf-8", errors="replace")
     return parse_map(text, str(path), fmt=fmt)
+
+
+def parse_elf(data: bytes, path: str = "") -> MapReport:
+    """Parse allocated sections (VMA/LMA/size) from an ELF32 or ELF64 binary.
+
+    Uses only the Python standard library ``struct`` module.  Returns a
+    ``MapReport`` with ``format="elf"`` compatible with ``verify_map()``.
+    """
+    if len(data) < 52 or data[:4] != b"\x7fELF":
+        raise ValueError(f"不是有效的 ELF 文件：{path or '<memory>'}")
+    ei_class, ei_data = data[4], data[5]
+    if ei_class not in (1, 2) or ei_data not in (1, 2):
+        raise ValueError(f"不支持的 ELF 类型/字节序：class={ei_class}, data={ei_data}")
+    endian = "<" if ei_data == 1 else ">"
+    is_64 = ei_class == 2
+
+    if is_64:
+        if len(data) < 64:
+            raise ValueError("ELF64 头长度不足")
+        e_phoff, e_shoff = struct.unpack_from(f"{endian}QQ", data, 32)
+        e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from(f"{endian}HHHHH", data, 54)
+        ph_fmt = f"{endian}IIQQQQQQ"
+        sh_fmt = f"{endian}IIQQQQIIQQ"
+    else:
+        e_phoff, e_shoff = struct.unpack_from(f"{endian}II", data, 28)
+        e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from(f"{endian}HHHHH", data, 42)
+        ph_fmt = f"{endian}IIIIIIII"
+        sh_fmt = f"{endian}IIIIIIIIII"
+
+    # Program headers: PT_LOAD = 1 (for VMA -> LMA translation)
+    pt_loads: List[Tuple[int, int, int, int]] = []  # (p_vaddr, p_memsz, p_paddr, p_filesz)
+    for i in range(e_phnum):
+        off = e_phoff + i * e_phentsize
+        if off + struct.calcsize(ph_fmt) > len(data):
+            break
+        fields = struct.unpack_from(ph_fmt, data, off)
+        if is_64:
+            p_type, _flags, _poff, p_vaddr, p_paddr, p_filesz, p_memsz, _align = fields
+        else:
+            p_type, _poff, p_vaddr, p_paddr, p_filesz, p_memsz, _flags, _align = fields
+        if p_type == 1 and p_memsz > 0:
+            pt_loads.append((p_vaddr, p_memsz, p_paddr, p_filesz))
+
+    def _lma_for(vaddr: int) -> int:
+        for p_vaddr, p_memsz, p_paddr, _p_filesz in pt_loads:
+            if p_vaddr <= vaddr < p_vaddr + p_memsz:
+                return p_paddr + (vaddr - p_vaddr)
+        return vaddr
+
+    # Section headers
+    raw_sh = []
+    for i in range(e_shnum):
+        off = e_shoff + i * e_shentsize
+        if off + struct.calcsize(sh_fmt) > len(data):
+            break
+        raw_sh.append(struct.unpack_from(sh_fmt, data, off))
+
+    shstr_bytes = b""
+    if 0 <= e_shstrndx < len(raw_sh):
+        _, _, _, _, str_off, str_size, *_ = raw_sh[e_shstrndx]
+        if str_off + str_size <= len(data):
+            shstr_bytes = data[str_off:str_off + str_size]
+
+    def _cstr(offset: int) -> str:
+        if not shstr_bytes or offset >= len(shstr_bytes):
+            return ""
+        end = shstr_bytes.find(b"\x00", offset)
+        if end < 0:
+            end = len(shstr_bytes)
+        return shstr_bytes[offset:end].decode("utf-8", errors="replace")
+
+    SHF_ALLOC = 0x2
+    SHF_EXECINSTR = 0x4
+    SHT_NOBITS = 8
+
+    report = MapReport(path=path, format="elf")
+    for idx, sh in enumerate(raw_sh):
+        sh_name, sh_type, sh_flags, sh_addr, _sh_off, sh_size, *_ = sh
+        if not (sh_flags & SHF_ALLOC) or sh_size <= 0:
+            continue
+        name = _cstr(sh_name) or f".section_{idx}"
+        kind = "Zero" if sh_type == SHT_NOBITS else ("Code" if (sh_flags & SHF_EXECINSTR) else "Data")
+        lma = _lma_for(sh_addr)
+        region = MapRegion(name=name, exec_addr=sh_addr, load_addr=lma, size=sh_size)
+        sec = MapSection(name=name, base=sh_addr, size=sh_size, kind=kind, idx=idx, region=name)
+        region.sections.append(sec)
+        report.regions.append(region)
+        report.sections.append(sec)
+    return report
 
 
 def verify_map(

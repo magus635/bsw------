@@ -82,7 +82,8 @@ def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_re
                        startup_core: Optional[int] = None,
                        physical_to_logical: Optional[Dict[int, int]] = None,
                        brs_cfg_header: str = "vBrsCfg.h",
-                       memory_mode_64bit: bool = False) -> Generation:
+                       memory_mode_64bit: bool = False,
+                       strict_contracts: bool = False) -> Generation:
     """Plan, check and generate the text.  Nothing is written.
 
     When ``include_init_tables`` is True (or ``config.options["generate_init_tables"]`` is set),
@@ -99,10 +100,12 @@ def prepare_generation(compiler_key: str, config: MemoryMapConfig, rows, chip_re
     if not entry.supported:
         raise UnsupportedCompiler(f"{entry.label} {entry.reason}")
     with_init = bool(include_init_tables or config.options.get(GENERATE_INIT_TABLES_OPTION, False))
+    needs = list(needs)
     if with_init:
         needs = startup_needs(needs, config, physical_to_logical)
+    strict = bool(strict_contracts or config.options.get("strict_symbol_contracts", False))
     plan = build_plan(config, rows, chip_regions, needs, layout, source)
-    refusals, warnings = check_plan(plan)
+    refusals, warnings = check_plan(plan, needs=needs, compiler_key=entry.key, strict_contracts=strict)
     preprocessor = None
     if entry.key == ADS:
         try:

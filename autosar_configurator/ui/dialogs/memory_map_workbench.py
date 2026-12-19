@@ -662,8 +662,8 @@ class MemoryMapWorkbench(QDialog):
     def _verify_map_clicked(self):
         from ...core.memmap.map_check import ERROR, format_map_summary, load_map, verify_map
 
-        path, _ = QFileDialog.getOpenFileName(self, "选择编译后 .map 文件", str(self.base or ""),
-                                              "Linker map (*.map);;所有文件 (*)")
+        path, _ = QFileDialog.getOpenFileName(self, "选择编译后 .map / .elf 文件", str(self.base or ""),
+                                              "Linker map / ELF (*.map *.elf);;所有文件 (*)")
         if not path:
             return
         try:

@@ -4,8 +4,11 @@ from autosar_configurator.core.memmap.check import (
     CACHE,
     CORE,
     FLASH,
+    MAP,
     run_check,
 )
+from autosar_configurator.core.memmap.config import ExecRegion, MemoryMapConfig
+from autosar_configurator.core.memmap.plan import build_plan, check_plan
 from autosar_configurator.core.memmap.map_check import (
     ORPHAN,
     OUTSIDE_WINDOW,
@@ -243,3 +246,121 @@ Global Symbols
         (".text", 0x08000000, 0x1200),
         (".bss", 0x10000000, 0x400),
     ]
+
+
+def test_check_plan_strict_contracts_refuses_missing_symbol_contract():
+    code = "STARTUP_GETBSSDATAINFO(PRIVATE_BSS_CORE0, info);\n"
+    needs = merge(scan_needs(code, "startup.c"))
+    chip = [MemoryRegionDef("PFLASH0", 0x08000000, 0x10000, "flash", None, True)]
+    cfg = MemoryMapConfig(
+        chip="TEST",
+        regions=[ExecRegion("EX_CODE", "PFLASH0", "PFLASH0", "code", 1)],
+    )
+    plan = build_plan(cfg, [], chip, needs=needs)
+
+    refusals_warn, warnings_warn = check_plan(plan, needs=needs, compiler_key=ADS, strict_contracts=False)
+    assert refusals_warn == []
+    assert any("PRIVATE_BSS_CORE0" in w for w in warnings_warn)
+    assert not any("代码引用了区域 PRIVATE_BSS_CORE0" in w for w in warnings_warn)
+
+    refusals_strict, _ = check_plan(plan, needs=needs, compiler_key=ADS, strict_contracts=True)
+    assert any("PRIVATE_BSS_CORE0" in r for r in refusals_strict)
+
+
+def test_run_check_attaches_map_file_findings(tmp_path):
+    src = tmp_path / "src"
+    hdr = tmp_path / "hdr"
+    src.mkdir()
+    hdr.mkdir()
+    (hdr / "Can_MemMap.h").write_text(
+        '#if defined CAN_START_SEC_CODE\nMEMMAP_START_TEXT(".can_text")\n#endif\n',
+        encoding="utf-8",
+    )
+    (src / "Can.c").write_text(
+        '#define CAN_START_SEC_CODE\n#include "Can_MemMap.h"\nvoid f(void){}\n'
+        '#define CAN_STOP_SEC_CODE\n#include "Can_MemMap.h"\n',
+        encoding="utf-8",
+    )
+    scat = tmp_path / "test.scat"
+    scat.write_text(
+        '#define FLASH 0x08000000\nLR FLASH 0x10000 {\n  OTHER_CODE FLASH 0x1000 { *(.can_text) }\n}\n',
+        encoding="utf-8",
+    )
+    map_path = tmp_path / "app.map"
+    map_path.write_text(ADS_MAP, encoding="utf-8")
+    chips = [
+        MemoryRegionDef("PFLASH0", 0x08000000, 0x10000, "flash", None, True),
+        MemoryRegionDef("CPU0BTCM", 0x30100000, 0x10000, "ram", 0, False),
+    ]
+    res = run_check([src], [hdr], scat, chips, base=tmp_path, map_file=map_path)
+    assert res.map_report is not None
+    map_findings = res.by_category(MAP)
+    assert any("溢出" in f.text for f in map_findings)
+    assert any(".can_text" in f.text and "OTHER_CODE" in f.text for f in map_findings)
+    assert any("已结合编译后 .map 验证" in n for n in res.notes)
+
+
+def test_include_relative_path_selects_matching_duplicate_header(tmp_path):
+    c0 = tmp_path / "Core0"
+    c1 = tmp_path / "Core1"
+    src = tmp_path / "src"
+    for d in (c0, c1, src):
+        d.mkdir()
+    (c0 / "Os_MemMap.h").write_text(
+        '#if defined OS_START_SEC_VAR\nMEMMAP_START_BSS(".os_bss_core0")\n#endif\n',
+        encoding="utf-8",
+    )
+    (c1 / "Os_MemMap.h").write_text(
+        '#if defined OS_START_SEC_VAR\nMEMMAP_START_BSS(".os_bss_core1")\n#endif\n',
+        encoding="utf-8",
+    )
+    (src / "app.c").write_text(
+        '#define OS_START_SEC_VAR\n#include "Core1/Os_MemMap.h"\nint v;\n'
+        '#define OS_STOP_SEC_VAR\n#include "Core1/Os_MemMap.h"\n',
+        encoding="utf-8",
+    )
+    res = run_check([src], [c0, c1], base=tmp_path)
+    assert [r.output for r in res.rows] == [".os_bss_core1"]
+    assert any("同名 MemMap 头文件 os_memmap.h" in n for n in res.notes)
+
+
+def test_parse_elf32_extracts_vma_lma_and_verifies(tmp_path):
+    import struct
+    from autosar_configurator.core.memmap.map_check import load_map
+
+    shstrtab = b"\x00.shstrtab\x00.data\x00.bss\x00"
+    # Layout: 52-byte ELF header + 1*32-byte PH + shstrtab + 4*40-byte SH
+    ph_off = 52
+    str_off = ph_off + 32
+    sh_off = str_off + len(shstrtab)
+    ehdr = bytearray(52)
+    ehdr[0:4] = b"\x7fELF"
+    ehdr[4] = 1  # ELFCLASS32
+    ehdr[5] = 1  # ELFDATA2LSB
+    ehdr[6] = 1
+    struct.pack_into("<II", ehdr, 28, ph_off, sh_off)
+    struct.pack_into("<HHHHH", ehdr, 42, 32, 1, 40, 4, 1)
+
+    # PT_LOAD: VMA=0x10000000, LMA=0x08001000, filesz=0x100, memsz=0x300
+    ph = struct.pack("<IIIIIIII", 1, 0, 0x10000000, 0x08001000, 0x100, 0x300, 6, 4)
+
+    # SH entries: null, .shstrtab, .data (ALLOC, PROGBITS), .bss (ALLOC, NOBITS)
+    sh0 = struct.pack("<IIIIIIIIII", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    sh1 = struct.pack("<IIIIIIIIII", 1, 3, 0, 0, str_off, len(shstrtab), 0, 0, 1, 0)
+    sh2 = struct.pack("<IIIIIIIIII", 11, 1, 0x2 | 0x1, 0x10000000, 0, 0x100, 0, 0, 4, 0)
+    sh3 = struct.pack("<IIIIIIIIII", 17, 8, 0x2 | 0x1, 0x10000100, 0, 0x200, 0, 0, 4, 0)
+
+    elf_path = tmp_path / "fw.elf"
+    elf_path.write_bytes(bytes(ehdr) + ph + shstrtab + sh0 + sh1 + sh2 + sh3)
+
+    report = load_map(elf_path)
+    assert report.format == "elf"
+    data_r = report.region(".data")
+    bss_r = report.region(".bss")
+    assert data_r is not None and data_r.exec_addr == 0x10000000 and data_r.load_addr == 0x08001000 and data_r.size == 0x100
+    assert bss_r is not None and bss_r.exec_addr == 0x10000100 and bss_r.load_addr == 0x08001100 and bss_r.size == 0x200
+    assert bss_r.sections[0].kind == "Zero"
+
+    chips = [MemoryRegionDef("GMU", 0x10000000, 0x1000, "ram", None, True)]
+    verify_map(report, chip_regions=chips)
+    assert report.findings == []

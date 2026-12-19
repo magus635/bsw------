@@ -121,8 +121,9 @@ def scan_source(text: str, path: str) -> Tuple[List[SectionUse], List[UsageProbl
                 depth = max(depth - 1, 0)
             elif depth == 0:
                 m = _INCLUDE.match(directives[j][1])
-                name = m.group(1).replace("\\", "/").rsplit("/", 1)[-1] if m else ""
-                return name if is_memmap_header(name) else None
+                raw = m.group(1).replace("\\", "/").lstrip("./") if m else ""
+                name = raw.rsplit("/", 1)[-1]
+                return raw if is_memmap_header(name) else None
             j += 1
         return None
 

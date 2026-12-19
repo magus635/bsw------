@@ -42,7 +42,8 @@ CACHE = "cache"
 FLASH = "flash"
 WILDCARD = "wildcard"
 SYMBOL = "symbol"
-CATEGORIES = (UNMAPPED, USAGE, DUPLICATE, UNPLACED, MULTIPLE, CORE, CACHE, FLASH, WILDCARD, SYMBOL)
+MAP = "map"
+CATEGORIES = (UNMAPPED, USAGE, DUPLICATE, UNPLACED, MULTIPLE, CORE, CACHE, FLASH, WILDCARD, SYMBOL, MAP)
 CATEGORY_LABELS = {
     UNMAPPED: "用到但没有映射的段",
     USAGE: "段声明写法问题",
@@ -54,6 +55,7 @@ CATEGORY_LABELS = {
     FLASH: "数据段放在 flash",
     WILDCARD: "未显式放置的段",
     SYMBOL: "链接符号缺失",
+    MAP: "编译后 .map 校验问题",
 }
 NO_REGIONS_NOTE = "芯片没有内存区域数据（memory_regions），核心、缓存和 flash 类型检查已跳过"
 DATA_KINDS = ("DATA", "BSS")
@@ -82,9 +84,10 @@ SEVERITY = {
     CACHE: WARNING,
     DUPLICATE: WARNING,
     WILDCARD: INFO,
+    MAP: WARNING,
 }
 # These findings belong to no output section, so no section row can hold them.
-NO_SECTION_CATEGORIES = (UNMAPPED, USAGE, DUPLICATE, SYMBOL)
+NO_SECTION_CATEGORIES = (UNMAPPED, USAGE, DUPLICATE, SYMBOL, MAP)
 STATIC_NOTE = ("静态检查：#if 分支一律当作会编译，其中的问题标为“可能”；"
                "通配选择器的归属按段的种类推断，与链接器的实际结果可能不同。")
 
@@ -168,6 +171,7 @@ class CheckResult:
     scatter_read: bool = False                              # an ADS linker file was read
     placement_checked: bool = False         # the sections were looked up in an ADS linker file
     unchecked_reason: str = ""              # why not: no linker file, or a format not supported
+    map_report: Optional[object] = None     # optional post-link map_check.MapReport
 
     def by_category(self, category: str) -> List[Finding]:
         return [f for f in self.findings if f.category == category]
@@ -232,7 +236,8 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
               linker_file: Optional[Path] = None,
               regions: Optional[List[MemoryRegionDef]] = None, regions_unconfirmed: bool = False,
               base: Optional[Path] = None,
-              progress: Optional[Callable[[int, int, str], bool]] = None) -> CheckResult:
+              progress: Optional[Callable[[int, int, str], bool]] = None,
+              map_file: Optional[Path] = None) -> CheckResult:
     """Check the sources in ``source_dirs`` against the MemMap headers found there and
     in ``header_dirs`` and against ``linker_file``.
 
@@ -265,7 +270,8 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
 
     uses: List[SectionUse] = []
     references: List[Reference] = []
-    mappings: Dict[str, List[Dict[str, SectionMapping]]] = {}     # header file name -> maps
+    mappings: Dict[str, List[Dict[str, SectionMapping]]] = {}     # header basename -> maps
+    header_entries: List[Tuple[str, Path, Dict[str, SectionMapping]]] = []
     for index, path in enumerate(ordered):
         shown = display_path(path, base)
         if progress is not None and progress(index, len(ordered), shown) is False:
@@ -286,7 +292,9 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
         result.files_scanned += 1
         if path.resolve() in headers:
             found, repeated = parse_header(text, shown)
-            mappings.setdefault(path.name.lower(), []).append({m.name: m for m in found})
+            table = {m.name: m for m in found}
+            mappings.setdefault(path.name.lower(), []).append(table)
+            header_entries.append((shown.replace("\\", "/").lower(), path.resolve(), table))
             result.headers_read += 1
             for m in repeated:
                 result.findings.append(Finding(DUPLICATE, m.path, m.line,
@@ -299,6 +307,53 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
                                for p in problems)
     result.needs = merge(references)
 
+    # Note duplicate MemMap header basenames across different directories
+    for base_name, tables in sorted(mappings.items()):
+        if len(tables) > 1:
+            paths = sorted({
+                shown for shown, _, _ in header_entries
+                if shown.rsplit("/", 1)[-1] == base_name
+            })
+            result.notes.append(
+                f"发现同名 MemMap 头文件 {base_name}（{len(tables)} 处：{'、'.join(paths)}），"
+                "按相对路径与同目录优先匹配"
+            )
+
+    search_roots = [d.resolve() for d in header_dirs + source_dirs if d.is_dir()]
+
+    def _resolve_tables(use: SectionUse) -> List[Dict[str, SectionMapping]]:
+        inc = use.header.replace("\\", "/").lower()
+        inc_base = inc.rsplit("/", 1)[-1]
+        if "/" in inc:
+            exact = [
+                table for shown, _, table in header_entries
+                if shown == inc or shown.endswith("/" + inc)
+            ]
+            if exact:
+                return exact
+        if inc_base not in mappings:
+            return []
+        use_dir = use.path.replace("\\", "/").rsplit("/", 1)[0].lower() if "/" in use.path.replace("\\", "/") else ""
+        candidates = [
+            (shown, resolved, table) for shown, resolved, table in header_entries
+            if shown.rsplit("/", 1)[-1] == inc_base
+        ]
+        def _rank(item):
+            shown, resolved, _ = item
+            hdr_dir = shown.rsplit("/", 1)[0] if "/" in shown else ""
+            same_dir = 0 if hdr_dir == use_dir else 1
+            root_idx = len(search_roots)
+            for idx, root in enumerate(search_roots):
+                try:
+                    resolved.relative_to(root)
+                    root_idx = idx
+                    break
+                except ValueError:
+                    continue
+            return (same_dir, root_idx, shown)
+        candidates.sort(key=_rank)
+        return [table for _, _, table in candidates]
+
     # --- mapping ---------------------------------------------------------------
     everywhere: Dict[str, SectionMapping] = {}
     for name in sorted(mappings):
@@ -309,11 +364,12 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
     names: Dict[str, set] = {}                    # output section -> <X>_START_SEC_<Y> names
     missing_headers: Dict[str, List[SectionUse]] = {}
     for use in uses:
-        if use.header and use.header.lower() not in mappings:
-            missing_headers.setdefault(use.header, []).append(use)
-            continue
         if use.header:
-            mapping = next((t[use.name] for t in mappings[use.header.lower()] if use.name in t), None)
+            candidate_tables = _resolve_tables(use)
+            if not candidate_tables:
+                missing_headers.setdefault(use.header, []).append(use)
+                continue
+            mapping = next((t[use.name] for t in candidate_tables if use.name in t), None)
         else:
             mapping = everywhere.get(use.name)
         if mapping is None:
@@ -343,17 +399,20 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
     if linker_file is None:
         result.unchecked_reason = NO_LINKER_FILE
         result.notes.append("没有设置链接文件，放置检查已跳过")
+        _attach_map_check(result, map_file, regions or [], base)
         return _finish(result, progress, len(ordered))
     result.linker_file = display_path(linker_file, base)
     if linker_file.suffix.lower() not in SCATTER_SUFFIXES:
         result.unchecked_reason = NOT_ADS_FILE
         result.notes.append(f"目前只支持 ADS 分散加载文件（.scat、.sct），"
                             f"{linker_file.name} 的放置检查已跳过")
+        _attach_map_check(result, map_file, regions or [], base)
         return _finish(result, progress, len(ordered))
     text = _read(linker_file)
     if text is None:
         result.unchecked_reason = UNREADABLE_FILE
         result.notes.append(f"链接文件无法读取，放置检查已跳过：{result.linker_file}")
+        _attach_map_check(result, map_file, regions or [], base)
         return _finish(result, progress, len(ordered))
     scatter = parse_scatter(text, result.linker_file)
     result.scatter_regions = [r.name for r in scatter.regions]
@@ -362,7 +421,35 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
     result.placement_checked = True
     _check_symbols(result, scatter)
     _check_placement(result, scatter, outputs, regions or [])
+    _attach_map_check(result, map_file, regions or [], base)
     return _finish(result, progress, len(ordered))
+
+
+def _attach_map_check(result: CheckResult, map_file: Optional[Path],
+                      regions: List[MemoryRegionDef], base: Optional[Path]):
+    """Run optional post-link ``.map`` verification and merge its findings into ``result``."""
+    if map_file is None:
+        return
+    from .map_check import load_map, verify_map
+
+    shown = display_path(map_file, base)
+    try:
+        report = load_map(map_file)
+    except OSError:
+        result.notes.append(f"编译后 .map 文件无法读取：{shown}")
+        return
+    expected = {
+        row.output: row.placement.region
+        for row in result.rows
+        if row.placement is not None
+    } or None
+    verify_map(report, chip_regions=regions, expected_placements=expected)
+    result.map_report = report
+    for mf in report.findings:
+        result.findings.append(Finding(MAP, shown, 0, mf.message, f"来源：{mf.category}"))
+    result.notes.append(
+        f"已结合编译后 .map 验证：{shown}（格式 {report.format}，区域 {len(report.regions)}，问题 {len(report.findings)}）"
+    )
 
 
 def _check_symbols(result: CheckResult, scatter: ScatterFile):

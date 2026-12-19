@@ -375,8 +375,16 @@ def stack_errors(plan: Plan) -> List[str]:
     return errors
 
 
-def check_plan(plan: Plan) -> Tuple[List[str], List[str]]:
-    """(refusals, warnings).  With any refusal nothing is generated (design.md D5)."""
+def check_plan(plan: Plan, *, needs: Iterable[RegionNeed] = (), compiler_key: str = "ads",
+               strict_contracts: bool = False) -> Tuple[List[str], List[str]]:
+    """(refusals, warnings).  With any refusal nothing is generated (design.md D5).
+
+    When ``needs`` is supplied, ``symbols.check_region_contract`` validates both
+    missing execution regions and compiler-specific limit regions (e.g. ``<R>_LIMIT``
+    for ADS).  With ``strict_contracts=True``, contract issues block generation.
+    """
+    from .symbols import check_region_contract
+
     refusals = stack_errors(plan)
     warnings: List[str] = []
     if not plan.regions:
@@ -402,8 +410,19 @@ def check_plan(plan: Plan) -> Tuple[List[str], List[str]]:
         warnings.append(f"段 {p.section} 未放置：生成的文件里没有区域按名字接收它")
     if not plan.needs_scanned:
         warnings.append(DEFAULT_LAYOUT_WARNING)
+    needs_list = list(needs)
+    reported_missing = set()
+    if needs_list:
+        available = {r.name for r in plan.regions} | {r.name for r in plan.reserved}
+        available |= {f"{r.name}{LIMIT_REGION_SUFFIX}" for r in plan.regions if r.needs_limit}
+        available |= {f"{r.name}{LIMIT_REGION_SUFFIX}" for r in plan.reserved if r.needs_limit}
+        target_list = refusals if strict_contracts else warnings
+        for issue in check_region_contract(needs_list, available, compiler=compiler_key):
+            target_list.append(issue.message)
+            reported_missing.add(issue.region)
     for name in plan.missing_needed:
-        warnings.append(f"代码引用了区域 {name}，但配置里没有它，生成的文件里也不会有")
+        if name not in reported_missing:
+            warnings.append(f"代码引用了区域 {name}，但配置里没有它，生成的文件里也不会有")
     warnings.extend(plan.doubts)
     for name in plan.empty_load_regions:
         warnings.append(f"加载区域 {name} 里没有执行区域，生成的文件里不写它")
