@@ -1752,6 +1752,25 @@ class ProjectController:
             return Path(chosen), reuse, True
         return None, reuse, True
 
+    def _choose_davinci_joint_eb_sources(self, dpa_file, has_existing_eb):
+        """Show the one-step DaVinci + EB joint import dialog.
+
+        Returns ``(eb_plugins_dir, eb_values_dir, selected_eb_modules, reuse_eb, accepted)``.
+        """
+        from ..dialogs.davinci_joint_import_dialog import DaVinciJointImportDialog
+
+        dialog = DaVinciJointImportDialog(
+            Path(dpa_file),
+            parent=self.win,
+            has_existing_eb=has_existing_eb,
+        )
+        if dialog.exec() != QDialog.Accepted:
+            return None, None, None, True, False
+        selected = dialog.selected_eb_modules()
+        plugins_dir = dialog.eb_plugins_dir() if selected else None
+        values_dir = dialog.eb_values_dir() if selected else None
+        return plugins_dir, values_dir, (selected if selected else None), dialog.reuse_eb_libraries(), True
+
     def import_davinci_project(self):
         """Import BSW modules + ECUC values from a DaVinci .dpa into a Format 8 project."""
         from PySide6.QtWidgets import QApplication
@@ -1808,8 +1827,10 @@ class ProjectController:
             project_name = project_name.strip()
             has_existing_eb = False
 
-        # 4. Source intent remains selectable when merging into an EB project.
-        mcal_dir, reuse_eb, accepted = self._choose_davinci_eb_source(dpa_file, has_existing_eb)
+        # 4. One-step joint discovery & module selection dialog.
+        eb_plugins_dir, eb_values_dir, selected_eb_modules, reuse_eb, accepted = (
+            self._choose_davinci_joint_eb_sources(dpa_file, has_existing_eb)
+        )
         if not accepted:
             return
 
@@ -1846,7 +1867,10 @@ class ProjectController:
                 dpa_path=dpa_file,
                 target_dir=target_dir,
                 project_name=project_name,
-                mcal_source_dir=mcal_dir,
+                mcal_source_dir=None,
+                eb_plugins_dir=eb_plugins_dir,
+                eb_values_dir=eb_values_dir,
+                selected_eb_modules=selected_eb_modules,
                 include_resources=import_resources,
                 confirm=self._confirm_merge_preview,
                 autoload_referenced_modules=autoload_referenced,

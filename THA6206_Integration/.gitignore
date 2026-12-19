@@ -1,0 +1,10 @@
+# Local licensed inputs and firmware are not for distribution.
+/static/
+/platform/
+/integration/
+/application/
+/gen/
+/reference/
+/build/
+/reports/
+/.local*

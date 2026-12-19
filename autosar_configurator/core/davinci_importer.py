@@ -3023,6 +3023,9 @@ class DaVinciProjectImporter:
         target_dir: Optional[Path] = None,
         project_name: Optional[str] = None,
         mcal_source_dir: Optional[Path] = None,
+        eb_plugins_dir: Optional[Path] = None,
+        eb_values_dir: Optional[Path] = None,
+        selected_eb_modules: Optional[Set[str]] = None,
         include_resources: bool = False,
         sip_library_dir: Optional[Path] = None,
         confirm=None,
@@ -3053,8 +3056,18 @@ class DaVinciProjectImporter:
             raise FileNotFoundError(f"SIP root not found for DaVinci project: {dv.sip_root}")
         # Reject ambiguous root intent before mutating an existing project's
         # metadata, directories, archives or library registrations.
-        if mcal_source_dir is not None:
-            cls._locate_eb_plugins_dir(Path(mcal_source_dir))
+        eff_plugins_dir = (
+            Path(eb_plugins_dir)
+            if eb_plugins_dir is not None
+            else (Path(mcal_source_dir) if mcal_source_dir is not None else None)
+        )
+        eff_values_dir = (
+            Path(eb_values_dir)
+            if eb_values_dir is not None
+            else (Path(mcal_source_dir) if mcal_source_dir is not None else None)
+        )
+        if eff_plugins_dir is not None:
+            cls._locate_eb_plugins_dir(eff_plugins_dir)
         previous_wm_project = workspace_manager.current_project
 
         if into_project is not None:
@@ -3093,6 +3106,9 @@ class DaVinciProjectImporter:
                         project_root=project_root,
                         out_dpa=out_dpa,
                         mcal_source_dir=mcal_source_dir,
+                        eb_plugins_dir=eff_plugins_dir,
+                        eb_values_dir=eff_values_dir,
+                        selected_eb_modules=set(selected_eb_modules) if selected_eb_modules is not None else None,
                         include_resources=include_resources,
                         sip_library_dir=sip_library_dir,
                         confirm=confirm,
@@ -3364,6 +3380,9 @@ class DaVinciProjectImporter:
         on_conflict: str,
         autoload_referenced_modules: bool = True,
         reuse_eb_libraries: bool = True,
+        eb_plugins_dir: Optional[Path] = None,
+        eb_values_dir: Optional[Path] = None,
+        selected_eb_modules: Optional[Set[str]] = None,
     ) -> Tuple[Any, DaVinciImportReport]:
         """Populate ``new_project`` with DaVinci SIP BSW modules, values, and optional EB MCAL."""
         from datetime import datetime
@@ -3447,15 +3466,21 @@ class DaVinciProjectImporter:
         eb_plugins_dir = None
         eb_lib_index = None
         eb_survey = None
-        if mcal_source_dir is not None and dv.explicit_empty_selection:
+        eff_plugins_root = Path(eb_plugins_dir) if eb_plugins_dir is not None else (Path(mcal_source_dir) if mcal_source_dir is not None else None)
+        eff_values_root = Path(eb_values_dir) if eb_values_dir is not None else (Path(mcal_source_dir) if mcal_source_dir is not None else None)
+        if eff_plugins_root is not None and dv.explicit_empty_selection and not selected_eb_modules:
             report.warnings.append("活动 ECUC 集合为空，未从 EB 库添加模块")
-        elif mcal_source_dir is not None:
-            eb_plugins_dir = cls._locate_eb_plugins_dir(Path(mcal_source_dir))
+        elif eff_plugins_root is not None:
+            eb_plugins_dir = cls._locate_eb_plugins_dir(eff_plugins_root)
             if eb_plugins_dir is None:
-                report.warnings.append(f"未在指定的 MCAL 目录中找到 EB 插件 (plugin.xml)：{mcal_source_dir}")
+                report.warnings.append(f"未在指定的 MCAL 目录中找到 EB 插件 (plugin.xml)：{eff_plugins_root}")
             else:
                 source_survey = eb_import.survey_plugins(eb_plugins_dir)
-                selected_sources, preflight_errors = preflight_eb_sources(new_project, report, source_survey, Path(mcal_source_dir))
+                selected_sources, preflight_errors = preflight_eb_sources(
+                    new_project, report, source_survey, eff_values_root,
+                    selected_eb_modules=selected_eb_modules,
+                    variant_hints=dv.module_definitions if selected_eb_modules is not None else None,
+                )
                 eb_import_dir = incoming_eb_directory(new_project, source_survey, into_project is not None, eb_plugins_dir)
                 eb_import_dir_existed = eb_import_dir.exists()
                 prev_lib_count = len(new_project.module_libraries)
@@ -3500,8 +3525,10 @@ class DaVinciProjectImporter:
                     path=eb_import_dir.relative_to(project_root).as_posix(),
                     kind='eb-plugins', exclude=sorted(eb_survey.exclude)))
                 source_decisions = commit_eb_sources(new_project, report, eb_survey, eb_lib_index,
-                    Path(mcal_source_dir), policy=on_conflict, merging=into_project is not None, confirm=confirm,
-                    davinci_configured_defs=davinci_configured_defs)
+                    eff_values_root, policy=on_conflict, merging=into_project is not None, confirm=confirm,
+                    davinci_configured_defs=davinci_configured_defs,
+                    selected_eb_modules=selected_eb_modules,
+                    variant_hints=dv.module_definitions if selected_eb_modules is not None else None)
                 for name, reason in sorted(preflight_errors.items()):
                     if name not in source_decisions:
                         source_decisions[name] = SourceDecision('failed', reason=reason)
@@ -3515,7 +3542,7 @@ class DaVinciProjectImporter:
                     eb_lib_index = None
                     if not eb_import_dir_existed:
                         shutil.rmtree(eb_import_dir, ignore_errors=True)
-        if mcal_source_dir is None and reuse_eb_libraries and into_project is not None:
+        if eff_plugins_root is None and reuse_eb_libraries and into_project is not None:
             # Existing libraries are providers too, but do not load unrelated EB
             # modules or replace existing modules without an incoming source.
             wanted = set(dv.active_modules)

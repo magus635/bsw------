@@ -33,6 +33,8 @@ LEGACY_SECTIONS = {
 }
 
 logger = logging.getLogger(__name__)
+# Avoid repeating identical checksum mismatch warnings on every reload of the same file.
+_warned_checksum_mismatches: Dict[Path, tuple[str, str]] = {}
 
 
 @dataclass
@@ -415,10 +417,17 @@ class ChipDatabase:
         chip.checksum = str(data.get('checksum', '') or '')
         if chip.checksum:
             from .chip_exporter import chip_checksum
-            if chip_checksum(chip) != chip.checksum:
+            resolved_path = yaml_path.resolve()
+            actual_checksum = chip_checksum(chip)
+            if actual_checksum != chip.checksum:
                 chip.content_modified = True
-                logger.warning("%s: content does not match its checksum; the chip data was "
-                               "changed outside the chip designer", yaml_path)
+                sig = (chip.checksum, actual_checksum)
+                if _warned_checksum_mismatches.get(resolved_path) != sig:
+                    _warned_checksum_mismatches[resolved_path] = sig
+                    logger.warning("%s: content does not match its checksum; the chip data was "
+                                   "changed outside the chip designer", yaml_path)
+            else:
+                _warned_checksum_mismatches.pop(resolved_path, None)
 
         return chip
 

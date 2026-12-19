@@ -463,3 +463,51 @@ def test_sync_derived_fields_from_ecu_updates_cores_peripherals_and_ports():
     assert p_summary["peripheral_types"] == []
     assert p_summary["port_count"] == 0
     assert partial_chip.ports == existing_pins
+
+
+def test_checksum_mismatch_warning_deduplicated_per_file_state(tmp_path, caplog):
+    import logging
+    from autosar_configurator.core.hardware.chip_database import (
+        ChipDatabase,
+        _warned_checksum_mismatches,
+    )
+    from autosar_configurator.core.hardware.chip_exporter import ChipDefinitionExporter
+
+    chip = ChipDefinition(name="C", ecu_resources={"Os": {"A": 1}})
+    yaml_path = tmp_path / "C.yaml"
+    ChipDefinitionExporter().save_yaml(chip, yaml_path)
+    original_text = yaml_path.read_text(encoding="utf-8")
+
+    # Tamper outside the chip designer
+    tampered_1 = original_text.replace("A: 1", "A: 2")
+    assert tampered_1 != original_text
+    yaml_path.write_text(tampered_1, encoding="utf-8")
+
+    db = ChipDatabase()
+    _warned_checksum_mismatches.pop(yaml_path.resolve(), None)
+
+    with caplog.at_level(logging.WARNING, logger="autosar_configurator.core.hardware.chip_database"):
+        loaded_1 = db._load_chip_from_yaml(yaml_path)
+        loaded_2 = db._load_chip_from_yaml(yaml_path)
+    assert loaded_1.content_modified is True
+    assert loaded_2.content_modified is True
+    warnings_1 = [r for r in caplog.records if "content does not match its checksum" in r.message]
+    assert len(warnings_1) == 1
+
+    # Different tampered content logs again
+    yaml_path.write_text(original_text.replace("A: 1", "A: 3"), encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="autosar_configurator.core.hardware.chip_database"):
+        loaded_3 = db._load_chip_from_yaml(yaml_path)
+    assert loaded_3.content_modified is True
+    warnings_2 = [r for r in caplog.records if "content does not match its checksum" in r.message]
+    assert len(warnings_2) == 2
+
+    # Fixing the file clears dedup state so a future tamper warns again
+    yaml_path.write_text(original_text, encoding="utf-8")
+    assert db._load_chip_from_yaml(yaml_path).content_modified is False
+    yaml_path.write_text(tampered_1, encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="autosar_configurator.core.hardware.chip_database"):
+        loaded_4 = db._load_chip_from_yaml(yaml_path)
+    assert loaded_4.content_modified is True
+    warnings_3 = [r for r in caplog.records if "content does not match its checksum" in r.message]
+    assert len(warnings_3) == 3

@@ -69,3 +69,10 @@
 - In vLinkGen tests, make the CPUXATCM fixture satisfy its ECC block-init requirements before testing unrelated startup options. EB count() returns a floating-point number, so emit integer C literals from validated integer inputs.
 - A project chip loader may return None for an empty YAML or a missing name. Strict generation must reject these copies and re-read local inputs after a permissive lookup. Keep the selected chip's memory windows in sync with synthetic scan fixtures.
 - Run repository tests with python -m pytest from the project root so test collection can import autosar_configurator.
+
+## 2026-12-19
+
+- Bind each ARM object to the exact source path in the reference response file. A Make vpath search selected Source/RdcOperate.c instead of SourceCore1/CDD/Rdc/src/RdcOperate.c. Verify the first prerequisite of every .d file against the manifest before accepting a link.
+- On GNU Make 3.81, adding a separate prerequisite rule does not make its path the recipe's $<. Put the exact source in the compile recipe and check the expanded command with make -nB.
+- In a generator-only build, preserve module directories so quoted includes do not pick up an unrelated Os_MemMap.h. Select one implementation of BswM_Callout_Stubs.c when both the input application and generator provide it.
+- Use String.raw or character constants when constructing patches that contain Python escaped newlines. JavaScript interpolation can turn a source string into an invalid patch hunk.
