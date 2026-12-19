@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
 
 from ...core.hardware.memory_regions import group_memories
 from ...core.memmap import rules as rl
+from ...core.memmap import symbols as memmap_symbols
 from ...core.memmap.check import CheckResult, SectionRow
 from ...core.memmap.config import (
     DEFAULT_LIMIT_ALIGN,
@@ -903,14 +904,24 @@ class ConfigTab(QWidget):
         self.select_region(region.name)
         return ""
 
+    def _region_contract_warning(self, old: str, new: Optional[str] = None) -> str:
+        if self.result is None or not self.result.needs:
+            return ""
+        impacts = memmap_symbols.region_change_impacts(old, self.result.needs, new_name=new)
+        return "；".join(i.message for i in impacts)
+
     def remove_region(self, name: str) -> str:
         if self.session is None:
             return self._error("没有打开内存布局配置")
+        contract_note = self._region_contract_warning(name, new=None)
         try:
             self.session.config.remove_region(name)
         except ConfigError as e:
             return self._error(str(e))
-        return self._done(f"已删除区域 {name}；放在它里面的段保留，显示为待重新放置")
+        msg = f"已删除区域 {name}；放在它里面的段保留，显示为待重新放置"
+        if contract_note:
+            msg += f"（警告：{contract_note}）"
+        return self._done(msg)
 
     def rename_region(self, old: str, new: str) -> str:
         """Rename a user region; manual placements and rules naming it follow the new name."""
@@ -918,6 +929,7 @@ class ConfigTab(QWidget):
             return self._error("没有打开内存布局配置")
         config = self.session.config
         new = new.strip()
+        contract_note = self._region_contract_warning(old, new=new) if new != old else ""
         try:
             config.rename_region(old, new)
         except ConfigError as e:
@@ -932,7 +944,10 @@ class ConfigTab(QWidget):
             again = _again(config)
             if old in again:
                 config.options[rl.AGAIN_KEY] = sorted(new if n == old else n for n in again)
-        return self._done(f"已把区域 {old} 改名为 {new}")
+        msg = f"已把区域 {old} 改名为 {new}"
+        if contract_note:
+            msg += f"（警告：{contract_note}）"
+        return self._done(msg)
 
     def set_window(self, region: str, memory: str, window: str) -> str:
         if self.session is None:
@@ -969,14 +984,34 @@ class ConfigTab(QWidget):
             self.show_messages("请先在右边选择一个执行区域")
             return
         name, ok = QInputDialog.getText(self, "区域改名", "新名称：", text=region)
-        if ok and name.strip():
-            self.rename_region(region, name)
+        if not ok or not name.strip():
+            return
+        new_name = name.strip()
+        warning = self._region_contract_warning(region, new=new_name) if new_name != region else ""
+        if warning:
+            answer = QMessageBox.warning(
+                self, "链接符号契约警告",
+                f"{warning}\n\n确定仍要重命名吗？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
+        self.rename_region(region, new_name)
 
     def _remove_region_clicked(self):
         region = self.selected_region()
         if not region:
             self.show_messages("请先在右边选择一个执行区域")
             return
+        warning = self._region_contract_warning(region, new=None)
+        if warning:
+            answer = QMessageBox.warning(
+                self, "链接符号契约警告",
+                f"{warning}\n\n确定仍要删除吗？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
         self.remove_region(region)
 
     # --- region properties (update-linker-generator-authority 5.1) ----------------------------------

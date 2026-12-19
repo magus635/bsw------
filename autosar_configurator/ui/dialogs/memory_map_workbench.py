@@ -643,6 +643,9 @@ class MemoryMapWorkbench(QDialog):
         outer.addWidget(note)
         row = QHBoxLayout()
         row.addStretch()
+        self.verify_map_button = QPushButton("验证 .map…")
+        self.verify_map_button.clicked.connect(self._verify_map_clicked)
+        row.addWidget(self.verify_map_button)
         close = QPushButton("关闭")
         close.clicked.connect(self.reject)
         row.addWidget(close)
@@ -655,6 +658,32 @@ class MemoryMapWorkbench(QDialog):
                                               "ADS scatter (*.scat *.sct);;所有文件 (*)")
         if path:
             self.set_linker_file(path)
+
+    def _verify_map_clicked(self):
+        from ...core.memmap.map_check import ERROR, format_map_summary, load_map, verify_map
+
+        path, _ = QFileDialog.getOpenFileName(self, "选择编译后 .map 文件", str(self.base or ""),
+                                              "Linker map (*.map);;所有文件 (*)")
+        if not path:
+            return
+        try:
+            report = load_map(Path(path))
+        except OSError as exc:
+            QMessageBox.warning(self, "读取 .map 失败", str(exc))
+            return
+        regions = self.result.regions if self.result is not None else None
+        expected = None
+        if self.result is not None:
+            expected = {
+                r.output: r.placement.region
+                for r in self.result.rows
+                if r.placement is not None
+            }
+        verify_map(report, chip_regions=regions, expected_placements=expected)
+        lines = format_map_summary(report)
+        has_error = any(f.severity == ERROR for f in report.findings)
+        dialog = QMessageBox.warning if has_error else QMessageBox.information
+        dialog(self, "编译后 .map 验证结果", "\n".join(lines[:40]))
 
     def set_linker_file(self, path: str):
         self.linker_edit.setText(scan_dir_entry(path, self.base))

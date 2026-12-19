@@ -58,10 +58,16 @@ class ExecRegion:
     line: int
     load_region: str
     selectors: List[Selector] = field(default_factory=list)
-    address: Optional[int] = None       # resolved base, None when unknown
+    address: Optional[int] = None       # resolved base (or max_size estimate), None when unknown
     follows: Optional[str] = None       # region whose limit or base it is placed at
-    size: Optional[int] = None          # parsed execution-region size, when numeric
+    size: Optional[int] = None          # parsed execution-region max size, when numeric
     follows_limit: bool = False         # follows an ImageLimit expression
+    address_is_estimate: bool = False   # True when address used header max_size for ImageLimit/ImageLength
+
+    @property
+    def exact_address(self) -> Optional[int]:
+        """Exact pre-link base address, or None if unknown or only estimated via max_size."""
+        return None if self.address_is_estimate else self.address
 
 
 @dataclass
@@ -268,21 +274,21 @@ def _plus_terms(expr: str) -> List[str]:
     return terms
 
 
-def _expression_value(scatter: ScatterFile, expr: str) -> Optional[int]:
+def _expression_value(scatter: ScatterFile, expr: str) -> Tuple[Optional[int], bool]:
     """Evaluate the address subset that can be known before linking.
 
-    Unknown region-relative terms make the complete expression unknown.  Using
-    a partial base would make a physical-memory check appear more precise than
-    the scatter file actually permits.
+    Returns ``(value, is_estimate)`` where ``is_estimate`` is True when the result
+    relied on a scatter header's ``max_size`` for ``ImageLength`` or ``ImageLimit``.
+    Unknown region-relative terms make the complete expression ``(None, False)``.
     """
     expr = expr.strip()
     align_args = _function_arguments(expr, "AlignExpr")
     if align_args and len(align_args) >= 2:
-        value = _expression_value(scatter, align_args[0])
-        alignment = _expression_value(scatter, align_args[1])
+        value, est_v = _expression_value(scatter, align_args[0])
+        alignment, est_a = _expression_value(scatter, align_args[1])
         if value is None or alignment is None or alignment <= 0:
-            return None
-        return (value + alignment - 1) // alignment * alignment
+            return None, False
+        return (value + alignment - 1) // alignment * alignment, est_v or est_a
 
     for function in ("ImageLimit", "ImageBase", "ImageLength", "LoadLimit", "LoadBase"):
         arguments = _function_arguments(expr, function)
@@ -290,21 +296,25 @@ def _expression_value(scatter: ScatterFile, expr: str) -> Optional[int]:
             continue
         target = scatter.region(arguments[0])
         if function.startswith("Load") or target is None:
-            return None
+            return None, False
         if function == "ImageBase":
-            return target.address
+            return target.address, target.address_is_estimate
         if function == "ImageLength":
-            return target.size
+            if target.size is None:
+                return None, False
+            return target.size, True
         if function == "ImageLimit":
             if target.address is None or target.size is None:
-                return None
-            return target.address + target.size
+                return None, False
+            return target.address + target.size, True
 
     terms = _plus_terms(expr)
     if len(terms) > 1 or terms[0] != expr:
-        values = [_expression_value(scatter, term) for term in terms]
-        return sum(values) if all(value is not None for value in values) else None
-    return _term_value(scatter, expr)
+        results = [_expression_value(scatter, term) for term in terms]
+        if all(value is not None for value, _ in results):
+            return sum(value for value, _ in results if value is not None), any(est for _, est in results)
+        return None, False
+    return _term_value(scatter, expr), False
 
 
 def _resolve_addresses(scatter: ScatterFile):
@@ -316,24 +326,39 @@ def _resolve_addresses(scatter: ScatterFile):
         if follows:
             region.follows = follows.group(1)
             region.follows_limit = "ImageLimit" in follows.group(0)
-            region.address = _expression_value(scatter, expr)
+            region.address, region.address_is_estimate = _expression_value(scatter, expr)
         elif terms and terms[0] == "":
             # "+offset" (also "AlignExpr(+0, 8)"): after the previous region of the same load region
             if previous is not None and previous.load_region == region.load_region:
                 region.follows = previous.name
         elif terms:
-            region.address = _expression_value(scatter, expr)
+            region.address, region.address_is_estimate = _expression_value(scatter, expr)
         previous = region
 
-    def address_of(region: ExecRegion, seen=()) -> Optional[int]:
+    # Fixed-point pass for forward ImageBase/ImageLimit references
+    for _ in range(len(scatter.regions)):
+        changed = False
+        for region in scatter.regions:
+            if region.address is not None or not region.follows:
+                continue
+            val, est = _expression_value(scatter, region.base.strip())
+            if val is not None:
+                region.address, region.address_is_estimate = val, est
+                changed = True
+        if not changed:
+            break
+
+    def address_of(region: ExecRegion, seen=()) -> Tuple[Optional[int], bool]:
         if (region.address is not None or region.follows is None
                 or region.follows_limit or region.name in seen):
-            return region.address
+            return region.address, region.address_is_estimate
         target = scatter.region(region.follows)
-        return address_of(target, seen + (region.name,)) if target is not None else None
+        if target is None:
+            return None, False
+        return address_of(target, seen + (region.name,))
 
     for region in scatter.regions:
-        region.address = address_of(region)
+        region.address, region.address_is_estimate = address_of(region)
 
 
 # --- placement -----------------------------------------------------------------

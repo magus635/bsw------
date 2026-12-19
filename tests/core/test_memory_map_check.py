@@ -358,7 +358,11 @@ def test_check_t1_like_project(tmp_path):
     assert (wildcard.path, wildcard.line) == ("scatter.scat", 29)
     assert wildcard.note == ("CAN_START_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED；"
                              "使用于 Mcal/Can/src/Can.c:9")
-    assert result.notes == ["芯片的内存区域数据标记为待确认，核心、缓存和 flash 类型检查的结论需人工核对"]
+    assert result.notes == [
+        "芯片的内存区域数据标记为待确认，核心、缓存和 flash 类型检查的结论需人工核对",
+        "执行区域 EX_CODE 的基址按散列 max_size 估算，非链接后实际地址，相关属性检查需结合 .map 核实",
+        "执行区域 UNDEFINE_RAM_BSS 的基址按散列 max_size 估算，非链接后实际地址，相关属性检查需结合 .map 核实",
+    ]
     assert (result.files_scanned, result.headers_read, result.sections_used) == (2, 1, 3)
 
 

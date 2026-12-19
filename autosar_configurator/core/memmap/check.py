@@ -130,6 +130,7 @@ class RowPlacement:
     address: Optional[int] = None   # base of the execution region, None when unresolved
     chip_region: Optional[str] = None       # chip region containing that base
     also: Tuple[str, ...] = ()      # further execution regions selecting it by name
+    address_is_estimate: bool = False       # True when address used scatter max_size estimate
 
 
 @dataclass
@@ -403,7 +404,7 @@ def _rows(outputs: Dict[str, Tuple[SectionMapping, List[SectionUse]]],
 def _check_placement(result: CheckResult, scatter: ScatterFile,
                      outputs: Dict[str, Tuple[SectionMapping, List[SectionUse]]],
                      regions: List[MemoryRegionDef]):
-    unresolved, outside = set(), set()
+    unresolved, outside, estimated = set(), set(), set()
     rows = {row.output: row for row in result.rows}
 
     def report(output: str, finding: Finding):
@@ -423,9 +424,11 @@ def _check_placement(result: CheckResult, scatter: ScatterFile,
         chosen = found[0]
         region, selector = chosen.region, chosen.selector
         others = tuple(dict.fromkeys(p.region.name for p in found[1:] if p.region.name != region.name))
+        ambiguous_wildcard = not chosen.explicit and bool(others)
+        is_est = bool(getattr(region, "address_is_estimate", False))
         row = rows[output]
         row.placement = RowPlacement(region.name, selector.line, selector.text(), chosen.explicit,
-                                     region.address, None, others)
+                                     region.address, None, others, is_est)
         if chosen.explicit and others:
             report(output, Finding(
                 MULTIPLE, scatter.path, selector.line,
@@ -442,30 +445,42 @@ def _check_placement(result: CheckResult, scatter: ScatterFile,
         if region.address is None:
             unresolved.add(region.name)
             continue
+        if is_est:
+            estimated.add(region.name)
         memory = region_at(regions, region.address)
         if memory is None:
             outside.add((region.name, region.address))
             continue
         row.placement = RowPlacement(region.name, selector.line, selector.text(), chosen.explicit,
-                                     region.address, memory.name, others)
+                                     region.address, memory.name, others, is_est)
+        # Hardware attribute checks based on an ambiguous wildcard candidate or a max_size
+        # address estimate are marked possible so they are not reported as certain link facts.
+        attr_possible = possible or ambiguous_wildcard or is_est
+        attr_note = note
+        if ambiguous_wildcard:
+            attr_note += f"；通配候选不止一处（另有 {'、'.join(others)}），以链接后 .map 为准"
+        if is_est:
+            attr_note += "；基址按散列 max_size 估算，以链接后 .map 为准"
         core = section_core(mapping.name, output)
         if (core is not None and mapping.kind in DATA_KINDS and memory.core != LOCAL
                 and memory.core != core):
             report(output, Finding(
                 CORE, scatter.path, selector.line,
                 f"核心 {core} 的 {output} 放在 {region.name}，位于 {memory.name}（{memory.core_text()}）",
-                note, possible))
+                attr_note, attr_possible))
         if is_non_cacheable(mapping.name, output) and memory.cacheable:
             report(output, Finding(
                 CACHE, scatter.path, selector.line,
-                f"不可缓存的 {output} 放在 {region.name}，位于可缓存的 {memory.name}", note, possible))
+                f"不可缓存的 {output} 放在 {region.name}，位于可缓存的 {memory.name}", attr_note, attr_possible))
         if mapping.kind in DATA_KINDS and memory.type == "flash":
             report(output, Finding(
                 FLASH, scatter.path, selector.line,
                 f"{mapping.kind} 段 {output} 放在 {region.name}，位于 flash 区域 {memory.name}",
-                note, possible))
+                attr_note, attr_possible))
     for name in sorted(unresolved):
         result.notes.append(f"执行区域 {name} 的基址无法解析，其中的段未做核心和缓存检查")
+    for name in sorted(estimated):
+        result.notes.append(f"执行区域 {name} 的基址按散列 max_size 估算，非链接后实际地址，相关属性检查需结合 .map 核实")
     for name, address in sorted(outside):
         result.notes.append(f"执行区域 {name} 的基址 {address:#x} 不在芯片的任何内存区域内")
 

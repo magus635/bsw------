@@ -318,3 +318,86 @@ def brs_startup_stack_label(core: int) -> str:
 def brs_excvec_label(core: int) -> str:
     """Static Vector BrsHw exception/interrupt vector base label for ``core``."""
     return f"_OS_EXCVEC_CORE{core}_CODE_START"
+
+
+@dataclass(frozen=True)
+class ContractIssue:
+    """A broken or at-risk linker-symbol contract between code and execution regions."""
+    region: str
+    symbols: Tuple[str, ...]
+    kind: str                       # "missing" | "missing_limit" | "rename" | "delete"
+    uses: Tuple[str, ...]
+    references: Tuple[Reference, ...]
+    message: str
+
+    @property
+    def conditional(self) -> bool:
+        return bool(self.references) and all(r.conditional for r in self.references)
+
+
+def check_region_contract(needs: List[RegionNeed], region_names,
+                          compiler: str = ADS) -> List[ContractIssue]:
+    """Validate that ``region_names`` satisfies every linker-symbol need in ``needs``."""
+    have = set(region_names)
+    issues: List[ContractIssue] = []
+    for need in needs:
+        uses = list(need.uses)
+        if COPY in uses:
+            for extra in (BASE, LIMIT, LOAD):
+                if extra not in uses:
+                    uses.append(extra)
+        if need.region not in have:
+            syms = tuple(symbols_for(compiler, need.region, uses))
+            issues.append(ContractIssue(
+                region=need.region,
+                symbols=syms,
+                kind="missing",
+                uses=tuple(need.uses),
+                references=tuple(need.references),
+                message=f"缺少执行区域 {need.region}（被引用符号：{', '.join(syms)}）",
+            ))
+        elif compiler == ADS and need.needs_limit_region() and (need.region + LIMIT_REGION_SUFFIX) not in have:
+            limit_uses = [u for u in uses if u in LIMIT_USES]
+            syms = tuple(symbols_for(compiler, need.region, limit_uses))
+            issues.append(ContractIssue(
+                region=need.region,
+                symbols=syms,
+                kind="missing_limit",
+                uses=tuple(need.uses),
+                references=tuple(need.references),
+                message=f"缺少界限区域 {need.region}{LIMIT_REGION_SUFFIX}（被引用符号：{', '.join(syms)}）",
+            ))
+    return issues
+
+
+def region_change_impacts(old_name: str, needs: List[RegionNeed],
+                          new_name: Optional[str] = None,
+                          compiler: str = ADS) -> List[ContractIssue]:
+    """Report code references broken by renaming ``old_name`` to ``new_name`` or deleting it."""
+    if new_name == old_name:
+        return []
+    impacts: List[ContractIssue] = []
+    action = "delete" if not new_name else "rename"
+    for need in needs:
+        if need.region != old_name:
+            continue
+        uses = list(need.uses)
+        if COPY in uses:
+            for extra in (BASE, LIMIT, LOAD):
+                if extra not in uses:
+                    uses.append(extra)
+        syms = tuple(symbols_for(compiler, old_name, uses))
+        if action == "delete":
+            msg = f"删除执行区域 {old_name} 会破坏 {len(need.references)} 处链接符号引用：{', '.join(syms)}"
+        else:
+            msg = (f"将执行区域 {old_name} 重命名为 {new_name} 会破坏 "
+                   f"{len(need.references)} 处链接符号引用：{', '.join(syms)}")
+        impacts.append(ContractIssue(
+            region=old_name,
+            symbols=syms,
+            kind=action,
+            uses=tuple(need.uses),
+            references=tuple(need.references),
+            message=msg,
+        ))
+    return impacts
