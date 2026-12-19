@@ -72,7 +72,16 @@
 
 ## 2026-12-19
 
+- Use triple-quoted raw Python regex strings when C token patterns contain both quote characters; validate the helper before processing the full comparison. Summarize file inventories instead of printing hundreds of absolute paths.
 - Bind each ARM object to the exact source path in the reference response file. A Make vpath search selected Source/RdcOperate.c instead of SourceCore1/CDD/Rdc/src/RdcOperate.c. Verify the first prerequisite of every .d file against the manifest before accepting a link.
 - On GNU Make 3.81, adding a separate prerequisite rule does not make its path the recipe's $<. Put the exact source in the compile recipe and check the expanded command with make -nB.
 - In a generator-only build, preserve module directories so quoted includes do not pick up an unrelated Os_MemMap.h. Select one implementation of BswM_Callout_Stubs.c when both the input application and generator provide it.
 - Use String.raw or character constants when constructing patches that contain Python escaped newlines. JavaScript interpolation can turn a source string into an invalid patch hunk.
+
+- For Python code passed through JavaScript to a shell heredoc, use String.raw with literal Python backslashes from the start. Avoid adding a second escaping layer to regex strings; use a small lexer assertion before processing a generated code inventory.
+- AUTOSAR FUNC/P2CONST macros can collapse graph symbol names to FUNC/void. Use the graph to locate the module, then extract the actual named functions from that file when graph names are insufficient; check exact line numbers before citing manually counted snippet offsets.
+- Path.read_text() normalizes CRLF to LF. Label its equality as normalized text equality; use read_bytes() before claiming byte-for-byte equality of generated files.
+- When comparing actively regenerated output, record source hashes and recheck the final snapshot; retire findings for superseded files and rerun only checks affected by the new bytes.
+- Keep progress updates in commentary and send final only after the report and verification are complete. apply_patch cannot delete and add the same path in one patch; use an update or separate calls.
+- When searching generated MemMap headers, set graph search_code context to 0 or serialize only file/line metadata. Multiple hits in MemMap_Compatibility.h can expand into tens of thousands of context lines even with a small result limit.
+- For MCAL comparison builds, use a known ARM integration include list. A recursive include list can mix VTT Platform_Types with hardware SDK types. Isolate new module configuration from new MemMap/BSW headers first, then report each integration failure separately; resolve required SDK helper headers before judging source syntax.

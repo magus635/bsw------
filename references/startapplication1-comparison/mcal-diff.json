@@ -1,0 +1,828 @@
+[
+  {
+    "module": "Mcu",
+    "new": "Mcu/include/Mcu_PBcfg.h",
+    "old": "include/Mcu_PBcfg.h",
+    "status": "same_text",
+    "old_lines": 53,
+    "new_lines": 53,
+    "token_changes": 0,
+    "sample": [],
+    "mtime": "2026-12-19T13:23:40.934941"
+  },
+  {
+    "module": "Mcu",
+    "new": "Mcu/include/Mcu_Cfg.h",
+    "old": "include/Mcu_Cfg.h",
+    "status": "same_tokens",
+    "old_lines": 160,
+    "new_lines": 154,
+    "token_changes": 0,
+    "sample": [],
+    "mtime": "2026-12-19T13:23:40.812080"
+  },
+  {
+    "module": "Mcu",
+    "new": "Mcu/src/Mcu_PBcfg.c",
+    "old": "src/Mcu_PBcfg.c",
+    "status": "different_tokens",
+    "old_lines": 596,
+    "new_lines": 902,
+    "token_changes": 1,
+    "sample": [
+      {
+        "old": "0U",
+        "new": "U"
+      }
+    ],
+    "mtime": "2026-12-19T13:23:40.888257"
+  },
+  {
+    "module": "Port",
+    "new": "Port/include/Port_PBcfg.h",
+    "old": "include/Port_PBcfg.h",
+    "status": "different_tokens",
+    "old_lines": 38,
+    "new_lines": 38,
+    "token_changes": 1,
+    "sample": [
+      {
+        "old": "Port_ConfigSet",
+        "new": "Port_ConfigSet_Default"
+      }
+    ],
+    "mtime": "2026-12-19T13:24:01.160601"
+  },
+  {
+    "module": "Port",
+    "new": "Port/include/Port_Cfg.h",
+    "old": "include/Port_Cfg.h",
+    "status": "same_tokens",
+    "old_lines": 1385,
+    "new_lines": 1385,
+    "token_changes": 0,
+    "sample": [],
+    "mtime": "2026-12-19T13:24:01.038614"
+  },
+  {
+    "module": "Port",
+    "new": "Port/src/Port_PBcfg.c",
+    "old": "src/Port_PBcfg.c",
+    "status": "same_tokens",
+    "old_lines": 3971,
+    "new_lines": 4280,
+    "token_changes": 0,
+    "sample": [],
+    "mtime": "2026-12-19T13:24:01.130423"
+  },
+  {
+    "module": "Dio",
+    "new": "Dio/include/Dio_Cfg.h",
+    "old": "include/Dio_Cfg.h",
+    "status": "same_text",
+    "old_lines": 582,
+    "new_lines": 563,
+    "token_changes": 0,
+    "sample": [],
+    "mtime": "2026-12-19T13:22:55.181062"
+  },
+  {
+    "module": "Dio",
+    "new": "Dio/src/Dio_PBcfg.c",
+    "old": "src/Dio_PBcfg.c",
+    "status": "same_tokens",
+    "old_lines": 178,
+    "new_lines": 178,
+    "token_changes": 0,
+    "sample": [],
+    "mtime": "2026-12-19T13:22:55.240665"
+  },
+  {
+    "module": "Can",
+    "new": "Can/include/Can_Callout.h",
+    "old": "include/Can_Callout.h",
+    "status": "newline_normalized_text_equal",
+    "old_lines": 50,
+    "new_lines": 50,
+    "token_changes": 0,
+    "sample": []
+  },
+  {
+    "module": "Can",
+    "new": "Can/include/Can_PBcfg.h",
+    "old": "include/Can_PBcfg.h",
+    "status": "different_tokens",
+    "old_lines": 38,
+    "new_lines": 38,
+    "token_changes": 1,
+    "sample": [
+      {
+        "old": "Can_ConfigSet",
+        "new": "Can_ConfigSet_Default"
+      }
+    ]
+  },
+  {
+    "module": "Can",
+    "new": "Can/include/Can_Cfg.h",
+    "old": "include/Can_Cfg.h",
+    "status": "different_tokens",
+    "old_lines": 216,
+    "new_lines": 192,
+    "token_changes": 30,
+    "sample": [
+      {
+        "old": "2U",
+        "new": "0U"
+      },
+      {
+        "old": "CAN_CONTROLLER_02 ( 2U ) # define CAN_CONTROLLER_02_LOGIC_ID",
+        "new": "CAN_CONTROLLER_00"
+      },
+      {
+        "old": "CAN_CONTROLLER_02_BASE_ADDRESS",
+        "new": "CAN_CONTROLLER_00_LOGIC_ID"
+      },
+      {
+        "old": "CAN02",
+        "new": "0U"
+      },
+      {
+        "old": "CAN_CONTROLLER_02_TX_INTERRUPT",
+        "new": "CAN_CONTROLLER_00_BASE_ADDRESS"
+      },
+      {
+        "old": "STD_ON",
+        "new": "CAN00"
+      }
+    ]
+  },
+  {
+    "module": "Can",
+    "new": "Can/src/Can_PBcfg.c",
+    "old": "src/Can_PBcfg.c",
+    "status": "different_tokens",
+    "old_lines": 324,
+    "new_lines": 334,
+    "token_changes": 36,
+    "sample": [
+      {
+        "old": "0x0U",
+        "new": "0x100U"
+      },
+      {
+        "old": "0x0U",
+        "new": "0x100U"
+      },
+      {
+        "old": "CAN_FILTERELECFG_STORE_FIFO0",
+        "new": "CAN_FILTERELECFG_STORE_RXBUFFER"
+      },
+      {
+        "old": "CAN_RX_FIFO0",
+        "new": "CAN_RX_BUFFER0"
+      },
+      {
+        "old": "4U",
+        "new": "1U"
+      },
+      {
+        "old": "FALSE",
+        "new": "TRUE"
+      }
+    ]
+  },
+  {
+    "module": "Adc",
+    "new": "Adc/include/Adc_PBcfg.h",
+    "old": "include/Adc_PBcfg.h",
+    "status": "different_tokens",
+    "old_lines": 68,
+    "new_lines": 68,
+    "token_changes": 1,
+    "sample": [
+      {
+        "old": "Adc_ConfigSet",
+        "new": "Adc_ConfigSet_Default"
+      }
+    ]
+  },
+  {
+    "module": "Adc",
+    "new": "Adc/include/Adc_Cfg.h",
+    "old": "include/Adc_Cfg.h",
+    "status": "different_tokens",
+    "old_lines": 345,
+    "new_lines": 345,
+    "token_changes": 6,
+    "sample": [
+      {
+        "old": "ADC_HWUNIT_ADC9",
+        "new": "ADC_HWUNIT_ADC8"
+      },
+      {
+        "old": "9",
+        "new": "8"
+      },
+      {
+        "old": "0U",
+        "new": "3U"
+      },
+      {
+        "old": "3U",
+        "new": "0U"
+      },
+      {
+        "old": "0U",
+        "new": "3U"
+      },
+      {
+        "old": "3U",
+        "new": "0U"
+      }
+    ]
+  },
+  {
+    "module": "Adc",
+    "new": "Adc/src/Adc_PBcfg.c",
+    "old": "src/Adc_PBcfg.c",
+    "status": "different_tokens",
+    "old_lines": 669,
+    "new_lines": 670,
+    "token_changes": 14,
+    "sample": [
+      {
+        "old": "ADC_START_SEC_CONFIG_DATA_ASIL_D_CORE1_UNSPECIFIED",
+        "new": "ADC_START_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED"
+      },
+      {
+        "old": "Adc_SyncGroupSlaveHwUnitMasterAdc0Core1",
+        "new": "Adc_SyncGroupSlaveHwUnitMasterAdc0Core0"
+      },
+      {
+        "old": "Adc_HwUnitConfigSetCore1",
+        "new": "Adc_HwUnitConfigSetCore0"
+      },
+      {
+        "old": "ADC_MAX_HWUNIT_TO_CORE1",
+        "new": "ADC_MAX_HWUNIT_TO_CORE0"
+      },
+      {
+        "old": "Adc_SyncGroupSlaveHwUnitMasterAdc0Core1",
+        "new": "Adc_SyncGroupSlaveHwUnitMasterAdc0Core0"
+      },
+      {
+        "old": "Adc_ConfigSetCore1",
+        "new": "Adc_ConfigSetCore0"
+      }
+    ]
+  },
+  {
+    "module": "Gpt",
+    "new": "Gpt/include/Gpt_PBcfg.h",
+    "old": "include/Gpt_PBcfg.h",
+    "status": "same_tokens",
+    "old_lines": 58,
+    "new_lines": 61,
+    "token_changes": 0,
+    "sample": []
+  },
+  {
+    "module": "Gpt",
+    "new": "Gpt/include/Gpt_Cfg.h",
+    "old": "include/Gpt_Cfg.h",
+    "status": "different_tokens",
+    "old_lines": 204,
+    "new_lines": 211,
+    "token_changes": 4,
+    "sample": [
+      {
+        "old": "",
+        "new": "ifndef GptConf_GptChannelConfiguration_GptForMcu_SetMode # define GptConf_GptChannelConfiguration_GptForMcu_SetMode \\ ( ( Gpt_ChannelType ) 9U ) # endif #"
+      },
+      {
+        "old": "5U",
+        "new": "10U"
+      },
+      {
+        "old": "4U",
+        "new": "0U"
+      },
+      {
+        "old": "9U",
+        "new": "10U"
+      }
+    ]
+  },
+  {
+    "module": "Gpt",
+    "new": "Gpt/src/Gpt_PBcfg.c",
+    "old": "src/Gpt_PBcfg.c",
+    "status": "different_tokens",
+    "old_lines": 739,
+    "new_lines": 788,
+    "token_changes": 26,
+    "sample": [
+      {
+        "old": "",
+        "new": "Gpt_Notification_UartPrintf ( void ) ; extern void"
+      },
+      {
+        "old": "",
+        "new": "extern void Gpt_Notification_9 ( void ) ;"
+      },
+      {
+        "old": "5U",
+        "new": "6U"
+      },
+      {
+        "old": "",
+        "new": ", { { ( uint8 ) GTM_OUTPUT_MODULE_TOM , ( uint8 ) GTM_TOM_INDEX_1 , 0U , ( uint8 ) GTM_TOM_CH_INDEX_8 } , { GTM_TOM_CH_CLKSRC_CMUFXCLK0 , GTM_IRQMODE_LEVEL , GTM_TOM_CH_TRIGOUT_FORWARD , TRUE , FALSE } }"
+      },
+      {
+        "old": "4U , FALSE , 0xffffU , NULL_PTR , 0 , GPT_HW_GTM } , { 5U , FALSE , 0xffffffffU , Gpt_Notification_5 , 0 , GPT_HW_BASETIMER } , { 7U , FALSE , 0xffffffffU , Gpt_Notification_7 , 0 , GPT_HW_BASETIMER } } ; static const Gpt_CoreConfigType Gpt_CoreConfigCore0 = { 5U , & Gpt_Core0ChannelConfig [ 0 ] } ; # define GPT_STOP_SEC_CONFIG_DATA_ASIL_D_CORE0_UN",
+        "new": ""
+      },
+      {
+        "old": "",
+        "new": "4U , FALSE , 0xffffU , Gpt_Notification_UartPrintf , 0 , GPT_HW_GTM } , { 5U , FALSE , 0xffffffffU , Gpt_Notification_5 , 0 , GPT_HW_BASETIMER } , {"
+      }
+    ]
+  },
+  {
+    "module": "Spi",
+    "new": "Spi/include/Spi_PBcfg.h",
+    "old": "include/Spi_PBcfg.h",
+    "status": "different_tokens",
+    "old_lines": 38,
+    "new_lines": 38,
+    "token_changes": 1,
+    "sample": [
+      {
+        "old": "Spi_ConfigSet",
+        "new": "Spi_ConfigSet_Default"
+      }
+    ],
+    "mtime": "2026-12-19T13:23:26.631324"
+  },
+  {
+    "module": "Spi",
+    "new": "Spi/include/Spi_Cfg.h",
+    "old": "include/Spi_Cfg.h",
+    "status": "same_tokens",
+    "old_lines": 294,
+    "new_lines": 293,
+    "token_changes": 0,
+    "sample": [],
+    "mtime": "2026-12-19T13:23:26.443092"
+  },
+  {
+    "module": "Spi",
+    "new": "Spi/src/Spi_PBcfg.c",
+    "old": "src/Spi_PBcfg.c",
+    "status": "same_tokens",
+    "old_lines": 707,
+    "new_lines": 710,
+    "token_changes": 0,
+    "sample": [],
+    "mtime": "2026-12-19T13:23:26.571549"
+  },
+  {
+    "module": "Wdg",
+    "new": "Wdg/Include/Wdg_PBcfg.h",
+    "old": "include/Wdg_PBcfg.h",
+    "status": "newline_normalized_text_equal",
+    "old_lines": 38,
+    "new_lines": 38,
+    "token_changes": 0,
+    "sample": []
+  },
+  {
+    "module": "Wdg",
+    "new": "Wdg/Include/Wdg_Cfg.h",
+    "old": "include/Wdg_Cfg.h",
+    "status": "newline_normalized_text_equal",
+    "old_lines": 121,
+    "new_lines": 121,
+    "token_changes": 0,
+    "sample": []
+  },
+  {
+    "module": "Wdg",
+    "new": "Wdg/src/Wdg_Cfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "Wdg",
+    "new": "Wdg/src/Wdg_PBcfg.c",
+    "old": "src/Wdg_PBcfg.c",
+    "status": "newline_normalized_text_equal",
+    "old_lines": 212,
+    "new_lines": 212,
+    "token_changes": 0,
+    "sample": []
+  },
+  {
+    "module": "Fls",
+    "new": "Fls/include/Fls_PBcfg.h",
+    "old": "include/Fls_PBcfg.h",
+    "status": "newline_normalized_text_equal",
+    "old_lines": 38,
+    "new_lines": 38,
+    "token_changes": 0,
+    "sample": []
+  },
+  {
+    "module": "Fls",
+    "new": "Fls/include/Fls_Cfg.h",
+    "old": "include/Fls_Cfg.h",
+    "status": "different_tokens",
+    "old_lines": 171,
+    "new_lines": 171,
+    "token_changes": 2,
+    "sample": [
+      {
+        "old": "STD_OFF",
+        "new": "STD_ON"
+      },
+      {
+        "old": "STD_OFF",
+        "new": "STD_ON"
+      }
+    ]
+  },
+  {
+    "module": "Fls",
+    "new": "Fls/src/Fls_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "Fls",
+    "new": "Fls/src/Fls_PBcfg.c",
+    "old": "src/Fls_PBcfg.c",
+    "status": "different_tokens",
+    "old_lines": 164,
+    "new_lines": 178,
+    "token_changes": 7,
+    "sample": [
+      {
+        "old": "",
+        "new": "extern void Fee_JobEndNotification ( void ) ; extern void Fee_JobErrorNotification ( void ) ;"
+      },
+      {
+        "old": "1U",
+        "new": "2U"
+      },
+      {
+        "old": "524287U",
+        "new": "262143U } , { 268435456U , 16384U , 32U , 268959743U"
+      },
+      {
+        "old": "( Fls_NotifFunctionPtrType ) 0",
+        "new": "Fee_JobEndNotification"
+      },
+      {
+        "old": "( Fls_NotifFunctionPtrType ) 0",
+        "new": "Fee_JobErrorNotification"
+      },
+      {
+        "old": "MEMIF_MODE_SLOW",
+        "new": "MEMIF_MODE_FAST"
+      }
+    ]
+  },
+  {
+    "module": "Lin",
+    "new": "Lin/include/Lin_Cfg.h",
+    "old": "include/Lin_Cfg.h",
+    "status": "different_tokens",
+    "old_lines": 161,
+    "new_lines": 201,
+    "token_changes": 7,
+    "sample": [
+      {
+        "old": "1U",
+        "new": "9U"
+      },
+      {
+        "old": "STD_ON",
+        "new": "STD_OFF"
+      },
+      {
+        "old": "1U",
+        "new": "9U"
+      },
+      {
+        "old": "LinConf_LinChannel_CN_LIN00_19b2d5e7",
+        "new": "LinConf_LinChannel_LinChannelId"
+      },
+      {
+        "old": "LinConf_LinChannel_CN_LIN00_19b2d5e7",
+        "new": "LinConf_LinChannel_LinChannelId ( 0U ) # define LIN_HWUNIT_CHANNEL # endif # ifndef LinConf_LinChannel_LinHwUnit # define LinConf_LinChannel_LinHwUnit"
+      },
+      {
+        "old": "",
+        "new": "ifndef LinConf_LinChannel_LinChannelBaudRate # define LinConf_LinChannel_LinChannelBaudRate ( 0U ) # define LIN_HWUNIT_CHANNEL #"
+      }
+    ]
+  },
+  {
+    "module": "Lin",
+    "new": "Lin/include/Lin_PBcfg.h",
+    "old": "include/Lin_PBcfg.h",
+    "status": "different_tokens",
+    "old_lines": 38,
+    "new_lines": 38,
+    "token_changes": 1,
+    "sample": [
+      {
+        "old": "Lin_ConfigSet",
+        "new": "Lin_ConfigSet_Default"
+      }
+    ]
+  },
+  {
+    "module": "Lin",
+    "new": "Lin/src/Lin_PBcfg.c",
+    "old": "src/Lin_PBcfg.c",
+    "status": "different_tokens",
+    "old_lines": 190,
+    "new_lines": 206,
+    "token_changes": 10,
+    "sample": [
+      {
+        "old": "ASI_LIN_MODE_MASTER",
+        "new": "ASI_LIN_MODE_SLAVE"
+      },
+      {
+        "old": "ASI_LIN_BREAKLEN_13BIT",
+        "new": "ASI_LinFrameBreakFieldLength"
+      },
+      {
+        "old": "651U",
+        "new": "0U"
+      },
+      {
+        "old": "",
+        "new": "| ASI_LIN_DATA_TX_COMPLETED_INT | ASI_LIN_HEADER_RX_INT"
+      },
+      {
+        "old": "0xE",
+        "new": "0x2F"
+      },
+      {
+        "old": "",
+        "new": ","
+      }
+    ]
+  },
+  {
+    "module": "Dsadc",
+    "new": "Dsadc/include/Dsadc_Cfg.h",
+    "old": "include/Dsadc_Cfg.h",
+    "status": "different_tokens",
+    "old_lines": 231,
+    "new_lines": 231,
+    "token_changes": 2,
+    "sample": [
+      {
+        "old": "0U",
+        "new": "2U"
+      },
+      {
+        "old": "2U",
+        "new": "0U"
+      }
+    ]
+  },
+  {
+    "module": "Dsadc",
+    "new": "Dsadc/include/Dsadc_PBcfg.h",
+    "old": "include/Dsadc_PBcfg.h",
+    "status": "different_tokens",
+    "old_lines": 68,
+    "new_lines": 68,
+    "token_changes": 1,
+    "sample": [
+      {
+        "old": "Dsadc_ConfigSet",
+        "new": "Dsadc_ConfigSet_Default"
+      }
+    ]
+  },
+  {
+    "module": "Dsadc",
+    "new": "Dsadc/src/Dsadc_PBcfg.c",
+    "old": "src/Dsadc_PBcfg.c",
+    "status": "different_tokens",
+    "old_lines": 434,
+    "new_lines": 436,
+    "token_changes": 9,
+    "sample": [
+      {
+        "old": "DSADC_START_SEC_CONFIG_DATA_ASIL_D_CORE1_UNSPECIFIED",
+        "new": "DSADC_START_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED"
+      },
+      {
+        "old": "Dsadc_ChannelConfigCore1",
+        "new": "Dsadc_ChannelConfigCore0"
+      },
+      {
+        "old": "Dsadc_ConfigSetCore1",
+        "new": "Dsadc_ConfigSetCore0"
+      },
+      {
+        "old": "Dsadc_ChannelConfigCore1",
+        "new": "Dsadc_ChannelConfigCore0"
+      },
+      {
+        "old": "DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_CORE1_UNSPECIFIED",
+        "new": "DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED"
+      },
+      {
+        "old": "1U",
+        "new": "0U"
+      }
+    ]
+  },
+  {
+    "module": "Dsadc",
+    "new": "Dsadc/src/Dsadc_Cfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "Pwm",
+    "new": "Pwm/include/Pwm_Cfg.h",
+    "old": "include/Pwm_Cfg.h",
+    "mtime": "2026-12-19T13:23:25.209131",
+    "status": "different_tokens",
+    "token_changes": 2,
+    "sample": [
+      {
+        "old": "0U",
+        "new": "8U"
+      },
+      {
+        "old": "8U",
+        "new": "0U"
+      }
+    ]
+  },
+  {
+    "module": "Pwm",
+    "new": "Pwm/include/Pwm_PBcfg.h",
+    "old": "include/Pwm_PBcfg.h",
+    "mtime": "2026-12-19T13:23:25.504096",
+    "status": "same_tokens",
+    "token_changes": 0,
+    "sample": []
+  },
+  {
+    "module": "Pwm",
+    "new": "Pwm/src/Pwm_PBcfg.c",
+    "old": "src/Pwm_PBcfg.c",
+    "mtime": "2026-12-19T13:23:25.424643",
+    "status": "different_tokens",
+    "token_changes": 16,
+    "sample": [
+      {
+        "old": "PWM_START_SEC_CONFIG_DATA_ASIL_D_CORE1_UNSPECIFIED",
+        "new": "PWM_START_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED"
+      },
+      {
+        "old": "Pwm_Core1ChannelConfig",
+        "new": "Pwm_Core0ChannelConfig"
+      },
+      {
+        "old": "PWM_MAX_CHANNEL_TO_CORE1",
+        "new": "PWM_MAX_CHANNEL_TO_CORE0"
+      },
+      {
+        "old": "Pwm_CoreConfigCore1",
+        "new": "Pwm_CoreConfigCore0"
+      },
+      {
+        "old": "Pwm_Core1ChannelConfig",
+        "new": "Pwm_Core0ChannelConfig"
+      },
+      {
+        "old": "PWM_STOP_SEC_CONFIG_DATA_ASIL_D_CORE1_UNSPECIFIED",
+        "new": "PWM_STOP_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "",
+        "new": "& Pwm_CoreConfigCore0 ,"
+      },
+      {
+        "old": ", & Pwm_CoreConfigCore1",
+        "new": ""
+      }
+    ]
+  },
+  {
+    "module": "Resource",
+    "new": "Resource/include/Mcall_Cfg.h",
+    "old": "include/Mcall_Cfg.h",
+    "mtime": "2026-12-19T13:23:06.112884",
+    "status": "different_tokens",
+    "token_changes": 16,
+    "sample": [
+      {
+        "old": "2U",
+        "new": "0U"
+      },
+      {
+        "old": "MCAL_MODULE_CFG_DEM_USED",
+        "new": "MCAL_MODULE_CFG_CANIF_USED"
+      },
+      {
+        "old": "MCAL_MODULE_CFG_DEM_EN",
+        "new": "MCAL_MODULE_CFG_CANIF_EN ( STD_ON ) # define MCAL_MODULE_CFG_CANNM_USED ( STD_ON ) # define MCAL_MODULE_CFG_CANNM_EN ( STD_ON ) # define MCAL_MODULE_CFG_CANSM_USED ( STD_ON ) # define MCAL_MODULE_CFG_CANSM_EN ( STD_ON ) # define MCAL_MODULE_CFG_CANTP_USED ( STD_ON ) # define MCAL_MODULE_CFG_CANTP_EN ( STD_ON ) # define MCAL_MODULE_CFG_CANTRCV_USED ( STD_ON ) # define MCAL_MODULE_CFG_CANTRCV_EN ( S"
+      },
+      {
+        "old": "MCAL_MODULE_CFG_DMA_USED ( STD_ON ) # define MCAL_MODULE_CFG_DMA_EN ( STD_ON ) # define",
+        "new": ""
+      },
+      {
+        "old": "( STD_ON ) # define MCAL_MODULE_CFG_ECUC_USED ( STD_ON ) # define MCAL_MODULE_CFG_ECUC_EN ( STD_ON ) # define MCAL_MODULE_CFG_ETH_USED ( STD_ON ) # define MCAL_MODULE_CFG_ETH_EN ( STD_ON ) # define MCAL_MODULE_CFG_FEE_USED ( STD_ON ) # define MCAL_MODULE_CFG_FEE_EN",
+        "new": ""
+      },
+      {
+        "old": "MCAL_MODULE_CFG_I2C_USED ( STD_ON ) # define MCAL_MODULE_CFG_I2C_EN ( STD_ON ) # define MCAL_MODULE_CFG_ICU_USED ( STD_ON ) # define MCAL_MODULE_CFG_ICU_EN ( STD_ON ) # define MCAL_MODULE_CFG_INTC_USED ( STD_ON ) # define MCAL_MODULE_CFG_INTC_EN ( STD_ON ) # define MCAL_MODULE_CFG_IOM_USED ( STD_ON ) # define MCAL_MODULE_CFG_IOM_EN ( STD_ON ) # define",
+        "new": ""
+      },
+      {
+        "old": "MCAL_MODULE_CFG_MSC_USED",
+        "new": "MCAL_MODULE_CFG_MEMMAP_USED"
+      },
+      {
+        "old": "MCAL_MODULE_CFG_MSC_EN",
+        "new": "MCAL_MODULE_CFG_MEMMAP_EN"
+      },
+      {
+        "old": "MCAL_MODULE_CFG_OCU_USED",
+        "new": "MCAL_MODULE_CFG_NM_USED"
+      },
+      {
+        "old": "MCAL_MODULE_CFG_OCU_EN",
+        "new": "MCAL_MODULE_CFG_NM_EN ( STD_ON ) # define MCAL_MODULE_CFG_PDUR_USED ( STD_ON ) # define MCAL_MODULE_CFG_PDUR_EN"
+      },
+      {
+        "old": "MCAL_MODULE_CFG_SENT_USED",
+        "new": "MCAL_MODULE_CFG_RTE_USED"
+      },
+      {
+        "old": "MCAL_MODULE_CFG_SENT_EN",
+        "new": "MCAL_MODULE_CFG_RTE_EN"
+      },
+      {
+        "old": "STD_OFF",
+        "new": "STD_ON"
+      },
+      {
+        "old": "MCAL_MODULE_CFG_UART_USED",
+        "new": "MCAL_MODULE_CFG_VTTMEMMAP_USED"
+      },
+      {
+        "old": "MCAL_MODULE_CFG_UART_EN",
+        "new": "MCAL_MODULE_CFG_VTTMEMMAP_EN ( STD_ON ) # define MCAL_MODULE_CFG_VX1000_USED ( STD_ON ) # define MCAL_MODULE_CFG_VX1000_EN"
+      },
+      {
+        "old": "",
+        "new": "define MCAL_MODULE_CFG_VBRS_USED ( STD_ON ) # define MCAL_MODULE_CFG_VBRS_EN ( STD_ON ) # define MCAL_MODULE_CFG_VBASEENV_USED ( STD_ON ) # define MCAL_MODULE_CFG_VBASEENV_EN ( STD_ON ) # define MCAL_MODULE_CFG_VLINKGEN_USED ( STD_ON ) # define MCAL_MODULE_CFG_VLINKGEN_EN ( STD_ON ) # define MCAL_MODULE_CFG_VSET_USED ( STD_ON ) # define MCAL_MODULE_CFG_VSET_EN ( STD_ON ) #"
+      }
+    ]
+  }
+]

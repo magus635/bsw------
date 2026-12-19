@@ -1,0 +1,719 @@
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:9:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:12:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:14:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:17:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:19:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:22:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:24:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:27:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:29:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:32:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:34:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:37:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:39:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:42:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:44:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:47:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:49:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:52:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:54:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:57:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:59:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:62:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:64:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:67:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:69:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:72:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:74:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:77:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:79:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:82:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:84:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:87:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:89:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:92:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:94:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:97:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:99:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:102:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:104:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:107:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:109:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:112:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:114:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:117:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:119:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:122:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:124:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:127:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:129:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:132:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:134:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:137:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:139:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:142:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:144:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:147:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:149:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:152:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:154:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:157:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:159:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:162:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:164:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:39:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_Lcfg.h:167:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Os_MemMap.h:1245:3: error: "Error in Os_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Os_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:358:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_MemMap.h:42:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_MemMapInt.h:54:4: error: A MemMap section is already open. Nesting is not supported.
+   54 | #  error A MemMap section is already open. Nesting is not supported.
+      |    ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:14:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Private_Cfg.h:15:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Lcfg.h:16:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/include/ComM_Cfg.h:19:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h:511:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h:383:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_MemMap.h:42:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/Os/include/Os_MemMapInt.h:15:4: error: No MemMap section is currently opened.
+   15 | #  error No MemMap section is currently opened.
+      |    ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:17:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/CanSM/Implementation/CanSM.h:100:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/CanIf/Implementation/CanIf.h:56:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/CanIf/include/CanIf_Cfg.h:28:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Can/include/Can.h:39:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Can_GeneralTypes.h:73:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/Can_DrvGeneralTypes_3rdPartyCanDrv.h:20:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Can/include/_Can_GeneralTypes.h:42:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Mcall/include/Mcall.h:40:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Mcall/include/Mcall_GeneralTypes.h:26:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/SDK/core/inc/multicore.h:32:
+/Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/SDK/platform/compiler/compilertypes.h:27:2: error: "Unknown compiler."
+   27 | #error "Unknown compiler."
+      |  ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:17:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/CanSM/Implementation/CanSM.h:100:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/CanIf/Implementation/CanIf.h:56:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/CanIf/include/CanIf_Cfg.h:28:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Can/include/Can.h:39:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Can_GeneralTypes.h:73:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/Can_DrvGeneralTypes_3rdPartyCanDrv.h:20:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Can/include/_Can_GeneralTypes.h:42:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Mcall/include/Mcall.h:43:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/SDK/cpuwdt/inc/cpuwdt_hal.h:29:
+/Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/SDK/platform/common/tha6_cfg.h:60:6: error: "tha6_cfg.h, no valid chip type macro defined. Please define THA6_THA6104, THA6_THA6206, THA6_THA6206D or THA6_THA6412."
+   60 |     #error "tha6_cfg.h, no valid chip type macro defined. Please define THA6_THA6104, THA6_THA6206, THA6_THA6206D or THA6_THA6412."
+      |      ^
+/Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/SDK/platform/common/tha6_cfg.h:61:6: error: "More information see release note(Compile Macro Define Parameters)."
+   61 |     #error "More information see release note(Compile Macro Define Parameters)."
+      |      ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:17:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/CanSM/Implementation/CanSM.h:100:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/CanIf/Implementation/CanIf.h:56:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/CanIf/include/CanIf_Cfg.h:28:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Can/include/Can.h:39:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Can_GeneralTypes.h:73:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/Can_DrvGeneralTypes_3rdPartyCanDrv.h:20:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Can/include/_Can_GeneralTypes.h:45:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/SDK/can/inc/can_hal.h:1427:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Can_MemMap.h:1245:3: error: "Error in Can_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Can_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:17:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/CanSM/Implementation/CanSM.h:100:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/CanIf/Implementation/CanIf.h:56:
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/CanIf/include/CanIf_Cfg.h:28:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Can/include/Can.h:39:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Can_GeneralTypes.h:73:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/Can_DrvGeneralTypes_3rdPartyCanDrv.h:20:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Can/include/_Can_GeneralTypes.h:45:
+In file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/SDK/can/inc/can_hal.h:2795:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Can_MemMap.h:1245:3: error: "Error in Can_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Can_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from /Users/qlwang/Desktop/test1/StartApplication1/gen/ComM/src/ComM_PartitionSpecific_Lcfg.c:18:
+/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/LinSM/Implementation/LinSM.h:58:10: fatal error: 'LinSM_Cfg.h' file not found
+   58 | #include "LinSM_Cfg.h"
+      |          ^~~~~~~~~~~~~
+72 errors generated.

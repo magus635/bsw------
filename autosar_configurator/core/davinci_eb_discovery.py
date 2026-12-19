@@ -50,6 +50,7 @@ class DiscoveredModuleRow:
     variant_hint: Optional[str] = None
     build_enabled: Optional[bool] = None
     default_selected: bool = False
+    action_label: str = "-"
 
 
 @dataclass
@@ -232,9 +233,15 @@ def discover_davinci_eb_inputs(
         b_enabled: Optional[bool] = None
         if enabled_mcals is not None:
             b_enabled = mod in enabled_mcals
-            default_sel = (not in_dv) and in_plug and b_enabled
+            default_sel = in_plug and b_enabled and in_val
         else:
             default_sel = (not in_dv) and in_plug and in_val
+        if in_plug and in_val:
+            action = "替换 DaVinci" if in_dv else "新增"
+        elif in_plug and not in_val:
+            action = "仅定义"
+        else:
+            action = "-"
         rows.append(
             DiscoveredModuleRow(
                 module=mod,
@@ -245,6 +252,7 @@ def discover_davinci_eb_inputs(
                 variant_hint=dv.module_definitions.get(mod),
                 build_enabled=b_enabled,
                 default_selected=default_sel,
+                action_label=action,
             )
         )
 

@@ -1,0 +1,401 @@
+[
+  {
+    "module": "Adc",
+    "new_containers": 13,
+    "new_parameter_values": 83,
+    "new_references": 7,
+    "baseline": []
+  },
+  {
+    "module": "BswM",
+    "new_containers": 377,
+    "new_parameter_values": 358,
+    "new_references": 210,
+    "baseline": [
+      "StartApplication_BswM_BswM_ecuc.arxml"
+    ],
+    "old_containers": 377,
+    "old_parameter_values": 358,
+    "old_references": 210
+  },
+  {
+    "module": "Can",
+    "new_containers": 13,
+    "new_parameter_values": 59,
+    "new_references": 7,
+    "baseline": [
+      "StartApplication_Can_Can_ecuc.arxml"
+    ],
+    "old_containers": 8,
+    "old_parameter_values": 50,
+    "old_references": 6
+  },
+  {
+    "module": "CanIf",
+    "new_containers": 25,
+    "new_parameter_values": 181,
+    "new_references": 37,
+    "baseline": [
+      "StartApplication_CanIf_CanIf_ecuc.arxml"
+    ],
+    "old_containers": 25,
+    "old_parameter_values": 181,
+    "old_references": 37
+  },
+  {
+    "module": "CanNm",
+    "new_containers": 0,
+    "new_parameter_values": 0,
+    "new_references": 0,
+    "baseline": []
+  },
+  {
+    "module": "CanSM",
+    "new_containers": 5,
+    "new_parameter_values": 14,
+    "new_references": 3,
+    "baseline": [
+      "StartApplication_CanSM_CanSM_ecuc.arxml"
+    ],
+    "old_containers": 5,
+    "old_parameter_values": 14,
+    "old_references": 3
+  },
+  {
+    "module": "CanTp",
+    "new_containers": 12,
+    "new_parameter_values": 56,
+    "new_references": 8,
+    "baseline": [
+      "StartApplication_CanTp_CanTp_ecuc.arxml"
+    ],
+    "old_containers": 12,
+    "old_parameter_values": 56,
+    "old_references": 8
+  },
+  {
+    "module": "CanTrcv",
+    "new_containers": 9,
+    "new_parameter_values": 29,
+    "new_references": 4,
+    "baseline": [
+      "StartApplication_CanTrcv_CanTrcv_ecuc.arxml"
+    ],
+    "old_containers": 9,
+    "old_parameter_values": 29,
+    "old_references": 4
+  },
+  {
+    "module": "Com",
+    "new_containers": 99,
+    "new_parameter_values": 565,
+    "new_references": 142,
+    "baseline": [
+      "StartApplication_Com_Com_ecuc.arxml"
+    ],
+    "old_containers": 99,
+    "old_parameter_values": 565,
+    "old_references": 142
+  },
+  {
+    "module": "ComM",
+    "new_containers": 7,
+    "new_parameter_values": 23,
+    "new_references": 1,
+    "baseline": [
+      "StartApplication_ComM_ComM_ecuc.arxml"
+    ],
+    "old_containers": 7,
+    "old_parameter_values": 23,
+    "old_references": 1
+  },
+  {
+    "module": "Crc",
+    "new_containers": 1,
+    "new_parameter_values": 7,
+    "new_references": 0,
+    "baseline": [
+      "StartApplication_Crc_Crc_ecuc.arxml"
+    ],
+    "old_containers": 1,
+    "old_parameter_values": 7,
+    "old_references": 0
+  },
+  {
+    "module": "Dcm",
+    "new_containers": 25,
+    "new_parameter_values": 54,
+    "new_references": 8,
+    "baseline": [
+      "StartApplication_Dcm_Dcm_ecuc.arxml"
+    ],
+    "old_containers": 25,
+    "old_parameter_values": 54,
+    "old_references": 8
+  },
+  {
+    "module": "Det",
+    "new_containers": 3,
+    "new_parameter_values": 11,
+    "new_references": 0,
+    "baseline": [
+      "StartApplication_Det_Det_ecuc.arxml"
+    ],
+    "old_containers": 3,
+    "old_parameter_values": 11,
+    "old_references": 0
+  },
+  {
+    "module": "Dio",
+    "new_containers": 23,
+    "new_parameter_values": 36,
+    "new_references": 0,
+    "baseline": [
+      "StartApplication_Dio_Dio_ecuc.arxml"
+    ],
+    "old_containers": 20,
+    "old_parameter_values": 33,
+    "old_references": 0
+  },
+  {
+    "module": "Dsadc",
+    "new_containers": 14,
+    "new_parameter_values": 97,
+    "new_references": 1,
+    "baseline": []
+  },
+  {
+    "module": "EcuC",
+    "new_containers": 79,
+    "new_parameter_values": 256,
+    "new_references": 54,
+    "baseline": [
+      "StartApplication_EcuC_EcuC_ecuc.arxml"
+    ],
+    "old_containers": 79,
+    "old_parameter_values": 256,
+    "old_references": 54
+  },
+  {
+    "module": "EcuM",
+    "new_containers": 49,
+    "new_parameter_values": 126,
+    "new_references": 7,
+    "baseline": [
+      "StartApplication_EcuM_EcuM_ecuc.arxml"
+    ],
+    "old_containers": 49,
+    "old_parameter_values": 126,
+    "old_references": 7
+  },
+  {
+    "module": "Fls",
+    "new_containers": 7,
+    "new_parameter_values": 54,
+    "new_references": 0,
+    "baseline": []
+  },
+  {
+    "module": "Gpt",
+    "new_containers": 29,
+    "new_parameter_values": 125,
+    "new_references": 25,
+    "baseline": []
+  },
+  {
+    "module": "Lin",
+    "new_containers": 0,
+    "new_parameter_values": 0,
+    "new_references": 0,
+    "baseline": []
+  },
+  {
+    "module": "Mcu",
+    "new_containers": 477,
+    "new_parameter_values": 1216,
+    "new_references": 0,
+    "baseline": [
+      "StartApplication_Mcu_Mcu_ecuc.arxml"
+    ],
+    "old_containers": 479,
+    "old_parameter_values": 1223,
+    "old_references": 6
+  },
+  {
+    "module": "MemMap",
+    "new_containers": 227,
+    "new_parameter_values": 697,
+    "new_references": 552,
+    "baseline": [
+      "StartApplication_MemMap_MemMap_ecuc.arxml"
+    ],
+    "old_containers": 227,
+    "old_parameter_values": 697,
+    "old_references": 552
+  },
+  {
+    "module": "Nm",
+    "new_containers": 0,
+    "new_parameter_values": 0,
+    "new_references": 0,
+    "baseline": []
+  },
+  {
+    "module": "Os",
+    "new_containers": 177,
+    "new_parameter_values": 630,
+    "new_references": 202,
+    "baseline": [
+      "StartApplication_Os_Os_ecuc.arxml"
+    ],
+    "old_containers": 177,
+    "old_parameter_values": 630,
+    "old_references": 202
+  },
+  {
+    "module": "PduR",
+    "new_containers": 49,
+    "new_parameter_values": 218,
+    "new_references": 69,
+    "baseline": [
+      "StartApplication_PduR_PduR_ecuc.arxml"
+    ],
+    "old_containers": 49,
+    "old_parameter_values": 218,
+    "old_references": 69
+  },
+  {
+    "module": "Port",
+    "new_containers": 168,
+    "new_parameter_values": 2546,
+    "new_references": 0,
+    "baseline": [
+      "StartApplication_Port_Port_ecuc.arxml"
+    ],
+    "old_containers": 168,
+    "old_parameter_values": 2546,
+    "old_references": 0
+  },
+  {
+    "module": "Pwm",
+    "new_containers": 12,
+    "new_parameter_values": 98,
+    "new_references": 16,
+    "baseline": []
+  },
+  {
+    "module": "Resource",
+    "new_containers": 7,
+    "new_parameter_values": 16,
+    "new_references": 2,
+    "baseline": [
+      "StartApplication_Resource_Resource_ecuc.arxml"
+    ],
+    "old_containers": 7,
+    "old_parameter_values": 16,
+    "old_references": 2
+  },
+  {
+    "module": "Rte",
+    "new_containers": 157,
+    "new_parameter_values": 172,
+    "new_references": 210,
+    "baseline": [
+      "StartApplication_Rte_Rte_ecuc.arxml"
+    ],
+    "old_containers": 157,
+    "old_parameter_values": 172,
+    "old_references": 210
+  },
+  {
+    "module": "Spi",
+    "new_containers": 20,
+    "new_parameter_values": 90,
+    "new_references": 16,
+    "baseline": [
+      "StartApplication_Spi_Spi_ecuc.arxml"
+    ],
+    "old_containers": 20,
+    "old_parameter_values": 96,
+    "old_references": 16
+  },
+  {
+    "module": "VTTMemMap",
+    "new_containers": 227,
+    "new_parameter_values": 697,
+    "new_references": 525,
+    "baseline": [
+      "StartApplication_VTTMemMap_VTTMemMap_ecuc.arxml"
+    ],
+    "old_containers": 227,
+    "old_parameter_values": 697,
+    "old_references": 525
+  },
+  {
+    "module": "VX1000",
+    "new_containers": 15,
+    "new_parameter_values": 45,
+    "new_references": 0,
+    "baseline": [
+      "StartApplication_VX1000_VX1000_ecuc.arxml"
+    ],
+    "old_containers": 15,
+    "old_parameter_values": 45,
+    "old_references": 0
+  },
+  {
+    "module": "Wdg",
+    "new_containers": 11,
+    "new_parameter_values": 35,
+    "new_references": 1,
+    "baseline": []
+  },
+  {
+    "module": "vBRS",
+    "new_containers": 5,
+    "new_parameter_values": 39,
+    "new_references": 1,
+    "baseline": [
+      "StartApplication_vBRS_vBRS_ecuc.arxml"
+    ],
+    "old_containers": 5,
+    "old_parameter_values": 39,
+    "old_references": 1
+  },
+  {
+    "module": "vBaseEnv",
+    "new_containers": 71,
+    "new_parameter_values": 188,
+    "new_references": 1,
+    "baseline": [
+      "StartApplication_vBaseEnv_vBaseEnv_ecuc.arxml"
+    ],
+    "old_containers": 71,
+    "old_parameter_values": 188,
+    "old_references": 1
+  },
+  {
+    "module": "vLinkGen",
+    "new_containers": 354,
+    "new_parameter_values": 856,
+    "new_references": 478,
+    "baseline": [
+      "StartApplication_vLinkGen_vLinkGen_ecuc.arxml"
+    ],
+    "old_containers": 354,
+    "old_parameter_values": 856,
+    "old_references": 478
+  },
+  {
+    "module": "vSet",
+    "new_containers": 120,
+    "new_parameter_values": 224,
+    "new_references": 58,
+    "baseline": [
+      "StartApplication_vSet_vSet_ecuc.arxml"
+    ],
+    "old_containers": 120,
+    "old_parameter_values": 224,
+    "old_references": 58
+  }
+]

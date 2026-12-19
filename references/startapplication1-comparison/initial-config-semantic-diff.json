@@ -1,0 +1,366 @@
+[
+  {
+    "module": "BswM",
+    "new_records": 945,
+    "old_records": 945,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Can",
+    "new_records": 73,
+    "old_records": 64,
+    "added": [
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/CanConfigSet/CN_MotorDomain_7dbd6036_Tx",
+        "/THA6_AS440_FuSa/Can/CanConfigSet/CanHardwareObject/CanHardwareObjectUsesPolling",
+        "true"
+      ],
+      [
+        "ECUC-REFERENCE-VALUE",
+        "/CanConfigSet/CN_MotorDomain_7dbd6036_Tx",
+        "/THA6_AS440_FuSa/Can/CanConfigSet/CanHardwareObject/CanMainFunctionRWPeriodRef",
+        "/ActiveEcuC/Can/CanGeneral/CanMainFunctionRWPeriods"
+      ],
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/CanConfigSet/CN_MotorDomain_83da2737_Rx",
+        "/THA6_AS440_FuSa/Can/CanConfigSet/CanHardwareObject/CanHardwareObjectUsesPolling",
+        "true"
+      ],
+      [
+        "ECUC-REFERENCE-VALUE",
+        "/CanConfigSet/CN_MotorDomain_83da2737_Rx",
+        "/THA6_AS440_FuSa/Can/CanConfigSet/CanHardwareObject/CanMainFunctionRWPeriodRef",
+        "/ActiveEcuC/Can/CanGeneral/CanMainFunctionRWPeriods"
+      ],
+      [
+        "container",
+        "/CanConfigSet/CN_MotorDomain_83da2737_Rx/CN_MotorDomain_83da2737_Rx_Flt",
+        "/THA6_AS440_FuSa/Can/CanConfigSet/CanHardwareObject/CanHwFilter"
+      ],
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/CanConfigSet/CN_MotorDomain_83da2737_Rx/CN_MotorDomain_83da2737_Rx_Flt",
+        "/THA6_AS440_FuSa/Can/CanConfigSet/CanHardwareObject/CanHwFilter/CanHwFilterCode",
+        "256"
+      ],
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/CanConfigSet/CN_MotorDomain_83da2737_Rx/CN_MotorDomain_83da2737_Rx_Flt",
+        "/THA6_AS440_FuSa/Can/CanConfigSet/CanHardwareObject/CanHwFilter/CanHwFilterMask",
+        "256"
+      ],
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/CanGeneral",
+        "/THA6_AS440_FuSa/Can/CanGeneral/CanTimeoutDuration",
+        "1e-06"
+      ],
+      [
+        "container",
+        "/CanGeneral/CanMainFunctionRWPeriods",
+        "/THA6_AS440_FuSa/Can/CanGeneral/CanMainFunctionRWPeriods"
+      ],
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/CanGeneral/CanMainFunctionRWPeriods",
+        "/THA6_AS440_FuSa/Can/CanGeneral/CanMainFunctionRWPeriods/CanMainFunctionPeriod",
+        "0.001"
+      ]
+    ],
+    "removed": [
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/CanGeneral",
+        "/THA6_AS440_FuSa/Can/CanGeneral/CanTimeoutDuration",
+        "0.000001"
+      ]
+    ]
+  },
+  {
+    "module": "CanIf",
+    "new_records": 243,
+    "old_records": 243,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "CanSM",
+    "new_records": 22,
+    "old_records": 22,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "CanTp",
+    "new_records": 76,
+    "old_records": 76,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "CanTrcv",
+    "new_records": 42,
+    "old_records": 42,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Com",
+    "new_records": 806,
+    "old_records": 806,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "ComM",
+    "new_records": 31,
+    "old_records": 31,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Crc",
+    "new_records": 8,
+    "old_records": 8,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Dcm",
+    "new_records": 87,
+    "old_records": 87,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Det",
+    "new_records": 14,
+    "old_records": 14,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Dio",
+    "new_records": 53,
+    "old_records": 53,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "EcuC",
+    "new_records": 389,
+    "old_records": 389,
+    "added": [
+      [
+        "ECUC-TEXTUAL-PARAM-VALUE",
+        "/EcucPduCollection",
+        "/MICROSAR/EcuC/EcucPduCollection/PduLengthTypeEnum",
+        "UINT8"
+      ]
+    ],
+    "removed": [
+      [
+        "ECUC-TEXTUAL-PARAM-VALUE",
+        "/EcucPduCollection",
+        "/MICROSAR/EcuC/EcucPduCollection/PduLengthTypeEnum",
+        "UINT16"
+      ]
+    ]
+  },
+  {
+    "module": "EcuM",
+    "new_records": 182,
+    "old_records": 182,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Mcu",
+    "new_records": 1708,
+    "old_records": 1708,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "MemMap",
+    "new_records": 1476,
+    "old_records": 1476,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Os",
+    "new_records": 1009,
+    "old_records": 1009,
+    "added": [
+      [
+        "ECUC-REFERENCE-VALUE",
+        "/OsPublishedInformation/Generic_CortexR52_ASIMD/Core0",
+        "/MICROSAR/Os/OsPublishedInformation/OsDerivativeInformation/OsPhysicalCore/OsPhysicalCoreStackProtectionUnit",
+        "/MICROSAR/Os/OsPublishedInformation/Generic_CortexR52_ASIMD/Core0/Core0_MPU"
+      ],
+      [
+        "ECUC-REFERENCE-VALUE",
+        "/OsPublishedInformation/Generic_CortexR52_ASIMD/Core1",
+        "/MICROSAR/Os/OsPublishedInformation/OsDerivativeInformation/OsPhysicalCore/OsPhysicalCoreStackProtectionUnit",
+        "/MICROSAR/Os/OsPublishedInformation/Generic_CortexR52_ASIMD/Core1/Core1_MPU"
+      ],
+      [
+        "ECUC-REFERENCE-VALUE",
+        "/OsPublishedInformation/Generic_CortexR52_ASIMD/Core2",
+        "/MICROSAR/Os/OsPublishedInformation/OsDerivativeInformation/OsPhysicalCore/OsPhysicalCoreStackProtectionUnit",
+        "/MICROSAR/Os/OsPublishedInformation/Generic_CortexR52_ASIMD/Core2/Core2_MPU"
+      ],
+      [
+        "ECUC-REFERENCE-VALUE",
+        "/OsPublishedInformation/Generic_CortexR52_ASIMD/Core3",
+        "/MICROSAR/Os/OsPublishedInformation/OsDerivativeInformation/OsPhysicalCore/OsPhysicalCoreStackProtectionUnit",
+        "/MICROSAR/Os/OsPublishedInformation/Generic_CortexR52_ASIMD/Core3/Core3_MPU"
+      ]
+    ],
+    "removed": [
+      [
+        "ECUC-REFERENCE-VALUE",
+        "/OsPublishedInformation/Generic_CortexR52_ASIMD/Core0",
+        "/MICROSAR/Os/OsPublishedInformation/OsDerivativeInformation/OsPhysicalCore/OsPhysicalCoreStackProtectionUnit",
+        "/ActiveEcuC/Os/OsPublishedInformation/Generic_CortexR52_ASIMD/Core0/Core0_MPU"
+      ],
+      [
+        "ECUC-REFERENCE-VALUE",
+        "/OsPublishedInformation/Generic_CortexR52_ASIMD/Core1",
+        "/MICROSAR/Os/OsPublishedInformation/OsDerivativeInformation/OsPhysicalCore/OsPhysicalCoreStackProtectionUnit",
+        "/ActiveEcuC/Os/OsPublishedInformation/Generic_CortexR52_ASIMD/Core1/Core1_MPU"
+      ],
+      [
+        "ECUC-REFERENCE-VALUE",
+        "/OsPublishedInformation/Generic_CortexR52_ASIMD/Core2",
+        "/MICROSAR/Os/OsPublishedInformation/OsDerivativeInformation/OsPhysicalCore/OsPhysicalCoreStackProtectionUnit",
+        "/ActiveEcuC/Os/OsPublishedInformation/Generic_CortexR52_ASIMD/Core2/Core2_MPU"
+      ],
+      [
+        "ECUC-REFERENCE-VALUE",
+        "/OsPublishedInformation/Generic_CortexR52_ASIMD/Core3",
+        "/MICROSAR/Os/OsPublishedInformation/OsDerivativeInformation/OsPhysicalCore/OsPhysicalCoreStackProtectionUnit",
+        "/ActiveEcuC/Os/OsPublishedInformation/Generic_CortexR52_ASIMD/Core3/Core3_MPU"
+      ]
+    ]
+  },
+  {
+    "module": "PduR",
+    "new_records": 336,
+    "old_records": 336,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Port",
+    "new_records": 2714,
+    "old_records": 2714,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Resource",
+    "new_records": 25,
+    "old_records": 25,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Rte",
+    "new_records": 539,
+    "old_records": 539,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "Spi",
+    "new_records": 132,
+    "old_records": 132,
+    "added": [
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/SpiDriver/SpiExternalDevice_CanTrcv_U12",
+        "/THA6_AS440_FuSa/Spi/SpiDriver/SpiExternalDevice/SpiIdleTime",
+        "4e-08"
+      ],
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/SpiDriver/SpiExternalDevice_CanTrcv_U12",
+        "/THA6_AS440_FuSa/Spi/SpiDriver/SpiExternalDevice/SpiTimeClk2Cs",
+        "4e-08"
+      ],
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/SpiDriver/SpiExternalDevice_CanTrcv_U12",
+        "/THA6_AS440_FuSa/Spi/SpiDriver/SpiExternalDevice/SpiTrailingTime",
+        "4e-08"
+      ]
+    ],
+    "removed": [
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/SpiDriver/SpiExternalDevice_CanTrcv_U12",
+        "/THA6_AS440_FuSa/Spi/SpiDriver/SpiExternalDevice/SpiIdleTime",
+        "4E-8"
+      ],
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/SpiDriver/SpiExternalDevice_CanTrcv_U12",
+        "/THA6_AS440_FuSa/Spi/SpiDriver/SpiExternalDevice/SpiTimeClk2Cs",
+        "4E-8"
+      ],
+      [
+        "ECUC-NUMERICAL-PARAM-VALUE",
+        "/SpiDriver/SpiExternalDevice_CanTrcv_U12",
+        "/THA6_AS440_FuSa/Spi/SpiDriver/SpiExternalDevice/SpiTrailingTime",
+        "4E-8"
+      ]
+    ]
+  },
+  {
+    "module": "VTTMemMap",
+    "new_records": 1449,
+    "old_records": 1449,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "VX1000",
+    "new_records": 60,
+    "old_records": 60,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "vBRS",
+    "new_records": 45,
+    "old_records": 45,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "vBaseEnv",
+    "new_records": 260,
+    "old_records": 260,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "vLinkGen",
+    "new_records": 1688,
+    "old_records": 1688,
+    "added": [],
+    "removed": []
+  },
+  {
+    "module": "vSet",
+    "new_records": 402,
+    "old_records": 402,
+    "added": [],
+    "removed": []
+  }
+]

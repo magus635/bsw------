@@ -61,7 +61,7 @@ def test_choose_eb_provider_still_raises_when_ambiguous_without_matching_hint():
         choose_eb_provider("Adc", [p_std, p_fusa], value=None, variant_hint="/Other/Adc")
 
 
-def test_real_startapplication_discovery_selects_six_missing_mcals():
+def test_real_startapplication_discovery_selects_all_eleven_enabled_mcals():
     dpa = Path(
         "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/StartApplication.dpa"
     )
@@ -74,7 +74,13 @@ def test_real_startapplication_discovery_selects_six_missing_mcals():
     assert result.selected_eb_values_dir is not None
     assert result.selected_eb_values_dir.name == "THA6206_LFBGA292_AS440"
     selected = {r.module for r in result.modules if r.default_selected}
-    assert selected == {"Adc", "Dsadc", "Fls", "Gpt", "Pwm", "Wdg"}
+    assert selected == {
+        "Adc", "Can", "Dio", "Dsadc", "Fls", "Gpt",
+        "Mcu", "Port", "Pwm", "Spi", "Wdg",
+    }
+    by_mod = {r.module: r for r in result.modules}
+    assert by_mod["Adc"].action_label == "新增"
+    assert by_mod["Mcu"].action_label == "替换 DaVinci"
 
 
 def test_real_startapplication_joint_import_commits_six_eb_modules(tmp_path: Path):
@@ -87,7 +93,7 @@ def test_real_startapplication_joint_import_commits_six_eb_modules(tmp_path: Pat
         pytest.skip("Reference mcuapp StartApplication.dpa not available")
 
     disc = discover_davinci_eb_inputs(dpa)
-    selected = {r.module for r in disc.modules if r.default_selected}
+    selected = {"Adc", "Dsadc", "Fls", "Gpt", "Pwm", "Wdg"}
     project, report = WorkspaceManager().import_davinci_project(
         dpa_path=dpa,
         target_dir=tmp_path,
@@ -148,5 +154,7 @@ def test_joint_import_dialog_offscreen_smoke(tmp_path: Path):
     assert dlg.eb_plugins_dir() == plugins
     assert dlg.eb_values_dir() == values
     assert dlg.selected_eb_modules() == {"Adc"}
+    assert not dlg.mixed_warning_label.isHidden()
+    assert "Can" in dlg.mixed_warning_label.text()
     dlg.close()
     assert app is not None

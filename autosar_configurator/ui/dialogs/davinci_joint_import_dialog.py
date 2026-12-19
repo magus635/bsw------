@@ -90,19 +90,27 @@ class DaVinciJointImportDialog(QDialog):
         self.warning_label.setStyleSheet("color: #c27803;")
         layout.addWidget(self.warning_label)
 
-        self.table = QTableWidget(0, 6)
+        self.mixed_warning_label = QLabel()
+        self.mixed_warning_label.setWordWrap(True)
+        self.mixed_warning_label.setStyleSheet("color: #b45309; font-weight: bold;")
+        self.mixed_warning_label.setVisible(False)
+        layout.addWidget(self.mixed_warning_label)
+
+        self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ["导入", "模块名", "构建启用", "DaVinci", "EB 值来源", "变体提示"]
+            ["导入", "模块名", "动作", "构建启用", "DaVinci", "EB 值来源", "变体提示"]
         )
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.itemChanged.connect(lambda _item: self._update_mixed_source_warning())
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.Stretch)
+        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.Stretch)
+        header.setSectionResizeMode(6, QHeaderView.Stretch)
         layout.addWidget(self.table, 1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -154,6 +162,7 @@ class DaVinciJointImportDialog(QDialog):
         self.warning_label.setText("\n".join(result.warnings))
         self.warning_label.setVisible(bool(result.warnings))
 
+        self.table.blockSignals(True)
         self.table.setRowCount(len(result.modules))
         for idx, row in enumerate(result.modules):
             chk_item = QTableWidgetItem()
@@ -165,6 +174,7 @@ class DaVinciJointImportDialog(QDialog):
             self.table.setItem(idx, 0, chk_item)
 
             self.table.setItem(idx, 1, QTableWidgetItem(row.module))
+            self.table.setItem(idx, 2, QTableWidgetItem(row.action_label))
 
             if row.build_enabled is True:
                 bld_text = "启用"
@@ -172,15 +182,43 @@ class DaVinciJointImportDialog(QDialog):
                 bld_text = "排除"
             else:
                 bld_text = "未知"
-            self.table.setItem(idx, 2, QTableWidgetItem(bld_text))
+            self.table.setItem(idx, 3, QTableWidgetItem(bld_text))
 
-            self.table.setItem(idx, 3, QTableWidgetItem("已有" if row.in_davinci else "-"))
+            self.table.setItem(idx, 4, QTableWidgetItem("已有" if row.in_davinci else "-"))
             self.table.setItem(
                 idx,
-                4,
+                5,
                 QTableWidgetItem(", ".join(row.eb_value_files) if row.eb_value_files else ("无值文件" if row.in_eb_plugins else "-")),
             )
-            self.table.setItem(idx, 5, QTableWidgetItem(row.variant_hint or "-"))
+            self.table.setItem(idx, 6, QTableWidgetItem(row.variant_hint or "-"))
+        self.table.blockSignals(False)
+        self._update_mixed_source_warning()
+
+    def _update_mixed_source_warning(self) -> None:
+        if self.discovery is None:
+            self.mixed_warning_label.setVisible(False)
+            return
+        selected = self.selected_eb_modules() or set()
+        if not selected:
+            self.mixed_warning_label.setVisible(False)
+            return
+        left_on_davinci = [
+            row.module
+            for row in self.discovery.modules
+            if row.in_davinci
+            and row.in_eb_plugins
+            and row.in_eb_values
+            and (row.build_enabled is not False)
+            and row.module not in selected
+        ]
+        if left_on_davinci:
+            self.mixed_warning_label.setText(
+                "⚠ 检测到 MCAL 混源风险：以下模块在 EB 中已有同源配置，但未勾选（将保留 DaVinci 旧源，可能导致时钟或 SwMinorVersion 不一致）："
+                + ", ".join(left_on_davinci)
+            )
+            self.mixed_warning_label.setVisible(True)
+        else:
+            self.mixed_warning_label.setVisible(False)
 
     def _set_all_checked(self, checked: bool) -> None:
         state = Qt.Checked if checked else Qt.Unchecked

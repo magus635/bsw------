@@ -1,0 +1,860 @@
+[
+  {
+    "module": "BswM",
+    "new": "BswM/include/BswM_Cfg.h",
+    "old": "BswM_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 4162,
+    "old_tokens": 4162
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/include/BswM_PartitionSpecific_Lcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/include/BswM_PartitionSpecific_PBcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/include/BswM_Private_Cfg.h",
+    "old": "BswM_Private_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 5286,
+    "old_tokens": 5286
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/src/BswM_Callout_Stubs.c",
+    "status": "new_only"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/src/BswM_Lcfg.c",
+    "old": "BswM_Lcfg.c",
+    "status": "tokens_different",
+    "new_tokens": 3479,
+    "old_tokens": 3325,
+    "changes": [
+      {
+        "old": [],
+        "new": [
+          "BswM_ActionList_ESH_AL_WaitForNvMWakeup",
+          "(",
+          "BswM_PCPartitionConfigIdxOfPartitionIdentifiersType",
+          "partitionIdx",
+          ")",
+          ";",
+          "BSWM_LOCAL",
+          "FUNC",
+          "(",
+          "Std_ReturnType",
+          ",",
+          "BSWM_CODE",
+          ")",
+          "BswM_ActionList_ESH_AL_WakeupToPrep",
+          "(",
+          "BswM_PCPartitionConfigIdxOfPartitionIdentifiersType",
+          "partitionIdx",
+          ")",
+          ";",
+          "BSWM_LOCAL",
+          "FUNC",
+          "(",
+          "Std_ReturnType",
+          ",",
+          "BSWM_CODE",
+          ")",
+          "BswM_ActionList_ESH_AL_WakeupToRun",
+          "(",
+          "BswM_PCPartitionConfigIdxOfPartitionIdentifiersType",
+          "partitionIdx",
+          ")",
+          ";",
+          "BSWM_LOCAL",
+          "FUNC",
+          "("
+        ],
+        "old_len": 0,
+        "new_len": 39
+      },
+      {
+        "old": [
+          "#",
+          "define",
+          "BswM_ActionList_ESH_AL_WaitForNvMWakeup",
+          "BswM_ActionList_ESH_AL_InitToWakeup",
+          "#",
+          "define",
+          "BswM_ActionList_ESH_AL_WakeupToPrep",
+          "BswM_ActionList_ESH_AL_PostRunToPrepShutdown",
+          "#",
+          "define",
+          "BswM_ActionList_ESH_AL_WakeupToRun",
+          "BswM_ActionList_ESH_AL_PostRunToRun"
+        ],
+        "new": [],
+        "old_len": 12,
+        "new_len": 0
+      },
+      {
+        "old": [],
+        "new": [
+          "BswM_ActionList_ESH_AL_WaitForNvMWakeup",
+          "(",
+          "BswM_PCPartitionConfigIdxOfPartitionIdentifiersType",
+          "partitionIdx",
+          ")",
+          "{",
+          "BswM_ESH_OnEnterWakeup",
+          "(",
+          ")",
+          ";",
+          "BswM_Switch_ESH_ModeSwitch_BswM_MDGP_ESH_Mode",
+          "=",
+          "RTE_MODE_ESH_Mode_WAKEUP",
+          ";",
+          "BswM_RequestMode",
+          "(",
+          "BSWM_GENERIC_ESH_State",
+          ",",
+          "BSWM_GENERICVALUE_ESH_State_ESH_WAKEUP",
+          ")",
+          ";",
+          "BSWM_DUMMY_STATEMENT",
+          "(",
+          "partitionIdx",
+          ")",
+          ";",
+          "return",
+          "E_OK",
+          ";",
+          "}",
+          "BSWM_LOCAL",
+          "FUNC",
+          "(",
+          "Std_ReturnType",
+          ","
+        ],
+        "old_len": 0,
+        "new_len": 127
+      }
+    ],
+    "ratio": 0.9738
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/src/BswM_PBcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/src/BswM_PartitionSpecific_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/src/BswM_PartitionSpecific_PBcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "CanIf",
+    "new": "CanIf/include/CanIf_Can.h",
+    "old": "CanIf_Can.h",
+    "status": "tokens_equal",
+    "new_tokens": 15,
+    "old_tokens": 15
+  },
+  {
+    "module": "CanIf",
+    "new": "CanIf/include/CanIf_CanTrcv.h",
+    "old": "CanIf_CanTrcv.h",
+    "status": "tokens_equal",
+    "new_tokens": 15,
+    "old_tokens": 15
+  },
+  {
+    "module": "CanIf",
+    "new": "CanIf/include/CanIf_Cfg.h",
+    "old": "CanIf_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 5571,
+    "old_tokens": 5571
+  },
+  {
+    "module": "CanIf",
+    "new": "CanIf/src/CanIf_Lcfg.c",
+    "old": "CanIf_Lcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 737,
+    "old_tokens": 737
+  },
+  {
+    "module": "CanIf",
+    "new": "CanIf/src/CanIf_PBcfg.c",
+    "old": "CanIf_PBcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 6,
+    "old_tokens": 6
+  },
+  {
+    "module": "CanNm",
+    "new": "CanNm/include/CanNm_Cfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "CanNm",
+    "new": "CanNm/src/CanNm_Cfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "CanNm",
+    "new": "CanNm/src/CanNm_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "CanNm",
+    "new": "CanNm/src/CanNm_PBcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "CanSM",
+    "new": "CanSM/include/CanSM_Cfg.h",
+    "old": "CanSM_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 1333,
+    "old_tokens": 1333
+  },
+  {
+    "module": "CanSM",
+    "new": "CanSM/src/CanSM_Lcfg.c",
+    "old": "CanSM_Lcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 29,
+    "old_tokens": 29
+  },
+  {
+    "module": "CanTp",
+    "new": "CanTp/include/CanTp_Cfg.h",
+    "old": "CanTp_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 6370,
+    "old_tokens": 6370
+  },
+  {
+    "module": "CanTp",
+    "new": "CanTp/include/CanTp_Lcfg.h",
+    "old": "CanTp_Lcfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 1083,
+    "old_tokens": 1083
+  },
+  {
+    "module": "CanTp",
+    "new": "CanTp/include/CanTp_PBcfg.h",
+    "old": "CanTp_PBcfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 18,
+    "old_tokens": 18
+  },
+  {
+    "module": "CanTp",
+    "new": "CanTp/src/CanTp_Lcfg.c",
+    "old": "CanTp_Lcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 389,
+    "old_tokens": 389
+  },
+  {
+    "module": "CanTp",
+    "new": "CanTp/src/CanTp_PBcfg.c",
+    "old": "CanTp_PBcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 25,
+    "old_tokens": 25
+  },
+  {
+    "module": "CanTrcv",
+    "new": "CanTrcv/include/CanTrcv_30_Tle9255_Cfg.h",
+    "old": "CanTrcv_30_Tle9255_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 2563,
+    "old_tokens": 2563
+  },
+  {
+    "module": "CanTrcv",
+    "new": "CanTrcv/include/CanTrcv_GeneralTypes.h",
+    "old": "CanTrcv_GeneralTypes.h",
+    "status": "tokens_equal",
+    "new_tokens": 60,
+    "old_tokens": 60
+  },
+  {
+    "module": "CanTrcv",
+    "new": "CanTrcv/src/CanTrcv_30_Tle9255_Cfg.c",
+    "old": "CanTrcv_30_Tle9255_Cfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 279,
+    "old_tokens": 279
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cbk.h",
+    "old": "Com_Cbk.h",
+    "status": "tokens_equal",
+    "new_tokens": 262,
+    "old_tokens": 262
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg.h",
+    "old": "Com_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 458,
+    "old_tokens": 458
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_CheckUpdateBit.h",
+    "old": "Com_Cfg_CheckUpdateBit.h",
+    "status": "tokens_equal",
+    "new_tokens": 344,
+    "old_tokens": 344
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_CrossPartitionQueueData.h",
+    "old": "Com_Cfg_CrossPartitionQueueData.h",
+    "status": "tokens_equal",
+    "new_tokens": 6254,
+    "old_tokens": 6254
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_DescriptionGatewayData.h",
+    "old": "Com_Cfg_DescriptionGatewayData.h",
+    "status": "tokens_equal",
+    "new_tokens": 2704,
+    "old_tokens": 2704
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Deserializer.h",
+    "old": "Com_Cfg_Deserializer.h",
+    "status": "tokens_equal",
+    "new_tokens": 749,
+    "old_tokens": 749
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_EventCache.h",
+    "old": "Com_Cfg_EventCache.h",
+    "status": "tokens_equal",
+    "new_tokens": 1183,
+    "old_tokens": 1183
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_FilterData.h",
+    "old": "Com_Cfg_FilterData.h",
+    "status": "tokens_equal",
+    "new_tokens": 13488,
+    "old_tokens": 13488
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_GwTout.h",
+    "old": "Com_Cfg_GwTout.h",
+    "status": "tokens_equal",
+    "new_tokens": 344,
+    "old_tokens": 344
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_IPduGroupHdlr.h",
+    "old": "Com_Cfg_IPduGroupHdlr.h",
+    "status": "tokens_equal",
+    "new_tokens": 2429,
+    "old_tokens": 2429
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_ISRThreshold.h",
+    "old": "Com_Cfg_ISRThreshold.h",
+    "status": "tokens_equal",
+    "new_tokens": 1003,
+    "old_tokens": 1003
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Initialization.h",
+    "old": "Com_Cfg_Initialization.h",
+    "status": "tokens_equal",
+    "new_tokens": 208,
+    "old_tokens": 208
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_InvalidationData.h",
+    "old": "Com_Cfg_InvalidationData.h",
+    "status": "tokens_equal",
+    "new_tokens": 4278,
+    "old_tokens": 4278
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_LLRxTp.h",
+    "old": "Com_Cfg_LLRxTp.h",
+    "status": "tokens_equal",
+    "new_tokens": 2120,
+    "old_tokens": 2120
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_LLTxTp.h",
+    "old": "Com_Cfg_LLTxTp.h",
+    "status": "tokens_equal",
+    "new_tokens": 995,
+    "old_tokens": 995
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_MetaDataBuffer.h",
+    "old": "Com_Cfg_MetaDataBuffer.h",
+    "status": "tokens_equal",
+    "new_tokens": 1769,
+    "old_tokens": 1769
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_ReceptionProcessingData.h",
+    "old": "Com_Cfg_ReceptionProcessingData.h",
+    "status": "tokens_equal",
+    "new_tokens": 10398,
+    "old_tokens": 10398
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Repetition.h",
+    "old": "Com_Cfg_Repetition.h",
+    "status": "tokens_equal",
+    "new_tokens": 1472,
+    "old_tokens": 1472
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Reporting.h",
+    "old": "Com_Cfg_Reporting.h",
+    "status": "tokens_equal",
+    "new_tokens": 950,
+    "old_tokens": 950
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_RxDlMon.h",
+    "old": "Com_Cfg_RxDlMon.h",
+    "status": "tokens_equal",
+    "new_tokens": 1461,
+    "old_tokens": 1461
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_RxPduBuffer.h",
+    "old": "Com_Cfg_RxPduBuffer.h",
+    "status": "tokens_equal",
+    "new_tokens": 1028,
+    "old_tokens": 1028
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_RxSignalBufferData.h",
+    "old": "Com_Cfg_RxSignalBufferData.h",
+    "status": "tokens_equal",
+    "new_tokens": 14863,
+    "old_tokens": 14863
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Serializer.h",
+    "old": "Com_Cfg_Serializer.h",
+    "status": "tokens_equal",
+    "new_tokens": 758,
+    "old_tokens": 758
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_SignalGatewayData.h",
+    "old": "Com_Cfg_SignalGatewayData.h",
+    "status": "tokens_equal",
+    "new_tokens": 3255,
+    "old_tokens": 3255
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Timer.h",
+    "old": "Com_Cfg_Timer.h",
+    "status": "tokens_equal",
+    "new_tokens": 1351,
+    "old_tokens": 1351
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TransmissionProcessingData.h",
+    "old": "Com_Cfg_TransmissionProcessingData.h",
+    "status": "tokens_equal",
+    "new_tokens": 12571,
+    "old_tokens": 12571
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxBuffer.h",
+    "old": "Com_Cfg_TxBuffer.h",
+    "status": "tokens_equal",
+    "new_tokens": 2519,
+    "old_tokens": 2519
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxCyclic.h",
+    "old": "Com_Cfg_TxCyclic.h",
+    "status": "tokens_equal",
+    "new_tokens": 786,
+    "old_tokens": 786
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxDlMon.h",
+    "old": "Com_Cfg_TxDlMon.h",
+    "status": "tokens_equal",
+    "new_tokens": 894,
+    "old_tokens": 894
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxModeHdlr.h",
+    "old": "Com_Cfg_TxModeHdlr.h",
+    "status": "tokens_equal",
+    "new_tokens": 1198,
+    "old_tokens": 1198
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxSignalFiltering.h",
+    "old": "Com_Cfg_TxSignalFiltering.h",
+    "status": "tokens_equal",
+    "new_tokens": 7814,
+    "old_tokens": 7814
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxTransmit.h",
+    "old": "Com_Cfg_TxTransmit.h",
+    "status": "tokens_equal",
+    "new_tokens": 700,
+    "old_tokens": 700
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cot.h",
+    "old": "Com_Cot.h",
+    "status": "tokens_equal",
+    "new_tokens": 71,
+    "old_tokens": 71
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Lcfg.h",
+    "old": "Com_Lcfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 52416,
+    "old_tokens": 52416
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_PBcfg.h",
+    "old": "Com_PBcfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 71,
+    "old_tokens": 71
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Types.h",
+    "old": "Com_Types.h",
+    "status": "tokens_equal",
+    "new_tokens": 167,
+    "old_tokens": 167
+  },
+  {
+    "module": "Com",
+    "new": "Com/src/Com_GeneratedMainFunctions.c",
+    "old": "Com_GeneratedMainFunctions.c",
+    "status": "tokens_equal",
+    "new_tokens": 68,
+    "old_tokens": 68
+  },
+  {
+    "module": "Com",
+    "new": "Com/src/Com_Lcfg.c",
+    "old": "Com_Lcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 2786,
+    "old_tokens": 2786
+  },
+  {
+    "module": "Com",
+    "new": "Com/src/Com_PBcfg.c",
+    "old": "Com_PBcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 9,
+    "old_tokens": 9
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_Cfg.h",
+    "old": "ComM_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 6786,
+    "old_tokens": 6786
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_GenTypes.h",
+    "old": "ComM_GenTypes.h",
+    "status": "tokens_equal",
+    "new_tokens": 60,
+    "old_tokens": 60
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_Lcfg.h",
+    "old": "ComM_Lcfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 134,
+    "old_tokens": 134
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_PBcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_PartitionSpecific_Lcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_PartitionSpecific_PBcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_Private_Cfg.h",
+    "old": "ComM_Private_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 30533,
+    "old_tokens": 30533
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/src/ComM_Lcfg.c",
+    "old": "ComM_Lcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 486,
+    "old_tokens": 486
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/src/ComM_PBcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/src/ComM_PartitionSpecific_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/src/ComM_PartitionSpecific_PBcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "Dcm",
+    "new": "Dcm/include/Dcm_Cfg.h",
+    "old": "Dcm_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 1467,
+    "old_tokens": 1467
+  },
+  {
+    "module": "Dcm",
+    "new": "Dcm/include/Dcm_Lcfg.h",
+    "old": "Dcm_Lcfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 4984,
+    "old_tokens": 4984
+  },
+  {
+    "module": "Dcm",
+    "new": "Dcm/include/Dcm_PBcfg.h",
+    "old": "Dcm_PBcfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 24,
+    "old_tokens": 24
+  },
+  {
+    "module": "Dcm",
+    "new": "Dcm/src/Dcm_Lcfg.c",
+    "old": "Dcm_Lcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 1079,
+    "old_tokens": 1079
+  },
+  {
+    "module": "Dcm",
+    "new": "Dcm/src/Dcm_PBcfg.c",
+    "old": "Dcm_PBcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 24,
+    "old_tokens": 24
+  },
+  {
+    "module": "Det",
+    "new": "Det/include/Det_Cfg.h",
+    "old": "Det_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 352,
+    "old_tokens": 352
+  },
+  {
+    "module": "Det",
+    "new": "Det/src/Det_Cfg.c",
+    "old": "Det_Cfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 6,
+    "old_tokens": 6
+  },
+  {
+    "module": "Nm",
+    "new": "Nm/include/Nm_Cfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "Nm",
+    "new": "Nm/src/Nm_Cfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "Nm",
+    "new": "Nm/src/Nm_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_CanIf.h",
+    "old": "PduR_CanIf.h",
+    "status": "tokens_equal",
+    "new_tokens": 61,
+    "old_tokens": 61
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_CanTp.h",
+    "old": "PduR_CanTp.h",
+    "status": "tokens_equal",
+    "new_tokens": 166,
+    "old_tokens": 166
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Cfg.h",
+    "old": "PduR_Cfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 338,
+    "old_tokens": 338
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Com.h",
+    "old": "PduR_Com.h",
+    "status": "tokens_equal",
+    "new_tokens": 49,
+    "old_tokens": 49
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Dcm.h",
+    "old": "PduR_Dcm.h",
+    "status": "tokens_equal",
+    "new_tokens": 61,
+    "old_tokens": 61
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Lcfg.h",
+    "old": "PduR_Lcfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 23389,
+    "old_tokens": 23389
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Module.h",
+    "status": "new_only"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_PBcfg.h",
+    "old": "PduR_PBcfg.h",
+    "status": "tokens_equal",
+    "new_tokens": 35,
+    "old_tokens": 35
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_PartitionSpecific_Lcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_PartitionSpecific_PBcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Types.h",
+    "old": "PduR_Types.h",
+    "status": "tokens_equal",
+    "new_tokens": 32,
+    "old_tokens": 32
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/src/PduR_Lcfg.c",
+    "old": "PduR_Lcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 1556,
+    "old_tokens": 1556
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/src/PduR_PBcfg.c",
+    "old": "PduR_PBcfg.c",
+    "status": "tokens_equal",
+    "new_tokens": 18,
+    "old_tokens": 18
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/src/PduR_PartitionSpecific_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/src/PduR_PartitionSpecific_PBcfg.c",
+    "status": "new_only"
+  }
+]

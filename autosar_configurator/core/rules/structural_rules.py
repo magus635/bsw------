@@ -102,18 +102,22 @@ class MultiplicityValidationRule(ValidationRule):
                     or (evaluator is not None and not evaluator.is_container_enabled(None, container_def))
                 )
                 if not disabled:
+                    module_path = f"/{configuration.short_name}" if configuration.short_name else None
                     result.add_message(self._create_error(
                         f"Container '{container_def.short_name}' requires at least "
                         f"{container_def.lower_multiplicity} instance(s), but only {count} exist",
+                        container_path=module_path,
                         details=details,
                         suggested_fix=f"Add {container_def.lower_multiplicity - count} more instance(s)"
                     ))
 
             # Check upper bound
             if container_def.upper_multiplicity != -1 and count > container_def.upper_multiplicity:
+                module_path = f"/{configuration.short_name}" if configuration.short_name else None
                 result.add_message(self._create_error(
                     f"Container '{container_def.short_name}' allows at most "
                     f"{container_def.upper_multiplicity} instance(s), but {count} exist",
+                    container_path=module_path,
                     details=details,
                     suggested_fix=f"Remove {count - container_def.upper_multiplicity} instance(s)"
                 ))
