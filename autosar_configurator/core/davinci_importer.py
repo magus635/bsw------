@@ -3463,11 +3463,11 @@ class DaVinciProjectImporter:
         davinci_configured_defs = collect_davinci_configured_definitions(dv)
         source_decisions = retained_eb_sources(new_project, on_conflict, into_project is not None)
         existing_eb_providers: Dict[str, List[Tuple[int, ModulePackage]]] = {}
+        eff_plugins_root = Path(eb_plugins_dir) if eb_plugins_dir is not None else (Path(mcal_source_dir) if mcal_source_dir is not None else None)
+        eff_values_root = Path(eb_values_dir) if eb_values_dir is not None else (Path(mcal_source_dir) if mcal_source_dir is not None else None)
         eb_plugins_dir = None
         eb_lib_index = None
         eb_survey = None
-        eff_plugins_root = Path(eb_plugins_dir) if eb_plugins_dir is not None else (Path(mcal_source_dir) if mcal_source_dir is not None else None)
-        eff_values_root = Path(eb_values_dir) if eb_values_dir is not None else (Path(mcal_source_dir) if mcal_source_dir is not None else None)
         if eff_plugins_root is not None and dv.explicit_empty_selection and not selected_eb_modules:
             report.warnings.append("活动 ECUC 集合为空，未从 EB 库添加模块")
         elif eff_plugins_root is not None:

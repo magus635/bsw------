@@ -77,6 +77,31 @@ def test_real_startapplication_discovery_selects_six_missing_mcals():
     assert selected == {"Adc", "Dsadc", "Fls", "Gpt", "Pwm", "Wdg"}
 
 
+def test_real_startapplication_joint_import_commits_six_eb_modules(tmp_path: Path):
+    from autosar_configurator.core.workspace_manager import WorkspaceManager
+
+    dpa = Path(
+        "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/StartApplication.dpa"
+    )
+    if not dpa.is_file():
+        pytest.skip("Reference mcuapp StartApplication.dpa not available")
+
+    disc = discover_davinci_eb_inputs(dpa)
+    selected = {r.module for r in disc.modules if r.default_selected}
+    project, report = WorkspaceManager().import_davinci_project(
+        dpa_path=dpa,
+        target_dir=tmp_path,
+        project_name="TestJoint",
+        eb_plugins_dir=disc.selected_eb_plugins_dir,
+        eb_values_dir=disc.selected_eb_values_dir,
+        selected_eb_modules=selected,
+    )
+    eb_mods = sorted(k for k, v in report.module_stats.items() if v.get("config_source") == "eb_mcal")
+    assert eb_mods == ["Adc", "Dsadc", "Fls", "Gpt", "Pwm", "Wdg"]
+    assert report.failed_modules == []
+    assert set(eb_mods).issubset(project.module_managers.keys())
+
+
 def test_joint_import_dialog_offscreen_smoke(tmp_path: Path):
     import os
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
