@@ -1,0 +1,825 @@
+[
+  {
+    "name": "EcuMConfiguration",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration",
+    "values": []
+  },
+  {
+    "name": "EcuMFlexConfiguration",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMFlexConfiguration",
+    "values": [
+      [
+        "EcuMFlexModuleConfigurationRef",
+        "/ActiveEcuC/Can/CanConfigSet"
+      ],
+      [
+        "EcuMNormalMcuModeRef",
+        "/Mcu/Mcu/McuModuleConfiguration/McuModeSettingConf_0"
+      ],
+      [
+        "EcuMPartitionRef",
+        "/ActiveEcuC/EcuC/EcucPartitionCollection/EcucPartition_core1"
+      ],
+      [
+        "EcuMPartitionRef",
+        "/ActiveEcuC/EcuC/EcucPartitionCollection/EcucPartition_core0"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_CAUSE_UNKNOWN",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMFlexConfiguration/EcuMShutdownCause",
+    "values": [
+      [
+        "EcuMShutdownCauseId",
+        "0"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_RESET_IO",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMFlexConfiguration/EcuMResetMode",
+    "values": [
+      [
+        "EcuMResetModeId",
+        "2"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_RESET_MCU",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMFlexConfiguration/EcuMResetMode",
+    "values": [
+      [
+        "EcuMResetModeId",
+        "0"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_CAUSE_DCM",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMFlexConfiguration/EcuMShutdownCause",
+    "values": [
+      [
+        "EcuMShutdownCauseId",
+        "3"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_RESET_WAKEUP",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMFlexConfiguration/EcuMResetMode",
+    "values": [
+      [
+        "EcuMResetModeId",
+        "3"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_CAUSE_ECU_STATE",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMFlexConfiguration/EcuMShutdownCause",
+    "values": [
+      [
+        "EcuMShutdownCauseId",
+        "1"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_RESET_WDG",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMFlexConfiguration/EcuMResetMode",
+    "values": [
+      [
+        "EcuMResetModeId",
+        "1"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_CAUSE_WDGM",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMFlexConfiguration/EcuMShutdownCause",
+    "values": [
+      [
+        "EcuMShutdownCauseId",
+        "2"
+      ]
+    ]
+  },
+  {
+    "name": "EcuMCommonConfiguration",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration",
+    "values": [
+      [
+        "EcuMDefaultAppMode",
+        "/ActiveEcuC/Os/OSDEFAULTAPPMODE"
+      ],
+      [
+        "EcuMOSResource",
+        "/ActiveEcuC/Os/OsResource"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_WKSOURCE_POWER",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMWakeupSource",
+    "values": [
+      [
+        "EcuMWakeupSourceId",
+        "0"
+      ],
+      [
+        "EcuMValidationTimeout",
+        "0"
+      ],
+      [
+        "EcuMCheckWakeupTimeout",
+        "0"
+      ],
+      [
+        "EcuMWakeupSourcePolling",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_WKSOURCE_INTERNAL_WDG",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMWakeupSource",
+    "values": [
+      [
+        "EcuMWakeupSourceId",
+        "3"
+      ],
+      [
+        "EcuMValidationTimeout",
+        "0"
+      ],
+      [
+        "EcuMCheckWakeupTimeout",
+        "0"
+      ],
+      [
+        "EcuMWakeupSourcePolling",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_WKSOURCE_INTERNAL_RESET",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMWakeupSource",
+    "values": [
+      [
+        "EcuMWakeupSourceId",
+        "2"
+      ],
+      [
+        "EcuMValidationTimeout",
+        "0"
+      ],
+      [
+        "EcuMCheckWakeupTimeout",
+        "0"
+      ],
+      [
+        "EcuMWakeupSourcePolling",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_WKSOURCE_RESET",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMWakeupSource",
+    "values": [
+      [
+        "EcuMWakeupSourceId",
+        "1"
+      ],
+      [
+        "EcuMValidationTimeout",
+        "0"
+      ],
+      [
+        "EcuMCheckWakeupTimeout",
+        "0"
+      ],
+      [
+        "EcuMWakeupSourcePolling",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "EcuMDefaultShutdownTarget",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDefaultShutdownTarget",
+    "values": [
+      [
+        "EcuMDefaultState",
+        "EcuMStateOff"
+      ]
+    ]
+  },
+  {
+    "name": "ECUM_WKSOURCE_EXTERNAL_WDG",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMWakeupSource",
+    "values": [
+      [
+        "EcuMWakeupSourceId",
+        "4"
+      ],
+      [
+        "EcuMValidationTimeout",
+        "0"
+      ],
+      [
+        "EcuMCheckWakeupTimeout",
+        "0"
+      ],
+      [
+        "EcuMWakeupSourcePolling",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "EcuMDriverInitListZero",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero",
+    "values": []
+  },
+  {
+    "name": "BswM_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "BswM"
+      ],
+      [
+        "EcuMModuleService",
+        "BswM_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "BswM.h"
+      ]
+    ]
+  },
+  {
+    "name": "CanIf_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "CanIf"
+      ],
+      [
+        "EcuMModuleService",
+        "CanIf_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "CanIf.h"
+      ]
+    ]
+  },
+  {
+    "name": "CanSM_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "CanSM"
+      ],
+      [
+        "EcuMModuleService",
+        "CanSM_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "CanSM_EcuM.h"
+      ]
+    ]
+  },
+  {
+    "name": "ComM_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "ComM"
+      ],
+      [
+        "EcuMModuleService",
+        "ComM_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "ComM.h"
+      ]
+    ]
+  },
+  {
+    "name": "Com_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Com"
+      ],
+      [
+        "EcuMModuleService",
+        "Com_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Com.h"
+      ]
+    ]
+  },
+  {
+    "name": "Det_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Det"
+      ],
+      [
+        "EcuMModuleService",
+        "Det_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Det.h"
+      ]
+    ]
+  },
+  {
+    "name": "PduR_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "PduR"
+      ],
+      [
+        "EcuMModuleService",
+        "PduR_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "PduR.h"
+      ]
+    ]
+  },
+  {
+    "name": "Rte_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Rte"
+      ],
+      [
+        "EcuMModuleService",
+        "Rte_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Rte_Main.h"
+      ]
+    ]
+  },
+  {
+    "name": "CanTp_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "CanTp"
+      ],
+      [
+        "EcuMModuleService",
+        "CanTp_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "CanTp.h"
+      ]
+    ]
+  },
+  {
+    "name": "Dcm_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Dcm"
+      ],
+      [
+        "EcuMModuleService",
+        "Dcm_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Dcm.h"
+      ]
+    ]
+  },
+  {
+    "name": "Det_Init",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Det"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Det.h"
+      ],
+      [
+        "EcuMModuleService",
+        "Det_Init"
+      ]
+    ]
+  },
+  {
+    "name": "CanTrcv_30_Tle9255_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "CanTrcv"
+      ],
+      [
+        "EcuMModuleService",
+        "CanTrcv_30_Tle9255_InitMemory"
+      ],
+      [
+        "EcuMModuleHeader",
+        "CanTrcv_30_Tle9255.h"
+      ]
+    ]
+  },
+  {
+    "name": "VX1000If_InitMemory",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Code"
+      ],
+      [
+        "EcuMModuleHeader",
+        "VX1000If.h"
+      ],
+      [
+        "EcuMAdditionalInitCode",
+        "VX1000If_InitMemory();"
+      ]
+    ]
+  },
+  {
+    "name": "EcuMDriverInitListOne",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne",
+    "values": []
+  },
+  {
+    "name": "Mcu_Init",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Mcu"
+      ],
+      [
+        "EcuMModuleService",
+        "Mcu_Init"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Mcu.h"
+      ]
+    ]
+  },
+  {
+    "name": "Mcu_Init_AdditionalCode",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Code"
+      ],
+      [
+        "EcuMAdditionalInitCode",
+        "Mcu_InitClock(McuConf_McuClockSettingConfig_McuClockSettingConfig_0);while (MCU_PLL_LOCKED != Mcu_GetPllStatus());Mcu_DistributePllClock();"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Mcu.h"
+      ]
+    ]
+  },
+  {
+    "name": "VX1000If_Init",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Code"
+      ],
+      [
+        "EcuMAdditionalInitCode",
+        "VX1000If_Init();"
+      ],
+      [
+        "EcuMModuleHeader",
+        "VX1000If.h"
+      ]
+    ]
+  },
+  {
+    "name": "VX1000IfAsyncStart",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Code"
+      ],
+      [
+        "EcuMModuleHeader",
+        "VX1000If.h"
+      ],
+      [
+        "EcuMAdditionalInitCode",
+        "VX1000If_InitAsyncStart();"
+      ]
+    ]
+  },
+  {
+    "name": "BswM_PreInit",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "BswM"
+      ],
+      [
+        "EcuMModuleService",
+        "BswM_PreInit"
+      ],
+      [
+        "EcuMModuleHeader",
+        "BswM.h"
+      ]
+    ]
+  },
+  {
+    "name": "ComM_PreInit",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "ComM"
+      ],
+      [
+        "EcuMModuleService",
+        "ComM_PreInit"
+      ],
+      [
+        "EcuMModuleHeader",
+        "ComM.h"
+      ],
+      [
+        "EcuMAdditionalInitCode",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "PduR_PreInit",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "PduR"
+      ],
+      [
+        "EcuMModuleService",
+        "PduR_PreInit"
+      ],
+      [
+        "EcuMModuleHeader",
+        "PduR.h"
+      ]
+    ]
+  },
+  {
+    "name": "CanTp_PreInit",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "CanTp"
+      ],
+      [
+        "EcuMModuleService",
+        "CanTp_PreInit"
+      ],
+      [
+        "EcuMModuleHeader",
+        "CanTp.h"
+      ]
+    ]
+  },
+  {
+    "name": "Port_Init",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Port"
+      ],
+      [
+        "EcuMModuleService",
+        "Port_Init"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Port.h"
+      ]
+    ]
+  },
+  {
+    "name": "Can_Init",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Can"
+      ],
+      [
+        "EcuMAdditionalInitCode",
+        null
+      ],
+      [
+        "EcuMModuleService",
+        "Can_Init"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Can.h"
+      ]
+    ]
+  },
+  {
+    "name": "Spi_Init",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Spi"
+      ],
+      [
+        "EcuMModuleService",
+        "Spi_Init"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Spi.h"
+      ]
+    ]
+  },
+  {
+    "name": "DsadcInit",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Code"
+      ],
+      [
+        "EcuMAdditionalInitCode",
+        "Dsadc_Init(&Dsadc_ConfigSet[0]);"
+      ],
+      [
+        "EcuMModuleHeader",
+        "Dsadc.h"
+      ]
+    ]
+  },
+  {
+    "name": "VX1000IfAsynEnd",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem",
+    "values": [
+      [
+        "EcuMModuleID",
+        "Code"
+      ],
+      [
+        "EcuMModuleHeader",
+        "VX1000If.h"
+      ],
+      [
+        "EcuMAdditionalInitCode",
+        "VX1000If_InitAsyncEnd();"
+      ]
+    ]
+  },
+  {
+    "name": "CN_MotorDomain_7dbd6036",
+    "definition": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMWakeupSource",
+    "values": [
+      [
+        "EcuMWakeupSourceId",
+        "5"
+      ],
+      [
+        "EcuMWakeupSourcePolling",
+        "false"
+      ],
+      [
+        "EcuMComMChannelRef",
+        "/ActiveEcuC/ComM/ComMConfigSet/CN_MotorDomain_7dbd6036"
+      ]
+    ]
+  },
+  {
+    "name": "EcuMGeneral",
+    "definition": "/MICROSAR/EcuM/EcuMGeneral",
+    "values": [
+      [
+        "EcuMDevErrorDetect",
+        "true"
+      ],
+      [
+        "EcuMIncludeDem",
+        "false"
+      ],
+      [
+        "EcuMIncludeDet",
+        "false"
+      ],
+      [
+        "EcuMMainFunctionPeriod",
+        "0.01"
+      ],
+      [
+        "EcuMVersionInfoApi",
+        "false"
+      ],
+      [
+        "EcuMDeferredBswMNotification",
+        "false"
+      ],
+      [
+        "EcuMSlaveCoreHandling",
+        "true"
+      ],
+      [
+        "EcuMEnableFixBehavior",
+        "false"
+      ],
+      [
+        "EcuMNonChannelWakeupInRun",
+        "false"
+      ],
+      [
+        "EcuMSchMStartInitialization",
+        "true"
+      ],
+      [
+        "EcuMSafeBswChecks",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "EcuMGeneration",
+    "definition": "/MICROSAR/EcuM/EcuMGeneral/EcuMGeneration",
+    "values": [
+      [
+        "EcuMOutOfBoundsWriteSanitizer",
+        "false"
+      ],
+      [
+        "EcuMOutOfBoundsReadSanitizer",
+        "false"
+      ],
+      [
+        "EcuMInterfacesForDeactivatedData",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "EcuMFlexGeneral",
+    "definition": "/MICROSAR/EcuM/EcuMFlexGeneral",
+    "values": [
+      [
+        "EcuMAlarmClockPresent",
+        "false"
+      ]
+    ]
+  }
+]

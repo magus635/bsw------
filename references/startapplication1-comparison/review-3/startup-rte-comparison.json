@@ -1,0 +1,115 @@
+{
+  "Rte.c": {
+    "reference_function_count": 308,
+    "current_function_count": 308,
+    "removed": [],
+    "added_functions": [],
+    "changed_functions": [],
+    "added_includes_vs_reference": [
+      "SchM_Adc.h",
+      "SchM_Can.h",
+      "SchM_Dio.h",
+      "SchM_Dma.h",
+      "SchM_Dsadc.h",
+      "SchM_Eth.h",
+      "SchM_Fls.h",
+      "SchM_Gpt.h",
+      "SchM_Icu.h",
+      "SchM_Lin.h",
+      "SchM_Mcu.h",
+      "SchM_Ocu.h",
+      "SchM_Port.h",
+      "SchM_Pwm.h",
+      "SchM_Spi.h",
+      "SchM_Uart.h",
+      "SchM_Wdg.h"
+    ],
+    "new_added_includes_vs_review2": [],
+    "removed_added_includes_vs_review2": [
+      "SchM_CanNm.h"
+    ],
+    "nonfunction_source_equal_excluding_includes": true
+  },
+  "Rte_SystemApplication_OsCore0.c": {
+    "reference_function_count": 42,
+    "current_function_count": 42,
+    "removed": [],
+    "added_functions": [],
+    "changed_functions": [],
+    "added_includes_vs_reference": [
+      "SchM_Adc.h",
+      "SchM_Can.h",
+      "SchM_Dio.h",
+      "SchM_Dma.h",
+      "SchM_Dsadc.h",
+      "SchM_Eth.h",
+      "SchM_Fls.h",
+      "SchM_Gpt.h",
+      "SchM_Icu.h",
+      "SchM_Lin.h",
+      "SchM_Mcu.h",
+      "SchM_Ocu.h",
+      "SchM_Port.h",
+      "SchM_Pwm.h",
+      "SchM_Spi.h",
+      "SchM_Uart.h",
+      "SchM_Wdg.h"
+    ],
+    "new_added_includes_vs_review2": [],
+    "removed_added_includes_vs_review2": [
+      "SchM_CanNm.h"
+    ],
+    "nonfunction_source_equal_excluding_includes": true
+  },
+  "Rte_SystemApplication_OsCore1.c": {
+    "reference_function_count": 3,
+    "current_function_count": 3,
+    "removed": [],
+    "added_functions": [],
+    "changed_functions": [],
+    "added_includes_vs_reference": [
+      "SchM_Adc.h",
+      "SchM_Can.h",
+      "SchM_Dio.h",
+      "SchM_Dma.h",
+      "SchM_Dsadc.h",
+      "SchM_Eth.h",
+      "SchM_Fls.h",
+      "SchM_Gpt.h",
+      "SchM_Icu.h",
+      "SchM_Lin.h",
+      "SchM_Mcu.h",
+      "SchM_Ocu.h",
+      "SchM_Port.h",
+      "SchM_Pwm.h",
+      "SchM_Spi.h",
+      "SchM_Uart.h",
+      "SchM_Wdg.h"
+    ],
+    "new_added_includes_vs_review2": [],
+    "removed_added_includes_vs_review2": [
+      "SchM_CanNm.h"
+    ],
+    "nonfunction_source_equal_excluding_includes": true
+  },
+  "Os": {
+    "files": 97,
+    "equal_stripped": 97,
+    "differences": []
+  },
+  "EcuM": {
+    "files": 9,
+    "equal_stripped": 9,
+    "differences": []
+  },
+  "vBRS": {
+    "files": 3,
+    "equal_stripped": 3,
+    "differences": []
+  },
+  "vLinkGen": {
+    "files": 3,
+    "equal_stripped": 3,
+    "differences": []
+  }
+}

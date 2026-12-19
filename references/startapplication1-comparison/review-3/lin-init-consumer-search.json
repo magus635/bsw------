@@ -1,0 +1,18 @@
+{
+  "command": [
+    "rg",
+    "-n",
+    "-F",
+    "Lin_Init",
+    "/Users/qlwang/Desktop/test1/StartApplication1/gen",
+    "/Users/qlwang/Desktop/test1/StartApplication1/integration",
+    "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl",
+    "-g",
+    "*.c",
+    "-g",
+    "*.h"
+  ],
+  "exit": 1,
+  "stdout": "",
+  "stderr": ""
+}

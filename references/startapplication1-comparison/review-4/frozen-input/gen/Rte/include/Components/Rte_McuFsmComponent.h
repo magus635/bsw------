@@ -1,0 +1,105 @@
+#ifndef RTE_MCUFSMCOMPONENT_H
+# define RTE_MCUFSMCOMPONENT_H
+# ifndef RTE_CORE
+#  ifdef RTE_APPLICATION_HEADER_FILE
+#   error Multiple application header files included.
+#  endif
+#  define RTE_APPLICATION_HEADER_FILE
+#  ifndef RTE_PTR2ARRAYBASETYPE_PASSING
+#   define RTE_PTR2ARRAYBASETYPE_PASSING
+#  endif
+# endif
+# ifdef __cplusplus
+extern "C"
+{
+# endif
+# include "Rte_McuFsmComponent_Type.h"
+# include "Rte_DataHandleType.h"
+
+# ifndef RTE_CORE
+#  define RTE_START_SEC_VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED
+#  include "Rte_MemMap.h"
+extern VAR(uint8, RTE_VAR_INIT) Rte_ASW_FSM_C0_PP_SysFsmState_C0_VarData_SysFsmState_C0;
+extern VAR(uint8, RTE_VAR_INIT) Rte_ASW_FaultAnalysis_C0_PP_ASW_FaultAnalysis_C0_HandleId_HandleId;
+extern VAR(uint8, RTE_VAR_INIT) Rte_ASW_FaultAnalysis_C0_PP_ASW_FaultAnalysis_C0_HighestFaultLevel_FaultLevel;
+extern VAR(uint8, RTE_VAR_INIT) Rte_ASW_IOC_C0_PP_ASW_IOC_C0_FsmStateCore1_SysStateC1;
+#  define RTE_STOP_SEC_VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED
+#  include "Rte_MemMap.h"
+# endif
+# ifndef RTE_CORE
+#  define Rte_InitValue_PP_ASW_FSM_C0_FsmErrCode_FsmErr (0U)
+#  define Rte_InitValue_PP_SysFsmState_C0_VarData_SysFsmState_C0 (0U)
+#  define Rte_InitValue_RP_ASW_FaultAnalysis_C0_HandleId_HandleId (0U)
+#  define Rte_InitValue_RP_ASW_FaultAnalysis_C0_HighestFaultLevel_FaultLevel (0U)
+#  define Rte_InitValue_RP_ASW_IOC_C0_FsmStateCore1_SysStateC1 (0U)
+#  define Rte_InitValue_SigPP_Proto_MCU_CtrMode_STS_Sig_VarDataProto_MCU_CtrMode_STS (0U)
+#  define Rte_InitValue_SigPP_Proto_MCU_InvTemp_MEAS_Sig_VarDataProto_MCU_InvTemp_MEAS (40U)
+#  define Rte_InitValue_SigPP_Proto_MCU_MaxTrq_EST_Sig_VarDataProto_MCU_MaxTrq_EST (0U)
+#  define Rte_InitValue_SigPP_Proto_MCU_MinTrq_EST_Sig_VarDataProto_MCU_MinTrq_EST (2000U)
+#  define Rte_InitValue_SigPP_Proto_MCU_OffSetAngle_Sig_VarDataProto_MCU_OffSetAngle (0U)
+#  define Rte_InitValue_SigPP_Proto_MCU_OffSetStatus_Sig_VarDataProto_MCU_OffSetStatus (0U)
+#  define Rte_InitValue_SigPP_Proto_MCU_Sys_STS_Sig_VarDataProto_MCU_Sys_STS (0U)
+#  define Rte_InitValue_SigPP_Proto_MCU_Trq_MEAS_Sig_VarDataProto_MCU_Trq_MEAS (20000U)
+#  define Rte_InitValue_SigPP_Proto_MCU_Work_STS_Sig_VarDataProto_MCU_Work_STS (0U)
+#  define Rte_InitValue_SigRP_Proto_VCU_GearSelectorReq_Sig_VarDataProto_VCU_GearSelectorReq (0U)
+#  define Rte_InitValue_SigRP_Proto_VCU_Motor_CtrMode_REQ_Sig_VarDataProto_VCU_Motor_CtrMode_REQ (0U)
+# endif
+
+# define RTE_START_SEC_SYSTEMAPPLICATION_OSCORE0_CODE
+# include "Rte_MemMap.h"
+FUNC(Std_ReturnType, RTE_CODE) Rte_Read_McuFsmComponent_SigRP_Proto_VCU_GearSelectorReq_Sig_VarDataProto_VCU_GearSelectorReq(P2VAR(Sig_ImpDataType_VCU_GearSelectorReq, AUTOMATIC, RTE_MCUFSMCOMPONENT_APPL_VAR) data);
+FUNC(Std_ReturnType, RTE_CODE) Rte_Read_McuFsmComponent_SigRP_Proto_VCU_Motor_CtrMode_REQ_Sig_VarDataProto_VCU_Motor_CtrMode_REQ(P2VAR(Sig_ImpDataType_VCU_Motor_CtrMode_REQ, AUTOMATIC, RTE_MCUFSMCOMPONENT_APPL_VAR) data);
+FUNC(Std_ReturnType, RTE_CODE) Rte_Write_McuFsmComponent_SigPP_Proto_MCU_CtrMode_STS_Sig_VarDataProto_MCU_CtrMode_STS(Sig_ImpDataType_MCU_CtrMode_STS data);
+FUNC(Std_ReturnType, RTE_CODE) Rte_Write_McuFsmComponent_SigPP_Proto_MCU_InvTemp_MEAS_Sig_VarDataProto_MCU_InvTemp_MEAS(Sig_ImpDataType_MCU_InvTemp_MEAS data);
+FUNC(Std_ReturnType, RTE_CODE) Rte_Write_McuFsmComponent_SigPP_Proto_MCU_MaxTrq_EST_Sig_VarDataProto_MCU_MaxTrq_EST(Sig_ImpDataType_MCU_MaxTrq_EST data);
+FUNC(Std_ReturnType, RTE_CODE) Rte_Write_McuFsmComponent_SigPP_Proto_MCU_MinTrq_EST_Sig_VarDataProto_MCU_MinTrq_EST(Sig_ImpDataType_MCU_MinTrq_EST data);
+FUNC(Std_ReturnType, RTE_CODE) Rte_Write_McuFsmComponent_SigPP_Proto_MCU_OffSetAngle_Sig_VarDataProto_MCU_OffSetAngle(Sig_ImpDataType_MCU_OffSetAngle data);
+FUNC(Std_ReturnType, RTE_CODE) Rte_Write_McuFsmComponent_SigPP_Proto_MCU_OffSetStatus_Sig_VarDataProto_MCU_OffSetStatus(Sig_ImpDataType_MCU_OffSetStatus data);
+FUNC(Std_ReturnType, RTE_CODE) Rte_Write_McuFsmComponent_SigPP_Proto_MCU_Sys_STS_Sig_VarDataProto_MCU_Sys_STS(Sig_ImpDataType_MCU_Sys_STS data);
+FUNC(Std_ReturnType, RTE_CODE) Rte_Write_McuFsmComponent_SigPP_Proto_MCU_Trq_MEAS_Sig_VarDataProto_MCU_Trq_MEAS(Sig_ImpDataType_MCU_Trq_MEAS data);
+FUNC(Std_ReturnType, RTE_CODE) Rte_Write_McuFsmComponent_SigPP_Proto_MCU_Work_STS_Sig_VarDataProto_MCU_Work_STS(Sig_ImpDataType_MCU_Work_STS data);
+# define RTE_STOP_SEC_SYSTEMAPPLICATION_OSCORE0_CODE
+# include "Rte_MemMap.h"
+
+# ifndef RTE_CORE
+#  define Rte_Read_RP_ASW_FaultAnalysis_C0_HandleId_HandleId Rte_Read_McuFsmComponent_RP_ASW_FaultAnalysis_C0_HandleId_HandleId
+#  define Rte_Read_McuFsmComponent_RP_ASW_FaultAnalysis_C0_HandleId_HandleId(data) (*(data) = Rte_ASW_FaultAnalysis_C0_PP_ASW_FaultAnalysis_C0_HandleId_HandleId, ((Std_ReturnType)RTE_E_OK))
+#  define Rte_Read_RP_ASW_FaultAnalysis_C0_HighestFaultLevel_FaultLevel Rte_Read_McuFsmComponent_RP_ASW_FaultAnalysis_C0_HighestFaultLevel_FaultLevel
+#  define Rte_Read_McuFsmComponent_RP_ASW_FaultAnalysis_C0_HighestFaultLevel_FaultLevel(data) (*(data) = Rte_ASW_FaultAnalysis_C0_PP_ASW_FaultAnalysis_C0_HighestFaultLevel_FaultLevel, ((Std_ReturnType)RTE_E_OK))
+#  define Rte_Read_RP_ASW_IOC_C0_FsmStateCore1_SysStateC1 Rte_Read_McuFsmComponent_RP_ASW_IOC_C0_FsmStateCore1_SysStateC1
+#  define Rte_Read_McuFsmComponent_RP_ASW_IOC_C0_FsmStateCore1_SysStateC1(data) (*(data) = Rte_ASW_IOC_C0_PP_ASW_IOC_C0_FsmStateCore1_SysStateC1, ((Std_ReturnType)RTE_E_OK))
+#  define Rte_Read_SigRP_Proto_VCU_GearSelectorReq_Sig_VarDataProto_VCU_GearSelectorReq Rte_Read_McuFsmComponent_SigRP_Proto_VCU_GearSelectorReq_Sig_VarDataProto_VCU_GearSelectorReq
+#  define Rte_Read_SigRP_Proto_VCU_Motor_CtrMode_REQ_Sig_VarDataProto_VCU_Motor_CtrMode_REQ Rte_Read_McuFsmComponent_SigRP_Proto_VCU_Motor_CtrMode_REQ_Sig_VarDataProto_VCU_Motor_CtrMode_REQ
+#  define Rte_Write_PP_ASW_FSM_C0_FsmErrCode_FsmErr Rte_Write_McuFsmComponent_PP_ASW_FSM_C0_FsmErrCode_FsmErr
+#  define Rte_Write_McuFsmComponent_PP_ASW_FSM_C0_FsmErrCode_FsmErr(data) (RTE_E_OK)
+#  define Rte_Write_PP_SysFsmState_C0_VarData_SysFsmState_C0 Rte_Write_McuFsmComponent_PP_SysFsmState_C0_VarData_SysFsmState_C0
+#  define Rte_Write_McuFsmComponent_PP_SysFsmState_C0_VarData_SysFsmState_C0(data) (Rte_ASW_FSM_C0_PP_SysFsmState_C0_VarData_SysFsmState_C0 = (data), ((Std_ReturnType)RTE_E_OK))
+#  define Rte_Write_SigPP_Proto_MCU_CtrMode_STS_Sig_VarDataProto_MCU_CtrMode_STS Rte_Write_McuFsmComponent_SigPP_Proto_MCU_CtrMode_STS_Sig_VarDataProto_MCU_CtrMode_STS
+#  define Rte_Write_SigPP_Proto_MCU_InvTemp_MEAS_Sig_VarDataProto_MCU_InvTemp_MEAS Rte_Write_McuFsmComponent_SigPP_Proto_MCU_InvTemp_MEAS_Sig_VarDataProto_MCU_InvTemp_MEAS
+#  define Rte_Write_SigPP_Proto_MCU_MaxTrq_EST_Sig_VarDataProto_MCU_MaxTrq_EST Rte_Write_McuFsmComponent_SigPP_Proto_MCU_MaxTrq_EST_Sig_VarDataProto_MCU_MaxTrq_EST
+#  define Rte_Write_SigPP_Proto_MCU_MinTrq_EST_Sig_VarDataProto_MCU_MinTrq_EST Rte_Write_McuFsmComponent_SigPP_Proto_MCU_MinTrq_EST_Sig_VarDataProto_MCU_MinTrq_EST
+#  define Rte_Write_SigPP_Proto_MCU_OffSetAngle_Sig_VarDataProto_MCU_OffSetAngle Rte_Write_McuFsmComponent_SigPP_Proto_MCU_OffSetAngle_Sig_VarDataProto_MCU_OffSetAngle
+#  define Rte_Write_SigPP_Proto_MCU_OffSetStatus_Sig_VarDataProto_MCU_OffSetStatus Rte_Write_McuFsmComponent_SigPP_Proto_MCU_OffSetStatus_Sig_VarDataProto_MCU_OffSetStatus
+#  define Rte_Write_SigPP_Proto_MCU_Sys_STS_Sig_VarDataProto_MCU_Sys_STS Rte_Write_McuFsmComponent_SigPP_Proto_MCU_Sys_STS_Sig_VarDataProto_MCU_Sys_STS
+#  define Rte_Write_SigPP_Proto_MCU_Trq_MEAS_Sig_VarDataProto_MCU_Trq_MEAS Rte_Write_McuFsmComponent_SigPP_Proto_MCU_Trq_MEAS_Sig_VarDataProto_MCU_Trq_MEAS
+#  define Rte_Write_SigPP_Proto_MCU_Work_STS_Sig_VarDataProto_MCU_Work_STS Rte_Write_McuFsmComponent_SigPP_Proto_MCU_Work_STS_Sig_VarDataProto_MCU_Work_STS
+# endif /* !RTE_CORE */
+
+# define McuFsmComponent_START_SEC_CODE
+# include "McuFsmComponent_MemMap.h"
+# ifndef RTE_CORE
+#  define RTE_RUNNABLE_AswFsmInit AswFsmInit
+#  define RTE_RUNNABLE_AswFsmMainFunction AswFsmMainFunction
+#  define RTE_RUNNABLE_FlipLedChannel FlipLedChannel
+#  define RTE_RUNNABLE_RunnableUserTest RunnableUserTest
+# endif
+FUNC(void, McuFsmComponent_CODE) AswFsmInit(void);
+FUNC(void, McuFsmComponent_CODE) AswFsmMainFunction(void);
+FUNC(void, McuFsmComponent_CODE) FlipLedChannel(void);
+FUNC(void, McuFsmComponent_CODE) RunnableUserTest(void);
+# define McuFsmComponent_STOP_SEC_CODE
+# include "McuFsmComponent_MemMap.h"
+# ifdef __cplusplus
+}
+# endif
+#endif /* RTE_MCUFSMCOMPONENT_H */

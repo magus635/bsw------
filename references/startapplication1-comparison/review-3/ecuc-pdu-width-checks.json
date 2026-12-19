@@ -1,0 +1,74 @@
+{
+  "configured_values": [
+    "UINT8"
+  ],
+  "input_sha256": "b00e39e4d28e5da07ee7d43a9f0d68ba01789d6fddfc37d1fd5abe7726920406",
+  "checks": [
+    {
+      "version": "new",
+      "expected_bytes": 1,
+      "exit": 0,
+      "source": "#include \"Platform_Types.h\"\n#include \"ComStack_Cfg.h\"\ntypedef char require_pdu_length_8[(sizeof(PduLengthType)==1)?1:-1];\n",
+      "command": [
+        "clang",
+        "--target=armv8r-none-eabi",
+        "-march=armv8-r",
+        "-mcpu=cortex-r52",
+        "-marm",
+        "-mfpu=fp-armv8",
+        "-mfloat-abi=hard",
+        "-std=gnu99",
+        "-Wno-unknown-pragmas",
+        "-Wno-ignored-attributes",
+        "-DBRS_PLATFORM_ARM",
+        "-DBRS_COMP_LLVMHIGHTEC",
+        "-DTHA6_THA6206",
+        "-D__HIGHTEC__",
+        "-ferror-limit=0",
+        "-fsyntax-only",
+        "-x",
+        "c",
+        "-",
+        "-I/Users/qlwang/Desktop/test1/StartApplication1/gen/EcuC/include",
+        "-I/Users/qlwang/Desktop/bsw图形配置工具/THA6206_Integration/static/bsw/common",
+        "-I/Users/qlwang/Desktop/bsw图形配置工具/THA6206_Integration/platform/tha6206/include"
+      ],
+      "diagnostics": "",
+      "log": "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-3/ecuc-pdu-width-new.log",
+      "checked_at": "2026-12-19T18:39:13.593355+08:00"
+    },
+    {
+      "version": "reference",
+      "expected_bytes": 2,
+      "exit": 0,
+      "source": "#include \"Platform_Types.h\"\n#include \"ComStack_Cfg.h\"\ntypedef char require_pdu_length_16[(sizeof(PduLengthType)==2)?1:-1];\n",
+      "command": [
+        "clang",
+        "--target=armv8r-none-eabi",
+        "-march=armv8-r",
+        "-mcpu=cortex-r52",
+        "-marm",
+        "-mfpu=fp-armv8",
+        "-mfloat-abi=hard",
+        "-std=gnu99",
+        "-Wno-unknown-pragmas",
+        "-Wno-ignored-attributes",
+        "-DBRS_PLATFORM_ARM",
+        "-DBRS_COMP_LLVMHIGHTEC",
+        "-DTHA6_THA6206",
+        "-D__HIGHTEC__",
+        "-ferror-limit=0",
+        "-fsyntax-only",
+        "-x",
+        "c",
+        "-",
+        "-I/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData",
+        "-I/Users/qlwang/Desktop/bsw图形配置工具/THA6206_Integration/static/bsw/common",
+        "-I/Users/qlwang/Desktop/bsw图形配置工具/THA6206_Integration/platform/tha6206/include"
+      ],
+      "diagnostics": "",
+      "log": "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-3/ecuc-pdu-width-reference.log",
+      "checked_at": "2026-12-19T18:39:13.606572+08:00"
+    }
+  ]
+}

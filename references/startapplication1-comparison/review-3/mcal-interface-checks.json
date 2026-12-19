@@ -1,0 +1,121 @@
+{
+  "checked_at": "2026-12-19T18:21:33.338721+08:00",
+  "mcu_sha256": "0c8b0284f5cab002a29a05d7c6921725776505d38e7f976329a33db95a5c5f98",
+  "mcu_identical_to_review_2": true,
+  "modules": [
+    {
+      "module": "Port",
+      "header": "gen/Port/include/Port_PBcfg.h",
+      "source": "gen/Port/src/Port_PBcfg.c",
+      "declarations": [
+        {
+          "line": 33,
+          "text": "extern const Port_ConfigType Port_ConfigSet_Default[PORT_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 4239,
+          "text": "const Port_ConfigType Port_ConfigSet[PORT_CONFIG_COUNT] ="
+        }
+      ],
+      "header_sha256": "0021970b09f00d9e081719f292ce29d413519da0a6780af4c624a574e6ade7ff",
+      "header_identical_to_review_2": true
+    },
+    {
+      "module": "Can",
+      "header": "gen/Can/include/Can_PBcfg.h",
+      "source": "gen/Can/src/Can_PBcfg.c",
+      "declarations": [
+        {
+          "line": 33,
+          "text": "extern const Can_ConfigType Can_ConfigSet_Default[CAN_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 322,
+          "text": "const Can_ConfigType Can_ConfigSet[CAN_CONFIG_COUNT] ="
+        }
+      ],
+      "header_sha256": "db5a6b32331f732a43fdbbefa2b6eb160836b5089d87ac468466083d8ced78f4",
+      "header_identical_to_review_2": true
+    },
+    {
+      "module": "Adc",
+      "header": "gen/Adc/include/Adc_PBcfg.h",
+      "source": "gen/Adc/src/Adc_PBcfg.c",
+      "declarations": [
+        {
+          "line": 51,
+          "text": "extern const Adc_ConfigType Adc_ConfigSet_Default[ADC_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 649,
+          "text": "const Adc_ConfigType Adc_ConfigSet[ADC_CONFIG_COUNT] ="
+        }
+      ],
+      "header_sha256": "fce4de8a91cef8292d0ecce3d38e34831eda0f6a7202c618b1cbdae54a54a381",
+      "header_identical_to_review_2": true
+    },
+    {
+      "module": "Spi",
+      "header": "gen/Spi/include/Spi_PBcfg.h",
+      "source": "gen/Spi/src/Spi_PBcfg.c",
+      "declarations": [
+        {
+          "line": 33,
+          "text": "extern const Spi_ConfigType Spi_ConfigSet_Default[SPI_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 672,
+          "text": "const Spi_ConfigType Spi_ConfigSet[SPI_CONFIG_COUNT] ="
+        }
+      ],
+      "header_sha256": "0de51361a5afcca7b5c325a8b0dc0442145a3933af44e4292814e43559b3beb4",
+      "header_identical_to_review_2": true
+    },
+    {
+      "module": "Lin",
+      "header": "gen/Lin/include/Lin_PBcfg.h",
+      "source": "gen/Lin/src/Lin_PBcfg.c",
+      "declarations": [
+        {
+          "line": 33,
+          "text": "extern const Lin_ConfigType Lin_ConfigSet_Default[LIN_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 167,
+          "text": "const Lin_ConfigType Lin_ConfigSet[LIN_CONFIG_COUNT] ="
+        }
+      ],
+      "header_sha256": "ea813cc7854aae9b115491688d609f335630759313f28291c97c209c73b3b9b8",
+      "header_identical_to_review_2": true
+    },
+    {
+      "module": "Dsadc",
+      "header": "gen/Dsadc/include/Dsadc_PBcfg.h",
+      "source": "gen/Dsadc/src/Dsadc_PBcfg.c",
+      "declarations": [
+        {
+          "line": 51,
+          "text": "extern const Dsadc_ConfigType Dsadc_ConfigSet_Default[DSADC_CONFIGSET_CNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 411,
+          "text": "const Dsadc_ConfigType Dsadc_ConfigSet[DSADC_CONFIGSET_CNT] ="
+        }
+      ],
+      "header_sha256": "28a201fdd0bd5beeb4048e77925ebaea85f4827861f2d99051bdf1cc029a884d",
+      "header_identical_to_review_2": true
+    }
+  ]
+}

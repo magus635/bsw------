@@ -1,0 +1,152 @@
+[
+  {
+    "label": "frozen",
+    "core": 0,
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-I",
+      "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Os/include",
+      "-I",
+      "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include",
+      "-S",
+      "-x",
+      "c",
+      "-",
+      "-o",
+      "-"
+    ],
+    "source": "#define Os_OsCore0_swc_START_SEC_VAR_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore0_swc_MemMap.h\"\nint variable_core0 = 1;\n#define Os_OsCore0_swc_STOP_SEC_VAR_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore0_swc_MemMap.h\"\n",
+    "exit": 1,
+    "stderr": "In file included from <stdin>:2:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore0_swc_MemMap.h:23:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8877:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/MemMap_Common.h:3047:\n/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Os_MemMap.h:1245:3: error: \"Error in Os_MemMap.h: MemMap section not mapped\"\n 1245 | # error \"Error in Os_MemMap.h: MemMap section not mapped\"\n      |   ^\nIn file included from <stdin>:2:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore0_swc_MemMap.h:23:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8888:4: error: No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n 8888 | #  error No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n      |    ^\nIn file included from <stdin>:5:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore0_swc_MemMap.h:53:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8877:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/MemMap_Common.h:3047:\n/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Os_MemMap.h:1245:3: error: \"Error in Os_MemMap.h: MemMap section not mapped\"\n 1245 | # error \"Error in Os_MemMap.h: MemMap section not mapped\"\n      |   ^\nIn file included from <stdin>:5:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore0_swc_MemMap.h:53:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8888:4: error: No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n 8888 | #  error No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n      |    ^\n4 errors generated.\n",
+    "assembly_sections": []
+  },
+  {
+    "label": "frozen",
+    "core": 1,
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-I",
+      "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Os/include",
+      "-I",
+      "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include",
+      "-S",
+      "-x",
+      "c",
+      "-",
+      "-o",
+      "-"
+    ],
+    "source": "#define Os_OsCore1_swc_START_SEC_VAR_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore1_swc_MemMap.h\"\nint variable_core1 = 1;\n#define Os_OsCore1_swc_STOP_SEC_VAR_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore1_swc_MemMap.h\"\n",
+    "exit": 1,
+    "stderr": "In file included from <stdin>:2:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore1_swc_MemMap.h:23:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8877:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/MemMap_Common.h:3047:\n/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Os_MemMap.h:1245:3: error: \"Error in Os_MemMap.h: MemMap section not mapped\"\n 1245 | # error \"Error in Os_MemMap.h: MemMap section not mapped\"\n      |   ^\nIn file included from <stdin>:2:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore1_swc_MemMap.h:23:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8888:4: error: No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n 8888 | #  error No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n      |    ^\nIn file included from <stdin>:5:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore1_swc_MemMap.h:53:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8877:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/MemMap_Common.h:3047:\n/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Os_MemMap.h:1245:3: error: \"Error in Os_MemMap.h: MemMap section not mapped\"\n 1245 | # error \"Error in Os_MemMap.h: MemMap section not mapped\"\n      |   ^\nIn file included from <stdin>:5:\nIn file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components/Os_OsCore1_swc_MemMap.h:53:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8888:4: error: No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n 8888 | #  error No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n      |    ^\n4 errors generated.\n",
+    "assembly_sections": []
+  },
+  {
+    "label": "reference",
+    "core": 0,
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include",
+      "-S",
+      "-x",
+      "c",
+      "-",
+      "-o",
+      "-"
+    ],
+    "source": "#define Os_OsCore0_swc_START_SEC_VAR_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Components/Os_OsCore0_swc_MemMap.h\"\nint variable_core0 = 1;\n#define Os_OsCore0_swc_STOP_SEC_VAR_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Components/Os_OsCore0_swc_MemMap.h\"\n",
+    "exit": 1,
+    "stderr": "In file included from <stdin>:2:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Components/Os_OsCore0_swc_MemMap.h:136:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8888:4: error: No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n 8888 | #  error No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n      |    ^\nIn file included from <stdin>:5:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Components/Os_OsCore0_swc_MemMap.h:248:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8888:4: error: No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n 8888 | #  error No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n      |    ^\n2 errors generated.\n",
+    "assembly_sections": []
+  },
+  {
+    "label": "reference",
+    "core": 1,
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation",
+      "-I",
+      "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include",
+      "-S",
+      "-x",
+      "c",
+      "-",
+      "-o",
+      "-"
+    ],
+    "source": "#define Os_OsCore1_swc_START_SEC_VAR_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Components/Os_OsCore1_swc_MemMap.h\"\nint variable_core1 = 1;\n#define Os_OsCore1_swc_STOP_SEC_VAR_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Components/Os_OsCore1_swc_MemMap.h\"\n",
+    "exit": 1,
+    "stderr": "In file included from <stdin>:2:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Components/Os_OsCore1_swc_MemMap.h:136:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8888:4: error: No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n 8888 | #  error No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n      |    ^\nIn file included from <stdin>:5:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Components/Os_OsCore1_swc_MemMap.h:248:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/MemMap.h:8888:4: error: No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n 8888 | #  error No MemMap section found in MemMap_Common.h and MemMap_Compatibility.h. Check your section define for validity.\n      |    ^\n2 errors generated.\n",
+    "assembly_sections": []
+  },
+  {
+    "label": "direct_kernel_header",
+    "core": 0,
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-I",
+      "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Os/include",
+      "-S",
+      "-x",
+      "c",
+      "-",
+      "-o",
+      "-"
+    ],
+    "source": "#define OS_START_SEC_SystemApplication_OsCore0_VAR_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_MemMap.h\"\nint direct_core0=1;\n#define OS_STOP_SEC_SystemApplication_OsCore0_VAR_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_MemMap.h\"\n",
+    "exit": 0,
+    "stderr": "",
+    "assembly_sections": [
+      ".section\t.OS_SystemApplication_OsCore0_VAR,\"aw\",%progbits",
+      ".section\t\".note.GNU-stack\",\"\",%progbits"
+    ]
+  },
+  {
+    "label": "direct_kernel_header",
+    "core": 1,
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-I",
+      "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Os/include",
+      "-S",
+      "-x",
+      "c",
+      "-",
+      "-o",
+      "-"
+    ],
+    "source": "#define OS_START_SEC_SystemApplication_OsCore1_VAR_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_MemMap.h\"\nint direct_core1=1;\n#define OS_STOP_SEC_SystemApplication_OsCore1_VAR_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_MemMap.h\"\n",
+    "exit": 0,
+    "stderr": "",
+    "assembly_sections": [
+      ".section\t.OS_SystemApplication_OsCore1_VAR,\"aw\",%progbits",
+      ".section\t\".note.GNU-stack\",\"\",%progbits"
+    ]
+  }
+]

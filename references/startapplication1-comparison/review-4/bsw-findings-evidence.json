@@ -1,0 +1,111 @@
+{
+  "frozen_root": "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input",
+  "reference_only_corresponding_module_code": [],
+  "module_names": [
+    "Adc",
+    "BswM",
+    "Can",
+    "CanIf",
+    "CanNm",
+    "CanSM",
+    "CanTp",
+    "CanTrcv",
+    "Com",
+    "ComM",
+    "Crc",
+    "Dcm",
+    "Det",
+    "Dio",
+    "Dsadc",
+    "EcuC",
+    "EcuM",
+    "Fls",
+    "Gpt",
+    "Lin",
+    "Mcu",
+    "MemMap",
+    "Nm",
+    "Os",
+    "PduR",
+    "Port",
+    "Pwm",
+    "Resource",
+    "Rte",
+    "Spi",
+    "VTTMemMap",
+    "VX1000",
+    "Wdg",
+    "vBRS",
+    "vBaseEnv",
+    "vLinkGen",
+    "vSet"
+  ],
+  "missing_bus_sm_modules": [
+    "EthSM",
+    "FrSM",
+    "LinSM"
+  ],
+  "actual_channel_config_container_counts": {
+    "Nm": 0,
+    "CanNm": 0
+  },
+  "new_callout_body": "",
+  "reference_callout_body": "Os_InitialEnableInterruptSources(FALSE);",
+  "bswm_equivalent_aliases": [
+    {
+      "new": "WaitForNvMWakeup",
+      "target": "InitToWakeup",
+      "new_body_line": 1084,
+      "reference_body_line": 1097,
+      "equal": true
+    },
+    {
+      "new": "WakeupToPrep",
+      "target": "PostRunToPrepShutdown",
+      "new_body_line": 1099,
+      "reference_body_line": 1110,
+      "equal": true
+    },
+    {
+      "new": "WakeupToRun",
+      "target": "PostRunToRun",
+      "new_body_line": 1114,
+      "reference_body_line": 1123,
+      "equal": true
+    }
+  ],
+  "snapshot_scope": "config, gen and DPA only; external integration source selection was not inspected",
+  "build_manifest_present_in_snapshot": false,
+  "current_mcals_referenced_by_canif": {
+    "CT_CAN3_32e49dc6": {
+      "CanBusoffProcessing": "INTERRUPT",
+      "CanControllerActivation": "true",
+      "CanControllerBaseAddress": "0",
+      "CanControllerId": "0",
+      "CanHardwareChannel": "CAN_CONTROLLER_02",
+      "CanRxProcessing": "INTERRUPT",
+      "CanTxProcessing": "INTERRUPT",
+      "CanWakeupFunctionalityAPI": "false",
+      "CanWakeupProcessing": "POLLING",
+      "CanWakeupSupport": "false"
+    },
+    "CN_CAN3_90a9bc3b_Tx": {
+      "CanHandleType": "BASIC",
+      "CanHwFIFOThreshold": "1",
+      "CanHwObjectCount": "4",
+      "CanIdType": "STANDARD",
+      "CanObjectId": "0",
+      "CanObjectType": "TRANSMIT",
+      "CanTriggerTransmitEnable": "false"
+    },
+    "CN_CAN3_1a6c13b2_Rx": {
+      "CanHandleType": "BASIC",
+      "CanHwFIFOThreshold": "1",
+      "CanHwObjectCount": "2",
+      "CanIdType": "STANDARD",
+      "CanObjectId": "1",
+      "CanObjectType": "RECEIVE",
+      "CanTriggerTransmitEnable": "false"
+    }
+  }
+}

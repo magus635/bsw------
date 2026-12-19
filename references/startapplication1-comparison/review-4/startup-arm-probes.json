@@ -1,0 +1,214 @@
+[
+  {
+    "label": "frozen",
+    "probe": "MCU_ASIL_D",
+    "source": "#define MCU_START_SEC_CODE_ASIL_D_GLOBAL\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Mcu_MemMap.h\"\nvoid f(void){}\n#define MCU_STOP_SEC_CODE_ASIL_D_GLOBAL\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Mcu_MemMap.h\"\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "assembly_sections": []
+  },
+  {
+    "label": "frozen",
+    "probe": "DSADC_CORE0",
+    "source": "#define DSADC_START_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Dsadc_MemMap.h\"\nconst unsigned f=1;\n#define DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Dsadc_MemMap.h\"\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "exit": 1,
+    "stderr": "In file included from <stdin>:2:\n/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Dsadc_MemMap.h:218:3: error: No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n  218 | # error No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n      |   ^\nIn file included from <stdin>:5:\n/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Dsadc_MemMap.h:218:3: error: No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n  218 | # error No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n      |   ^\n2 errors generated.\n",
+    "assembly_sections": []
+  },
+  {
+    "label": "frozen",
+    "probe": "DSADC_GLOBAL",
+    "source": "#define DSADC_START_SEC_CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Dsadc_MemMap.h\"\nconst unsigned f=1;\n#define DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Dsadc_MemMap.h\"\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "exit": 1,
+    "stderr": "In file included from <stdin>:2:\n/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Dsadc_MemMap.h:218:3: error: No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n  218 | # error No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n      |   ^\nIn file included from <stdin>:5:\n/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Dsadc_MemMap.h:218:3: error: No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n  218 | # error No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n      |   ^\n2 errors generated.\n",
+    "assembly_sections": []
+  },
+  {
+    "label": "frozen",
+    "probe": "RTE_CORE0",
+    "source": "#define RTE_START_SEC_VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Rte_MemMap.h\"\nint f=1;\n#define RTE_STOP_SEC_VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Rte_MemMap.h\"\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-S",
+      "-x",
+      "c",
+      "-",
+      "-o",
+      "-"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "assembly_sections": [
+      ".section\t.OS_CORE0_VAR,\"aw\",%progbits",
+      ".section\t\".note.GNU-stack\",\"\",%progbits"
+    ]
+  },
+  {
+    "label": "frozen",
+    "probe": "RTE_CORE1_ZERO",
+    "source": "#define RTE_START_SEC_VAR_SystemApplication_OsCore1_NOCACHE_ZERO_INIT_8BIT\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Rte_MemMap.h\"\nint f;\n#define RTE_STOP_SEC_VAR_SystemApplication_OsCore1_NOCACHE_ZERO_INIT_8BIT\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Rte_MemMap.h\"\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-S",
+      "-x",
+      "c",
+      "-",
+      "-o",
+      "-"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "assembly_sections": [
+      ".section\t.OS_SystemApplication_OsCore1_VAR_ZERO_INIT,\"aw\",%nobits",
+      ".section\t\".note.GNU-stack\",\"\",%progbits"
+    ]
+  },
+  {
+    "label": "frozen",
+    "probe": "SDK_EXCEPTION_LIFECYCLE",
+    "source": "#define SDK_START_SEC_EXCEPTION_HANDLER\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Sdk_MemMap.h\"\nvoid f(void){}\n#define SDK_STOP_SEC_EXCEPTION_HANDLER\n#include \"/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include/Sdk_MemMap.h\"\n#if defined(SDK_START_SEC_EXCEPTION_HANDLER) || defined(SDK_STOP_SEC_EXCEPTION_HANDLER) || defined(MEMMAP_MATCH_ERROR)\n#error \"SDK exception macros not consumed\"\n#endif\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-D__HIGHTEC__",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "exit": 0,
+    "stderr": ""
+  },
+  {
+    "label": "reference",
+    "probe": "MCU_ASIL_D",
+    "source": "#define MCU_START_SEC_CODE_ASIL_D_GLOBAL\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Mcu_MemMap.h\"\nvoid f(void){}\n#define MCU_STOP_SEC_CODE_ASIL_D_GLOBAL\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Mcu_MemMap.h\"\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "assembly_sections": []
+  },
+  {
+    "label": "reference",
+    "probe": "DSADC_CORE0",
+    "source": "#define DSADC_START_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Dsadc_MemMap.h\"\nconst unsigned f=1;\n#define DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Dsadc_MemMap.h\"\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "assembly_sections": []
+  },
+  {
+    "label": "reference",
+    "probe": "DSADC_GLOBAL",
+    "source": "#define DSADC_START_SEC_CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Dsadc_MemMap.h\"\nconst unsigned f=1;\n#define DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Dsadc_MemMap.h\"\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "assembly_sections": []
+  },
+  {
+    "label": "reference",
+    "probe": "RTE_CORE0",
+    "source": "#define RTE_START_SEC_VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Rte_MemMap.h\"\nint f=1;\n#define RTE_STOP_SEC_VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Rte_MemMap.h\"\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-S",
+      "-x",
+      "c",
+      "-",
+      "-o",
+      "-"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "assembly_sections": [
+      ".section\t.OS_CORE0_VAR,\"aw\",%progbits",
+      ".section\t\".note.GNU-stack\",\"\",%progbits"
+    ]
+  },
+  {
+    "label": "reference",
+    "probe": "RTE_CORE1_ZERO",
+    "source": "#define RTE_START_SEC_VAR_SystemApplication_OsCore1_NOCACHE_ZERO_INIT_8BIT\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Rte_MemMap.h\"\nint f;\n#define RTE_STOP_SEC_VAR_SystemApplication_OsCore1_NOCACHE_ZERO_INIT_8BIT\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Rte_MemMap.h\"\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-S",
+      "-x",
+      "c",
+      "-",
+      "-o",
+      "-"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "assembly_sections": [
+      ".section\t.OS_SystemApplication_OsCore1_VAR_ZERO_INIT,\"aw\",%nobits",
+      ".section\t\".note.GNU-stack\",\"\",%progbits"
+    ]
+  },
+  {
+    "label": "reference",
+    "probe": "SDK_EXCEPTION_LIFECYCLE",
+    "source": "#define SDK_START_SEC_EXCEPTION_HANDLER\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Sdk_MemMap.h\"\nvoid f(void){}\n#define SDK_STOP_SEC_EXCEPTION_HANDLER\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Sdk_MemMap.h\"\n#if defined(SDK_START_SEC_EXCEPTION_HANDLER) || defined(SDK_STOP_SEC_EXCEPTION_HANDLER) || defined(MEMMAP_MATCH_ERROR)\n#error \"SDK exception macros not consumed\"\n#endif\n",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-D__HIGHTEC__",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "exit": 1,
+    "stderr": "<stdin>:7:2: error: \"SDK exception macros not consumed\"\n    7 | #error \"SDK exception macros not consumed\"\n      |  ^\n1 error generated.\n"
+  }
+]

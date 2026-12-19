@@ -1,0 +1,140 @@
+[
+  {
+    "name": "ComMConfigSet",
+    "definition": "/MICROSAR/ComM/ComMConfigSet",
+    "values": [
+      [
+        "ComMPncEnabled",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "CN_MotorDomain_f23c6c80",
+    "definition": "/MICROSAR/ComM/ComMConfigSet/ComMUser",
+    "values": [
+      [
+        "ComMUserIdentifier",
+        "0"
+      ],
+      [
+        "ComMUserModeNotification",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "CN_MotorDomain_7dbd6036",
+    "definition": "/MICROSAR/ComM/ComMConfigSet/ComMChannel",
+    "values": [
+      [
+        "ComMBusType",
+        "COMM_BUS_TYPE_CAN"
+      ],
+      [
+        "ComMChannelId",
+        "0"
+      ],
+      [
+        "ComMFullCommRequestNotificationEnabled",
+        "false"
+      ],
+      [
+        "ComMMainFunctionPeriod",
+        "0.01"
+      ],
+      [
+        "ComMNoCom",
+        "false"
+      ],
+      [
+        "ComMNoWakeup",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "CN_MotorDomain_2fe6c2ee",
+    "definition": "/MICROSAR/ComM/ComMConfigSet/ComMChannel/ComMUserPerChannel",
+    "values": [
+      [
+        "ComMUserChannel",
+        "/ActiveEcuC/ComM/ComMConfigSet/CN_MotorDomain_f23c6c80"
+      ]
+    ]
+  },
+  {
+    "name": "ComMNetworkManagement",
+    "definition": "/MICROSAR/ComM/ComMConfigSet/ComMChannel/ComMNetworkManagement",
+    "values": [
+      [
+        "ComMNmVariant",
+        "NONE"
+      ],
+      [
+        "ComMPncNmRequest",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "ComMGeneral",
+    "definition": "/MICROSAR/ComM/ComMGeneral",
+    "values": [
+      [
+        "ComMPncIdCounting",
+        "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE"
+      ],
+      [
+        "ComMPncSupport",
+        "false"
+      ],
+      [
+        "ComMDevErrorDetect",
+        "true"
+      ],
+      [
+        "ComMEcuGroupClassification",
+        "3"
+      ],
+      [
+        "ComMModeLimitationEnabled",
+        "true"
+      ],
+      [
+        "ComMSynchronousWakeUp",
+        "false"
+      ],
+      [
+        "ComMTMinFullComModeDuration",
+        "5"
+      ],
+      [
+        "ComMVersionInfoApi",
+        "false"
+      ],
+      [
+        "ComMWakeupInhibitionEnabled",
+        "false"
+      ],
+      [
+        "ComMSafeBswChecks",
+        "true"
+      ]
+    ]
+  },
+  {
+    "name": "ComMGeneration",
+    "definition": "/MICROSAR/ComM/ComMGeneral/ComMGeneration",
+    "values": [
+      [
+        "ComMOutOfBoundsWriteSanitizer",
+        "false"
+      ],
+      [
+        "ComMOutOfBoundsReadSanitizer",
+        "false"
+      ]
+    ]
+  }
+]

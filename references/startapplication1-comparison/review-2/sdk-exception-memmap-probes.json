@@ -1,0 +1,32 @@
+[
+  {
+    "label": "new",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-D__HIGHTEC__",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "source": "#define SDK_START_SEC_EXCEPTION_HANDLER\n#include \"/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Sdk_MemMap.h\"\nvoid f(void) {}\n#define SDK_STOP_SEC_EXCEPTION_HANDLER\n#include \"/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Sdk_MemMap.h\"\n#if defined(SDK_START_SEC_EXCEPTION_HANDLER) || defined(SDK_STOP_SEC_EXCEPTION_HANDLER) || defined(MEMMAP_MATCH_ERROR)\n#error \"SDK exception section macros were not consumed\"\n#endif\n",
+    "exit": 0,
+    "stderr": ""
+  },
+  {
+    "label": "reference",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-D__HIGHTEC__",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "source": "#define SDK_START_SEC_EXCEPTION_HANDLER\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Sdk_MemMap.h\"\nvoid f(void) {}\n#define SDK_STOP_SEC_EXCEPTION_HANDLER\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Sdk_MemMap.h\"\n#if defined(SDK_START_SEC_EXCEPTION_HANDLER) || defined(SDK_STOP_SEC_EXCEPTION_HANDLER) || defined(MEMMAP_MATCH_ERROR)\n#error \"SDK exception section macros were not consumed\"\n#endif\n",
+    "exit": 1,
+    "stderr": "<stdin>:7:2: error: \"SDK exception section macros were not consumed\"\n    7 | #error \"SDK exception section macros were not consumed\"\n      |  ^\n1 error generated.\n"
+  }
+]

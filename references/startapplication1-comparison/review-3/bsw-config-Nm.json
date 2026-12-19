@@ -1,0 +1,159 @@
+[
+  {
+    "name": "NmGlobalConfig",
+    "definition": "/MICROSAR/Nm/NmGlobalConfig",
+    "values": []
+  },
+  {
+    "name": "NmGlobalConstants",
+    "definition": "/MICROSAR/Nm/NmGlobalConfig/NmGlobalConstants",
+    "values": [
+      [
+        "NmNumberOfChannels",
+        "1"
+      ]
+    ]
+  },
+  {
+    "name": "NmGlobalFeatures",
+    "definition": "/MICROSAR/Nm/NmGlobalConfig/NmGlobalFeatures",
+    "values": [
+      [
+        "NmBusSynchronizationEnabled",
+        "false"
+      ],
+      [
+        "NmCarWakeUpRxEnabled",
+        "false"
+      ],
+      [
+        "NmComControlEnabled",
+        "false"
+      ],
+      [
+        "NmComUserDataSupport",
+        "false"
+      ],
+      [
+        "NmCoordinatorSupportEnabled",
+        "false"
+      ],
+      [
+        "NmGlobalCoordinatorTime",
+        "0.0"
+      ],
+      [
+        "NmNodeDetectionEnabled",
+        "false"
+      ],
+      [
+        "NmNodeIdEnabled",
+        "false"
+      ],
+      [
+        "NmPduRxIndicationEnabled",
+        "false"
+      ],
+      [
+        "NmRemoteSleepIndEnabled",
+        "false"
+      ],
+      [
+        "NmRepeatMsgIndEnabled",
+        "false"
+      ],
+      [
+        "NmStateChangeIndEnabled",
+        "false"
+      ],
+      [
+        "NmUserDataEnabled",
+        "false"
+      ],
+      [
+        "NmMacroLayerEnabled",
+        "false"
+      ],
+      [
+        "NmCoordinatorSyncSupport",
+        "false"
+      ],
+      [
+        "NmSynchronizationTimeoutTime",
+        "0.0"
+      ],
+      [
+        "NmRuntimeMeasurementSupport",
+        "false"
+      ],
+      [
+        "NmPassiveModeEnabled",
+        "false"
+      ],
+      [
+        "NmCoordinatorRequestChannelsInBusSleep",
+        "false"
+      ],
+      [
+        "NmBusNmSpecificPduRxIndicationEnabled",
+        "false"
+      ],
+      [
+        "NmCoordinatorPassiveStartUpForwarding",
+        "false"
+      ],
+      [
+        "NmSynchronizedPncShutdownEnabled",
+        "false"
+      ]
+    ]
+  },
+  {
+    "name": "NmGlobalProperties",
+    "definition": "/MICROSAR/Nm/NmGlobalConfig/NmGlobalProperties",
+    "values": [
+      [
+        "NmCycletimeMainFunction",
+        "0.01"
+      ],
+      [
+        "NmDevErrorDetect",
+        "true"
+      ],
+      [
+        "NmVersionInfoApi",
+        "false"
+      ],
+      [
+        "NmSafeBswChecks",
+        "true"
+      ]
+    ]
+  },
+  {
+    "name": "NmGeneration",
+    "definition": "/MICROSAR/Nm/NmGlobalConfig/NmGeneration",
+    "values": [
+      [
+        "NmOutOfBoundsWriteSanitizer",
+        "false"
+      ],
+      [
+        "NmOutOfBoundsReadSanitizer",
+        "false"
+      ],
+      [
+        "NmShortSymbols",
+        "false"
+      ],
+      [
+        "NmInterfacesForDeactivatedData",
+        "false"
+      ],
+      [
+        "NmReferringKeysInComments",
+        "false"
+      ]
+    ]
+  }
+]

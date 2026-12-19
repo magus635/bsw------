@@ -1,0 +1,498 @@
+{
+  "Resource": [
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceMasterCore",
+      "VALUE": "CORE0"
+    },
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet/ResourceCoreConfig_0",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceCoreConfig/ResourceCoreEnable",
+      "VALUE": "true"
+    },
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet/ResourceCoreConfig_0",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceCoreConfig/ResourceCoreId",
+      "VALUE": "CORE0"
+    },
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet/ResourceCoreConfig_0/ResourceAllocation_2",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceCoreConfig/ResourceAllocation/ResourceModule",
+      "VALUE": "SPI"
+    },
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet/ResourceCoreConfig_0/ResourceAllocation_2",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceCoreConfig/ResourceAllocation/ResourceModuleRef",
+      "VALUE-REF": "/Spi/Spi/SpiDriver/HwEspi3SyncToCanTrcv_U12"
+    },
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet/ResourceCoreConfig_0/ResourceAllocation",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceCoreConfig/ResourceAllocation/ResourceModule",
+      "VALUE": "CAN"
+    },
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet/ResourceCoreConfig_0/ResourceAllocation",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceCoreConfig/ResourceAllocation/ResourceModuleRef",
+      "VALUE-REF": "/ActiveEcuC/Can/CanConfigSet/CT_CAN3_32e49dc6"
+    },
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet/ResourceCoreConfig_1",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceCoreConfig/ResourceCoreEnable",
+      "VALUE": "true"
+    },
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet/ResourceCoreConfig_1",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceCoreConfig/ResourceCoreId",
+      "VALUE": "CORE1"
+    }
+  ],
+  "EcuM": [
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/BswM_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "BswM"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/BswM_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "BswM_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/BswM_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "BswM.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanIf_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "CanIf"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanIf_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "CanIf_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanIf_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "CanIf.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanSM_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "CanSM"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanSM_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "CanSM_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanSM_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "CanSM_EcuM.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/ComM_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "ComM"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/ComM_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "ComM_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/ComM_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "ComM.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Com_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Com"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Com_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "Com_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Com_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Com.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Det_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Det"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Det_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "Det_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Det_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Det.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/PduR_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "PduR"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/PduR_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "PduR_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/PduR_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "PduR.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Rte_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Rte"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Rte_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "Rte_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Rte_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Rte_Main.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanTp_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "CanTp"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanTp_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "CanTp_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanTp_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "CanTp.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Dcm_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Dcm"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Dcm_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "Dcm_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Dcm_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Dcm.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Det_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Det"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Det_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Det.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/Det_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "Det_Init"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanTrcv_30_Tle9255_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "CanTrcv"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanTrcv_30_Tle9255_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "CanTrcv_30_Tle9255_InitMemory"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/CanTrcv_30_Tle9255_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "CanTrcv_30_Tle9255.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/VX1000If_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Code"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/VX1000If_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "VX1000If.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/VX1000If_InitMemory",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListZero/EcuMDriverInitItem/EcuMAdditionalInitCode",
+      "VALUE": "VX1000If_InitMemory();"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Mcu_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Mcu"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Mcu_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "Mcu_Init"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Mcu_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Mcu.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Mcu_Init_AdditionalCode",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Code"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Mcu_Init_AdditionalCode",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMAdditionalInitCode",
+      "VALUE": "Mcu_InitClock(McuConf_McuClockSettingConfig_McuClockSettingConfig_0);while (MCU_PLL_LOCKED != Mcu_GetPllStatus());Mcu_DistributePllClock();"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Mcu_Init_AdditionalCode",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Mcu.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/VX1000If_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Code"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/VX1000If_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMAdditionalInitCode",
+      "VALUE": "VX1000If_Init();"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/VX1000If_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "VX1000If.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/VX1000IfAsyncStart",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Code"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/VX1000IfAsyncStart",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "VX1000If.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/VX1000IfAsyncStart",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMAdditionalInitCode",
+      "VALUE": "VX1000If_InitAsyncStart();"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/BswM_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "BswM"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/BswM_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "BswM_PreInit"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/BswM_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "BswM.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/ComM_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "ComM"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/ComM_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "ComM_PreInit"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/ComM_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "ComM.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/ComM_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMAdditionalInitCode",
+      "VALUE": null
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/PduR_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "PduR"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/PduR_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "PduR_PreInit"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/PduR_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "PduR.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/CanTp_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "CanTp"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/CanTp_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "CanTp_PreInit"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/CanTp_PreInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "CanTp.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Port_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Port"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Port_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "Port_Init"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Port_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Port.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Can_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Can"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Can_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMAdditionalInitCode",
+      "VALUE": null
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Can_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "Can_Init"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Can_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Can.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Spi_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Spi"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Spi_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleService",
+      "VALUE": "Spi_Init"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/Spi_Init",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Spi.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/DsadcInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Code"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/DsadcInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMAdditionalInitCode",
+      "VALUE": "Dsadc_Init(&Dsadc_ConfigSet[0]);"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/DsadcInit",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "Dsadc.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/VX1000IfAsynEnd",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleID",
+      "VALUE": "Code"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/VX1000IfAsynEnd",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMModuleHeader",
+      "VALUE": "VX1000If.h"
+    },
+    {
+      "container": "/ActiveEcuC/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/VX1000IfAsynEnd",
+      "DEFINITION-REF": "/MICROSAR/EcuM/EcuMConfiguration/EcuMCommonConfiguration/EcuMDriverInitListOne/EcuMDriverInitItem/EcuMAdditionalInitCode",
+      "VALUE": "VX1000If_InitAsyncEnd();"
+    }
+  ],
+  "Lin": [
+    {
+      "container": "/Lin_Config/Lin/LinGlobalConfig/LinChannel_0",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Lin/LinGlobalConfig/LinChannel/LinChannelId",
+      "VALUE": "0"
+    },
+    {
+      "container": "/Lin_Config/Lin/LinGlobalConfig/LinChannel_0",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Lin/LinGlobalConfig/LinChannel/LinHwUnit",
+      "VALUE": "ASI0"
+    },
+    {
+      "container": "/Lin_Config/Lin/LinGlobalConfig/LinChannel_0",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Lin/LinGlobalConfig/LinChannel/LinChannelBaudRate",
+      "VALUE": "19200"
+    },
+    {
+      "container": "/Lin_Config/Lin/LinGlobalConfig/LinChannel_0",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Lin/LinGlobalConfig/LinChannel/LinFrameBreakFieldLength",
+      "VALUE": "LIN_BREAKLEN_13BIT"
+    },
+    {
+      "container": "/Lin_Config/Lin/LinGlobalConfig/LinChannel_0",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Lin/LinGlobalConfig/LinChannel/LinChannelWakeupSupport",
+      "VALUE": "false"
+    },
+    {
+      "container": "/Lin_Config/Lin/LinGlobalConfig/LinChannel_0",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Lin/LinGlobalConfig/LinChannel/LinNodeType",
+      "VALUE": "MASTER"
+    },
+    {
+      "container": "/Lin_Config/Lin/LinGlobalConfig/LinChannel_0",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Lin/LinGlobalConfig/LinChannel/LinClockRef",
+      "VALUE-REF": "/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/LIN_CLK"
+    },
+    {
+      "container": "/Lin_Config/Lin/CommonPublishedInformation",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Lin/CommonPublishedInformation/ModuleId",
+      "VALUE": "82"
+    },
+    {
+      "container": "/Lin_Config/Lin/CommonPublishedInformation",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Lin/CommonPublishedInformation/VendorId",
+      "VALUE": "175"
+    }
+  ]
+}

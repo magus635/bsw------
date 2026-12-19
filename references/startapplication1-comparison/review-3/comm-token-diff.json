@@ -1,0 +1,27 @@
+[
+  {
+    "file": "gen/ComM/include/ComM_Lcfg.h",
+    "tokens_equal": true,
+    "changes": []
+  },
+  {
+    "file": "gen/ComM/include/ComM_Cfg.h",
+    "tokens_equal": true,
+    "changes": []
+  },
+  {
+    "file": "gen/ComM/include/ComM_Private_Cfg.h",
+    "tokens_equal": true,
+    "changes": []
+  },
+  {
+    "file": "gen/ComM/include/ComM_GenTypes.h",
+    "tokens_equal": true,
+    "changes": []
+  },
+  {
+    "file": "gen/ComM/src/ComM_Lcfg.c",
+    "tokens_equal": true,
+    "changes": []
+  }
+]

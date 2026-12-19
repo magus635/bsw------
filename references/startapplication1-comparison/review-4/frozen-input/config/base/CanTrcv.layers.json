@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "module": "CanTrcv",
+  "layers": {
+    "C:/CanTrcv/CanTrcvConfigSet": "pre",
+    "P:/CanTrcv/CanTrcvConfigSet.CanTrcvSPICommRetries": "default",
+    "P:/CanTrcv/CanTrcvConfigSet.CanTrcvSPICommTimeout": "default"
+  },
+  "pre_keys": [
+    "C:/CanTrcv/CanTrcvConfigSet"
+  ],
+  "has_layers": true,
+  "snapshot_hash": "sha256:fe932683457cb0ab93b70fd45b888773ca448cd7c1017bb70b1f998b5fc68c9e"
+}

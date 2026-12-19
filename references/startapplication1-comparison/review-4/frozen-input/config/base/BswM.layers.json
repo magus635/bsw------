@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "module": "BswM",
+  "layers": {
+    "C:/BswM/BswMGeneral": "pre",
+    "P:/BswM/BswMGeneral.BswMActionListQueueSearchAlgorithm": "default",
+    "P:/BswM/BswMGeneral.BswMCanSMEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMComMEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMDcmEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMDevErrorDetect": "default",
+    "P:/BswM/BswMGeneral.BswMDoIPEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMDoIPIntEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMEcuMEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMEthIfEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMEthSMEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMFrSMEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMGenericRequestEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMJ1939DcmEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMJ1939NmEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMLinSMEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMLinTPEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMMainFunctionPeriod": "default",
+    "P:/BswM/BswMGeneral.BswMModeCheck": "default",
+    "P:/BswM/BswMGeneral.BswMNmEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMNvMEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMPduREnabled": "default",
+    "P:/BswM/BswMGeneral.BswMRuleControlEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMSafeBswChecks": "default",
+    "P:/BswM/BswMGeneral.BswMSchMEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMSdEnabled": "default",
+    "P:/BswM/BswMGeneral.BswMVersionInfoApi": "default",
+    "P:/BswM/BswMGeneral.BswMWdgMEnabled": "default"
+  },
+  "pre_keys": [
+    "C:/BswM/BswMGeneral"
+  ],
+  "has_layers": true,
+  "snapshot_hash": "sha256:4ebe5fbf6e0451ccce368686ec7f9d0af21d1d7affe88c04bd924e7b12b3a562"
+}

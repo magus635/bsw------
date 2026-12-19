@@ -1,0 +1,23 @@
+[
+  {
+    "new": "WaitForNvMWakeup",
+    "reference_target": "InitToWakeup",
+    "new_body_line": 1084,
+    "reference_body_line": 1097,
+    "body_tokens_equal": true
+  },
+  {
+    "new": "WakeupToPrep",
+    "reference_target": "PostRunToPrepShutdown",
+    "new_body_line": 1099,
+    "reference_body_line": 1110,
+    "body_tokens_equal": true
+  },
+  {
+    "new": "WakeupToRun",
+    "reference_target": "PostRunToRun",
+    "new_body_line": 1114,
+    "reference_body_line": 1123,
+    "body_tokens_equal": true
+  }
+]

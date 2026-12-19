@@ -1,0 +1,721 @@
+[
+  {
+    "module": "BswM",
+    "new": "BswM/include/BswM_Cfg.h",
+    "old": "BswM_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/include/BswM_PartitionSpecific_Lcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/include/BswM_PartitionSpecific_PBcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/include/BswM_Private_Cfg.h",
+    "old": "BswM_Private_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/src/BswM_Callout_Stubs.c",
+    "status": "new_only"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/src/BswM_Lcfg.c",
+    "old": "BswM_Lcfg.c",
+    "status": "tokens_different",
+    "ratio": 0.9733,
+    "changes": [
+      {
+        "old": [],
+        "new": [
+          "BswM_ActionList_ESH_AL_WaitForNvMWakeup",
+          "(",
+          "BswM_PCPartitionConfigIdxOfPartitionIdentifiersType",
+          "partitionIdx",
+          ")",
+          ";",
+          "BSWM_LOCAL",
+          "FUNC",
+          "(",
+          "Std_ReturnType",
+          ",",
+          "BSWM_CODE",
+          ")",
+          "BswM_ActionList_ESH_AL_WakeupToPrep",
+          "(",
+          "BswM_PCPartitionConfigIdxOfPartitionIdentifiersType",
+          "partitionIdx",
+          ")",
+          ";",
+          "BSWM_LOCAL",
+          "FUNC",
+          "(",
+          "Std_ReturnType",
+          ",",
+          "BSWM_CODE",
+          ")",
+          "BswM_ActionList_ESH_AL_WakeupToRun",
+          "(",
+          "BswM_PCPartitionConfigIdxOfPartitionIdentifiersType",
+          "partitionIdx",
+          ")",
+          ";",
+          "BSWM_LOCAL",
+          "FUNC",
+          "(",
+          "Std_ReturnType",
+          ",",
+          "BSWM_CODE",
+          ")"
+        ],
+        "old_len": 0,
+        "new_len": 39
+      },
+      {
+        "old": [
+          "#",
+          "define",
+          "BswM_ActionList_ESH_AL_WaitForNvMWakeup",
+          "BswM_ActionList_ESH_AL_InitToWakeup",
+          "#",
+          "define",
+          "BswM_ActionList_ESH_AL_WakeupToPrep",
+          "BswM_ActionList_ESH_AL_PostRunToPrepShutdown",
+          "#",
+          "define",
+          "BswM_ActionList_ESH_AL_WakeupToRun",
+          "BswM_ActionList_ESH_AL_PostRunToRun"
+        ],
+        "new": [],
+        "old_len": 12,
+        "new_len": 0
+      },
+      {
+        "old": [],
+        "new": [
+          "BswM_ActionList_ESH_AL_WaitForNvMWakeup",
+          "(",
+          "BswM_PCPartitionConfigIdxOfPartitionIdentifiersType",
+          "partitionIdx",
+          ")",
+          "{",
+          "BswM_ESH_OnEnterWakeup",
+          "(",
+          ")",
+          ";",
+          "BswM_Switch_ESH_ModeSwitch_BswM_MDGP_ESH_Mode",
+          "=",
+          "RTE_MODE_ESH_Mode_WAKEUP",
+          ";",
+          "BswM_RequestMode",
+          "(",
+          "BSWM_GENERIC_ESH_State",
+          ",",
+          "BSWM_GENERICVALUE_ESH_State_ESH_WAKEUP",
+          ")",
+          ";",
+          "BSWM_DUMMY_STATEMENT",
+          "(",
+          "partitionIdx",
+          ")",
+          ";",
+          "return",
+          "E_OK",
+          ";",
+          "}",
+          "BSWM_LOCAL",
+          "FUNC",
+          "(",
+          "Std_ReturnType",
+          ",",
+          "BSWM_CODE",
+          ")",
+          "BswM_ActionList_ESH_AL_WakeupToPrep",
+          "(",
+          "BswM_PCPartitionConfigIdxOfPartitionIdentifiersType",
+          "partitionIdx",
+          ")",
+          "{",
+          "BswM_ESH_OnEnterPrepShutdown",
+          "(",
+          ")",
+          ";",
+          "BswM_Switch_ESH_ModeSwitch_BswM_MDGP_ESH_Mode",
+          "=",
+          "RTE_MODE_ESH_Mode_SHUTDOWN"
+        ],
+        "old_len": 0,
+        "new_len": 127
+      }
+    ]
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/src/BswM_PBcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/src/BswM_PartitionSpecific_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "BswM",
+    "new": "BswM/src/BswM_PartitionSpecific_PBcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "CanIf",
+    "new": "CanIf/include/CanIf_Can.h",
+    "old": "CanIf_Can.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanIf",
+    "new": "CanIf/include/CanIf_CanTrcv.h",
+    "old": "CanIf_CanTrcv.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanIf",
+    "new": "CanIf/include/CanIf_Cfg.h",
+    "old": "CanIf_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanIf",
+    "new": "CanIf/src/CanIf_Lcfg.c",
+    "old": "CanIf_Lcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanIf",
+    "new": "CanIf/src/CanIf_PBcfg.c",
+    "old": "CanIf_PBcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanNm",
+    "new": "CanNm/include/CanNm_Cfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "CanNm",
+    "new": "CanNm/src/CanNm_Cfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "CanNm",
+    "new": "CanNm/src/CanNm_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "CanNm",
+    "new": "CanNm/src/CanNm_PBcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "CanSM",
+    "new": "CanSM/include/CanSM_Cfg.h",
+    "old": "CanSM_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanSM",
+    "new": "CanSM/src/CanSM_Lcfg.c",
+    "old": "CanSM_Lcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanTp",
+    "new": "CanTp/include/CanTp_Cfg.h",
+    "old": "CanTp_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanTp",
+    "new": "CanTp/include/CanTp_Lcfg.h",
+    "old": "CanTp_Lcfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanTp",
+    "new": "CanTp/include/CanTp_PBcfg.h",
+    "old": "CanTp_PBcfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanTp",
+    "new": "CanTp/src/CanTp_Lcfg.c",
+    "old": "CanTp_Lcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanTp",
+    "new": "CanTp/src/CanTp_PBcfg.c",
+    "old": "CanTp_PBcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanTrcv",
+    "new": "CanTrcv/include/CanTrcv_30_Tle9255_Cfg.h",
+    "old": "CanTrcv_30_Tle9255_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanTrcv",
+    "new": "CanTrcv/include/CanTrcv_GeneralTypes.h",
+    "old": "CanTrcv_GeneralTypes.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "CanTrcv",
+    "new": "CanTrcv/src/CanTrcv_30_Tle9255_Cfg.c",
+    "old": "CanTrcv_30_Tle9255_Cfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cbk.h",
+    "old": "Com_Cbk.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg.h",
+    "old": "Com_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_CheckUpdateBit.h",
+    "old": "Com_Cfg_CheckUpdateBit.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_CrossPartitionQueueData.h",
+    "old": "Com_Cfg_CrossPartitionQueueData.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_DescriptionGatewayData.h",
+    "old": "Com_Cfg_DescriptionGatewayData.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Deserializer.h",
+    "old": "Com_Cfg_Deserializer.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_EventCache.h",
+    "old": "Com_Cfg_EventCache.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_FilterData.h",
+    "old": "Com_Cfg_FilterData.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_GwTout.h",
+    "old": "Com_Cfg_GwTout.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_IPduGroupHdlr.h",
+    "old": "Com_Cfg_IPduGroupHdlr.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_ISRThreshold.h",
+    "old": "Com_Cfg_ISRThreshold.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Initialization.h",
+    "old": "Com_Cfg_Initialization.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_InvalidationData.h",
+    "old": "Com_Cfg_InvalidationData.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_LLRxTp.h",
+    "old": "Com_Cfg_LLRxTp.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_LLTxTp.h",
+    "old": "Com_Cfg_LLTxTp.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_MetaDataBuffer.h",
+    "old": "Com_Cfg_MetaDataBuffer.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_ReceptionProcessingData.h",
+    "old": "Com_Cfg_ReceptionProcessingData.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Repetition.h",
+    "old": "Com_Cfg_Repetition.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Reporting.h",
+    "old": "Com_Cfg_Reporting.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_RxDlMon.h",
+    "old": "Com_Cfg_RxDlMon.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_RxPduBuffer.h",
+    "old": "Com_Cfg_RxPduBuffer.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_RxSignalBufferData.h",
+    "old": "Com_Cfg_RxSignalBufferData.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Serializer.h",
+    "old": "Com_Cfg_Serializer.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_SignalGatewayData.h",
+    "old": "Com_Cfg_SignalGatewayData.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_Timer.h",
+    "old": "Com_Cfg_Timer.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TransmissionProcessingData.h",
+    "old": "Com_Cfg_TransmissionProcessingData.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxBuffer.h",
+    "old": "Com_Cfg_TxBuffer.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxCyclic.h",
+    "old": "Com_Cfg_TxCyclic.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxDlMon.h",
+    "old": "Com_Cfg_TxDlMon.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxModeHdlr.h",
+    "old": "Com_Cfg_TxModeHdlr.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxSignalFiltering.h",
+    "old": "Com_Cfg_TxSignalFiltering.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cfg_TxTransmit.h",
+    "old": "Com_Cfg_TxTransmit.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Cot.h",
+    "old": "Com_Cot.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Lcfg.h",
+    "old": "Com_Lcfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_PBcfg.h",
+    "old": "Com_PBcfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/include/Com_Types.h",
+    "old": "Com_Types.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/src/Com_GeneratedMainFunctions.c",
+    "old": "Com_GeneratedMainFunctions.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/src/Com_Lcfg.c",
+    "old": "Com_Lcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Com",
+    "new": "Com/src/Com_PBcfg.c",
+    "old": "Com_PBcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_Cfg.h",
+    "old": "ComM_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_GenTypes.h",
+    "old": "ComM_GenTypes.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_Lcfg.h",
+    "old": "ComM_Lcfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_PBcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_PartitionSpecific_Lcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_PartitionSpecific_PBcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/include/ComM_Private_Cfg.h",
+    "old": "ComM_Private_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/src/ComM_Lcfg.c",
+    "old": "ComM_Lcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/src/ComM_PBcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/src/ComM_PartitionSpecific_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "ComM",
+    "new": "ComM/src/ComM_PartitionSpecific_PBcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "Dcm",
+    "new": "Dcm/include/Dcm_Cfg.h",
+    "old": "Dcm_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Dcm",
+    "new": "Dcm/include/Dcm_Lcfg.h",
+    "old": "Dcm_Lcfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Dcm",
+    "new": "Dcm/include/Dcm_PBcfg.h",
+    "old": "Dcm_PBcfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Dcm",
+    "new": "Dcm/src/Dcm_Lcfg.c",
+    "old": "Dcm_Lcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Dcm",
+    "new": "Dcm/src/Dcm_PBcfg.c",
+    "old": "Dcm_PBcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Det",
+    "new": "Det/include/Det_Cfg.h",
+    "old": "Det_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Det",
+    "new": "Det/src/Det_Cfg.c",
+    "old": "Det_Cfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "Nm",
+    "new": "Nm/include/Nm_Cfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "Nm",
+    "new": "Nm/src/Nm_Cfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "Nm",
+    "new": "Nm/src/Nm_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_CanIf.h",
+    "old": "PduR_CanIf.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_CanTp.h",
+    "old": "PduR_CanTp.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Cfg.h",
+    "old": "PduR_Cfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Com.h",
+    "old": "PduR_Com.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Dcm.h",
+    "old": "PduR_Dcm.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Lcfg.h",
+    "old": "PduR_Lcfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Module.h",
+    "status": "new_only"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_PBcfg.h",
+    "old": "PduR_PBcfg.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_PartitionSpecific_Lcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_PartitionSpecific_PBcfg.h",
+    "status": "new_only"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/include/PduR_Types.h",
+    "old": "PduR_Types.h",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/src/PduR_Lcfg.c",
+    "old": "PduR_Lcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/src/PduR_PBcfg.c",
+    "old": "PduR_PBcfg.c",
+    "status": "tokens_equal"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/src/PduR_PartitionSpecific_Lcfg.c",
+    "status": "new_only"
+  },
+  {
+    "module": "PduR",
+    "new": "PduR/src/PduR_PartitionSpecific_PBcfg.c",
+    "status": "new_only"
+  }
+]

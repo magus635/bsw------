@@ -1,0 +1,192 @@
+{
+  "checked_at": "2026-12-19T17:15:57.395610+08:00",
+  "modules": [
+    {
+      "module": "Mcu",
+      "header": "gen/Mcu/include/Mcu_PBcfg.h",
+      "source": "gen/Mcu/src/Mcu_PBcfg.c",
+      "declarations": [
+        {
+          "line": 45,
+          "text": "extern const Mcu_ConfigType Mcu_ConfigSet[1U];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 597,
+          "text": "const Mcu_ConfigType Mcu_ConfigSet[MCU_CONFIG_COUNT] ="
+        }
+      ]
+    },
+    {
+      "module": "Port",
+      "header": "gen/Port/include/Port_PBcfg.h",
+      "source": "gen/Port/src/Port_PBcfg.c",
+      "declarations": [
+        {
+          "line": 33,
+          "text": "extern const Port_ConfigType Port_ConfigSet_Default[PORT_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 4239,
+          "text": "const Port_ConfigType Port_ConfigSet[PORT_CONFIG_COUNT] ="
+        }
+      ]
+    },
+    {
+      "module": "Can",
+      "header": "gen/Can/include/Can_PBcfg.h",
+      "source": "gen/Can/src/Can_PBcfg.c",
+      "declarations": [
+        {
+          "line": 33,
+          "text": "extern const Can_ConfigType Can_ConfigSet_Default[CAN_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 322,
+          "text": "const Can_ConfigType Can_ConfigSet[CAN_CONFIG_COUNT] ="
+        }
+      ]
+    },
+    {
+      "module": "Adc",
+      "header": "gen/Adc/include/Adc_PBcfg.h",
+      "source": "gen/Adc/src/Adc_PBcfg.c",
+      "declarations": [
+        {
+          "line": 51,
+          "text": "extern const Adc_ConfigType Adc_ConfigSet_Default[ADC_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 649,
+          "text": "const Adc_ConfigType Adc_ConfigSet[ADC_CONFIG_COUNT] ="
+        }
+      ]
+    },
+    {
+      "module": "Gpt",
+      "header": "gen/Gpt/include/Gpt_PBcfg.h",
+      "source": "gen/Gpt/src/Gpt_PBcfg.c",
+      "declarations": [
+        {
+          "line": 48,
+          "text": "extern const Gpt_ConfigType Gpt_ConfigSet[1U];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 752,
+          "text": "const Gpt_ConfigType Gpt_ConfigSet[1U] ="
+        }
+      ]
+    },
+    {
+      "module": "Pwm",
+      "header": "gen/Pwm/include/Pwm_PBcfg.h",
+      "source": "gen/Pwm/src/Pwm_PBcfg.c",
+      "declarations": [
+        {
+          "line": 44,
+          "text": "extern const Pwm_ConfigType Pwm_ConfigSet[1U];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 904,
+          "text": "const Pwm_ConfigType Pwm_ConfigSet[1U] ="
+        }
+      ]
+    },
+    {
+      "module": "Spi",
+      "header": "gen/Spi/include/Spi_PBcfg.h",
+      "source": "gen/Spi/src/Spi_PBcfg.c",
+      "declarations": [
+        {
+          "line": 33,
+          "text": "extern const Spi_ConfigType Spi_ConfigSet_Default[SPI_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 672,
+          "text": "const Spi_ConfigType Spi_ConfigSet[SPI_CONFIG_COUNT] ="
+        }
+      ]
+    },
+    {
+      "module": "Wdg",
+      "header": "gen/Wdg/Include/Wdg_PBcfg.h",
+      "source": "gen/Wdg/src/Wdg_PBcfg.c",
+      "declarations": [
+        {
+          "line": 33,
+          "text": "extern const Wdg_ConfigType Wdg_ConfigSet[WDG_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 196,
+          "text": "const Wdg_ConfigType Wdg_ConfigSet[WDG_CONFIG_COUNT] ="
+        }
+      ]
+    },
+    {
+      "module": "Fls",
+      "header": "gen/Fls/include/Fls_PBcfg.h",
+      "source": "gen/Fls/src/Fls_PBcfg.c",
+      "declarations": [
+        {
+          "line": 33,
+          "text": "extern const Fls_ConfigType Fls_ConfigSet[FLS_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 135,
+          "text": "const Fls_ConfigType Fls_ConfigSet[FLS_CONFIG_COUNT] ="
+        }
+      ]
+    },
+    {
+      "module": "Lin",
+      "header": "gen/Lin/include/Lin_PBcfg.h",
+      "source": "gen/Lin/src/Lin_PBcfg.c",
+      "declarations": [
+        {
+          "line": 33,
+          "text": "extern const Lin_ConfigType Lin_ConfigSet_Default[LIN_CONFIG_COUNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 167,
+          "text": "const Lin_ConfigType Lin_ConfigSet[LIN_CONFIG_COUNT] ="
+        }
+      ]
+    },
+    {
+      "module": "Dsadc",
+      "header": "gen/Dsadc/include/Dsadc_PBcfg.h",
+      "source": "gen/Dsadc/src/Dsadc_PBcfg.c",
+      "declarations": [
+        {
+          "line": 51,
+          "text": "extern const Dsadc_ConfigType Dsadc_ConfigSet_Default[DSADC_CONFIGSET_CNT];"
+        }
+      ],
+      "definitions": [
+        {
+          "line": 411,
+          "text": "const Dsadc_ConfigType Dsadc_ConfigSet[DSADC_CONFIGSET_CNT] ="
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+{
+  "checked_at": "2026-12-19T17:18:41.288830+08:00",
+  "cores": [
+    {
+      "version": "reference_xdm",
+      "core": "CORE0",
+      "allocations": [
+        {
+          "module": "SPI",
+          "refs": [
+            "ASPath:/Spi/Spi/SpiDriver/HwEspi3SyncToCanTrcv_U12"
+          ]
+        },
+        {
+          "module": "CAN",
+          "refs": [
+            "ASPath:/Can/Can/CanConfigSet/CT_CAN3_32e49dc6"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "reference_xdm",
+      "core": "CORE1",
+      "allocations": [
+        {
+          "module": "PWM",
+          "refs": [
+            "ASPath:/Pwm/Pwm/PwmChannelConfigSet/Positive_U"
+          ]
+        },
+        {
+          "module": "PWM",
+          "refs": [
+            "ASPath:/Pwm/Pwm/PwmChannelConfigSet/Positive_V"
+          ]
+        },
+        {
+          "module": "PWM",
+          "refs": [
+            "ASPath:/Pwm/Pwm/PwmChannelConfigSet/Positive_W"
+          ]
+        },
+        {
+          "module": "PWM",
+          "refs": [
+            "ASPath:/Pwm/Pwm/PwmChannelConfigSet/Negative_U"
+          ]
+        },
+        {
+          "module": "PWM",
+          "refs": [
+            "ASPath:/Pwm/Pwm/PwmChannelConfigSet/Negative_V"
+          ]
+        },
+        {
+          "module": "PWM",
+          "refs": [
+            "ASPath:/Pwm/Pwm/PwmChannelConfigSet/Negative_W"
+          ]
+        },
+        {
+          "module": "PWM",
+          "refs": [
+            "ASPath:/Pwm/Pwm/PwmChannelConfigSet/FastInterrupt"
+          ]
+        },
+        {
+          "module": "PWM",
+          "refs": [
+            "ASPath:/Pwm/Pwm/PwmChannelConfigSet/SlowInterrupt"
+          ]
+        },
+        {
+          "module": "ADC",
+          "refs": [
+            "ASPath:/Adc/Adc/AdcConfigSet/Adc_U"
+          ]
+        },
+        {
+          "module": "ADC",
+          "refs": [
+            "ASPath:/Adc/Adc/AdcConfigSet/Adc_V"
+          ]
+        },
+        {
+          "module": "ADC",
+          "refs": [
+            "ASPath:/Adc/Adc/AdcConfigSet/Adc_W"
+          ]
+        },
+        {
+          "module": "DSADC",
+          "refs": [
+            "ASPath:/Dsadc/Dsadc/DsadcConfigSet/DsadcRdcChannel_0"
+          ]
+        },
+        {
+          "module": "DSADC",
+          "refs": [
+            "ASPath:/Dsadc/Dsadc/DsadcConfigSet/DsadcRdcChannel_1"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "new_arxml",
+      "core": "CORE0",
+      "allocations": [
+        {
+          "module": "SPI",
+          "refs": [
+            "/Spi/Spi/SpiDriver/HwEspi3SyncToCanTrcv_U12"
+          ]
+        },
+        {
+          "module": "CAN",
+          "refs": [
+            "/ActiveEcuC/Can/CanConfigSet/CT_CAN3_32e49dc6"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "new_arxml",
+      "core": "CORE1",
+      "allocations": []
+    }
+  ]
+}

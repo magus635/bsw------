@@ -1,0 +1,24 @@
+{
+  "checked_at": "2026-12-19T18:23:47.578981+08:00",
+  "can_default_baudrate_references": [
+    {
+      "reference": "/Can/Can/CanConfigSet/CT_CAN3_32e49dc6/CanControllerBaudrateConfig",
+      "resolves_to_current_container": true,
+      "target_values": {
+        "CanControllerBaudRate": "500.0",
+        "CanControllerBaudRateConfigID": "0",
+        "CanControllerPRESDIV": "4",
+        "CanControllerPropSeg": "5",
+        "CanControllerSeg1": "5",
+        "CanControllerSeg2": "3",
+        "CanControllerSyncJumpWidth": "3"
+      }
+    }
+  ],
+  "lin_clock_frequency": 200000000.0,
+  "lin_baudrate": 19200,
+  "lin_expected_register": 10416,
+  "lin_expected_register_hex": "0x28b0",
+  "lin_expected_integer": 651,
+  "lin_expected_fraction": 0
+}
