@@ -40,10 +40,16 @@ def test_first_region_of_a_load_region_with_plus_offset_is_unresolved():
     assert region.address is None
 
 
-def test_align_expr_with_a_base_and_a_length_keeps_the_base():
+def test_align_expr_with_a_base_and_a_length_uses_the_image_length():
     region = _region("LR RAM 0x1000\n{\n  A RAM 0x100 { *(.a) }\n"
                      "  D AlignExpr(RAM + ImageLength(A), 64) 0x100 { *(.d) }\n}\n", "D")
-    assert region.address == 0x10000000
+    assert region.address == 0x10000100
+
+
+def test_unknown_image_length_does_not_keep_a_partial_base():
+    region = _region("LR RAM 0x1000\n{\n  A RAM { *(.a) }\n"
+                     "  D AlignExpr(RAM + ImageLength(A), 64) 0x100 { *(.d) }\n}\n", "D")
+    assert region.address is None
 
 
 def test_existing_forms_still_resolve():
@@ -51,8 +57,8 @@ def test_existing_forms_still_resolve():
             "  E AlignExpr(ImageLimit(A), 64) 0x100 { *(.e) }\n"
             "  F FLASH+AlignExpr(ImageLimit(A), 64) 0x100 { *(.f) }\n}\n")
     scatter = parse_scatter(DEFINES + text, "x.scat")
-    assert scatter.region("E").follows == "A" and scatter.region("E").address == 0x08000000
-    assert scatter.region("F").address == 0x08000000
+    assert scatter.region("E").follows == "A" and scatter.region("E").address == 0x08000100
+    assert scatter.region("F").address == 0x10000100
 
 
 # --- alternative branches of a header --------------------------------------------------

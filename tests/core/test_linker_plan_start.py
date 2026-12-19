@@ -327,10 +327,10 @@ def test_round_trip_through_the_scatter_reader():
     assert scatter.region("EX_CODE").address == 0x08000000
     assert scatter.region("UNDEFINE_RAM_DATA").address == 0x10000000 + 0x20000
     assert scatter.region("UNDEFINE_RAM_BSS").follows == "UNDEFINE_RAM_DATA"
-    assert scatter.region("UNDEFINE_RAM_BSS").address == 0x10020000      # resolved through follows
+    assert scatter.region("UNDEFINE_RAM_BSS").address == 0x10060000      # resolved through ImageLimit
     assert scatter.region("CORE0_USER_STACK").address == 0x30129000
     assert scatter.region("CORE0_IRQ_STACK").follows == "CORE0_USER_STACK"
-    assert scatter.region("CORE0_IRQ_STACK").address == 0x30129000
+    assert scatter.region("CORE0_IRQ_STACK").address == 0x3012A000
     assert scatter.region("DFLASH_DATA").address == 0x0A000000
     assert scatter.region("DFLASH_DATA").load_region == "DFLASH_CODE"
     assert scatter.region("DFLASH_DATA_LIMIT").load_region == "DFLASH_CODE"

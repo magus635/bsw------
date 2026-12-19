@@ -89,6 +89,15 @@ def test_strict_layout_resolution_rechecks_cached_absence(tmp_path):
         gen._resolve_memory_map_config(strict=True)
 
 
+def test_prepare_context_rejects_invalid_memory_map_config(tmp_path):
+    gen = _make_gen(tmp_path)
+    path = config_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("{broken", encoding="utf-8")
+    with pytest.raises(ValueError, match="memorymap.json"):
+        gen._prepare_context()
+
+
 def test_resolve_memory_map_config_absent_and_present_and_caches(tmp_path: Path, caplog):
     gen = _make_gen(tmp_path)
     with caplog.at_level(logging.WARNING):

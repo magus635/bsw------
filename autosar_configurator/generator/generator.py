@@ -895,7 +895,8 @@ class CodeGenerator:
         if self.project_root is None:
             return None
         cache_key = self.project_root
-        if not strict and self._memmap_cfg_cache_key == cache_key:
+        if self._memmap_cfg_cache_key == cache_key and (
+                self._memmap_cfg_cache_val is not None or not strict):
             return self._memmap_cfg_cache_val
         try:
             from ..core.memmap.config import config_path, load_config
@@ -934,7 +935,10 @@ class CodeGenerator:
             'all_modules': self.all_configurations,  # Corrected: Include for cross-module access
             'template_module_names': self._get_template_module_names(),  # Modules with templates (MODULE-DEF)
             'chip_definition': self._resolve_chip_definition(),
-            'memory_map_config': self._resolve_memory_map_config(),
+            # A malformed project memorymap.json must stop generation.  A missing
+            # file remains a valid absent configuration because strict resolution
+            # only raises when the file exists and cannot be loaded.
+            'memory_map_config': self._resolve_memory_map_config(strict=True),
         }
         
         import datetime

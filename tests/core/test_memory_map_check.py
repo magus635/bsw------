@@ -236,8 +236,8 @@ def test_scatter_regions_and_addresses():
         "CORE0_USER_STACK", "EX_CODE", "PRIVATE_DATA_CORE0", "UNDEFINE_RAM_DATA",
         "UNDEFINE_RAM_BSS", "GLOBAL_UNCACHED_BSS"]
     bss = scatter.region("UNDEFINE_RAM_BSS")
-    assert (bss.follows, bss.address, bss.line) == ("UNDEFINE_RAM_DATA", 0x10000000, 27)
-    assert scatter.region("EX_CODE").address == 0x8000000
+    assert (bss.follows, bss.address, bss.line) == ("UNDEFINE_RAM_DATA", 0x10010000, 27)
+    assert scatter.region("EX_CODE").address == 0x8001000
     assert scatter.region("GLOBAL_UNCACHED_BSS").address == 0x82020400
     assert [s.text() for s in bss.selectors] == ["*(+BSS)", "*(.os_bss)"]
     assert bss.selectors[0].line == 29
@@ -271,6 +271,12 @@ LR 0x0 {
     # a file-specific attribute selector catches nothing in general; .ANY does
     caught = placements(scatter, ".mcal_bss_x", "BSS")
     assert [(p.region.name, p.explicit) for p in caught] == [("ER_C", False)]
+
+
+def test_file_qualified_explicit_selector_is_not_global_placement():
+    scatter = parse_scatter("LR 0x0 { ER_FILE 0x100 { foo.o(.mcal_text_asil_d) } }", "v.scat")
+    assert scatter.region("ER_FILE").selectors[0].files == "foo.o"
+    assert placements(scatter, ".mcal_text_asil_d", "TEXT") == []
 
 
 # --- memory regions ----------------------------------------------------------------
