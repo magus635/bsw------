@@ -1,0 +1,769 @@
+{
+  "format_version": 8,
+  "tool_version": "1.0.0",
+  "project_type": "Vector DaVinci",
+  "name": "StartApplication1",
+  "created": "2026-12-19T12:34:49.159865",
+  "last_modified": "2026-12-19T18:37:03.421908",
+  "author": "",
+  "description": "",
+  "version": "1.0.0",
+  "def_search_paths": [],
+  "variants": [
+    "Default"
+  ],
+  "active_variant": "Default",
+  "dependency_rules": [],
+  "available_chips": [
+    "THA6206_LFBGA292"
+  ],
+  "selected_chip": "THA6206_LFBGA292",
+  "derivative_uuid": "B632B9EE-F23D-43CD-9C54-542178A058D9",
+  "derivative_name": "Tongxin_THA6206",
+  "chip_data": {
+    "name": "THA6206_LFBGA292",
+    "resource_version": "1.0.3",
+    "checksum": "sha256:af904bd1ebcb05d8b1e562b5d891a0c25b449da47a7fb56e5697032cd6584f61"
+  },
+  "eb_source_root": null,
+  "import_mode": "copy",
+  "chip_scan_dirs": [],
+  "chip_scan_keywords": [],
+  "memmap_source_dirs": [],
+  "memmap_header_dirs": [],
+  "memmap_linker_file": null,
+  "rte_data_mappings": [],
+  "rte_service_connectors": [],
+  "rte_instance_params": [],
+  "rte_pb_variants": [],
+  "directories": {
+    "config": "config",
+    "base": "config/base",
+    "templates": "templates",
+    "gen": "gen",
+    "gen_layout": "per-module",
+    "chips": "chips",
+    "integration": "integration",
+    "system": "system",
+    "history": ".history",
+    "modules": "modules"
+  },
+  "module_libraries": [
+    {
+      "path": "modules/davinci",
+      "kind": "package",
+      "exclude": [
+        "Can",
+        "Dio",
+        "Dsadc",
+        "Fls__THA6_AS440_FuSa",
+        "Mcu",
+        "Port",
+        "Spi",
+        "Wdg__THA6_AS440_FuSa"
+      ]
+    },
+    {
+      "path": "modules/eb",
+      "kind": "eb-plugins",
+      "exclude": []
+    },
+    {
+      "path": "modules/eb_incoming_eb0bc79ccc6074e7d45df42719c587b28c01756a17b3303fc429ca7612bc5d37",
+      "kind": "eb-plugins",
+      "exclude": [
+        "Adc_THA6_AS440",
+        "Dsadc_THA6_AS440",
+        "Fls_THA6_AS440",
+        "Gpt_THA6_AS440",
+        "Pwm_THA6_AS440",
+        "Wdg_THA6_AS440"
+      ]
+    }
+  ],
+  "modules": [
+    {
+      "name": "Adc",
+      "definition": "/THA6_AS440_FuSa/Adc",
+      "library": 1,
+      "config_path": "config/Adc.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Adc.xdm": "sha256:30c6ccf5ddfae7b899c54957ae6360264c3c21b966dbdd7c867ecac948d98ef6"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Adc.epc",
+      "imported_at": "2026-12-19T12:40:35.452966"
+    },
+    {
+      "name": "BswM",
+      "definition": "/MICROSAR/BswM",
+      "library": 0,
+      "config_path": "config/BswM.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/BswM.arxml": "sha256:30f958a6d1d9b615360151305e1c2c55fbd1b7f814c7c2e62125d9306cd4703e",
+          "config/BswM_Pre.arxml": "sha256:b885ec4f48f21686098ca9b2b2f4dd97505ad062a712aaa1bfeb6f02ca142a55",
+          "config/BswM_Rec.arxml": "sha256:6d049c9816d9ec33b898439b4fd1cbdc868b328457d573c630367367ffaf058d"
+        },
+        "sw_version": "19.02.00"
+      },
+      "base_hash": "sha256:4ebe5fbf6e0451ccce368686ec7f9d0af21d1d7affe88c04bd924e7b12b3a562",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Can",
+      "definition": "/THA6_AS440_FuSa/Can",
+      "library": 2,
+      "config_path": "config/Can.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Can.xdm": "sha256:9065f9899c45d892e7ae415bad166ccaff2106d7606801ae1a8f2d9a602d499d"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Can.epc",
+      "imported_at": "2026-12-19T13:13:50.894038"
+    },
+    {
+      "name": "CanIf",
+      "definition": "/MICROSAR/CanIf",
+      "library": 0,
+      "config_path": "config/CanIf.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/CanIf.arxml": "sha256:504a885b317a89a4b1aa34dc032b20c843eaf6b70987849f46f64df902632481",
+          "config/CanIf_Pre.arxml": "sha256:7696a820a3d054afc21f779731caaafff2236731ab28982d5c3aec9c1efdcfcf",
+          "config/CanIf_Rec.arxml": "sha256:9fa8786fd4efa6626aa4ad4aae2d0b48044e7bf6b254f20076480884d32f1f62"
+        },
+        "sw_version": "12.00.00"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "CanNm",
+      "definition": "/MICROSAR/CanNm",
+      "library": 0,
+      "config_path": "config/CanNm.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/CanNm.arxml": "sha256:09a13a380c471cd04b970c8497e7b3889bdc415f34cf8a00f47559f9ec107d5b",
+          "config/CanNm_Pre.arxml": "sha256:97c1cc7971cd34df74f2e6c4726ae9d05f04d4b45d5d4a858e361571d4c80608",
+          "config/CanNm_Rec.arxml": "sha256:88720164de956e5d3f744834804097a2bcf7847e405c836fed91789c08baf0ca"
+        },
+        "sw_version": "12.00.00"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import-autoload",
+      "imported_at": "2026-12-19T12:34:52.234500"
+    },
+    {
+      "name": "CanSM",
+      "definition": "/MICROSAR/CanSM",
+      "library": 0,
+      "config_path": "config/CanSM.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/CanSM.arxml": "sha256:787f9a3c794578d4954407af2137c72424d0005b317e682cf68e843acb70a095",
+          "config/CanSM_Pre.arxml": "sha256:12596df0d60e18515ff75b56bde6659b2bb7b6d6fed9a52ab1e0ecd77a0ac257",
+          "config/CanSM_Rec.arxml": "sha256:5cd5bcb9957e9f4dd005764b3f17a3a28453b71c52942c00c826411078fdec0f"
+        },
+        "sw_version": "8.00.00"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "CanTp",
+      "definition": "/MICROSAR/CanTp",
+      "library": 0,
+      "config_path": "config/CanTp.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/CanTp.arxml": "sha256:cd0f7d3faf75b0aa09e3e2704fc91ffa2a0907a18f9ce5de6c6fcedf22a2775a",
+          "config/CanTp_Pre.arxml": "sha256:3b0d916079b2decd5ced1133e908762bb1ba87c65964da385ec86c293c0a8067",
+          "config/CanTp_Rec.arxml": "sha256:51a8c2d3ad62bc18931406e73215e58f83d7a607d54ff0b813900c8d247c9d30"
+        },
+        "sw_version": "7.00.00"
+      },
+      "base_hash": "sha256:5c33c11e7a24b1a326152c044c91879538d527442eab158fafdf6bf1316b9ffe",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "CanTrcv",
+      "definition": "/MICROSAR/CanTrcv_Tle9255/CanTrcv",
+      "library": 0,
+      "config_path": "config/CanTrcv.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/CanTrcv.arxml": "sha256:a6d802a321cfbacde9b495165223fa552e1d73d53c6bdcabf3efd805784d98b2",
+          "config/CanTrcv_Pre.arxml": "sha256:d057fbb42e32a629d998ab785fc4705be8f0a9b605036671eeffd20689bf6db3",
+          "config/CanTrcv_Rec.arxml": "sha256:3562435b923fd333825e05b2fad1d6259ecdfa9a9780c5d47331016437800c75"
+        },
+        "sw_version": "1.01.00"
+      },
+      "base_hash": "sha256:fe932683457cb0ab93b70fd45b888773ca448cd7c1017bb70b1f998b5fc68c9e",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Com",
+      "definition": "/MICROSAR/Com",
+      "library": 0,
+      "config_path": "config/Com.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Com.arxml": "sha256:79f2e2018d6eaf9eaf39d349e7cf2abf21883e0a05bf42e6be89c4a7e4cd7cf3",
+          "config/Com_Pre.arxml": "sha256:71cae147bef7f659f81819ec1225e6bd9eec58b0655ce4cf5ef12b9712927ec1",
+          "config/Com_Rec.arxml": "sha256:034eb353c3922c39be13a3a5b86cc9cca7c0d12556d8fe35fdcb15000a29f44b"
+        },
+        "sw_version": "26.02.02"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "ComM",
+      "definition": "/MICROSAR/ComM",
+      "library": 0,
+      "config_path": "config/ComM.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/ComM.arxml": "sha256:6623bed481f2bd70e76ac5218c4740b33e63a9482deb9beb6d0cf21143112e64",
+          "config/ComM_Pre.arxml": "sha256:7fc8b92c9f3a78fa0915591e0fe4758d7c5759676b65f45789d002d449bf8f41",
+          "config/ComM_Rec.arxml": "sha256:887fdf7e2abd46e1496150cff8c315ca62581132a8ac437acbfa8e4768e6ad49"
+        },
+        "sw_version": "18.01.01"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Crc",
+      "definition": "/MICROSAR/Crc",
+      "library": 0,
+      "config_path": "config/Crc.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Crc.arxml": "sha256:d25eef605b7eac9415bb38cd619ca2c35bd60a9d18048d930f326c3fabd48205",
+          "config/Crc_Pre.arxml": "sha256:be7700d2033cd372f209e03d4237d1cf383349f05dc04530d9dc5bb9485979b6",
+          "config/Crc_Rec.arxml": "sha256:6cda6172e36ed1c6a61ac0befa287a8d712731b90c503b6bb33e1abed6373ab2"
+        },
+        "sw_version": "8.00.00"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Dcm",
+      "definition": "/MICROSAR/Dcm",
+      "library": 0,
+      "config_path": "config/Dcm.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Dcm.arxml": "sha256:e342bd7b7a27a38683d34942556b9a2777d9a1194a9241c77137a562dada6d01",
+          "config/Dcm_Pre.arxml": "sha256:335a7b91c363eac8c24ef7e67745844d0a8c7bbffbedaab823976020194419e7",
+          "config/Dcm_Rec.arxml": "sha256:ec2a08f3f3859137b5bccc67cfb109eb2f77b91428d25e16eb53e433dc5d5514"
+        },
+        "sw_version": "22.04.00"
+      },
+      "base_hash": "sha256:4f9170149ce6393fdcbb32ee2a6169e6369c55849f3056d4b7c98bbefb769576",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Det",
+      "definition": "/MICROSAR/Det",
+      "library": 0,
+      "config_path": "config/Det.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Det.arxml": "sha256:4ed96797ff0334fa74a51726fac89cb8914866a783ea5699589d6a19e87f9575",
+          "config/Det_Pre.arxml": "sha256:643450c226fa2e23da2e1206b78615613bbe72b983f3096a7d30ce4c32ce7e08",
+          "config/Det_Rec.arxml": "sha256:0800369cf8e1174fa5a6450bf17dcaf81e467c0443e823141279853f9b115c7c"
+        },
+        "sw_version": "14.00.01"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Dio",
+      "definition": "/THA6_AS440_FuSa/Dio",
+      "library": 2,
+      "config_path": "config/Dio.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Dio.xdm": "sha256:71d59ab392e6fd1e72ac240172554f40aa0fa183306908dd3bfbf68b83fd5edd"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Dio.epc",
+      "imported_at": "2026-12-19T13:13:51.362245"
+    },
+    {
+      "name": "Dsadc",
+      "definition": "/THA6_AS440_FuSa/Dsadc",
+      "library": 1,
+      "config_path": "config/Dsadc.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Dsadc.xdm": "sha256:e0cc713da916b9b7fbb9ecfd90026551b84341cc6f027d3690293c071c10a767"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Dsadc.epc",
+      "imported_at": "2026-12-19T12:40:35.944297"
+    },
+    {
+      "name": "EcuC",
+      "definition": "/MICROSAR/EcuC",
+      "library": 0,
+      "config_path": "config/EcuC.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/EcuC.arxml": "sha256:125d366ea3f2278b2525d8255584cb164fdd72e2c8e85f8af75f47e342f76fb9",
+          "config/EcuC_Pre.arxml": "sha256:481b28a0d76b17e803b7445ddf9c966a67b5d6ad7b001503137416d3741ff5de",
+          "config/EcuC_Rec.arxml": "sha256:c00c3f1963a1591e6d6a4cfc99e62eac7a5b6a53113d18cf8c02866a8f9d92da"
+        },
+        "sw_version": "8.00.00"
+      },
+      "base_hash": "sha256:562850f1c768503a5bc55101e042897846bd678b8ccd2bb24f3bc0430d1c88d4",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "EcuM",
+      "definition": "/MICROSAR/EcuM",
+      "library": 0,
+      "config_path": "config/EcuM.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/EcuM.arxml": "sha256:ac77515f151e352d3f0156dfe8b04fac8b78900b57111b8b9abb3ca999f86d02",
+          "config/EcuM_Pre.arxml": "sha256:7ca3f5520df797e55375f77c2bc4838501c2bade59c43ef76c72036ad19aa2bb",
+          "config/EcuM_Rec.arxml": "sha256:25e74bd52a1d9a83b7f19be120df632f98b199ab1f667ce6f5b694abf3633840"
+        },
+        "sw_version": "15.00.03"
+      },
+      "base_hash": "sha256:62962b76cf965b54a68bbc4bdca9a7266d04c013058d002ac9d51588cb9ee2fd",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Fls",
+      "definition": "/THA6_AS440_FuSa/Fls",
+      "library": 1,
+      "config_path": "config/Fls.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Fls.xdm": "sha256:746f2bde1f29de83348a99dc4107fed9b4eeeb4092eb40ef764fa4a20b5dfc63"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Fls.epc",
+      "imported_at": "2026-12-19T12:40:36.426058"
+    },
+    {
+      "name": "Gpt",
+      "definition": "/THA6_AS440_FuSa/Gpt",
+      "library": 1,
+      "config_path": "config/Gpt.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Gpt.xdm": "sha256:4f7ae3edbf18f49d0de9f7660221e7a21299f19479347b528694f6615329691b"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Gpt.epc",
+      "imported_at": "2026-12-19T12:40:36.862995"
+    },
+    {
+      "name": "Lin",
+      "definition": "/THA6_AS440_FuSa/Lin",
+      "library": 0,
+      "config_path": "config/Lin.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Lin.arxml": "sha256:c8c23d5221f6d71c65bd772d02b172c55f6ef734f2ea910d5d3ba1af7b7a05c5",
+          "config/Lin_Rec.arxml": "sha256:ba9565d2d5da9ecc6170e0e8582cf8ccc037a639e7ef1db979ba8f765b6464df"
+        }
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import-autoload",
+      "imported_at": "2026-12-19T12:34:52.234500"
+    },
+    {
+      "name": "Mcu",
+      "definition": "/THA6_AS440_FuSa/Mcu",
+      "library": 2,
+      "config_path": "config/Mcu.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Mcu.xdm": "sha256:9323483454cd02ccf577805b76cc02b1b16a963901cc7c3c8223f9c898ab5245",
+          "config/McuPreConfiguration.xdm": "sha256:78ff1e7d8b8aa7b086f4ab44b9fa1d7e202ba0efd4bf04326b5fe7c0bda92f22"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": "sha256:c1488e6522c18a23246e55e7f9399e8a11d49f5fb0e0c6cb309496f9a9431a28",
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Mcu.epc",
+      "imported_at": "2026-12-19T13:13:51.962497"
+    },
+    {
+      "name": "MemMap",
+      "definition": "/MICROSAR/MemMap",
+      "library": 0,
+      "config_path": "config/MemMap.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/MemMap.arxml": "sha256:2c0e296bb7059cff277805daecb26ca06db3c8935da54d58b7fc3a5ed8655763",
+          "config/MemMap_Pre.arxml": "sha256:427e19ee3864bbb77e8a1bcec51158337cf0ab589d8fa1c6975cc6c4bad689b9",
+          "config/MemMap_Rec.arxml": "sha256:85088675c20e14a57b33ea4e94bfbae1e316f5ff5b58232fabf82b33a7f986a9"
+        },
+        "sw_version": "1.09.00"
+      },
+      "base_hash": "sha256:adad7321b85e73782d62f4e501b01804c5741e3b1e57d05ede99990b1db0ae05",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Nm",
+      "definition": "/MICROSAR/Nm",
+      "library": 0,
+      "config_path": "config/Nm.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Nm.arxml": "sha256:c46154e7fc219121b031e6ff8fe0ebe7fecdf97a58f496c25abe783cae31cbf3",
+          "config/Nm_Pre.arxml": "sha256:bb216e54695b10f356472c69772679b4dbbde48cecc7954c82c395f2c010ac9b",
+          "config/Nm_Rec.arxml": "sha256:6c18fb21c10363ccc4a3c1d2cc5a39815da492d638be30dd881486b510aa2810"
+        },
+        "sw_version": "19.00.00"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import-autoload",
+      "imported_at": "2026-12-19T12:34:52.234500"
+    },
+    {
+      "name": "Os",
+      "definition": "/MICROSAR/Os",
+      "library": 0,
+      "config_path": "config/Os.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Os.arxml": "sha256:8ceaaed4a31e8bd0ddeee9b06bedfae37933f5b88364aa7411602506726256d0",
+          "config/Os_Pre.arxml": "sha256:2f023d453c99ef148a5f44f0ccd19f28fa39c3a1ef14400f94d49af3396941ed",
+          "config/Os_Rec.arxml": "sha256:c7f8f245c431d4f2cc0bf3124d1eda8223a1fd7351e7b2b45b652fdda2dbe534"
+        },
+        "sw_version": "2.98.00"
+      },
+      "base_hash": "sha256:06cb6d50a9645a727be923939208c5ca6807235eff2adbddee5479b98898ddc1",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "PduR",
+      "definition": "/MICROSAR/PduR",
+      "library": 0,
+      "config_path": "config/PduR.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/PduR.arxml": "sha256:7c181b4d32998325888640d78e0919597ba4b00d55cca64331ea5197b95a919b",
+          "config/PduR_Pre.arxml": "sha256:8e8a395c58e2de7acb159dd3e16921cbb09065344a2f371e43b61224a1d46668",
+          "config/PduR_Rec.arxml": "sha256:d12105f8f932610306a291e6197c3992443a39b9eefd6a48b6b7f641dc4f2aea"
+        },
+        "sw_version": "23.02.04"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Port",
+      "definition": "/THA6_AS440_FuSa/Port",
+      "library": 2,
+      "config_path": "config/Port.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Port.xdm": "sha256:0b8407a847c584afee897cd7b7832ea25f15b8a4f1d20e8e290149249b5e6b1b"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Port.epc",
+      "imported_at": "2026-12-19T13:13:52.460158"
+    },
+    {
+      "name": "Pwm",
+      "definition": "/THA6_AS440_FuSa/Pwm",
+      "library": 1,
+      "config_path": "config/Pwm.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Pwm.xdm": "sha256:72ed03ad846991ae11d5cb92c7c51941e475c8361ddf1010f4dfbfef21a06b31"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Pwm.epc",
+      "imported_at": "2026-12-19T12:40:37.341422"
+    },
+    {
+      "name": "Resource",
+      "definition": "/THA6_AS440_FuSa/Resource",
+      "library": 0,
+      "config_path": "config/Resource.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Resource.arxml": "sha256:eec6f273dbb095fdcbb4da608ba9a9e1d5ceb1508b2f72afd6a12e9119b085f9"
+        }
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Rte",
+      "definition": "/MICROSAR/Rte",
+      "library": 0,
+      "config_path": "config/Rte.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Rte.arxml": "sha256:3a000b0dcd8683e4b45a1bc8604b4f357ef4f09518d7ba7b8b7f6f0707eeef00",
+          "config/Rte_Pre.arxml": "sha256:662d495b78bd581f139b763e7149c9f696325a2bd29a67997636a583fc750bea",
+          "config/Rte_Rec.arxml": "sha256:cc1c30258128425064b042c3a3101e792767799232cece99c20448b8204335d6"
+        },
+        "sw_version": "4.38.02"
+      },
+      "base_hash": "sha256:a9cd1ff9c6238bf74e0fab64b0da9737808b7bc3bc4e602814283f8f025f5961",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Spi",
+      "definition": "/THA6_AS440_FuSa/Spi",
+      "library": 2,
+      "config_path": "config/Spi.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Spi.xdm": "sha256:3af2458fcaa4509a3f148f3bf4b5bacf6228c90cdff8d82222f9c7689618a96d"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Spi.epc",
+      "imported_at": "2026-12-19T13:13:52.960006"
+    },
+    {
+      "name": "VTTMemMap",
+      "definition": "/MICROSAR/VTT/VTTMemMap",
+      "library": 0,
+      "config_path": "config/VTTMemMap.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/VTTMemMap.arxml": "sha256:980ef028f4a1948c0a281ec80ac7c2537d6c89289290fbbf63db68b4dca8f2bd"
+        },
+        "sw_version": "1.00.00"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "VX1000",
+      "definition": "/MICROSAR/VX1000",
+      "library": 0,
+      "config_path": "config/VX1000.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/VX1000.arxml": "sha256:4c75573fe5900d2e6519059bb08544a3bb32eb7058570ec0d6db7646df91bf55",
+          "config/VX1000_Pre.arxml": "sha256:0fe3000db4df9d2009132b10b94a8d34f210cbd99b0778653b285d756e95323f",
+          "config/VX1000_Rec.arxml": "sha256:f33681555322f44f33eb8527cf375b8e9602098831ffaa2932d4ae82abf3257e"
+        }
+      },
+      "base_hash": "sha256:de373ef8f14d385fdfca2c1cd4823d29e04acfed752fe6e4901d383592c3e1e0",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "Wdg",
+      "definition": "/THA6_AS440_FuSa/Wdg",
+      "library": 1,
+      "config_path": "config/Wdg.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/Wdg.xdm": "sha256:507195e84aa9d06fd5c40574530e5dad0702e677b65e6d90f9e79236ec9c01d3"
+        },
+        "sw_version": "1.2.0"
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "eb-import",
+      "source_epc": "Generation/output/Wdg.epc",
+      "imported_at": "2026-12-19T12:40:37.781582"
+    },
+    {
+      "name": "vBRS",
+      "definition": "/MICROSAR/vBRS",
+      "library": 0,
+      "config_path": "config/vBRS.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/vBRS.arxml": "sha256:027b1e4cccaaa5fcf698f9cb629ba864f0db0ec99ce964c17e7f1e738cad6f7a",
+          "config/vBRS_Pre.arxml": "sha256:063fa2a719280b3ed28cb0c5714b631537d78979b6d09b61164d3097e11bc894",
+          "config/vBRS_Rec.arxml": "sha256:fedce0f7f59a9b89fbc3a0cae36d246b2f36a845f2e8157ebc9638f778c3f192"
+        },
+        "sw_version": "2.22.00"
+      },
+      "base_hash": "sha256:7b3f50a2a28a90fa6f0626ae4d16a54c94523e93eaedd649ef5add3a274ccbcc",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "vBaseEnv",
+      "definition": "/MICROSAR/vBaseEnv",
+      "library": 0,
+      "config_path": "config/vBaseEnv.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/vBaseEnv.arxml": "sha256:c64c1a95d2446d735dba2e49a1ed89734e764a3c5efcd67ce7b3d4c8e9f7c80b",
+          "config/vBaseEnv_Pre.arxml": "sha256:1ad8045052d931503bcba1926da34b7e9aa60bfa38630add14f50eeb68e283f2"
+        },
+        "sw_version": "2.09.00"
+      },
+      "base_hash": "sha256:c99c043ee74bb487a900dc14b8e1ff947561a14bdc8ce4c938efb1d6ae65fc0d",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "vLinkGen",
+      "definition": "/MICROSAR/vLinkGen",
+      "library": 0,
+      "config_path": "config/vLinkGen.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/vLinkGen.arxml": "sha256:fa961fd4eee4c2c5436c53bad8f64b661c2db41f85dbbbe0646bc0dcd8e95a1e",
+          "config/vLinkGen_Pre.arxml": "sha256:2c2caf0681d520d8006c4c8e405eea5a674a7cc3923d1c28853a43e33ec198fe",
+          "config/vLinkGen_Rec.arxml": "sha256:7d316ec1e6f1da075226c5408f33294dd88b3a67ee1e55aa6ff3de0d5a6b769a"
+        },
+        "sw_version": "2.13.00"
+      },
+      "base_hash": "sha256:22555ab6a64ce0082c8518f699e646e1b99bb40276e93f4a79cd917b86eee84d",
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    },
+    {
+      "name": "vSet",
+      "definition": "/MICROSAR/vSet",
+      "library": 0,
+      "config_path": "config/vSet.arxml",
+      "pre_unlocked": [],
+      "package_record": {
+        "files": {
+          "config/vSet.arxml": "sha256:a9d0b221df5c5654d0119db89292ce20e8dcf976e15a1f61ec60fa63f137ece7",
+          "config/vSet_Pre.arxml": "sha256:45f584eb863616cde0235b49fdd349c2221f4d2d800cfdd62c48807b672a944c",
+          "config/vSet_Rec.arxml": "sha256:c9d72339dc47ea9d12af63ca95d9282a5add3155344eda990127982e5e33843b"
+        }
+      },
+      "base_hash": null,
+      "variant_overrides": {},
+      "origin": "davinci-import",
+      "imported_at": "2026-12-19T13:21:40.232248"
+    }
+  ]
+}

@@ -1648,7 +1648,7 @@ class Renderer:
         e = expr.strip()
         if e in ('true', 'false'):
             return None         # a location path (no such child), not a boolean, as in EB
-        if self._xpath_engine and ebv.is_path_like(e):
+        if self._xpath_engine and ebv.is_path_like(e) and not re.match(r'^ecu:list\s*\(', e):
             res = self._xpath_engine.evaluate(e, return_node=True)
             if res is not None and res != []:
                 return res

@@ -1,0 +1,622 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://autosar.org/schema/r4.0 AUTOSAR_4-4-0.xsd">
+  <AR-PACKAGES>
+    <AR-PACKAGE>
+      <SHORT-NAME>Templates</SHORT-NAME>
+      <ELEMENTS>
+        <ECUC-MODULE-CONFIGURATION-VALUES>
+          <SHORT-NAME>VX1000</SHORT-NAME>
+          <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/VX1000</DEFINITION-REF>
+          <IMPLEMENTATION-CONFIG-VARIANT>VARIANT-PRE-COMPILE</IMPLEMENTATION-CONFIG-VARIANT>
+          <CONTAINERS>
+            <ECUC-CONTAINER-VALUE UUID="2ba29e5c-5598-4d8f-9899-f756052964be">
+              <SHORT-NAME>VX1000General</SHORT-NAME>
+              <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000General</DEFINITION-REF>
+              <PARAMETER-VALUES>
+                <ECUC-NUMERICAL-PARAM-VALUE>
+                  <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000_APPDRIVER_CONFIGVERSION</DEFINITION-REF>
+                  <VALUE>0</VALUE>
+                </ECUC-NUMERICAL-PARAM-VALUE>
+                <ECUC-NUMERICAL-PARAM-VALUE>
+                  <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000_DISABLE_INSTRUMENTATION</DEFINITION-REF>
+                  <VALUE>false</VALUE>
+                </ECUC-NUMERICAL-PARAM-VALUE>
+                <ECUC-TEXTUAL-PARAM-VALUE>
+                  <DEFINITION-REF DEST="ECUC-MULTILINE-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000AdditionalCode</DEFINITION-REF>
+                  <VALUE></VALUE>
+                </ECUC-TEXTUAL-PARAM-VALUE>
+                <ECUC-NUMERICAL-PARAM-VALUE>
+                  <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000_BSWMD_INTERFACE_VERSION</DEFINITION-REF>
+                  <VALUE>1</VALUE>
+                </ECUC-NUMERICAL-PARAM-VALUE>
+                <ECUC-NUMERICAL-PARAM-VALUE>
+                  <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000_CFG_VER_MAJOR</DEFINITION-REF>
+                  <VALUE>2</VALUE>
+                </ECUC-NUMERICAL-PARAM-VALUE>
+                <ECUC-NUMERICAL-PARAM-VALUE>
+                  <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000_CFG_VER_MINOR</DEFINITION-REF>
+                  <VALUE>1</VALUE>
+                </ECUC-NUMERICAL-PARAM-VALUE>
+                <ECUC-TEXTUAL-PARAM-VALUE>
+                  <INDEX>0</INDEX>
+                  <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000AdditionalIncludes</DEFINITION-REF>
+                  <VALUE>time.h</VALUE>
+                </ECUC-TEXTUAL-PARAM-VALUE>
+                <ECUC-TEXTUAL-PARAM-VALUE>
+                  <INDEX>1</INDEX>
+                  <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000AdditionalIncludes</DEFINITION-REF>
+                  <VALUE>stdint.h</VALUE>
+                </ECUC-TEXTUAL-PARAM-VALUE>
+                <ECUC-TEXTUAL-PARAM-VALUE>
+                  <INDEX>2</INDEX>
+                  <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000AdditionalIncludes</DEFINITION-REF>
+                  <VALUE>Datatypes.h</VALUE>
+                </ECUC-TEXTUAL-PARAM-VALUE>
+                <ECUC-TEXTUAL-PARAM-VALUE>
+                  <INDEX>3</INDEX>
+                  <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000AdditionalIncludes</DEFINITION-REF>
+                  <VALUE>VX1000If_cfg.h</VALUE>
+                </ECUC-TEXTUAL-PARAM-VALUE>
+              </PARAMETER-VALUES>
+              <SUB-CONTAINERS>
+                <ECUC-CONTAINER-VALUE UUID="058339ef-9798-4bf1-ba99-a64add4a40de">
+                  <SHORT-NAME>VX1000MeasurementAutomation</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000General/VX1000MeasurementAutomation</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000MeasurementAutomation/VX1000_MEAS_CFG_ENABLE</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000General/VX1000MeasurementAutomation/VX1000_MEAS_CFG_RAMSIZE</DEFINITION-REF>
+                      <VALUE>4</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                </ECUC-CONTAINER-VALUE>
+              </SUB-CONTAINERS>
+            </ECUC-CONTAINER-VALUE>
+            <ECUC-CONTAINER-VALUE UUID="b2e1cadb-af88-4af8-ae0f-d6352b19d4e4">
+              <SHORT-NAME>VX1000Config</SHORT-NAME>
+              <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config</DEFINITION-REF>
+              <SUB-CONTAINERS>
+                <ECUC-CONTAINER-VALUE UUID="682bd30c-0e87-4b37-bb2c-56e032f230f9">
+                  <SHORT-NAME>VX1000MemoryConfiguration</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-CHOICE-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000MemoryConfiguration</DEFINITION-REF>
+                  <SUB-CONTAINERS>
+                    <ECUC-CONTAINER-VALUE UUID="a3d38da6-5375-40aa-80dc-b580af9c6e13">
+                      <SHORT-NAME>VX1000OldaMemory</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000MemoryConfiguration/VX1000OldaMemory</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000MemoryConfiguration/VX1000OldaMemory/VX1000_OLDA_MEMORY_SIZE</DEFINITION-REF>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                  </SUB-CONTAINERS>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="5f885a5e-cf8a-4c4b-b1f4-3402acd13afd">
+                  <SHORT-NAME>VX1000Events</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events</DEFINITION-REF>
+                  <SUB-CONTAINERS>
+                    <ECUC-CONTAINER-VALUE UUID="a2d02827-ab79-4d7c-b533-c7bee029ea21">
+                      <SHORT-NAME>Task10msMBuf</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelNumber</DEFINITION-REF>
+                          <VALUE>2</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelPriority</DEFINITION-REF>
+                          <VALUE>3</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelTimeCycleUs</DEFINITION-REF>
+                          <VALUE>100</VALUE>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-ENUMERATION-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelType</DEFINITION-REF>
+                          <VALUE>DAQ</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-ENUMERATION-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventHandling</DEFINITION-REF>
+                          <VALUE>VX1000_EVENT_MBUF_ONLY_TRIGGER</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                    <ECUC-CONTAINER-VALUE UUID="9d008af8-bcb5-4447-befa-914f93e43311">
+                      <SHORT-NAME>Task100msIPO</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelNumber</DEFINITION-REF>
+                          <VALUE>8</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelPriority</DEFINITION-REF>
+                          <VALUE>8</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelTimeCycleUs</DEFINITION-REF>
+                          <VALUE>12</VALUE>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-ENUMERATION-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelType</DEFINITION-REF>
+                          <VALUE>DAQ</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-ENUMERATION-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventHandling</DEFINITION-REF>
+                          <VALUE>VX1000_EVENT_ALSO_USES_BARRIER</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                    <ECUC-CONTAINER-VALUE UUID="e6f42c8b-5362-4739-819e-eb8d6e0f260f">
+                      <SHORT-NAME>Task20msNormal</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelNumber</DEFINITION-REF>
+                          <VALUE>1</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelPriority</DEFINITION-REF>
+                          <VALUE>1</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelTimeCycleUs</DEFINITION-REF>
+                          <VALUE>1</VALUE>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-ENUMERATION-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventChannelType</DEFINITION-REF>
+                          <VALUE>DAQ</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-ENUMERATION-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000Events/VX1000Event/VX1000EventHandling</DEFINITION-REF>
+                          <VALUE>VX1000_EVENT_NORMAL</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                  </SUB-CONTAINERS>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="b1380ad6-d682-47c1-a06b-99665b2d2d10">
+                  <SHORT-NAME>VX1000CriticalSectionConfiguration</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000CriticalSectionConfiguration</DEFINITION-REF>
+                  <SUB-CONTAINERS>
+                    <ECUC-CONTAINER-VALUE UUID="af0a3d0d-037a-491f-8353-46bb53fd539e">
+                      <SHORT-NAME>VX1000AccessOrderConfiguration</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000CriticalSectionConfiguration/VX1000AccessOrderConfiguration</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000CriticalSectionConfiguration/VX1000AccessOrderConfiguration/VX1000_BARRIER_FORCE_ORDER__</DEFINITION-REF>
+                          <VALUE>barrierForceOrder();</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000CriticalSectionConfiguration/VX1000AccessOrderConfiguration/VX1000_BARRIER_FORCE_WRITE__</DEFINITION-REF>
+                          <VALUE>barrierForceWrite();</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                    <ECUC-CONTAINER-VALUE UUID="75a411be-7854-437e-9448-b28acef3dafa">
+                      <SHORT-NAME>VX1000AtomicInstructions</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000CriticalSectionConfiguration/VX1000AtomicInstructions</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000CriticalSectionConfiguration/VX1000AtomicInstructions/VX1000_ATOMIC_XOR32__A_D</DEFINITION-REF>
+                          <VALUE>Atomic_Xor32(A,D);</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000CriticalSectionConfiguration/VX1000AtomicInstructions/VX1000_ATOMIC_XOR8POW2__A_I</DEFINITION-REF>
+                          <VALUE>Atomic_Xor8pow2(A,I)</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                    <ECUC-CONTAINER-VALUE UUID="b5bfa896-0b6f-4315-a457-104304c1c6ea">
+                      <SHORT-NAME>VX1000CriticalSection</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000CriticalSectionConfiguration/VX1000CriticalSection</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000CriticalSectionConfiguration/VX1000CriticalSection/VX1000_ENTER_SPINLOCK__</DEFINITION-REF>
+                          <VALUE>enter_spinlock();</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000CriticalSectionConfiguration/VX1000CriticalSection/VX1000_LEAVE_SPINLOCK__</DEFINITION-REF>
+                          <VALUE>leave_spinlock();</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                  </SUB-CONTAINERS>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="cc69eea3-8274-4e10-aaca-12d931d14de1">
+                  <SHORT-NAME>VX1000TargetInterface</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface</DEFINITION-REF>
+                  <SUB-CONTAINERS>
+                    <ECUC-CONTAINER-VALUE UUID="cf23f02d-f5ce-4314-a6fa-75c51af626dd">
+                      <SHORT-NAME>VX1000DigRFZipwireHSCTLfast</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000DigRFZipwireHSCTLfast</DEFINITION-REF>
+                      <SUB-CONTAINERS>
+                        <ECUC-CONTAINER-VALUE UUID="62427daa-080a-470b-9f1a-57af328a25e4">
+                          <SHORT-NAME>VX1000Zipwire</SHORT-NAME>
+                          <DEFINITION-REF DEST="ECUC-CHOICE-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000DigRFZipwireHSCTLfast/VX1000Zipwire</DEFINITION-REF>
+                          <SUB-CONTAINERS>
+                            <ECUC-CONTAINER-VALUE UUID="2082698d-55bc-4c45-b17a-4d126285d258">
+                              <SHORT-NAME>VX1000TricoreHSCT</SHORT-NAME>
+                              <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000DigRFZipwireHSCTLfast/VX1000Zipwire/VX1000TricoreHSCT</DEFINITION-REF>
+                              <PARAMETER-VALUES>
+                                <ECUC-NUMERICAL-PARAM-VALUE>
+                                  <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000DigRFZipwireHSCTLfast/VX1000Zipwire/VX1000TricoreHSCT/VX1000_HSCT_FORCE_LOWSPEED</DEFINITION-REF>
+                                  <VALUE>false</VALUE>
+                                </ECUC-NUMERICAL-PARAM-VALUE>
+                                <ECUC-TEXTUAL-PARAM-VALUE>
+                                  <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000DigRFZipwireHSCTLfast/VX1000Zipwire/VX1000TricoreHSCT/VX1000_HSCT_INTERFACES_MASK</DEFINITION-REF>
+                                  <VALUE></VALUE>
+                                </ECUC-TEXTUAL-PARAM-VALUE>
+                                <ECUC-NUMERICAL-PARAM-VALUE>
+                                  <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000DigRFZipwireHSCTLfast/VX1000Zipwire/VX1000TricoreHSCT/VX1000_HSCT_LVDSSUPPLY_IS_3V</DEFINITION-REF>
+                                  <VALUE>false</VALUE>
+                                </ECUC-NUMERICAL-PARAM-VALUE>
+                                <ECUC-NUMERICAL-PARAM-VALUE>
+                                  <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000DigRFZipwireHSCTLfast/VX1000Zipwire/VX1000TricoreHSCT/VX1000_HSCT_LVDSSUPPLY_IS_5V</DEFINITION-REF>
+                                  <VALUE>true</VALUE>
+                                </ECUC-NUMERICAL-PARAM-VALUE>
+                                <ECUC-NUMERICAL-PARAM-VALUE>
+                                  <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000DigRFZipwireHSCTLfast/VX1000Zipwire/VX1000TricoreHSCT/VX1000_HSCT_REFCLOCKPIN_USE_3V</DEFINITION-REF>
+                                  <VALUE>false</VALUE>
+                                </ECUC-NUMERICAL-PARAM-VALUE>
+                                <ECUC-NUMERICAL-PARAM-VALUE>
+                                  <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000DigRFZipwireHSCTLfast/VX1000Zipwire/VX1000TricoreHSCT/VX1000_HSCT_REFCLOCKPIN_USE_5V</DEFINITION-REF>
+                                  <VALUE>true</VALUE>
+                                </ECUC-NUMERICAL-PARAM-VALUE>
+                              </PARAMETER-VALUES>
+                            </ECUC-CONTAINER-VALUE>
+                          </SUB-CONTAINERS>
+                        </ECUC-CONTAINER-VALUE>
+                      </SUB-CONTAINERS>
+                    </ECUC-CONTAINER-VALUE>
+                    <ECUC-CONTAINER-VALUE UUID="623d44a2-00df-45b9-bd4c-7022b31cf0ec">
+                      <SHORT-NAME>VX1000JtagDapSwdAurora</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000JtagDapSwdAurora</DEFINITION-REF>
+                    </ECUC-CONTAINER-VALUE>
+                    <ECUC-CONTAINER-VALUE UUID="05665b7c-8155-4b1c-8fda-1aea70e607f7">
+                      <SHORT-NAME>VX1000PCIe</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000PCIe</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000PCIe/VX1000_PCIE_BAR0_SIZE_BYTES</DEFINITION-REF>
+                          <VALUE>20000</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000PCIe/VX1000_PCIE_BAR0_START_ADDR</DEFINITION-REF>
+                          <VALUE>((unsigned int*) &amp;barStartAddr)</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000PCIe/VX1000_PCIE_IS_EXCLUSIVE_FOR_VX</DEFINITION-REF>
+                          <VALUE>true</VALUE>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000PCIe/VX1000_PCIELINK_IS_SETUP_BY_ECU</DEFINITION-REF>
+                          <VALUE>false</VALUE>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetInterface/VX1000PCIe/VX1000_TRIGGER_DISCOVERING_CB__LINKTYPE</DEFINITION-REF>
+                          <VALUE>pcie_Discoverlink_callback(LINKTYPE);</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                  </SUB-CONTAINERS>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="e3948398-2138-4d21-b79d-6819d91bfe32">
+                  <SHORT-NAME>VX1000ECUStartupConfiguration</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000ECUStartupConfiguration</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000ECUStartupConfiguration/VX1000_COLDSTART_TIMEOUT_MS</DEFINITION-REF>
+                      <VALUE>100</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000ECUStartupConfiguration/VX1000_DETECTION</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000ECUStartupConfiguration/VX1000_DETECTION_TIMEOUT_US</DEFINITION-REF>
+                      <VALUE>1000</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000ECUStartupConfiguration/VX1000_GENERIC_INIT_CB__</DEFINITION-REF>
+                      <VALUE>genericInitCallback();</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="560c316a-cfbe-4b90-8bc9-a0252be57f24">
+                  <SHORT-NAME>VX1000TargetConfiguration</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetConfiguration</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetConfiguration/VX1000_CURRENT_CORE_IDX__</DEFINITION-REF>
+                      <VALUE>getCurrentCore()</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetConfiguration/VX1000_RUNNING_ON_MAINCORE__</DEFINITION-REF>
+                      <VALUE>getRunningOnMainCore()</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-ENUMERATION-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetConfiguration/VX1000_TARGET</DEFINITION-REF>
+                      <VALUE>VX1000_TARGET_TRICORE</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetConfiguration/VX1000_STORE64__A_HI_LO</DEFINITION-REF>
+                      <VALUE>do { ((VX1000_ADDR_TO_PTR2VU64((A))))[0] = (((VX1000_UINT64)(HI) &lt;&lt; 3) &lt;&lt; 29) | (VX1000_UINT64)(LO); } while (0)</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                  <SUB-CONTAINERS>
+                    <ECUC-CONTAINER-VALUE UUID="f005be88-fef9-4ae2-a85a-8cabda641ea4">
+                      <SHORT-NAME>Infineon</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetConfiguration/Infineon</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-ENUMERATION-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetConfiguration/Infineon/VX1000_DERIVATIVE_CLASS</DEFINITION-REF>
+                          <VALUE>VX1000_DERIVATIVE_TC4XX</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetConfiguration/Infineon/VX1000_FORCE_NO_DAP_NO_TRIG</DEFINITION-REF>
+                          <VALUE>true</VALUE>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                  </SUB-CONTAINERS>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="b8797575-f406-439c-8df3-b2369d77421e">
+                  <SHORT-NAME>VX1000TargetPlattform</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetPlattform</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TargetPlattform/VX1000_UINT64</DEFINITION-REF>
+                      <VALUE>uint64_t</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="2e3b7ffa-0da0-4ec2-99db-c52e3ba93b7c">
+                  <SHORT-NAME>VX1000TimerSettings</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TimerSettings</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TimerSettings/VX1000_CLOCK__</DEFINITION-REF>
+                      <VALUE>clock()</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TimerSettings/VX1000_CLOCK_TIMER_ADDR</DEFINITION-REF>
+                      <VALUE>0xDEAD</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TimerSettings/VX1000_CLOCK_TIMER_COUNTS_UP</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TimerSettings/VX1000_CLOCK_TIMER_SIZE</DEFINITION-REF>
+                      <VALUE>32</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TimerSettings/VX1000_CLOCK_TICKS_BASE_NS</DEFINITION-REF>
+                      <VALUE>1000000</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Config/VX1000TimerSettings/VX1000_CLOCK_TICKS_PER_BASE</DEFINITION-REF>
+                      <VALUE>CLOCKS_PER_SEC</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                </ECUC-CONTAINER-VALUE>
+              </SUB-CONTAINERS>
+            </ECUC-CONTAINER-VALUE>
+            <ECUC-CONTAINER-VALUE UUID="31ff1beb-2a40-4d61-aee4-c812017addec">
+              <SHORT-NAME>VX1000Features</SHORT-NAME>
+              <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Features</DEFINITION-REF>
+              <SUB-CONTAINERS>
+                <ECUC-CONTAINER-VALUE UUID="899e38d0-17e7-4870-87fa-2d4a46420da3">
+                  <SHORT-NAME>VX1000CalPag</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000_MAILBOX_OVERLAY_CONTROL</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000_OVERLAY</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000_OVL_INVALIDATE_CACHE_CB__</DEFINITION-REF>
+                      <VALUE>invalidateCachCallback();</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                  <SUB-CONTAINERS>
+                    <ECUC-CONTAINER-VALUE UUID="3ddd8b28-dbf9-4e9e-aaf1-0c74e24b97dd">
+                      <SHORT-NAME>VX1000PagByECUSW</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByECUSW</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByECUSW/VX1000_COPY_CAL_PAGE__sseg_spag_dseg_dpag</DEFINITION-REF>
+                          <VALUE>copyCalPage(sseg,spag,dseg,dpag)</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByECUSW/VX1000_GET_CAL_PAGE__seg_mod</DEFINITION-REF>
+                          <VALUE>getCalPage(seg,mod)</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByECUSW/VX1000_INIT_CAL_PAGE__</DEFINITION-REF>
+                          <VALUE>initCalPage();</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByECUSW/VX1000_SET_CAL_PAGE__seg_pag_mod_startup</DEFINITION-REF>
+                          <VALUE>setCalPage(seg,pag,mod,startup)</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                    <ECUC-CONTAINER-VALUE UUID="5d31cb5a-661c-40b8-9e30-04ad3c86560c">
+                      <SHORT-NAME>VX1000PagByVX1000</SHORT-NAME>
+                      <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByVX1000</DEFINITION-REF>
+                      <PARAMETER-VALUES>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByVX1000/VX1000_OVERLAY_VX_CONFIGURABLE</DEFINITION-REF>
+                          <VALUE>false</VALUE>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByVX1000/VX1000_OVL_EPK_LENGTH</DEFINITION-REF>
+                          <VALUE>sizeof(epk)</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByVX1000/VX1000_OVL_EPK_REFPAGE_ADDR</DEFINITION-REF>
+                          <VALUE>&amp;epk</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByVX1000/VX1000_OVLENBL_SYNC_PAGESWITCH</DEFINITION-REF>
+                          <VALUE>false</VALUE>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByVX1000/VX1000_OVLENBL_USE_VX_EPK_TRANS</DEFINITION-REF>
+                          <VALUE>true</VALUE>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                        <ECUC-NUMERICAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByVX1000/VX1000_OVLENBL_VALIDATE_PAGESW</DEFINITION-REF>
+                          <VALUE>true</VALUE>
+                        </ECUC-NUMERICAL-PARAM-VALUE>
+                        <ECUC-TEXTUAL-PARAM-VALUE>
+                          <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000CalPag/VX1000PagByVX1000/VX1000_SYNCAL_VALIDATE_WP_CB__addr</DEFINITION-REF>
+                          <VALUE>uservalidate_wp_cb()</VALUE>
+                        </ECUC-TEXTUAL-PARAM-VALUE>
+                      </PARAMETER-VALUES>
+                    </ECUC-CONTAINER-VALUE>
+                  </SUB-CONTAINERS>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="b77891e0-9eb4-47aa-95f6-b6aaca849a4f">
+                  <SHORT-NAME>VX1000Daq</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Daq</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Daq/VX1000_DAQ_STARTED_CB__</DEFINITION-REF>
+                      <VALUE>daqStartedCB();</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Daq/VX1000_ENABLE_DAQ_STATUS_API</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Daq/VX1000_ENABLE_RADAR_API</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Daq/VX1000_IGNORE_MBUF_EVENTMODE</DEFINITION-REF>
+                      <VALUE>false</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Daq/VX1000_OLDA</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Daq/VX1000_SUPPRESS_IPO_API</DEFINITION-REF>
+                      <VALUE>false</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Daq/VX1000_SUPPRESS_TRACE_SUPPORT</DEFINITION-REF>
+                      <VALUE>false</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Daq/VX1000_OLDA_OVERLOAD_DETECTION</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Daq/VX1000_SUPPRESS_ITM_SUPPORT</DEFINITION-REF>
+                      <VALUE>false</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="73c01738-625e-4df2-8c06-00fd28d4fef9">
+                  <SHORT-NAME>VX1000ECUSoftwareIdentification</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Features/VX1000ECUSoftwareIdentification</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000ECUSoftwareIdentification/VX1000_ECUID</DEFINITION-REF>
+                      <VALUE>ecuID</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000ECUSoftwareIdentification/VX1000_ECUID_LEN</DEFINITION-REF>
+                      <VALUE>sizeof(ecuID)</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="bdb23562-0684-407b-a2ea-e99090682947">
+                  <SHORT-NAME>VX1000Mailbox</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Mailbox</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Mailbox/VX1000_MAILBOX</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Mailbox/VX1000_MAILBOX_SLOT_DWORDS</DEFINITION-REF>
+                      <VALUE>16</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Mailbox/VX1000_MAILBOX_SLOTS</DEFINITION-REF>
+                      <VALUE>64</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="f1b5dd57-4e78-4dc1-8520-e9702ce54595">
+                  <SHORT-NAME>VX1000Programming</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Programming</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Programming/VX1000_PROGRAM_PREPARE__addr_size</DEFINITION-REF>
+                      <VALUE>programPrepare(addr, size)</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Programming/VX1000_MAILBOX_FLASH</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                </ECUC-CONTAINER-VALUE>
+                <ECUC-CONTAINER-VALUE UUID="c807d36b-1d3f-46c9-8717-f41c0119f2cc">
+                  <SHORT-NAME>VX1000Stim</SHORT-NAME>
+                  <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Stim</DEFINITION-REF>
+                  <PARAMETER-VALUES>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Stim/VX1000_FLUSH_TRACE_FOR_STIM</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Stim/VX1000_IS_BYPASS_RESUME_ALLOWED__</DEFINITION-REF>
+                      <VALUE>bypassResumeAllowed()</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Stim/VX1000_STIM</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Stim/VX1000_STIM_BENCHMARK</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Stim/VX1000_STIM_EVENT_COUNT</DEFINITION-REF>
+                      <VALUE>11</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-TEXTUAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-STRING-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Stim/VX1000_STIM_EVENT_OFFSET</DEFINITION-REF>
+                      <VALUE>12</VALUE>
+                    </ECUC-TEXTUAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-INTEGER-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Stim/VX1000_STIM_HISTOGRAM</DEFINITION-REF>
+                      <VALUE>512</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                    <ECUC-NUMERICAL-PARAM-VALUE>
+                      <DEFINITION-REF DEST="ECUC-BOOLEAN-PARAM-DEF">/MICROSAR/VX1000/VX1000Features/VX1000Stim/VX1000_STIM_BY_OLDA</DEFINITION-REF>
+                      <VALUE>true</VALUE>
+                    </ECUC-NUMERICAL-PARAM-VALUE>
+                  </PARAMETER-VALUES>
+                </ECUC-CONTAINER-VALUE>
+              </SUB-CONTAINERS>
+            </ECUC-CONTAINER-VALUE>
+          </CONTAINERS>
+        </ECUC-MODULE-CONFIGURATION-VALUES>
+      </ELEMENTS>
+    </AR-PACKAGE>
+  </AR-PACKAGES>
+</AUTOSAR>
