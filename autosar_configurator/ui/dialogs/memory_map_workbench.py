@@ -21,12 +21,14 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QTabWidget,
@@ -282,12 +284,17 @@ class DiagnosticsTab(QWidget):
         self.open_file_button = QPushButton("打开文件")
         self.open_file_button.setEnabled(False)
         self.open_file_button.clicked.connect(self._open_selected)
+        self.apply_fix_button = QPushButton("应用修复…")
+        self.apply_fix_button.setEnabled(False)
+        self.apply_fix_button.setToolTip("预览改动 diff，经人工确认后才写入文件")
+        self.apply_fix_button.clicked.connect(self._apply_fix_clicked)
         self.locate_button = QPushButton("在布局中显示")
         self.locate_button.setEnabled(False)
         self.locate_button.clicked.connect(self._locate)
         self.locate_label = QLabel("")
         self.locate_label.setStyleSheet("color: gray;")
         row.addWidget(self.open_file_button)
+        row.addWidget(self.apply_fix_button)
         row.addWidget(self.locate_button)
         row.addWidget(self.locate_label, 1)
         self.export_button = QPushButton("导出检查清单…")
@@ -398,14 +405,24 @@ class DiagnosticsTab(QWidget):
         return False
 
     def _selection_changed(self, *_):
+        from ...core.memmap.quickfix import build_quickfix, quickfix_unavailable_reason
+
         finding = self.selected_finding()
         if finding is None:
             self.open_file_button.setEnabled(False)
+            self.apply_fix_button.setEnabled(False)
+            self.apply_fix_button.setToolTip("请先选中一条诊断条目")
             self.locate_button.setEnabled(False)
             self.locate_label.setText("")
             self.suggestion_label.setText("")
             return
         self.open_file_button.setEnabled(bool(finding.path))
+        fix = build_quickfix(finding, self.base)
+        self.apply_fix_button.setEnabled(fix is not None)
+        self.apply_fix_button.setToolTip(
+            "预览改动 diff，经人工确认后才写入文件"
+            if fix is not None else quickfix_unavailable_reason(finding, self.base)
+        )
         hint = fix_suggestion(finding)
         self.suggestion_label.setText(f"修复建议：{hint}（双击条目可直接打开文件）" if hint else "")
         if id(finding) in self._has_section:
@@ -414,6 +431,50 @@ class DiagnosticsTab(QWidget):
         else:
             self.locate_button.setEnabled(False)
             self.locate_label.setText(NO_SECTION_REASON)
+
+    def _apply_fix_clicked(self):
+        from ...core.memmap.quickfix import apply_quickfix, build_quickfix
+
+        finding = self.selected_finding()
+        if finding is None:
+            return
+        fix = build_quickfix(finding, self.base)
+        if fix is None:
+            QMessageBox.information(self, "应用修复", "当前条目暂不支持自动修复（请参考底部修复建议手工修改）。")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"确认自动修复 — {fix.title}")
+        dialog.resize(760, 480)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(f"目标文件：{fix.path}"))
+        desc = QLabel(fix.description)
+        desc.setWordWrap(True)
+        layout.addWidget(desc)
+        if fix.warning:
+            warn = QLabel(f"注意：{fix.warning}")
+            warn.setWordWrap(True)
+            warn.setStyleSheet("color: #a65e00; font-weight: bold;")
+            layout.addWidget(warn)
+        diff_view = QPlainTextEdit()
+        diff_view.setReadOnly(True)
+        diff_view.setPlainText(fix.preview_diff)
+        diff_view.setStyleSheet("font-family: Menlo, Consolas, monospace;")
+        layout.addWidget(diff_view, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText("确认修改")
+        buttons.button(QDialogButtonBox.Cancel).setText("取消")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        try:
+            apply_quickfix(fix)
+        except OSError as exc:
+            QMessageBox.warning(self, "写入失败", str(exc))
+            return
+        self.apply_fix_button.setEnabled(False)
+        self.locate_label.setText(f"已应用修复：{fix.title}（请重新点击「开始扫描」核验）")
 
     def _open_selected(self):
         finding = self.selected_finding()

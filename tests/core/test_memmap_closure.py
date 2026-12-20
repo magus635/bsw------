@@ -763,6 +763,60 @@ def test_parse_header_two_pass_resolves_generic_start_sec_target():
     ]
 
 
+def test_quickfix_missing_include_and_gen_guard(tmp_path):
+    from autosar_configurator.core.memmap.check import USAGE, Finding
+    from autosar_configurator.core.memmap.quickfix import apply_quickfix, build_quickfix
+
+    src = tmp_path / "integration" / "cdd" / "E2E"
+    src.mkdir(parents=True)
+    f = src / "Cdd_E2E_Cfg.c"
+    f.write_text("#define CDD_E2E_START_SEC_CONST_8BIT\nconst int x = 1;\n", encoding="utf-8")
+
+    finding = Finding(USAGE, "integration/cdd/E2E/Cdd_E2E_Cfg.c", 1,
+                      "CDD_E2E_START_SEC_CONST_8BIT 之后没有 #include MemMap 头")
+    fix = build_quickfix(finding, base=tmp_path)
+    assert fix is not None
+    assert '+#include "Cdd_E2E_MemMap.h"' in fix.preview_diff
+    apply_quickfix(fix)
+    assert '#include "Cdd_E2E_MemMap.h"' in f.read_text(encoding="utf-8")
+
+    # Never auto-edit files under gen/
+    gen_dir = tmp_path / "gen" / "E2E"
+    gen_dir.mkdir(parents=True)
+    gf = gen_dir / "E2E.c"
+    gf.write_text("#define E2E_START_SEC_CODE\n", encoding="utf-8")
+    gfinding = Finding(USAGE, "gen/E2E/E2E.c", 1, "E2E_START_SEC_CODE 之后没有 #include MemMap 头")
+    assert build_quickfix(gfinding, base=tmp_path) is None
+
+
+def test_quickfix_duplicate_and_unmapped_handwritten_header(tmp_path):
+    from autosar_configurator.core.memmap.check import DUPLICATE, UNMAPPED, Finding
+    from autosar_configurator.core.memmap.quickfix import build_quickfix
+
+    hdr_dir = tmp_path / "integration" / "include"
+    hdr_dir.mkdir(parents=True)
+    hdr = hdr_dir / "Custom_MemMap.h"
+    hdr.write_text(
+        "#if defined(CUSTOM_START_SEC_CODE)\n"
+        '# pragma clang section text = ".text"\n'
+        "#elif defined(CUSTOM_START_SEC_CODE)\n"
+        '# pragma clang section text = ".text"\n'
+        "#endif\n",
+        encoding="utf-8",
+    )
+    dup = Finding(DUPLICATE, "integration/include/Custom_MemMap.h", 3,
+                  "CUSTOM_START_SEC_CODE 重复映射到 .text")
+    dfix = build_quickfix(dup, base=tmp_path)
+    assert dfix is not None and dfix.new_text.count("CUSTOM_START_SEC_CODE") == 1
+
+    unm = Finding(UNMAPPED, "integration/include/Custom.c", 1,
+                  "CUSTOM_START_SEC_VAR_CLEARED_8 在 Custom_MemMap.h 中没有映射")
+    ufix = build_quickfix(unm, base=tmp_path)
+    assert ufix is not None
+    assert "CUSTOM_START_SEC_VAR_CLEARED_8" in ufix.new_text
+    assert 'pragma clang section bss = ".bss"' in ufix.new_text
+
+
 def test_ambiguous_candidates_are_preserved_and_map_resolves_them(tmp_path):
     src = tmp_path / "src"
     hdr = tmp_path / "hdr"
