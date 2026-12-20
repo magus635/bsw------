@@ -247,3 +247,38 @@ def test_the_prepared_configuration_survives_the_file(tmp_path):
     again = load_config(path)
     assert [r.name for r in again.rules] == [r.name for r in config.rules]
     assert sorted(r.name for r in again.regions) == sorted(r.name for r in config.regions)
+
+
+def test_first_preparation_with_non_empty_needs_installs_rule_target_regions():
+    config = MemoryMapConfig()
+    needs = [_need("OS_EXCVEC_CORE0_CODE", [BASE]), _need("OS_EXCVEC_CORE1_CODE", [BASE])]
+    prepared = fy.prepare(config, "THA6206_LFBGA292", needs, cores=2)
+    assert prepared.rules_installed and len(config.rules) == 28
+    for name in ("OS_EXCVEC_CORE0_CODE", "OS_EXCVEC_CORE1_CODE"):
+        assert config.region(name).required is True
+    info = rl.rule_info(config, [])
+    assert [(name, i.invalid) for name, i in info.items() if i.invalid] == []
+    for name in ("EX_CODE", "EX_CONST_DATA", "UNDEFINE_RAM_BSS", "PRIVATE_BSS_CORE0", "PRIVATE_BSS_CORE1"):
+        region = config.region(name)
+        assert region is not None and region.required is False and region.origin == "default"
+    assert rl.place(config, _row(".mcal_text_asil_d", "TEXT")).target == "EX_CODE"
+
+
+def test_second_preparation_keeps_default_rule_targets_and_does_not_readd_deleted_one():
+    config = MemoryMapConfig()
+    needs = [_need("OS_EXCVEC_CORE0_CODE", [BASE])]
+    fy.prepare(config, "THA6206_LFBGA292", needs, cores=2)
+    config.remove_region("EX_CODE")
+    prepared = fy.prepare(config, "THA6206_LFBGA292", needs, cores=2)
+    assert not prepared.rules_installed
+    assert config.region("EX_CODE") is None
+    assert "EX_CONST_DATA" not in prepared.no_longer_needed
+    assert config.region("EX_CONST_DATA").origin == "default"
+
+
+def test_first_preparation_skips_rule_targets_for_missing_cores():
+    config = MemoryMapConfig()
+    fy.prepare(config, "THA6206_LFBGA292", [_need("OS_EXCVEC_CORE0_CODE", [BASE])], cores=1)
+    assert config.region("PRIVATE_BSS_CORE0") is not None
+    assert config.region("PRIVATE_BSS_CORE1") is None
+    assert config.trimmed == []

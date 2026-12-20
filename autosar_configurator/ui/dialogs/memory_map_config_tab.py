@@ -305,6 +305,7 @@ class ConfigTab(QWidget):
     """The configuration page of the memory map window."""
 
     config_changed = Signal()
+    linker_generated = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1325,6 +1326,7 @@ class ConfigTab(QWidget):
             return None
         self.generated_path = path
         self.open_dir_button.setEnabled(True)
+        self.linker_generated.emit(str(path))
         scan = self.result
         if generation.companion_files:
             scan = replace(scan, needs=startup_needs(scan.needs, self.session.config, physical_to_logical))

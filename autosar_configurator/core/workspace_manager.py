@@ -430,11 +430,12 @@ class WorkspaceProject:
         self.chip_scan_dirs: List[str] = []
         self.chip_scan_keywords: List[str] = []
 
-        # Memory map check: source and MemMap header directories and the linker
-        # file (POSIX, relative to the project directory or absolute)
+        # Memory map check: source and MemMap header directories, linker file,
+        # and imported preprocessor defines (POSIX paths relative to project dir or absolute)
         self.memmap_source_dirs: List[str] = []
         self.memmap_header_dirs: List[str] = []
         self.memmap_linker_file: Optional[str] = None
+        self.memmap_defines: Dict[str, str] = {}
 
         # RTE Phase 2/3 overlays persisted cleanly alongside read-only system/ ARXMLs
         self.rte_data_mappings: List[Dict[str, Any]] = []
@@ -2860,6 +2861,7 @@ class WorkspaceManager:
             "memmap_source_dirs": list(self.current_project.memmap_source_dirs),
             "memmap_header_dirs": list(self.current_project.memmap_header_dirs),
             "memmap_linker_file": self.current_project.memmap_linker_file,
+            "memmap_defines": dict(getattr(self.current_project, "memmap_defines", None) or {}),
             "rte_data_mappings": [dict(x) for x in getattr(self.current_project, "rte_data_mappings", [])],
             "rte_service_connectors": [dict(x) for x in getattr(self.current_project, "rte_service_connectors", [])],
             "rte_instance_params": [dict(x) for x in getattr(self.current_project, "rte_instance_params", [])],
@@ -2928,6 +2930,7 @@ class WorkspaceManager:
             "memmap_source_dirs": list(self.current_project.memmap_source_dirs),
             "memmap_header_dirs": list(self.current_project.memmap_header_dirs),
             "memmap_linker_file": self.current_project.memmap_linker_file,
+            "memmap_defines": dict(getattr(self.current_project, "memmap_defines", None) or {}),
             "rte_data_mappings": [dict(x) for x in getattr(self.current_project, "rte_data_mappings", [])],
             "rte_service_connectors": [dict(x) for x in getattr(self.current_project, "rte_service_connectors", [])],
             "rte_instance_params": [dict(x) for x in getattr(self.current_project, "rte_instance_params", [])],
@@ -3350,6 +3353,11 @@ class WorkspaceManager:
         project.memmap_source_dirs = list(data.get("memmap_source_dirs") or [])
         project.memmap_header_dirs = list(data.get("memmap_header_dirs") or [])
         project.memmap_linker_file = data.get("memmap_linker_file") or None
+        raw_memmap_defines = data.get("memmap_defines")
+        project.memmap_defines = (
+            {str(k): str(v) for k, v in raw_memmap_defines.items()}
+            if isinstance(raw_memmap_defines, dict) else {}
+        )
         project.rte_data_mappings = [dict(x) for x in (data.get("rte_data_mappings") or []) if isinstance(x, dict)]
         project.rte_service_connectors = [dict(x) for x in (data.get("rte_service_connectors") or []) if isinstance(x, dict)]
         project.rte_instance_params = [dict(x) for x in (data.get("rte_instance_params") or []) if isinstance(x, dict)]

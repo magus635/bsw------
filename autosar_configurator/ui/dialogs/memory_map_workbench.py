@@ -819,6 +819,7 @@ class MemoryMapWorkbench(QDialog):
         self.config_tab = ConfigTab()
         self.tabs.addTab(self.config_tab, "配置")
         self.config_tab.set_session(self.session)
+        self.config_tab.linker_generated.connect(self._on_linker_generated)
         outer.addWidget(self.tabs, 1)
         self.diagnostics.export_button.clicked.connect(self.export_checklist)
         self.layout_tab.export_button.clicked.connect(self.export_layout)
@@ -867,7 +868,15 @@ class MemoryMapWorkbench(QDialog):
         self.source_dirs.set_entries([str(p) for p in imported.source_dirs])
         self.header_dirs.set_entries([str(p) for p in imported.header_dirs])
         if imported.defines:
-            setattr(self.project, "memmap_defines", dict(imported.defines))
+            new_defines = {str(k): str(v) for k, v in imported.defines.items()}
+            old_defines = {
+                str(k): str(v)
+                for k, v in (getattr(self.project, "memmap_defines", None) or {}).items()
+            }
+            setattr(self.project, "memmap_defines", new_defines)
+            if new_defines != old_defines:
+                self.settings_changed.emit()
+                self.settings_edited()
         notes = list(imported.notes)
         if imported.linker_file is not None:
             if imported.linker_file.suffix.lower() in (".scat", ".sct"):
@@ -911,9 +920,22 @@ class MemoryMapWorkbench(QDialog):
     def set_linker_file(self, path: str):
         self.linker_edit.setText(scan_dir_entry(path, self.base))
 
+    def _on_linker_generated(self, path: str):
+        if Path(path).suffix.lower() not in (".scat", ".sct"):
+            return
+        entry = scan_dir_entry(path, self.base)
+        self.linker_edit.setText(entry)
+        if entry != getattr(self.project, "memmap_linker_file", None):
+            self.project.memmap_linker_file = entry
+            self.settings_changed.emit()
+
     def _settings(self):
+        defines = tuple(sorted(
+            (str(k), str(v))
+            for k, v in (getattr(self.project, "memmap_defines", None) or {}).items()
+        ))
         return (tuple(self.source_dirs.entries()), tuple(self.header_dirs.entries()),
-                self.linker_edit.text().strip() or None)
+                self.linker_edit.text().strip() or None, defines)
 
     def settings_edited(self, *_):
         """The result on screen no longer matches the settings: say so, scan nothing."""

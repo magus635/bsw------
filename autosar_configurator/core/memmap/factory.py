@@ -18,6 +18,7 @@ from typing import Dict, List, Optional
 from .config import (
     AFTER,
     DEFAULT_LIMIT_ALIGN,
+    DEFAULT_ORIGIN,
     FACTORY,
     REQUIRED_ORIGIN,
     STARTUP_STACK_REGIONS_KEY,
@@ -28,7 +29,7 @@ from .config import (
     MemoryMapConfig,
     Rule,
 )
-from .regions import CoreSelection, FROM_CODE, RequiredRegions, merge_required, required_regions
+from .regions import CoreSelection, FROM_CODE, RequiredRegions, core_of, merge_required, required_regions
 from .rules import install_factory
 from .symbols import startup_needs
 
@@ -121,10 +122,10 @@ def prepare(config: MemoryMapConfig, chip: str, needs, cores: CoreSelection,
     factory = load_factory(chip, directory)
     layout = factory.layout if factory else None
     startup_targets = set()
+    available = range(cores) if isinstance(cores, int) else cores
     if config.options.get("generate_init_tables"):
         needs = startup_needs(needs, config, physical_to_logical)
         # Explicit bindings take precedence over a target's legacy numeric suffix.
-        available = range(cores) if isinstance(cores, int) else cores
         for key in (STARTUP_STACK_REGIONS_KEY, VECTOR_REGIONS_KEY):
             mapping = config.options.get(key, {})
             if not isinstance(mapping, dict):
@@ -139,6 +140,17 @@ def prepare(config: MemoryMapConfig, chip: str, needs, cores: CoreSelection,
     installed = False
     if factory:
         installed = install_factory(config, factory.rules, factory.version)
+        if installed and layout:
+            # First copy of the factory rules also brings the layout regions they target so
+            # rules do not start dangling when code only reported a few symbol needs.
+            layout_map = {e["name"]: e for e in layout}
+            for name in sorted({r.target for r in factory.rules if r.target in layout_map}):
+                if config.region(name) is not None:
+                    continue
+                core = core_of(name)
+                if available is not None and core is not None and core not in available and name not in startup_targets:
+                    continue
+                config.regions.append(layout_region(layout_map[name], origin=DEFAULT_ORIGIN, required=False))
         if not config.load_regions:
             # the factory load regions come with the project's first copy, like the rules;
             # afterwards they are the project's own

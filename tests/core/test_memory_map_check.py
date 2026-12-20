@@ -448,12 +448,14 @@ def test_check_project_settings(tmp_path):
     project.memmap_source_dirs = ["../Mcal"]
     project.memmap_header_dirs = ["../CommonFile/Memmap"]
     project.memmap_linker_file = "../scatter.scat"
+    project.memmap_defines = {"BRS_COMP_LLVMHIGHTEC": "1", "THA6_THA6206": "1"}
     manager.save_project()
 
     reopened, _ = WorkspaceManager().load_project(tmp_path / "proj" / "demo.dpa")
     assert reopened.memmap_source_dirs == ["../Mcal"]
     assert reopened.memmap_header_dirs == ["../CommonFile/Memmap"]
     assert reopened.memmap_linker_file == "../scatter.scat"
+    assert reopened.memmap_defines == {"BRS_COMP_LLVMHIGHTEC": "1", "THA6_THA6206": "1"}
     result = check.check_project(reopened)
     assert result.source_dirs == ["../Mcal", "gen"]
     assert [f.path for f in result.by_category(check.UNMAPPED)] == ["gen/Can/src/Can_Lcfg.c"]
@@ -476,12 +478,12 @@ def test_check_project_settings(tmp_path):
     assert [f.path for f in legacy_result.by_category(check.UNMAPPED)] == ["generateCode/Can/src/Can_Lcfg.c"]
 
     data = json.loads((tmp_path / "proj" / "demo.dpa").read_text(encoding="utf-8"))
-    for key in ("memmap_source_dirs", "memmap_header_dirs", "memmap_linker_file"):
+    for key in ("memmap_source_dirs", "memmap_header_dirs", "memmap_linker_file", "memmap_defines"):
         del data[key]
     (tmp_path / "proj" / "demo.dpa").write_text(json.dumps(data), encoding="utf-8")
     older, _ = WorkspaceManager().load_project(tmp_path / "proj" / "demo.dpa")
-    assert (older.memmap_source_dirs, older.memmap_header_dirs, older.memmap_linker_file) == (
-        [], [], None)
+    assert (older.memmap_source_dirs, older.memmap_header_dirs, older.memmap_linker_file,
+            older.memmap_defines) == ([], [], None, {})
 
 
 def test_section_attributes_from_names():
