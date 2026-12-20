@@ -774,19 +774,25 @@ def test_quickfix_missing_include_and_gen_guard(tmp_path):
 
     finding = Finding(USAGE, "integration/cdd/E2E/Cdd_E2E_Cfg.c", 1,
                       "CDD_E2E_START_SEC_CONST_8BIT 之后没有 #include MemMap 头")
+    # Missing header must be refused instead of inserting a broken include
+    assert build_quickfix(finding, base=tmp_path) is None
+
+    (src / "Cdd_E2E_MemMap.h").write_text("", encoding="utf-8")
     fix = build_quickfix(finding, base=tmp_path)
     assert fix is not None
     assert '+#include "Cdd_E2E_MemMap.h"' in fix.preview_diff
     apply_quickfix(fix)
     assert '#include "Cdd_E2E_MemMap.h"' in f.read_text(encoding="utf-8")
 
-    # Never auto-edit files under gen/
-    gen_dir = tmp_path / "gen" / "E2E"
-    gen_dir.mkdir(parents=True)
-    gf = gen_dir / "E2E.c"
-    gf.write_text("#define E2E_START_SEC_CODE\n", encoding="utf-8")
-    gfinding = Finding(USAGE, "gen/E2E/E2E.c", 1, "E2E_START_SEC_CODE 之后没有 #include MemMap 头")
-    assert build_quickfix(gfinding, base=tmp_path) is None
+    # Never auto-edit files under gen/ or build/GenData or generated/
+    for bad in ("gen/E2E", "build/GenData", "generated/src"):
+        gdir = tmp_path / bad
+        gdir.mkdir(parents=True)
+        gf = gdir / "E2E.c"
+        gf.write_text("#define E2E_START_SEC_CODE\n", encoding="utf-8")
+        (gdir / "E2E_MemMap.h").write_text("", encoding="utf-8")
+        gfinding = Finding(USAGE, f"{bad}/E2E.c", 1, "E2E_START_SEC_CODE 之后没有 #include MemMap 头")
+        assert build_quickfix(gfinding, base=tmp_path) is None
 
 
 def test_quickfix_duplicate_and_unmapped_handwritten_header(tmp_path):
@@ -809,12 +815,108 @@ def test_quickfix_duplicate_and_unmapped_handwritten_header(tmp_path):
     dfix = build_quickfix(dup, base=tmp_path)
     assert dfix is not None and dfix.new_text.count("CUSTOM_START_SEC_CODE") == 1
 
+    # Plain macro in unique same-prefix chain with clang dialect works
     unm = Finding(UNMAPPED, "integration/include/Custom.c", 1,
-                  "CUSTOM_START_SEC_VAR_CLEARED_8 在 Custom_MemMap.h 中没有映射")
+                  "CUSTOM_START_SEC_VAR_INIT_8 在 Custom_MemMap.h 中没有映射")
     ufix = build_quickfix(unm, base=tmp_path)
     assert ufix is not None
-    assert "CUSTOM_START_SEC_VAR_CLEARED_8" in ufix.new_text
-    assert 'pragma clang section bss = ".bss"' in ufix.new_text
+    assert "CUSTOM_START_SEC_VAR_INIT_8" in ufix.new_text
+    assert 'pragma clang section data = ".data"' in ufix.new_text
+
+    # Sensitive macro (CORE / NOCACHE / STACK) must be refused
+    sens = Finding(UNMAPPED, "integration/include/Custom.c", 1,
+                   "CUSTOM_START_SEC_VAR_CLEARED_CORE0_NOCACHE 在 Custom_MemMap.h 中没有映射")
+    assert build_quickfix(sens, base=tmp_path) is None
+
+
+def test_quickfix_refuses_outer_guard_else_and_ifdef_duplicate(tmp_path):
+    from autosar_configurator.core.memmap.check import DUPLICATE, UNMAPPED, USAGE, Finding
+    from autosar_configurator.core.memmap.quickfix import apply_quickfix, build_quickfix
+    import pytest
+
+    hdr_dir = tmp_path / "integration" / "include"
+    hdr_dir.mkdir(parents=True)
+
+    # Outer guard #ifndef MEMMAP_ERROR with #else must never receive #elif
+    guard_hdr = hdr_dir / "Guard_MemMap.h"
+    guard_hdr.write_text(
+        "#ifndef MEMMAP_ERROR\n"
+        "# define MEMMAP_ERROR\n"
+        "#else\n"
+        '# include "Other.h"\n'
+        "#endif\n",
+        encoding="utf-8",
+    )
+    unm = Finding(UNMAPPED, "integration/include/a.c", 1,
+                  "MOD_START_SEC_CODE 在 Guard_MemMap.h 中没有映射")
+    assert build_quickfix(unm, base=tmp_path) is None
+
+    # Different module's chain must never receive another module's macro
+    other_hdr = hdr_dir / "Mod_MemMap.h"
+    other_hdr.write_text(
+        "#if defined(OTHER_START_SEC_CODE)\n"
+        '# pragma clang section text = ".text"\n'
+        "#endif\n",
+        encoding="utf-8",
+    )
+    assert build_quickfix(Finding(UNMAPPED, "integration/include/a.c", 1,
+                                  "MOD_START_SEC_CODE 在 Mod_MemMap.h 中没有映射"), base=tmp_path) is None
+
+    # Opening #ifdef branch or mismatched macro name must not be deleted
+    dup_hdr = hdr_dir / "Dup_MemMap.h"
+    dup_hdr.write_text(
+        "#ifdef MOD_START_SEC_CODE\n"
+        '# pragma clang section text = ".text"\n'
+        "#elif defined(OTHER_START_SEC_CODE)\n"
+        '# pragma clang section text = ".text"\n'
+        "#endif\n",
+        encoding="utf-8",
+    )
+    assert build_quickfix(Finding(DUPLICATE, "integration/include/Dup_MemMap.h", 1,
+                                  "MOD_START_SEC_CODE 重复映射到 .text"), base=tmp_path) is None
+    assert build_quickfix(Finding(DUPLICATE, "integration/include/Dup_MemMap.h", 3,
+                                  "MOD_START_SEC_CODE 重复映射到 .text"), base=tmp_path) is None
+
+    # Unterminated #elif chain must not truncate to EOF
+    trunc_hdr = hdr_dir / "Trunc_MemMap.h"
+    trunc_hdr.write_text(
+        "#if defined(MOD_START_SEC_CODE)\n"
+        "#elif defined(MOD_START_SEC_CODE)\n"
+        "int keep_me;\n",
+        encoding="utf-8",
+    )
+    assert build_quickfix(Finding(DUPLICATE, "integration/include/Trunc_MemMap.h", 2,
+                                  "MOD_START_SEC_CODE 重复映射到 .text"), base=tmp_path) is None
+
+    # Never reuse an unrelated module's #include (e.g. Pwm_MemMap.h for GTM_START_SEC_*)
+    multi = hdr_dir / "gtm_pwm_hal.c"
+    multi.write_text(
+        "#define PWM_START_SEC_CODE\n"
+        '#include "Pwm_MemMap.h"\n'
+        "#define GTM_START_SEC_CODE\n",
+        encoding="utf-8",
+    )
+    (hdr_dir / "Pwm_MemMap.h").write_text("", encoding="utf-8")
+    assert build_quickfix(Finding(USAGE, "integration/include/gtm_pwm_hal.c", 3,
+                                  "GTM_START_SEC_CODE 之后没有 #include MemMap 头"), base=tmp_path) is None
+
+    # Non-UTF-8 file must be refused without corrupting bytes
+    bad_utf8 = hdr_dir / "Bad.c"
+    bad_utf8.write_bytes(b"#define BAD_START_SEC_CODE\n/* \xff */\n")
+    (hdr_dir / "Bad_MemMap.h").write_text("", encoding="utf-8")
+    assert build_quickfix(Finding(USAGE, "integration/include/Bad.c", 1,
+                                  "BAD_START_SEC_CODE 之后没有 #include MemMap 头"), base=tmp_path) is None
+
+    # Stale preview hash must abort apply_quickfix()
+    good = hdr_dir / "Good.c"
+    good.write_text("#define GOOD_START_SEC_CODE\n", encoding="utf-8")
+    (hdr_dir / "Good_MemMap.h").write_text("", encoding="utf-8")
+    fix = build_quickfix(Finding(USAGE, "integration/include/Good.c", 1,
+                                 "GOOD_START_SEC_CODE 之后没有 #include MemMap 头"), base=tmp_path)
+    assert fix is not None
+    good.write_text("#define GOOD_START_SEC_CODE\n/* edited */\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="已被修改"):
+        apply_quickfix(fix)
 
 
 def test_ambiguous_candidates_are_preserved_and_map_resolves_them(tmp_path):

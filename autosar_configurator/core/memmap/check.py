@@ -847,10 +847,13 @@ def check_project(project, progress=None) -> CheckResult:
     raw_map = getattr(project, "memmap_map_file", None) or opts.get("map_file")
     map_file = resolve_scan_dir(str(raw_map), base) if raw_map else None
 
-    raw_defines = getattr(project, "memmap_defines", None)
-    if raw_defines is None and isinstance(opts.get("defines"), dict):
-        raw_defines = opts.get("defines")
-    defines = {str(k): str(v) for k, v in raw_defines.items()} if isinstance(raw_defines, dict) else None
+    merged_defines: Dict[str, str] = {}
+    if isinstance(opts.get("defines"), dict):
+        merged_defines.update({str(k): str(v) for k, v in opts["defines"].items()})
+    proj_defines = getattr(project, "memmap_defines", None)
+    if isinstance(proj_defines, dict):
+        merged_defines.update({str(k): str(v) for k, v in proj_defines.items()})
+    defines = merged_defines or None
 
     raw_attrs = getattr(project, "memmap_section_attributes", None)
     if raw_attrs is None and isinstance(opts.get("section_attributes"), dict):

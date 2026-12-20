@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -372,7 +373,8 @@ class ConfigTab(QWidget):
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         self.tree = RegionTree(self)
-        right_layout.addWidget(self.tree, 1)
+        self.tree.setMinimumHeight(180)
+        right_layout.addWidget(self.tree, 3)
         window_row = QHBoxLayout()
         window_row.addWidget(QLabel("窗口："))
         self.window_combo = QComboBox()
@@ -395,8 +397,8 @@ class ConfigTab(QWidget):
         right_layout.addLayout(region_row)
         right_layout.addWidget(self._build_properties())
         splitter.addWidget(right)
-        splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(2, 2)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(2, 1)
         outer.addWidget(splitter, 1)
 
         self.message_label = QLabel("")
@@ -434,7 +436,11 @@ class ConfigTab(QWidget):
         """The properties of the selected execution region: kind, start, size, load region and
         limit alignment, applied together with "应用"."""
         self.props = QGroupBox("执行区域属性")
-        form = QFormLayout(self.props)
+        grid = QGridLayout(self.props)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(6)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
         self.prop_name = QLabel("")
         self.prop_kind = QComboBox()
         for kind in KINDS:
@@ -448,21 +454,30 @@ class ConfigTab(QWidget):
         self.prop_address = QLineEdit()
         self.prop_address.setPlaceholderText("十六进制，如 30129000")
         self.prop_size = QLineEdit()
-        self.prop_size.setPlaceholderText("十六进制；留空：窗口大小（栈 0x1000，保留区域 0）")
+        self.prop_size.setPlaceholderText("留空：窗口大小（栈 0x1000）")
         self.prop_load = QComboBox()
         self.prop_limit = QLineEdit()
         self.prop_limit.setPlaceholderText(f"2 的幂，缺省 {DEFAULT_LIMIT_ALIGN}")
         self.prop_apply = QPushButton("应用")
         self.prop_apply.clicked.connect(self._apply_properties_clicked)
-        form.addRow("区域：", self.prop_name)
-        form.addRow("种类：", self.prop_kind)
-        form.addRow("起点：", self.prop_start)
-        form.addRow("偏移：", self.prop_offset)
-        form.addRow("固定地址：", self.prop_address)
-        form.addRow("大小：", self.prop_size)
-        form.addRow("加载区域：", self.prop_load)
-        form.addRow("界限对齐：", self.prop_limit)
-        form.addRow("", self.prop_apply)
+
+        grid.addWidget(QLabel("区域："), 0, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_name, 0, 1, 1, 3)
+        grid.addWidget(QLabel("种类："), 1, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_kind, 1, 1)
+        grid.addWidget(QLabel("起点："), 1, 2, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_start, 1, 3)
+        grid.addWidget(QLabel("偏移："), 2, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_offset, 2, 1)
+        grid.addWidget(QLabel("固定地址："), 2, 2, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_address, 2, 3)
+        grid.addWidget(QLabel("大小："), 3, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_size, 3, 1)
+        grid.addWidget(QLabel("界限对齐："), 3, 2, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_limit, 3, 3)
+        grid.addWidget(QLabel("加载区域："), 4, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_load, 4, 1)
+        grid.addWidget(self.prop_apply, 4, 3, Qt.AlignRight | Qt.AlignVCenter)
         self.tree.currentItemChanged.connect(self._load_properties)
         self._load_properties()
         return self.props

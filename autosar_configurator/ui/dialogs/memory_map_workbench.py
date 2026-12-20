@@ -470,7 +470,7 @@ class DiagnosticsTab(QWidget):
             return
         try:
             apply_quickfix(fix)
-        except OSError as exc:
+        except (OSError, RuntimeError) as exc:
             QMessageBox.warning(self, "写入失败", str(exc))
             return
         self.apply_fix_button.setEnabled(False)
