@@ -114,6 +114,18 @@ PRINCIPLES_HTML = _wrap("""
   <tr><td><b>加载区域</b></td><td>掉电不丢的 ROM/Flash 镜像域（如 <code>ROM_CODE</code>、<code>DFLASH_CODE</code>），用于存放<b>代码</b>、<b>常量</b>和<b>已初始化变量的初值</b>。</td><td>「配置」左下角「加载区域…」</td></tr>
 </table>
 
+<h3>「存储 / 窗口」和「加载区域」到底有啥区别？</h3>
+<div class="callout">
+  <b>一句话区别：</b><b>存储 / 窗口</b>是<b>芯片硬件上真实长着哪些内存</b>（Flash 和 RAM 都算，只读）；<b>加载区域</b>是<b>烧录文件（<code>.hex</code>）打算把断电不能丢的内容烧到哪块 Flash、最多占多大</b>（仅 Flash，可配，写在 <code>scatter.scat</code> 最外层）。
+</div>
+<p>用 <code>int count = 5;</code>（放在 <code>UNDEFINE_RAM_DATA</code>）为例：</p>
+<ul>
+  <li><b>断电时</b>，初值 <code>5</code> 不能丢，必须存在 Flash → 所以它的<b>加载区域</b>是 <code>ROM_CODE</code>（Flash <code>CPUXPFLASH0</code>，LMA）。</li>
+  <li><b>通电运行时</b>，<code>count</code> 要能被改写（如变成 <code>6</code>），必须在 RAM → 所以它挂在的<b>存储 / 窗口</b>是 <code>GMU / GMU_NORMAL</code>（RAM，VMA）。</li>
+  <li>芯片上电时，启动代码把 <code>5</code> 从<b>加载区域（Flash）</b>拷贝到<b>物理窗口（RAM）</b>。</li>
+</ul>
+<p><i>平时用改「加载区域…」吗？</i>单 Flash 普通工程默认一个 <code>ROM_CODE</code> 就够了（<code>bss/noinit/stack</code> 不占 Flash）；只有需要把标定参数放 <code>DFLASH_CODE</code> 或划分 Bootloader/App 分区时，才需新增或调整加载区域。</p>
+
 <h3>物理存储分组和物理窗口是怎么定义的？</h3>
 <p>它们来自<b>芯片定义 YAML 文件</b>（例如 <code>chips/THA6206_LFBGA292.yaml</code>）的 <code>memory_regions:</code> 列表，由芯片定义设计器的<b>物理内存</b>页签维护，在内存映射「配置」界面只读展示：</p>
 <ul>
@@ -160,12 +172,12 @@ GUIDE_HTML = _wrap("""
 窗口  （右树父节点）： CPUXPFLASH0    ← 芯片真实 Flash 区间（决定物理地址/核/缓存属性）</pre>
     右树里的「段数」列（如 <code>EX_CODE</code> 显示 <code>34</code>），即左侧「目标」等于 <code>EX_CODE</code> 的输出段行数。注意这里的「目标」只是草稿计划，生成并重扫后才会在「布局」页签看到磁盘实际落点。</li>
   <li><b>中间操作按钮</b>：<b>「→」</b>（放置：把左侧选中段手动放到右侧选中区域，支持直接拖拽）；<b>「←」</b>（退回：从 <code>manual</code> 移除并交回规则重新判定，随时可再次手动放置）。</li>
-  <li><b>右侧树「存储 / 窗口 / 执行区域」</b>：按芯片物理存储分组；下方可换窗口、<b>新增 / 改名 / 删除区域</b>。7 列含义如下：
+  <li><b>右侧树「存储 / 窗口 / 执行区域」</b>：按芯片物理存储分组；下方可<b>新增执行区域 / 改名 / 删除执行区域</b>（加载区域统一在左下角「加载区域…」管理）。7 列含义如下：
     <table>
       <tr><th>列名</th><th>含义与注意点</th></tr>
       <tr><td><b>存储 / 窗口 / 执行区域</b></td><td>3 层树：物理存储分组（如 <code>PFLASH0</code>）→ 物理窗口（括号标介质/核归属/缓存属性）→ 执行区域（同窗口按 <code>order</code> 排序）。窗口不在芯片上的区域会单列在「未落在芯片窗口上的区域」。</td></tr>
       <tr><td><b>种类</b></td><td>仅执行区域行显示。决定允许接收哪类输出段（7 种区域种类，详见「规则与属性」）。</td></tr>
-      <tr><td><b>标记</b></td><td>空白表示<b>普通正常区域</b>（可自由编辑/改名/删除）；其余标记：<code>必需</code>（不能删/改名）、<code>不再需要</code>（代码已不引用，可按需删除或改名）、<code>自定义</code>、<code>待重新放置</code>（窗口失效）、<code>种类待确认</code>（导入猜的）。</td></tr>
+      <tr><td><b>标记</b></td><td>空白表示<b>普通正常区域</b>（可自由编辑/改名/删除）；其余标记：<code>必需</code>（不能删/改名）、<code>不再需要</code>（无代码符号引用且当前段数为 0，可按需删除或改名）、<code>自定义</code>、<code>待重新放置</code>（窗口失效）、<code>种类待确认</code>（导入猜的）。</td></tr>
       <tr><td><b>段数</b></td><td><b>简单说：左侧有几行「输出段」被分到了这个区域里。</b>（只统计状态为 <code>规则</code> 或 <code>手动</code> 且 <code>目标</code> 等于该区域的行数，不含 <code>未放置</code>/<code>待重新放置</code>；物理窗口行显示下面所有区域的总行数；存储分组行留空。）<br><b>作用与注意：</b>用于快速看归类分布、确认规则改动生效、删区域前防误删；<b>只数行数，不代表占用字节大小或是否溢出</b>（真实容量请用「验证 .map/.elf…」），显示 <code>0</code> 可能是栈/向量表等空预留区。</td></tr>
       <tr><td><b>起点</b></td><td>起址方式简写：<code>接上一个</code>、<code>窗口+0x…</code>、<code>0x…</code>（固定地址）。</td></tr>
       <tr><td><b>大小</b></td><td>容量上限（十六进制）。留空时按窗口大小估算（栈默认 <code>0x1000</code>）。</td></tr>
@@ -185,7 +197,7 @@ GUIDE_HTML = _wrap("""
       <ul>
         <li>窗口是否正确（核心 0 私有区 → <code>CPU0BTCM</code>，核心 1 → <code>CPU1BTCM</code>，不可缓存 → <code>*_DEVICE</code>）；</li>
         <li>是否合理填写了 <b>大小</b>（尤其是链式区域中排在前面的 <code>DATA</code> 区，见下页提示）；</li>
-        <li>若代码引用了出厂布局没有的区域（如 <code>OS_EXCVEC_CORE0_CODE</code>），在对应窗口点「新增区域…」或改窗口把它放进 <code>CPU0ATCM</code> / <code>CPU1ATCM</code>。</li>
+        <li>若代码引用了出厂布局没有的区域（如 <code>OS_EXCVEC_CORE0_CODE</code>），在对应窗口点「新增执行区域…」或改窗口把它放进 <code>CPU0ATCM</code> / <code>CPU1ATCM</code>。</li>
       </ul>
   </li>
   <li><b>用「规则…」完成 90% 的批量映射</b>：遵守<b>「最具体的规则放最前面，兜底规则放最后面」</b>的原则。例如 THA6206 典型顺序：
@@ -290,7 +302,7 @@ RULES_HTML = _wrap("""
   <tr><td>左表（段）</td><td><b>待重新放置</b></td><td>原有手动记录或命中的规则失效，保留不丢；「目标」显示原失效区域名。</td><td>重选兼容区域点「→」，或在右树修正区域窗口/种类。</td></tr>
   <tr><td>右树（区域）</td><td><b>必需</b></td><td>代码通过链接符号引用了该区域，不可删除或改名。</td><td>按需调整窗口/顺序/属性。</td></tr>
   <tr><td>右树（区域）</td><td><b>自定义</b></td><td>用户新建区域，可随时改名、改属性或删除。</td><td>按需维护。</td></tr>
-  <tr><td>右树（区域）</td><td><b>不再需要</b></td><td>曾经是必需区域但当前扫描代码不再引用，工具不会自动删除。</td><td>确认无用后可手动点「删除区域」。</td></tr>
+  <tr><td>右树（区域）</td><td><b>不再需要</b></td><td>无代码符号引用且当前没有输出段放入（段数为 0；若仍有段放入则隐藏该标记，避免误导）。</td><td>确认无用后可手动点「删除执行区域」或改名。</td></tr>
   <tr><td>右树（区域）</td><td><b>待重新放置</b></td><td>区域绑定的物理窗口在当前芯片不存在。</td><td>在「窗口」下拉框重新选择窗口。</td></tr>
 </table>
 """)

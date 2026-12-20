@@ -115,7 +115,7 @@ STATUS_TIPS = {
 MARK_TIPS = {
     "必需": "代码直接引用了该区域的链接符号，不能删除或改名",
     "自定义": "用户手动新增的执行区域，可自由编辑或删除",
-    "不再需要": "当前代码不再引用此必需区域（不会自动删除）；确认无用后可手动删除",
+    "不再需要": "没有代码符号引用、且当前没有输出段放入；确认无用后可手动删除",
     "待重新放置": "所在窗口与当前芯片不匹配，请在「窗口」下拉框重新选择",
 }
 ERROR_COLOR = "#b00020"
@@ -427,14 +427,14 @@ class ConfigTab(QWidget):
         self.tree.setMinimumHeight(140)
         right_layout.addWidget(self.tree, 3)
         region_row = QHBoxLayout()
-        self.add_region_button = QPushButton("新增区域…")
-        self.add_region_button.setToolTip("在当前选中的物理窗口上新增一个自定义执行区域")
+        self.add_region_button = QPushButton("新增执行区域…")
+        self.add_region_button.setToolTip("在当前选中的物理窗口上新增一个自定义执行区域（加载区域请在左下角「加载区域…」管理）")
         self.add_region_button.clicked.connect(self._add_region_clicked)
         self.rename_region_button = QPushButton("改名…")
         self.rename_region_button.setToolTip("重命名选中的执行区域（代码引用的必需区域不可改名）")
         self.rename_region_button.clicked.connect(self._rename_region_clicked)
-        self.remove_region_button = QPushButton("删除区域")
-        self.remove_region_button.setToolTip("删除选中的执行区域（必需区域不可删除）")
+        self.remove_region_button = QPushButton("删除执行区域")
+        self.remove_region_button.setToolTip("删除选中的执行区域（必需区域不可删除；加载区域请在左下角「加载区域…」管理）")
         self.remove_region_button.clicked.connect(self._remove_region_clicked)
         for button in (self.add_region_button, self.rename_region_button, self.remove_region_button):
             region_row.addWidget(button)
@@ -748,7 +748,14 @@ class ConfigTab(QWidget):
         elif len(rows) > 1:
             hint = f"提示：已选 {len(rows)} 个段——在右侧选中执行区域后点「→」可批量手动放置，点「←」恢复规则。"
         elif region is not None and region.origin == NO_LONGER_NEEDED:
-            hint = f"提示：区域 {region.name} 已不被代码引用（不会自动删除）；确认无用后可点「删除区域」。"
+            sec_count = sum(
+                1 for p in self._placements.values()
+                if p.status in (rl.BY_RULE, rl.MANUAL) and p.target == region.name
+            )
+            if sec_count == 0:
+                hint = f"提示：区域 {region.name} 没有代码符号引用且当前无段放入；确认无用后可点「删除执行区域」。"
+            else:
+                hint = f"提示：区域 {region.name} 当前接收 {sec_count} 个输出段（无代码符号强绑定，可编辑/改名或删除）。"
         elif region is not None and region.required:
             hint = f"提示：区域 {region.name} 为代码必需区域，可调整窗口/顺序/属性，但不能删除或改名。"
         else:
@@ -867,7 +874,7 @@ class ConfigTab(QWidget):
         marks = []
         if region.required and region.origin != NO_LONGER_NEEDED:
             marks.append("必需")
-        if region.origin == NO_LONGER_NEEDED:
+        if region.origin == NO_LONGER_NEEDED and counts.get(region.name, 0) == 0:
             marks.append("不再需要")
         if region.origin == USER:
             marks.append("自定义")
@@ -1173,11 +1180,11 @@ class ConfigTab(QWidget):
             self.set_window(region, *data)
 
     def _add_region_clicked(self):
-        name, ok = QInputDialog.getText(self, "新增区域", "区域名称（字母、数字、下划线）：")
+        name, ok = QInputDialog.getText(self, "新增执行区域", "执行区域名称（字母、数字、下划线）：")
         if not ok or not name.strip():
             return
         labels = [f"{KIND_LABELS[k]}（{k}）" for k in KINDS]
-        label, ok = QInputDialog.getItem(self, "新增区域", "种类：", labels, 2, False)
+        label, ok = QInputDialog.getItem(self, "新增执行区域", "种类：", labels, 2, False)
         if ok:
             self.add_region(name, KINDS[labels.index(label)])
 

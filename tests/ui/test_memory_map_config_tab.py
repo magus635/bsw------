@@ -203,9 +203,20 @@ def test_a_required_region_cannot_be_removed_or_renamed(qtbot, tmp_path, chip_re
 
 def test_a_no_longer_needed_region_shows_single_mark_and_can_be_removed(qtbot, tmp_path, chip_regions, no_question):
     tab = _open(qtbot, tmp_path, chip_regions).config_tab
+    # When a no-longer-needed region still holds sections (段数 > 0), hide the misleading badge
     region = tab.session.config.region("PRIVATE_BSS_CORE0")
     region.origin = tab_module.NO_LONGER_NEEDED
     tab.refresh()
+    assert tab.region_item("PRIVATE_BSS_CORE0").text(3) != "0"
+    assert tab.region_item("PRIVATE_BSS_CORE0").text(2) == ""
+    tab.select_region("PRIVATE_BSS_CORE0")
+    assert "输出段" in tab.selection_hint_label.text()
+
+    # Once its section count drops to 0, show "不再需要" (and allow removing)
+    tab.session.config.rules = []
+    tab.session.config.manual = {}
+    tab.refresh()
+    assert tab.region_item("PRIVATE_BSS_CORE0").text(3) == "0"
     assert tab.region_item("PRIVATE_BSS_CORE0").text(2) == "不再需要"
     assert tab.remove_region("PRIVATE_BSS_CORE0") == ""
     assert tab.region_item("PRIVATE_BSS_CORE0") is None
