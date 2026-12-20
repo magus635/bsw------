@@ -324,7 +324,8 @@ STARTUP_HTML = _wrap("""
   <li><b>常见坑：</b>不要把栈放到 Flash；务必给每个栈填写明确大小（如 <code>0x1000</code>）且核间栈区互不重叠。</li>
   <li><b>「模式栈数量」的作用</b>（仅勾选「同时生成启动初始化表」时参与校验）：用于计算每个核启动栈区域的最小容量要求：<br>
       <code>最小要求 = 模式栈数量 × 单个模式栈大小 + 额外余量</code>（默认 <code>6 × 0x80 + 0x100 = 0x400</code> = 1024B）。<br>
-      若启动栈区域 <code>size</code> 小于该值，生成链接文件会被拒绝；设为 <code>0</code> 时仅保留额外余量（默认 <code>0x100</code>）。单个模式栈大小（<code>mode_stack_size</code>）与余量（<code>startup_stack_margin</code>）在<b>「启动设置…」</b>中调整。</li>
+      若启动栈区域 <code>size</code> 小于该值，生成链接文件会被拒绝；设为 <code>0</code> 时仅保留额外余量（默认 <code>0x100</code>）。单个模式栈大小（<code>mode_stack_size</code>）与余量（<code>startup_stack_margin</code>）在<b>「启动设置…」</b>中调整。<br>
+      <i>注意：</i>该值<b>仅作校验门槛</b>，不会修改链接脚本布局、栈区域大小或启动汇编中的模式数。填<b>少于</b>实际模式数时校验偏松（若栈区 <code>size</code> 也配小了，上板切换异常模式可能栈溢出）；填<b>多于</b>实际模式数时，只要栈区 <code>size</code> 足够大（如 <code>0x1000</code>）无影响，仅在介于两者之间时会偏严拦截生成。</li>
 </ul>
 
 <h3>3. 区域初始化阶段与归属核（init_tables）</h3>
