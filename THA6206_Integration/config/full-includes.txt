@@ -1,3 +1,0 @@
-static/bsw/Nm
-static/bsw/LinSM
-static/mcal/Lin/include

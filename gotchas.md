@@ -89,3 +89,7 @@
 - 2026-12-20 memory-map review: do not carry forward findings from doc/memory_map_review_report.md without checking current code. In particular, headers.py now tracks conditional branch exclusivity, so the old global-seen duplicate finding is stale. Revalidate parser claims with a constructed scatter and current source before reporting.
 - 2026-12-20 memory-map wording correction: placements() retains selector.files from _selectors(), but the explicit-name branch ignores selector.all_files/files during matching. Describe this as file qualifiers being ignored at match time, not lost during parsing. _resolve_memory_map_config(strict=True) already fails at one generator path, while _prepare_context() uses the default strict=False path and can degrade to None. Scope claims to that call path.
 - 2026-12-20 quickfix review: run pytest with `PYTHONPATH=.` (or `python -m pytest`) from the repository root so the local package is importable; the bare `pytest` entry point omitted the root from sys.path.
+
+## 2026-12-21
+
+- Codebase-memory `trace_path` requires the exact qualified symbol returned by `search_graph`; when a module lookup does not expose a nested function name, use the module-level caller/callee metadata instead of guessing the qualified name.

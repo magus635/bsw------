@@ -112,7 +112,6 @@ EcuC 最新 PduLengthTypeEnum 已恢复 UINT16，生成类型与参考一致。O
 | [mcal-findings.md](mcal-findings.md) | 最新 MCAL 差异及历史问题修订 |
 | [mcal-isolated-compile.json](mcal-isolated-compile.json) | 隔离检查及日志路径 |
 | [mcal-version-checks.json](mcal-version-checks.json) | 最新实际驱动版本检查 |
-| [compile_mcal.py](compile_mcal.py) | 可复现 MCAL/版本/Pwm 检查 |
 | [memmap-probe-results.txt](memmap-probe-results.txt) | MCU 段宏与 RTE 节输出 |
 | [optional-bus-include-probes.json](optional-bus-include-probes.json) | ComM 依赖的独立预处理 |
 

@@ -63,13 +63,6 @@ Pwm_PBcfg.h 与参考的有效 C token 完全相同；Pwm_Cfg.h 有2处token差�
 
 ## 可复现验证与范围
 
-从工作区执行：
-
-    python3 references/startapplication1-comparison/compile_mcal.py
-    python3 references/startapplication1-comparison/compile_mcal.py --versions
-    python3 references/startapplication1-comparison/compile_mcal.py --module Pwm
-    python3 references/startapplication1-comparison/compile_mcal.py --module Mcu
-
-第一条检查 Can/Lin PBcfg 和 Mcall 实际源文件；第二条预处理实际 Mcu/Port/Can/Spi 源文件；第三、四条分别补查Pwm与最新Mcu。第一、二、四条本轮均已重跑，结构化证据mcal-critical-checks.json、mcal-version-checks.json、mcal-Mcu-checks.json为当前结果；Pwm证据为mcal-Pwm-checks.json。mcal-isolated-compile.json已替换最新Mcu/Can/Lin/Mcall结果；Port/Dio/Spi利用当前源token与已通过参考源相同的证据，无需再重复无关检查。早期mcal-compile.json是包含VTT/不完整include路径的诊断尝试，不应作为当前编译结论。
+本节所述 MCAL 检查由历史脚本完成，脚本已从仓库移除。结构化结果仍保存在 mcal-critical-checks.json、mcal-version-checks.json、mcal-Mcu-checks.json 和 mcal-Pwm-checks.json 中，mcal-isolated-compile.json 保存隔离检查结果。早期 mcal-compile.json 是包含 VTT 和不完整 include 路径的诊断尝试，不应作为当前编译结论。
 
 上述工作未修改两个被比较工程，也未运行生成器覆盖输出；仅做静态/ARM语法与预处理验证，没有进行完整链接或板上启动验证。
