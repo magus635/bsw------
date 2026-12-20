@@ -319,6 +319,14 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
                                for p in problems)
     result.needs = merge(references)
 
+    # Check SHA-256 manifest drift and header ownership registry when present
+    owners: Dict[str, Dict[str, str]] = {}
+    if base is not None:
+        from .manifest import load_owners, verify_manifest
+
+        result.notes.extend(verify_manifest(base))
+        owners = load_owners(base)
+
     # Note duplicate MemMap header basenames across different directories
     for base_name, tables in sorted(mappings.items()):
         if len(tables) > 1:
@@ -326,10 +334,17 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
                 shown for shown, _, _ in header_entries
                 if shown.rsplit("/", 1)[-1] == base_name
             })
-            result.notes.append(
-                f"发现同名 MemMap 头文件 {base_name}（{len(tables)} 处：{'、'.join(paths)}），"
-                "按相对路径与同目录优先匹配"
-            )
+            meta = owners.get(base_name)
+            if meta:
+                result.notes.append(
+                    f"发现同名 MemMap 头文件 {base_name}（{len(tables)} 处：{'、'.join(paths)}）；"
+                    f"清单所有权：{meta['owner']}（role={meta['role']}）"
+                )
+            else:
+                result.notes.append(
+                    f"发现同名 MemMap 头文件 {base_name}（{len(tables)} 处：{'、'.join(paths)}），"
+                    "按相对路径与同目录优先匹配"
+                )
 
     search_roots = [d.resolve() for d in header_dirs + source_dirs if d.is_dir()]
 

@@ -919,6 +919,43 @@ def test_quickfix_refuses_outer_guard_else_and_ifdef_duplicate(tmp_path):
         apply_quickfix(fix)
 
 
+def test_manifest_detects_template_drift_and_reports_owner(tmp_path):
+    from autosar_configurator.core.memmap.manifest import (
+        build_manifest,
+        manifest_path,
+        save_manifest,
+        verify_manifest,
+    )
+
+    tpl_dir = tmp_path / "templates" / "MemMap"
+    out_dir = tmp_path / "gen" / "MemMap" / "include"
+    int_dir = tmp_path / "integration" / "bsw" / "Os"
+    for d in (tpl_dir, out_dir, int_dir):
+        d.mkdir(parents=True)
+    tpl = tpl_dir / "MemMap_Header.m"
+    tpl.write_text("v1\n", encoding="utf-8")
+    gen_os = out_dir / "Os_MemMap.h"
+    gen_os.write_text("", encoding="utf-8")
+    int_os = int_dir / "Os_MemMap.h"
+    int_os.write_text("", encoding="utf-8")
+
+    m = build_manifest(
+        tmp_path, tpl_dir, (), [gen_os],
+        owners={"Os_MemMap.h": {"owner": "integration/bsw/Os", "role": "forwarder"}},
+    )
+    save_manifest(m, manifest_path(tmp_path))
+    assert verify_manifest(tmp_path) == []
+
+    # Mutate template -> drift detected by SHA-256
+    tpl.write_text("v2\n", encoding="utf-8")
+    issues = verify_manifest(tmp_path)
+    assert any("MemMap_Header.m" in msg for msg in issues)
+
+    res = run_check([int_dir], [out_dir], base=tmp_path)
+    assert any("MemMap_Header.m" in n for n in res.notes)
+    assert any("清单所有权：integration/bsw/Os（role=forwarder）" in n for n in res.notes)
+
+
 def test_ambiguous_candidates_are_preserved_and_map_resolves_them(tmp_path):
     src = tmp_path / "src"
     hdr = tmp_path / "hdr"
