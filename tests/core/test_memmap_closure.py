@@ -1004,6 +1004,25 @@ def test_extract_cfg_defines_filters_inactive_branches_safely(tmp_path):
     assert res.findings == []
 
 
+def test_scatter_parses_non_dot_prefixed_section_names():
+    from autosar_configurator.core.memmap.scatter import placements
+
+    text = """
+#define FLASH 0x08000000
+LR FLASH 0x10000 {
+    EX_CODE FLASH 0x8000 {
+        *(VX1000_CODE_FAST)
+        *(VX1000_CONST_UNSPECIFIED)
+    }
+}
+"""
+    sc = parse_scatter(text, "vx.scat")
+    found_fast = placements(sc, "VX1000_CODE_FAST", "TEXT")
+    found_const = placements(sc, "VX1000_CONST_UNSPECIFIED", "RODATA")
+    assert [p.region.name for p in found_fast] == ["EX_CODE"] and found_fast[0].explicit is True
+    assert [p.region.name for p in found_const] == ["EX_CODE"] and found_const[0].explicit is True
+
+
 def test_ambiguous_candidates_are_preserved_and_map_resolves_them(tmp_path):
     src = tmp_path / "src"
     hdr = tmp_path / "hdr"

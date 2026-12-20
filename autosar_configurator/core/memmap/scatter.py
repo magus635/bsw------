@@ -143,15 +143,20 @@ def _header_size(header: str, name: str, base: str) -> Optional[int]:
     return size
 
 
+_BARE_SECTION = re.compile(r"^[A-Za-z_][A-Za-z0-9_.$]*$")
+
+
 def _selectors(body: str, first_line: int) -> List[Selector]:
     found = []
     for m in _SELECTOR.finditer(body):
         names, attributes = [], []
         for item in re.split(r"[,\s]+", m.group(2)):
+            if not item:
+                continue
             if item.startswith("+"):
                 if item.upper() not in ("+FIRST", "+LAST"):
                     attributes.append(item.upper())
-            elif item.startswith(".") or "*" in item or "?" in item:
+            elif item.startswith(".") or "*" in item or "?" in item or _BARE_SECTION.fullmatch(item):
                 names.append(item)
         line = first_line + body.count("\n", 0, m.start())
         found.append(Selector(m.group(1), tuple(names), tuple(attributes), line))
