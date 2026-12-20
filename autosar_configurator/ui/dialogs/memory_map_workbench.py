@@ -9,11 +9,13 @@ layout configuration (``memorymap.json``) through a ``LayoutSession``; unsaved c
 asked about when the window closes.
 """
 import logging
+import shutil
+import subprocess
 from pathlib import Path
 from typing import List, Optional
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -140,6 +142,17 @@ class _DirList(QHBoxLayout):
             self.mark_missing()
             self.workbench.settings_edited()
 
+    def set_entries(self, directories: List[str]):
+        self.list.clear()
+        seen = set()
+        for directory in directories:
+            entry = scan_dir_entry(directory, self.workbench.base)
+            if entry not in seen:
+                seen.add(entry)
+                self.list.addItem(entry)
+        self.mark_missing()
+        self.workbench.settings_edited()
+
     def _remove(self):
         for item in self.list.selectedItems():
             self.list.takeItem(self.list.row(item))
@@ -150,6 +163,60 @@ def _row_text(findings: List[Finding]) -> str:
     return "；".join(f.text + ("（可能）" if f.possible else "") for f in findings)
 
 
+def fix_suggestion(finding: Finding) -> str:
+    """Return an actionable fix hint for a memory-map diagnostic finding."""
+    cat, text = finding.category, finding.text
+    if cat == "usage":
+        if "之后没有 #include MemMap" in text:
+            return "在 #define <X>_START_SEC_* / _STOP_SEC_* 紧接着补上对应的 #include \"<Msn>_MemMap.h\"（中间不要隔其它预处理指令）。"
+        if "没有对应的 STOP" in text or "前面没有对应的 START" in text:
+            return "检查并成对补齐 START_SEC 与 STOP_SEC 宏，并确保在同一 #if 层级。"
+        if "缺少显式 section_attributes" in text:
+            return "在 memorymap.json 的 options.section_attributes 中为该段显式配置 module/core/cacheable。"
+        return "检查段声明写法及 #include MemMap 顺序。"
+    if cat == "unmapped":
+        if "找不到 " in text:
+            return "检查 #include 相对路径，或将该头文件所在目录添加到 MemMap 头目录（也可使用「从构建文件导入…」）。"
+        return "在对应的 *_MemMap.h（或其生成模板/配置，如 MemMap_Project.m）中补齐该 START_SEC 分支并输出 #pragma clang section 或 MEMMAP_START_*。"
+    if cat == "duplicate":
+        return "在 MemMap 生成模板或头文件中去除重复的 #elif defined 分支，然后重新生成头文件。"
+    if cat == "unplaced":
+        return "在「配置」页签或链接脚本中为该段添加显式选择器/规则。"
+    if cat == "multiple":
+        return "在链接脚本中只保留一个显式执行区域选择器，避免依赖链接器选择顺序。"
+    if cat == "core":
+        if "冲突" in text:
+            return "核对该段的显式 section_attributes.core 与段命名约定，修正不一致项。"
+        return "将该核私有数据段迁移到本核私有 RAM 窗口（如 CPU0BTCM / CPU1BTCM），或核对 section_attributes。"
+    if cat == "cache":
+        if "冲突" in text:
+            return "核对该段的显式 section_attributes.cacheable 与段命名约定，修正不一致项。"
+        return "将不可缓存段迁移到 non-cacheable 区域（如 TCM 或 uncached 窗口）。"
+    if cat == "flash":
+        return "将 DATA/BSS 运行期区域从 Flash 迁移到 RAM 窗口（DATA 的加载地址 LMA 保留在 Flash）。"
+    if cat == "wildcard":
+        return "建议在链接脚本中改为显式段名匹配，或编译后使用「验证 .map/.elf…」确认实际落点。"
+    if cat == "symbol":
+        return "在「配置」页签补齐缺失的执行区域或 <R>_LIMIT 界限区域，或同步更新启动代码引用的符号名。"
+    if cat == "map":
+        return "结合编译后 .map 报告中的溢出/重叠/越界/orphan/落点不一致信息调整区域大小、基址或放置规则。"
+    return ""
+
+
+def _open_file_at(path: Path, line: int = 0) -> bool:
+    """Open ``path`` in VS Code at ``line`` when available, else the default app."""
+    if not path.is_file():
+        return False
+    code_bin = shutil.which("code")
+    if code_bin and line > 0:
+        try:
+            subprocess.Popen([code_bin, "-g", f"{path}:{line}"])
+            return True
+        except OSError:
+            pass
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
 class DiagnosticsTab(QWidget):
     """The findings by category; filters by category and severity; the checklist export."""
 
@@ -157,6 +224,7 @@ class DiagnosticsTab(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.base: Optional[Path] = None
         self.result: Optional[CheckResult] = None
         self._has_section = set()           # ids of the findings a section row holds
         outer = QVBoxLayout(self)
@@ -185,14 +253,24 @@ class DiagnosticsTab(QWidget):
         self.tree.setColumnWidth(0, 360)
         self.tree.setColumnWidth(1, 470)
         self.tree.currentItemChanged.connect(self._selection_changed)
+        self.tree.itemDoubleClicked.connect(self._open_item)
         outer.addWidget(self.tree, 1)
 
+        self.suggestion_label = QLabel("")
+        self.suggestion_label.setWordWrap(True)
+        self.suggestion_label.setStyleSheet("color: #2c5282; padding: 4px 6px;")
+        outer.addWidget(self.suggestion_label)
+
         row = QHBoxLayout()
+        self.open_file_button = QPushButton("打开文件")
+        self.open_file_button.setEnabled(False)
+        self.open_file_button.clicked.connect(self._open_selected)
         self.locate_button = QPushButton("在布局中显示")
         self.locate_button.setEnabled(False)
         self.locate_button.clicked.connect(self._locate)
         self.locate_label = QLabel("")
         self.locate_label.setStyleSheet("color: gray;")
+        row.addWidget(self.open_file_button)
         row.addWidget(self.locate_button)
         row.addWidget(self.locate_label, 1)
         self.export_button = QPushButton("导出检查清单…")
@@ -257,8 +335,13 @@ class DiagnosticsTab(QWidget):
                 child = QTreeWidgetItem([where, text, f.note])
                 child.setData(0, Qt.UserRole, f)
                 child.setForeground(1, SEVERITY_COLORS[f.severity])
-                child.setToolTip(1, text)
-                child.setToolTip(2, f.note)
+                hint = fix_suggestion(f)
+                tip = f"{text}\n双击打开文件：{f.path}" + (f":{f.line}" if f.line else "")
+                if hint:
+                    tip += f"\n修复建议：{hint}"
+                child.setToolTip(0, tip)
+                child.setToolTip(1, tip)
+                child.setToolTip(2, f.note + (f"\n修复建议：{hint}" if hint else ""))
                 parent.addChild(child)
             for parent in files.values():
                 parent.setText(0, f"{parent.text(0)}（{parent.childCount()}）")
@@ -300,14 +383,39 @@ class DiagnosticsTab(QWidget):
     def _selection_changed(self, *_):
         finding = self.selected_finding()
         if finding is None:
+            self.open_file_button.setEnabled(False)
             self.locate_button.setEnabled(False)
             self.locate_label.setText("")
-        elif id(finding) in self._has_section:
+            self.suggestion_label.setText("")
+            return
+        self.open_file_button.setEnabled(bool(finding.path))
+        hint = fix_suggestion(finding)
+        self.suggestion_label.setText(f"修复建议：{hint}（双击条目可直接打开文件）" if hint else "")
+        if id(finding) in self._has_section:
             self.locate_button.setEnabled(True)
             self.locate_label.setText("")
         else:
             self.locate_button.setEnabled(False)
             self.locate_label.setText(NO_SECTION_REASON)
+
+    def _open_selected(self):
+        finding = self.selected_finding()
+        if finding is not None:
+            self.open_finding(finding)
+
+    def _open_item(self, item: QTreeWidgetItem, _column: int):
+        finding = item.data(0, Qt.UserRole)
+        if finding is not None:
+            self.open_finding(finding)
+
+    def open_finding(self, finding: Finding) -> bool:
+        if not finding.path:
+            return False
+        target = resolve_scan_dir(finding.path, self.base)
+        opened = _open_file_at(target, finding.line)
+        if not opened:
+            self.locate_label.setText(f"无法打开文件：{finding.path}")
+        return opened
 
     def _locate(self):
         finding = self.selected_finding()
@@ -600,8 +708,12 @@ class MemoryMapWorkbench(QDialog):
         choose.clicked.connect(self._choose_linker)
         clear = QPushButton("清除")
         clear.clicked.connect(lambda: self.linker_edit.setText(""))
+        self.import_build_button = QPushButton("从构建文件导入…")
+        self.import_build_button.setToolTip("可选：从 Makefile / .mk / compile_commands.json 自动导入源码目录、MemMap 头目录和 -D 宏")
+        self.import_build_button.clicked.connect(self._import_build_clicked)
         row.addWidget(choose)
         row.addWidget(clear)
+        row.addWidget(self.import_build_button)
         self.scan_button = QPushButton("开始扫描")
         self.scan_button.clicked.connect(self.start_scan)
         self.cancel_button = QPushButton("取消")
@@ -622,6 +734,7 @@ class MemoryMapWorkbench(QDialog):
 
         self.tabs = QTabWidget()
         self.diagnostics = DiagnosticsTab()
+        self.diagnostics.base = self.base
         self.layout_tab = LayoutTab()
         self.tabs.addTab(self.diagnostics, "诊断")
         self.tabs.addTab(self.layout_tab, "布局")
@@ -658,6 +771,38 @@ class MemoryMapWorkbench(QDialog):
                                               "ADS scatter (*.scat *.sct);;所有文件 (*)")
         if path:
             self.set_linker_file(path)
+
+    def _import_build_clicked(self):
+        from ...core.memmap.build_import import import_build_file
+
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择构建文件（可选）", str(self.base or ""),
+            "构建文件 (Makefile *.mk compile_commands.json);;所有文件 (*)",
+        )
+        if not path:
+            return
+        try:
+            imported = import_build_file(Path(path))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "导入构建文件失败", str(exc))
+            return
+        self.source_dirs.set_entries([str(p) for p in imported.source_dirs])
+        self.header_dirs.set_entries([str(p) for p in imported.header_dirs])
+        if imported.defines:
+            setattr(self.project, "memmap_defines", dict(imported.defines))
+        notes = list(imported.notes)
+        if imported.linker_file is not None:
+            if imported.linker_file.suffix.lower() in (".scat", ".sct"):
+                self.set_linker_file(str(imported.linker_file))
+                notes.append(f"已设置链接文件：{scan_dir_entry(str(imported.linker_file), self.base)}")
+            else:
+                notes.append(
+                    f"检测到非 ADS 链接文件 {imported.linker_file.name}（放置检查仍需 .scat/.sct）"
+                )
+        if imported.defines:
+            sample = "、".join(f"{k}={v}" for k, v in list(imported.defines.items())[:8])
+            notes.append(f"已应用编译宏：{sample}")
+        QMessageBox.information(self, "构建文件导入完成", "\n".join(notes))
 
     def _verify_map_clicked(self):
         from ...core.memmap.map_check import ERROR, format_map_summary, load_map, verify_map

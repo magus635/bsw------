@@ -17,9 +17,37 @@ from .usage import Branch, _logical_lines, exclusive
 KINDS = ("TEXT", "RODATA", "DATA", "BSS")
 
 _DIRECTIVE = re.compile(r"^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$")
-_START_DEFINED = re.compile(r"^defined\s*\(?\s*(\w+_START_SEC_\w+)\s*\)?\s*$")
+_INCLUDE_MEMMAP = re.compile(r'^\s*#\s*include\s*"([^"]+)"')
+_START_DEFINED = re.compile(r"^defined\s*\(?\s*((?:\w+_)?START_SEC_\w+)\s*\)?\s*$")
+_START_IFDEF = re.compile(r"^((?:\w+_)?START_SEC_\w+)\s*$")
 _MAPPING = re.compile(r'\bMEMMAP_START_(TEXT|RODATA|DATA|BSS)\s*\(\s*"([^"]+)"\s*\)')
 _CLANG_PRAGMA = re.compile(r'^\s*#\s*pragma\s+clang\s+section\s+(text|rodata|data|bss)\s*=\s*"([^"]+)"')
+_GENERIC_START = re.compile(r"^\s*#\s*define\s+(START_SEC_\w+)\b")
+
+
+def _default_for_generic_start(macro: str) -> Optional[Tuple[str, str]]:
+    """Map classic Vector ``MemMap.h`` forwarding macros (``#define START_SEC_CODE``)
+    to their default section kind and ELF section name."""
+    suffix = macro[len("START_SEC_"):].upper()
+    if "CODE" in suffix:
+        return "TEXT", ".text"
+    if "CONST" in suffix or "CONFIG_DATA" in suffix or "CALIB" in suffix:
+        return "RODATA", ".rodata"
+    if "NOINIT" in suffix or "NO_INIT" in suffix or "CLEARED" in suffix or "ZERO_INIT" in suffix:
+        return "BSS", ".bss"
+    if "VAR" in suffix:
+        return "DATA", ".data"
+    return None
+
+
+def header_includes(text: str) -> List[str]:
+    """Return quoted ``#include "..."`` paths referenced by a MemMap wrapper header."""
+    found: List[str] = []
+    for _, line in _logical_lines(text):
+        m = _INCLUDE_MEMMAP.match(line)
+        if m:
+            found.append(m.group(1).replace("\\", "/").lstrip("./"))
+    return found
 
 
 @dataclass(frozen=True)
@@ -46,6 +74,8 @@ def parse_header(text: str, path: str,
     mappings: List[SectionMapping] = []
     repeated: List[SectionMapping] = []
     seen: Dict[str, List[Branch]] = {}       # section -> the branches it is mapped in
+    generic_targets: Dict[str, Tuple[str, str]] = {}  # START_SEC_* -> (kind, output)
+    forwards: List[Tuple[str, int, Branch, str]] = []  # (name, line, branch, target_generic)
     current = None          # (START name, line, #if depth of its branch)
     depth = 0
     chains = 0
@@ -60,7 +90,11 @@ def parse_header(text: str, path: str,
             chains += 1
             stack.append([chains, 0])
             parent_ok = all(frame[1] is not False for frame in cond_stack)
-            m_sec = _START_DEFINED.match(directive.group(2).strip()) if kind == "if" else None
+            m_sec = None
+            if kind == "if":
+                m_sec = _START_DEFINED.match(directive.group(2).strip())
+            elif kind == "ifdef":
+                m_sec = _START_IFDEF.match(directive.group(2).strip())
             if m_sec:
                 cond_stack.append([parent_ok, True, True, True])
                 if parent_ok:
@@ -116,9 +150,21 @@ def parse_header(text: str, path: str,
             sec_kind, sec_out = m.group(1), m.group(2)
         else:
             m2 = _CLANG_PRAGMA.search(line)
-            if not m2:
+            if m2:
+                sec_kind, sec_out = m2.group(1).upper(), m2.group(2)
+            else:
+                m3 = _GENERIC_START.match(line)
+                if not m3:
+                    continue
+                target_macro = m3.group(1)
+                branch = tuple((c, b) for c, b in stack[:current[2] - 1])
+                forwards.append((current[0], current[1], branch, target_macro))
+                current = None
                 continue
-            sec_kind, sec_out = m2.group(1).upper(), m2.group(2)
+        if current[0].startswith("START_SEC_"):
+            generic_targets.setdefault(current[0], (sec_kind, sec_out))
+            current = None
+            continue
         mapping = SectionMapping(current[0], sec_kind, sec_out, path, current[1])
         # The branch that selects the section (``#elif defined X_START_SEC_Y``) does not
         # count: two of those in one chain are alternatives only on paper, the second is
@@ -131,4 +177,23 @@ def parse_header(text: str, path: str,
         else:
             mappings.append(mapping)
         earlier.append(branch)
+
+    # Pass 2: resolve module ``#define START_SEC_*`` forwards against real mappings
+    # defined later in the same header before falling back to generic defaults.
+    for sec_name, sec_line, branch, target_macro in forwards:
+        if sec_name.startswith("START_SEC_"):
+            continue
+        resolved = generic_targets.get(target_macro) or _default_for_generic_start(target_macro)
+        if not resolved:
+            continue
+        sec_kind, sec_out = resolved
+        mapping = SectionMapping(sec_name, sec_kind, sec_out, path, sec_line)
+        earlier = seen.setdefault(mapping.name, [])
+        if any(not exclusive(branch, other) for other in earlier):
+            repeated.append(mapping)
+        else:
+            mappings.append(mapping)
+        earlier.append(branch)
+    mappings.sort(key=lambda item: item.line)
+    repeated.sort(key=lambda item: item.line)
     return mappings, repeated

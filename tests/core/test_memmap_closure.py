@@ -690,6 +690,79 @@ def test_elf_section_names_not_treated_as_execution_regions(tmp_path):
     assert report.findings == []
 
 
+def test_import_makefile_extracts_dirs_order_and_defines(tmp_path):
+    from autosar_configurator.core.memmap.build_import import import_build_file
+
+    inc_a = tmp_path / "inc_a"
+    inc_b = tmp_path / "inc_b"
+    src_a = tmp_path / "src" / "can"
+    for d in (inc_a, inc_b, src_a):
+        d.mkdir(parents=True)
+    (inc_a / "Os_MemMap.h").write_text("", encoding="utf-8")
+    (inc_b / "Can_MemMap.h").write_text("", encoding="utf-8")
+    (src_a / "Can.c").write_text("int x;\n", encoding="utf-8")
+
+    (tmp_path / "vars.mk").write_text(
+        "CHIP ?= THA6206\n"
+        "PLATFORM_DEFINES = -DBRS_PLATFORM_ARM -D$(CHIP)\n"
+        "INCLUDE_DIRS := inc_b inc_a\n"
+        "APP_SRCS := src/can/Can.c\n",
+        encoding="utf-8",
+    )
+    mk = tmp_path / "Makefile"
+    mk.write_text("include vars.mk\n", encoding="utf-8")
+
+    res = import_build_file(mk)
+    assert res.header_dirs == [inc_b.resolve(), inc_a.resolve()]
+    assert res.source_dirs == [src_a.resolve()]
+    assert res.defines == {"BRS_PLATFORM_ARM": "1", "THA6206": "1"}
+
+
+def test_import_compile_commands_extracts_dirs_and_defines(tmp_path):
+    import json
+    from autosar_configurator.core.memmap.build_import import import_build_file
+
+    inc = tmp_path / "hdr"
+    src = tmp_path / "src"
+    inc.mkdir()
+    src.mkdir()
+    (inc / "Can_MemMap.h").write_text("", encoding="utf-8")
+    cfile = src / "Can.c"
+    cfile.write_text("int x;\n", encoding="utf-8")
+
+    db = tmp_path / "compile_commands.json"
+    db.write_text(json.dumps([{
+        "directory": str(tmp_path),
+        "file": str(cfile),
+        "arguments": ["clang", "-I" + str(inc), "-DFOO=2", "-DBAR", "-c", str(cfile)],
+    }]), encoding="utf-8")
+
+    res = import_build_file(db)
+    assert res.header_dirs == [inc.resolve()]
+    assert res.source_dirs == [src.resolve()]
+    assert res.defines == {"FOO": "2", "BAR": "1"}
+
+
+def test_parse_header_two_pass_resolves_generic_start_sec_target():
+    from autosar_configurator.core.memmap.headers import parse_header
+
+    text = """\
+#if defined(MYMOD_START_SEC_CONST_8BIT)
+# undef MYMOD_START_SEC_CONST_8BIT
+# define START_SEC_CONST_8BIT
+#endif
+
+#if defined(START_SEC_CONST_8BIT)
+# pragma clang section rodata = ".MY_CUSTOM_CONST"
+#endif
+"""
+    mappings, repeated = parse_header(text, "MemMap.h")
+    assert repeated == []
+    assert [(m.name, m.kind, m.output) for m in mappings] == [
+        ("MYMOD_START_SEC_CONST_8BIT", "RODATA", ".MY_CUSTOM_CONST")
+    ]
+
+
 def test_ambiguous_candidates_are_preserved_and_map_resolves_them(tmp_path):
     src = tmp_path / "src"
     hdr = tmp_path / "hdr"

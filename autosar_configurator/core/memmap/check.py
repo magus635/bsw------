@@ -25,7 +25,7 @@ from ..hardware.chip_dependency_scan import (
     resolve_scan_dir,
 )
 from ..hardware.memory_regions import LOCAL, MemoryRegionDef, region_at
-from .headers import SectionMapping, parse_header
+from .headers import SectionMapping, header_includes, parse_header
 from .scatter import ScatterFile, parse_scatter, placements
 from .symbols import LIMIT_REGION_SUFFIX, Reference, RegionNeed, merge, scan_needs
 from .usage import TEMPLATE_MARK, SectionUse, is_memmap_header, scan_source
@@ -279,6 +279,7 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
     references: List[Reference] = []
     mappings: Dict[str, List[Dict[str, SectionMapping]]] = {}     # header basename -> maps
     header_entries: List[Tuple[str, Path, Dict[str, SectionMapping]]] = []
+    header_forwards: Dict[Path, List[str]] = {}
     for index, path in enumerate(ordered):
         shown = display_path(path, base)
         if progress is not None and progress(index, len(ordered), shown) is False:
@@ -300,8 +301,12 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
         if path.resolve() in headers:
             found, repeated = parse_header(text, shown, defines=defines)
             table = {m.name: m for m in found}
+            resolved_hdr = path.resolve()
             mappings.setdefault(path.name.lower(), []).append(table)
-            header_entries.append((shown.replace("\\", "/").lower(), path.resolve(), table))
+            header_entries.append((shown.replace("\\", "/").lower(), resolved_hdr, table))
+            fwd = [inc for inc in header_includes(text) if is_memmap_header(inc.rsplit("/", 1)[-1])]
+            if fwd:
+                header_forwards[resolved_hdr] = fwd
             result.headers_read += 1
             for m in repeated:
                 result.findings.append(Finding(DUPLICATE, m.path, m.line,
@@ -328,22 +333,21 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
 
     search_roots = [d.resolve() for d in header_dirs + source_dirs if d.is_dir()]
 
-    def _resolve_tables(use: SectionUse) -> List[Dict[str, SectionMapping]]:
-        inc = use.header.replace("\\", "/").lower()
+    def _resolve_entries(inc_raw: str, use_dir: str) -> List[Tuple[str, Path, Dict[str, SectionMapping]]]:
+        inc = inc_raw.replace("\\", "/").lower()
         inc_base = inc.rsplit("/", 1)[-1]
         if "/" in inc:
             exact = [
-                table for shown, _, table in header_entries
-                if shown == inc or shown.endswith("/" + inc)
+                entry for entry in header_entries
+                if entry[0] == inc or entry[0].endswith("/" + inc)
             ]
             if exact:
                 return exact
         if inc_base not in mappings:
             return []
-        use_dir = use.path.replace("\\", "/").rsplit("/", 1)[0].lower() if "/" in use.path.replace("\\", "/") else ""
         candidates = [
-            (shown, resolved, table) for shown, resolved, table in header_entries
-            if shown.rsplit("/", 1)[-1] == inc_base
+            entry for entry in header_entries
+            if entry[0].rsplit("/", 1)[-1] == inc_base
         ]
         def _rank(item):
             shown, resolved, _ = item
@@ -359,7 +363,25 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
                     continue
             return (same_dir, root_idx, shown)
         candidates.sort(key=_rank)
-        return [table for _, _, table in candidates]
+        return candidates
+
+    def _resolve_tables(use: SectionUse) -> List[Dict[str, SectionMapping]]:
+        use_dir = use.path.replace("\\", "/").rsplit("/", 1)[0].lower() if "/" in use.path.replace("\\", "/") else ""
+        queue = _resolve_entries(use.header, use_dir)
+        visited: set = set()
+        tables: List[Dict[str, SectionMapping]] = []
+        idx = 0
+        while idx < len(queue):
+            shown, resolved, table = queue[idx]
+            idx += 1
+            if resolved in visited:
+                continue
+            visited.add(resolved)
+            tables.append(table)
+            hdr_dir = shown.rsplit("/", 1)[0] if "/" in shown else ""
+            for fwd in header_forwards.get(resolved, ()):
+                queue.extend(_resolve_entries(fwd, hdr_dir))
+        return tables
 
     # --- mapping ---------------------------------------------------------------
     everywhere: Dict[str, SectionMapping] = {}
