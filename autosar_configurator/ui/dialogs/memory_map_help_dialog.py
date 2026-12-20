@@ -322,7 +322,9 @@ STARTUP_HTML = _wrap("""
 <ul>
   <li>每个核通常需要一组 ARM 模式栈（<code>USER</code> / <code>HYP</code> / <code>KERNEL</code> / <code>ABORT</code> / <code>UNDEFINED</code> / <code>IRQ</code> / <code>FIQ</code>），区域种类均为 <code>stack</code>（生成 <code>EMPTY</code> 空区域，不放普通变量）。</li>
   <li><b>常见坑：</b>不要把栈放到 Flash；务必给每个栈填写明确大小（如 <code>0x1000</code>）且核间栈区互不重叠。</li>
-  <li>「模式栈数量」决定生成初始化/预留计算时的栈个数（无模式栈时填 0）。</li>
+  <li><b>「模式栈数量」的作用</b>（仅勾选「同时生成启动初始化表」时参与校验）：用于计算每个核启动栈区域的最小容量要求：<br>
+      <code>最小要求 = 模式栈数量 × 单个模式栈大小 + 额外余量</code>（默认 <code>6 × 0x80 + 0x100 = 0x400</code> = 1024B）。<br>
+      若启动栈区域 <code>size</code> 小于该值，生成链接文件会被拒绝；设为 <code>0</code> 时仅保留额外余量（默认 <code>0x100</code>）。单个模式栈大小（<code>mode_stack_size</code>）与余量（<code>startup_stack_margin</code>）在<b>「启动设置…」</b>中调整。</li>
 </ul>
 
 <h3>3. 区域初始化阶段与归属核（init_tables）</h3>
@@ -334,8 +336,15 @@ STARTUP_HTML = _wrap("""
 
 <h3>4. 为芯片没有的核写保留区域</h3>
 <ul>
-  <li>部分多核启动代码模板会引用 <code>CORE2</code> / <code>CORE3</code> 区域符号，而当前芯片（如双核 THA6206）只有 Core0 和 Core1。</li>
-  <li>保持勾选时，工具会为这些缺失核生成空的保留占位区域，确保链接阶段不报“符号未定义”。</li>
+  <li>部分多核启动代码模板（如 <code>startup.c</code>）按 4 核编写，会引用 <code>PRIVATE_DATA_CORE2</code> / <code>PRIVATE_BSS_CORE3</code> 等区域符号，而当前芯片（如双核 THA6206）只有 Core0 和 Core1。</li>
+  <li>扫描时会把不存在核的区域从配置树裁剪掉，并把名称记入 <code>memorymap.json</code> 的 <code>"trimmed"</code> 字段（鼠标悬停该勾选框可查看实际待保留的区域清单）。</li>
+  <li><b>勾选后（ADS 与 GHS 均已实现）</b>：
+    <ul>
+      <li><b>ADS</b>：在第一个加载区域末尾写出 <code>NAME ... EMPTY 0x0 {}</code>（需要界限符号时一并写出 <code>NAME_LIMIT ... EMPTY 0x0 {}</code>）；</li>
+      <li><b>GHS</b>：生成 0 字节占位 section，并使 <code>BASE</code> / <code>LOAD</code> 符号相等且不占 ROM。</li>
+    </ul>
+  </li>
+  <li>若启动代码本身已通过宏裁掉缺失核引用，可取消勾选，生成的链接脚本更简洁。</li>
 </ul>
 """)
 

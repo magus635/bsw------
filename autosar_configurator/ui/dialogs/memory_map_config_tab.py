@@ -564,7 +564,7 @@ class ConfigTab(QWidget):
         row = QHBoxLayout()
         row.addWidget(QLabel("编译器："))
         self.compiler_combo = QComboBox()
-        self.compiler_combo.setToolTip("选择目标链接脚本格式；当前支持 ADS scatter (.scat)")
+        self.compiler_combo.setToolTip("选择目标链接脚本格式：支持 ADS scatter (Ads/scatter.scat，含启动初始化表) 和 GHS (Ghs/link.ld)")
         for entry in compilers():
             self.compiler_combo.addItem(entry.label if entry.supported else f"{entry.label}（{NOT_YET}）", entry.key)
             index = self.compiler_combo.count() - 1
