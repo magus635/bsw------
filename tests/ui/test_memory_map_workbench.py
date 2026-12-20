@@ -529,7 +529,7 @@ def test_panels_collapse_to_prevent_crushing_and_dir_colors_follow_theme(qtbot, 
     workbench.tabs.setCurrentIndex(2)
     qtbot.wait(20)
     tab = workbench.config_tab
-    for widget in (tab.workflow_label, tab.module_combo, tab.place_button,
+    for widget in (tab.module_combo, tab.summary_label, tab.place_button,
                    tab.rules_button, tab.save_button, tab.generate_button, tab.prop_apply):
         assert widget.height() >= 18, (widget, widget.height())
     assert workbench.tabs.height() >= 400, workbench.tabs.height()

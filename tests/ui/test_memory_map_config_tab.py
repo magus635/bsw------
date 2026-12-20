@@ -249,6 +249,48 @@ def test_choosing_a_window_clears_to_be_placed_again(qtbot, tmp_path, chip_regio
     assert tab.region_item("PRIVATE_BSS_CORE0").parent().text(0).startswith("CPU0ATCM")
 
 
+def test_window_combo_syncs_and_apply_moves_region(qtbot, tmp_path, chip_regions, no_question):
+    tab = _open(qtbot, tmp_path, chip_regions).config_tab
+    tab.select_region("PRIVATE_BSS_CORE0")
+    assert tab.window_combo.currentData() == ("CPU0BTCM", "CPU0BTCM")
+
+    idx = next(
+        i for i in range(tab.window_combo.count())
+        if tab.window_combo.itemData(i) == ("CPU0ATCM", "CPU0ATCM")
+    )
+    tab.window_combo.setCurrentIndex(idx)
+    tab.prop_apply.click()
+    assert tab.session.config.region("PRIVATE_BSS_CORE0").window == "CPU0ATCM"
+
+    tab.select_region("EX_CODE")
+    assert tab.window_combo.currentData() == ("PFLASH0", "CPUXPFLASH0")
+
+
+def test_clicking_left_row_follows_target_region_on_right(qtbot, tmp_path, chip_regions, no_question):
+    tab = _open(qtbot, tmp_path, chip_regions).config_tab
+    tab.select_region("EX_CODE")
+    # Collapse target window to verify clicking left row expands and selects it
+    bss_item = tab.region_item("PRIVATE_BSS_CORE0")
+    bss_item.parent().setExpanded(False)
+    row_idx = next(i for i in range(tab.table.rowCount()) if tab.table.item(i, 0).text() == BSS0)
+    tab.select_sections([BSS0])
+    tab._on_section_clicked(row_idx, 0)
+    assert tab.selected_region() == "PRIVATE_BSS_CORE0"
+    assert bss_item.parent().isExpanded()
+    assert tab.prop_name.text().startswith("PRIVATE_BSS_CORE0")
+    assert tab.window_combo.currentData() == ("CPU0BTCM", "CPU0BTCM")
+
+    # Clicking an unplaced row leaves the right tree selection unchanged
+    tab.session.config.rules = []
+    tab.session.config.manual = {}
+    tab.refresh()
+    tab.select_region("EX_CODE")
+    row_idx = next(i for i in range(tab.table.rowCount()) if tab.table.item(i, 0).text() == BSS0)
+    tab.select_sections([BSS0])
+    tab._on_section_clicked(row_idx, 0)
+    assert tab.selected_region() == "EX_CODE"
+
+
 # --- the rule editor ------------------------------------------------------------------------------------
 
 def _editor(qtbot, tab) -> RuleEditorDialog:
@@ -444,28 +486,25 @@ def test_guidance_notes_collapse_and_expand(qtbot, tmp_path, chip_regions):
     assert "不再需要" not in tab.notes_toggle_button.text()
 
 
-def test_workflow_label_and_selection_hints(qtbot, tmp_path, chip_regions):
+def test_workflow_label_removed_and_selection_hints_work(qtbot, tmp_path, chip_regions):
     workbench = MemoryMapWorkbench(_project(tmp_path))
     qtbot.addWidget(workbench)
     tab = workbench.config_tab
-    assert "<b>① 扫描源码</b>" in tab.workflow_label.text()
+    assert not hasattr(tab, "workflow_label")
 
     workbench.show_result(_result(chip_regions))
-    assert "<b>③ 保存配置 *" in tab.workflow_label.text() or "<b>② 放置段" in tab.workflow_label.text()
-
-    # Clear manual/rule match for a section so step ② highlights
+    # Clear manual/rule match for a section so selection hint guides the user
     tab.session.config.rules = []
     tab.session.config.manual = {}
     tab.refresh()
-    assert "<b>② 放置段（待处理" in tab.workflow_label.text()
     tab.select_sections([".mcal_bss_asil_d_unspecified"])
-    assert "尚未放置" in tab.selection_hint_label.text() and "→ 放置" in tab.selection_hint_label.text()
+    assert "尚未放置" in tab.selection_hint_label.text() and "「→」" in tab.selection_hint_label.text()
 
     # Place manually and verify hint explains how to revert
     tab.select_region("UNDEFINE_RAM_BSS")
     tab.place_button.click()
     tab.select_sections([".mcal_bss_asil_d_unspecified"])
-    assert "手动放置" in tab.selection_hint_label.text() and "← 退回" in tab.selection_hint_label.text()
+    assert "手动放置" in tab.selection_hint_label.text() and "「←」" in tab.selection_hint_label.text()
 
 
 def test_help_dialog_is_non_modal_and_reused(qtbot, tmp_path, chip_regions):

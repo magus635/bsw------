@@ -27,6 +27,7 @@ from PySide6.QtGui import QColor, QDesktopServices
 from .memory_map_help_dialog import MemoryMapHelpDialog
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -107,8 +108,8 @@ STATUS_COLORS = {rl.MANUAL: QColor("#1f5fbf"), rl.NOT_PLACED: QColor("#a65e00"),
                  rl.AGAIN: QColor("#b00020")}
 STATUS_TIPS = {
     rl.BY_RULE: "由规则列表自上而下匹配决定（手动放置优先于规则）",
-    rl.MANUAL: "手动指定目标区域，优先于规则；点「← 退回」可恢复由规则决定",
-    rl.NOT_PLACED: "未命中任何兼容规则；请在右侧选区域点「→ 放置」，或点「规则…」补充规则",
+    rl.MANUAL: "手动指定目标区域，优先于规则；点「←」可恢复由规则决定",
+    rl.NOT_PLACED: "未命中任何兼容规则；请在右侧选区域点「→」，或点「规则…」补充规则",
     rl.AGAIN: "目标区域已缺失、窗口不在当前芯片上，或种类不再匹配，请重新放置或修正区域",
 }
 MARK_TIPS = {
@@ -351,20 +352,6 @@ class ConfigTab(QWidget):
         scroll.setWidget(body)
         root_layout.addWidget(scroll)
 
-        guide_row = QHBoxLayout()
-        self.workflow_label = QLabel("")
-        self.workflow_label.setTextFormat(Qt.RichText)
-        self.workflow_label.setWordWrap(True)
-        self.workflow_label.setToolTip(DISK_NOTE)
-        guide_row.addWidget(self.workflow_label, 1)
-        self.notes_toggle_button = QPushButton("详情 ▾")
-        self.notes_toggle_button.setCheckable(True)
-        self.notes_toggle_button.setToolTip("展开或收起配置来源、不再需要区域、待重新放置等完整提示")
-        self.notes_toggle_button.toggled.connect(self._toggle_notes_panel)
-        self.notes_toggle_button.setVisible(False)
-        guide_row.addWidget(self.notes_toggle_button)
-        outer.addLayout(guide_row)
-
         self.notes_panel = QWidget()
         notes_layout = QVBoxLayout(self.notes_panel)
         notes_layout.setContentsMargins(8, 6, 8, 6)
@@ -372,7 +359,6 @@ class ConfigTab(QWidget):
         self.notes_label.setWordWrap(True)
         notes_layout.addWidget(self.notes_label)
         self.notes_panel.setVisible(False)
-        outer.addWidget(self.notes_panel)
 
         row = QHBoxLayout()
         self.module_combo, self.core_combo = QComboBox(), QComboBox()
@@ -392,25 +378,40 @@ class ConfigTab(QWidget):
         row.addStretch()
         self.summary_label = QLabel("")
         row.addWidget(self.summary_label)
+        self.notes_toggle_button = QPushButton("详情 ▾")
+        self.notes_toggle_button.setCheckable(True)
+        self.notes_toggle_button.setToolTip("展开或收起需关注的提示（配置读取失败、重名、待重选窗口、待确认种类等）")
+        self.notes_toggle_button.toggled.connect(self._toggle_notes_panel)
+        self.notes_toggle_button.setVisible(False)
+        row.addWidget(self.notes_toggle_button)
         outer.addLayout(row)
+        outer.addWidget(self.notes_panel)
 
         splitter = QSplitter(Qt.Horizontal)
+        left = QWidget()
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(3)
+        left_header = QLabel("<b>① 输出段</b>（只读清单，选要放置的段）")
+        left_header.setToolTip("来自 MemMap 头文件且被源码实际使用的段；选中后点「→」或拖拽到右侧执行区域")
+        left_layout.addWidget(left_header)
         self.table = SectionTable()
         self.table.setMinimumHeight(160)
-        splitter.addWidget(self.table)
+        left_layout.addWidget(self.table, 1)
+        splitter.addWidget(left)
 
         middle = QWidget()
         buttons = QVBoxLayout(middle)
         buttons.setContentsMargins(0, 0, 0, 0)
         buttons.addStretch()
-        self.place_button = QPushButton("→ 放置")
-        self.place_button.setToolTip("把左侧选中的输出段手动放到右侧选中的执行区域（也支持直接拖拽；手动优先于规则）")
+        self.place_button = QPushButton("→")
+        self.place_button.setToolTip("放置：把左侧选中的输出段手动放到右侧选中的执行区域（也支持直接拖拽；手动优先于规则）")
         self.place_button.clicked.connect(self.place_selected)
-        self.unplace_button = QPushButton("← 退回")
-        self.unplace_button.setToolTip("移除左侧选中段的手动放置，恢复由规则决定")
+        self.unplace_button = QPushButton("←")
+        self.unplace_button.setToolTip("退回：移除左侧选中段的手动放置，恢复由规则决定")
         self.unplace_button.clicked.connect(self.unplace_selected)
         for button in (self.place_button, self.unplace_button):
-            button.setFixedWidth(68)
+            button.setFixedWidth(36)
             buttons.addWidget(button)
         buttons.addStretch()
         splitter.addWidget(middle)
@@ -418,18 +419,13 @@ class ConfigTab(QWidget):
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(3)
+        right_header = QLabel("<b>② 物理窗口与执行区域</b>（选区域后可放置段或改属性）")
+        right_header.setToolTip("芯片定义 YAML 中的物理存储与窗口（只读），以及挂在窗口下的执行区域（可编辑）")
+        right_layout.addWidget(right_header)
         self.tree = RegionTree(self)
         self.tree.setMinimumHeight(140)
         right_layout.addWidget(self.tree, 3)
-        window_row = QHBoxLayout()
-        window_row.addWidget(QLabel("窗口："))
-        self.window_combo = QComboBox()
-        window_row.addWidget(self.window_combo, 1)
-        self.window_button = QPushButton("放到此窗口")
-        self.window_button.setToolTip("把选中的执行区域放到这个窗口（也清除“待重新放置”）")
-        self.window_button.clicked.connect(self._set_window_clicked)
-        window_row.addWidget(self.window_button)
-        right_layout.addLayout(window_row)
         region_row = QHBoxLayout()
         self.add_region_button = QPushButton("新增区域…")
         self.add_region_button.setToolTip("在当前选中的物理窗口上新增一个自定义执行区域")
@@ -455,6 +451,7 @@ class ConfigTab(QWidget):
         self.selection_hint_label.setStyleSheet("color: gray;")
         outer.addWidget(self.selection_hint_label)
         self.table.itemSelectionChanged.connect(self._update_selection_hint)
+        self.table.cellClicked.connect(self._on_section_clicked)
         self.tree.currentItemChanged.connect(self._update_selection_hint)
 
         self.message_label = QLabel("")
@@ -502,8 +499,13 @@ class ConfigTab(QWidget):
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(3, 1)
         self.prop_name = QLabel("")
+        self.window_combo = QComboBox()
+        self.window_combo.setToolTip("该执行区域所属的芯片物理窗口（随选中区域自动同步；切换后可点「移动到此窗口」或「应用」）")
+        self.window_button = QPushButton("移动到此窗口")
+        self.window_button.setToolTip("仅将选中的执行区域移动到该窗口，并清除「待重新放置」标记")
+        self.window_button.clicked.connect(self._set_window_clicked)
         self.prop_kind = QComboBox()
-        self.prop_kind.setToolTip("决定该执行区域允许接收哪类输入段（code←TEXT，const←RODATA，data←DATA，bss/noinit←BSS；stack/reserved 不放段）")
+        self.prop_kind.setToolTip("决定该执行区域允许接收哪类输出段（code←TEXT，const←RODATA，data←DATA，bss/noinit←BSS；stack/reserved 不放段）")
         for kind in KINDS:
             self.prop_kind.addItem(f"{KIND_LABELS[kind]}（{kind}）", kind)
         self.prop_start = QComboBox()
@@ -531,21 +533,28 @@ class ConfigTab(QWidget):
 
         grid.addWidget(QLabel("区域："), 0, 0, Qt.AlignRight | Qt.AlignVCenter)
         grid.addWidget(self.prop_name, 0, 1, 1, 3)
-        grid.addWidget(QLabel("种类："), 1, 0, Qt.AlignRight | Qt.AlignVCenter)
-        grid.addWidget(self.prop_kind, 1, 1)
-        grid.addWidget(QLabel("起点："), 1, 2, Qt.AlignRight | Qt.AlignVCenter)
-        grid.addWidget(self.prop_start, 1, 3)
-        grid.addWidget(QLabel("偏移："), 2, 0, Qt.AlignRight | Qt.AlignVCenter)
-        grid.addWidget(self.prop_offset, 2, 1)
-        grid.addWidget(QLabel("固定地址："), 2, 2, Qt.AlignRight | Qt.AlignVCenter)
-        grid.addWidget(self.prop_address, 2, 3)
-        grid.addWidget(QLabel("大小："), 3, 0, Qt.AlignRight | Qt.AlignVCenter)
-        grid.addWidget(self.prop_size, 3, 1)
-        grid.addWidget(QLabel("界限对齐："), 3, 2, Qt.AlignRight | Qt.AlignVCenter)
-        grid.addWidget(self.prop_limit, 3, 3)
-        grid.addWidget(QLabel("加载区域："), 4, 0, Qt.AlignRight | Qt.AlignVCenter)
-        grid.addWidget(self.prop_load, 4, 1)
-        grid.addWidget(self.prop_apply, 4, 3, Qt.AlignRight | Qt.AlignVCenter)
+        win_row = QHBoxLayout()
+        win_row.setContentsMargins(0, 0, 0, 0)
+        win_row.setSpacing(6)
+        win_row.addWidget(self.window_combo, 1)
+        win_row.addWidget(self.window_button)
+        grid.addWidget(QLabel("所属窗口："), 1, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addLayout(win_row, 1, 1, 1, 3)
+        grid.addWidget(QLabel("种类："), 2, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_kind, 2, 1)
+        grid.addWidget(QLabel("起点："), 2, 2, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_start, 2, 3)
+        grid.addWidget(QLabel("偏移："), 3, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_offset, 3, 1)
+        grid.addWidget(QLabel("固定地址："), 3, 2, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_address, 3, 3)
+        grid.addWidget(QLabel("大小："), 4, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_size, 4, 1)
+        grid.addWidget(QLabel("界限对齐："), 4, 2, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_limit, 4, 3)
+        grid.addWidget(QLabel("加载区域："), 5, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_load, 5, 1)
+        grid.addWidget(self.prop_apply, 5, 3, Qt.AlignRight | Qt.AlignVCenter)
         self.tree.currentItemChanged.connect(self._load_properties)
         self._load_properties()
         return self.props
@@ -691,35 +700,30 @@ class ConfigTab(QWidget):
         arrow = "▴" if self.notes_toggle_button.isChecked() else "▾"
         self.notes_toggle_button.setText(f"{label} {arrow}")
 
-    def _update_workflow_label(self):
-        counts = {s: 0 for s in rl.STATUS_LABELS}
-        for placed in self._placements.values():
-            counts[placed.status] += 1
-        pending_place = counts[rl.NOT_PLACED] + counts[rl.AGAIN]
-        has_scan = self.result is not None
-        is_dirty = self.session is not None and self.session.dirty
-        if not has_scan:
-            active = 1
-        elif pending_place > 0:
-            active = 2
-        elif is_dirty:
-            active = 3
-        else:
-            active = 4
-
-        steps = (
-            (1, "① 扫描源码"),
-            (2, f"② 放置段（待处理 {pending_place}）" if has_scan else "② 放置段"),
-            (3, "③ 保存配置" + (" *" if is_dirty else "")),
-            (4, "④ 生成链接文件并重扫"),
-        )
-        parts = []
-        for idx, text in steps:
-            if idx == active:
-                parts.append(f"<b>{text}</b>")
-            else:
-                parts.append(f"<span style='color:gray;'>{text}</span>")
-        self.workflow_label.setText("流程：" + " → ".join(parts))
+    def _on_section_clicked(self, row: int, _column: int):
+        """Follow a single left-table click to its target region and properties on the right."""
+        if self.session is None:
+            return
+        if QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
+            return
+        if len(self.selected_rows()) != 1:
+            return
+        cell = self.table.item(row, 0)
+        sec = cell.data(Qt.UserRole) if cell is not None else None
+        if sec is None:
+            return
+        placed = self._placements.get(sec.output)
+        if placed is None or not placed.target:
+            return
+        tree_item = self.region_item(placed.target)
+        if tree_item is None:
+            return
+        parent = tree_item.parent()
+        while parent is not None:
+            parent.setExpanded(True)
+            parent = parent.parent()
+        self.tree.setCurrentItem(tree_item)
+        self.tree.scrollToItem(tree_item)
 
     def _update_selection_hint(self, *_):
         if self.session is None:
@@ -733,16 +737,16 @@ class ConfigTab(QWidget):
             placed = self._placements.get(row.output)
             status = placed.status if placed is not None else rl.NOT_PLACED
             if status == rl.NOT_PLACED:
-                hint = f"提示：{row.output} 尚未放置——在右侧选同类执行区域后点「→ 放置」，或点「规则…」新增匹配规则。"
+                hint = f"提示：{row.output} 尚未放置——在右侧选同类执行区域后点「→」，或点「规则…」新增匹配规则。"
             elif status == rl.AGAIN:
-                hint = f"提示：{row.output} 需重新放置——重新选择兼容区域点「→ 放置」，或在右侧修正目标区域。"
+                hint = f"提示：{row.output} 需重新放置——重新选择兼容区域点「→」，或在右侧修正目标区域。"
             elif status == rl.MANUAL:
-                hint = f"提示：{row.output} 为手动放置（优先于规则）——点「← 退回」可恢复由规则决定。"
+                hint = f"提示：{row.output} 为手动放置（优先于规则）——点「←」可恢复由规则决定。"
             else:
                 rule_name = f"「{placed.rule}」" if placed and placed.rule else ""
-                hint = f"提示：{row.output} 由规则{rule_name}自动放置——如需单独覆盖，在右侧选区域后点「→ 放置」。"
+                hint = f"提示：{row.output} 由规则{rule_name}自动放置——如需单独覆盖，在右侧选区域后点「→」。"
         elif len(rows) > 1:
-            hint = f"提示：已选 {len(rows)} 个段——在右侧选中执行区域后点「→ 放置」可批量手动放置，点「← 退回」恢复规则。"
+            hint = f"提示：已选 {len(rows)} 个段——在右侧选中执行区域后点「→」可批量手动放置，点「←」恢复规则。"
         elif region is not None and region.origin == NO_LONGER_NEEDED:
             hint = f"提示：区域 {region.name} 已不被代码引用（不会自动删除）；确认无用后可点「删除区域」。"
         elif region is not None and region.required:
@@ -752,7 +756,7 @@ class ConfigTab(QWidget):
             if self.result is None:
                 hint = "提示：请先在顶部添加源码/头目录（或「从构建文件导入…」）并点「开始扫描」。"
             elif has_pending:
-                hint = "提示：存在未放置或待重新放置的段——可选中段与目标区域点「→ 放置」（或拖拽），批量映射请点「规则…」。"
+                hint = "提示：存在未放置或待重新放置的段——可选中段与目标区域点「→」（或拖拽），批量映射请点「规则…」。"
             else:
                 hint = "提示：修改配置后先点「保存配置」，再点「生成链接文件…」才会更新「诊断」与「布局」页签。"
         self.selection_hint_label.setText(hint)
@@ -804,7 +808,6 @@ class ConfigTab(QWidget):
         if critical and not self.notes_toggle_button.isChecked():
             self.notes_toggle_button.setChecked(True)
         self._refresh_notes_toggle_text()
-        self._update_workflow_label()
 
     def placement(self, section: str) -> Optional[rl.Placement]:
         return self._placements.get(section)
@@ -942,7 +945,6 @@ class ConfigTab(QWidget):
                        self.mode_stack_count_spin, self.startup_button):
             button.setEnabled(has)
         self.dirty_label.setText("有未保存的改动" if has and self.session.dirty else "")
-        self._update_workflow_label()
 
     # --- selection --------------------------------------------------------------------------
 
@@ -1232,14 +1234,28 @@ class ConfigTab(QWidget):
         self.props.setEnabled(region is not None)
         if region is None:
             self.prop_name.setText("（在上面的树里选择一个执行区域）")
+            self.window_combo.setCurrentIndex(-1)
             for edit in (self.prop_offset, self.prop_address, self.prop_size, self.prop_limit):
                 edit.clear()
             return
         unconfirmed = region.name in config.kind_unconfirmed()
         self.prop_name.setText(region.name + (f"（{UNCONFIRMED_MARK}：应用即确认）" if unconfirmed else ""))
+        # Sync window combo with the selected region (-1 when its window is missing on this chip)
+        win_idx = self.window_combo.findData((region.memory, region.window))
+        if win_idx < 0 and region.window:
+            win_idx = next(
+                (i for i in range(self.window_combo.count())
+                 if isinstance(self.window_combo.itemData(i), tuple)
+                 and self.window_combo.itemData(i)[1] == region.window),
+                -1,
+            )
+        self.window_combo.setCurrentIndex(win_idx)
         self.prop_kind.setCurrentIndex(max(self.prop_kind.findData(region.kind), 0))
         self.prop_kind.setEnabled(not region.required)
-        self.prop_kind.setToolTip("必需区域的种类由代码的用法决定，不能改" if region.required else "")
+        self.prop_kind.setToolTip(
+            "必需区域的种类由代码的用法决定，不能改" if region.required
+            else "决定该执行区域允许接收哪类输出段（code←TEXT，const←RODATA，data←DATA，bss/noinit←BSS；stack/reserved 不放段）"
+        )
         self.prop_start.setCurrentIndex(max(self.prop_start.findData(region.start_mode), 0))
         self.prop_offset.setText(f"{region.offset:#x}" if region.start_mode == OFFSET else "")
         self.prop_address.setText(f"{region.address:#x}" if region.address is not None else "")
@@ -1257,7 +1273,8 @@ class ConfigTab(QWidget):
 
     def update_region(self, name: str, kind: str, start_mode: str, offset: int = 0,
                       address: Optional[int] = None, size: Optional[int] = None, load_region: str = "",
-                      limit_align: int = DEFAULT_LIMIT_ALIGN) -> str:
+                      limit_align: int = DEFAULT_LIMIT_ALIGN,
+                      target_window: Optional[tuple] = None) -> str:
         """Set every property of region ``name`` at once: all or nothing.  Applying confirms a
         guessed kind.  Returns the error, or ''; doubts (an address outside the window...) are
         shown but do not stop anything."""
@@ -1268,7 +1285,10 @@ class ConfigTab(QWidget):
         if region is None:
             return self._error(f"没有区域 {name}")
         before, marked = replace(region), config.kind_unconfirmed()
+        again_before = list(config.options.get(rl.AGAIN_KEY, [])) if rl.AGAIN_KEY in config.options else None
         try:
+            if target_window is not None and (region.memory, region.window) != tuple(target_window):
+                rl.set_window(config, name, *target_window)
             if kind != region.kind or name in marked:
                 config.set_kind(name, kind)
             config.set_start(name, start_mode, offset=offset, address=address)
@@ -1280,8 +1300,13 @@ class ConfigTab(QWidget):
                 setattr(region, key, value)
             if marked:
                 config.options[KIND_UNCONFIRMED_KEY] = marked
+            if again_before is None:
+                config.options.pop(rl.AGAIN_KEY, None)
+            else:
+                config.options[rl.AGAIN_KEY] = again_before
             return self._error(str(e))
-        if replace(region) == before and config.kind_unconfirmed() == marked:
+        if (replace(region) == before and config.kind_unconfirmed() == marked
+                and (list(config.options.get(rl.AGAIN_KEY, [])) if rl.AGAIN_KEY in config.options else None) == again_before):
             self.show_messages(f"区域 {name} 没有改动", error=False)
             return ""
         self._done()
@@ -1311,8 +1336,10 @@ class ConfigTab(QWidget):
                 raise ValueError(f"界限对齐不是数字：{limit_text}")
         except ValueError as e:
             return self._error(str(e))
+        win_data = self.window_combo.currentData()
+        target_window = tuple(win_data) if isinstance(win_data, (list, tuple)) and len(win_data) == 2 else None
         return self.update_region(name, self.prop_kind.currentData(), mode, offset, address, size,
-                                  self.prop_load.currentData() or "", limit)
+                                  self.prop_load.currentData() or "", limit, target_window=target_window)
 
     def _apply_properties_clicked(self):
         self.apply_properties()
