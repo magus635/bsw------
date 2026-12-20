@@ -387,12 +387,16 @@ DEBUG_HTML = _wrap("""
 <h3>生成后的 3 步闭环验证</h3>
 <ol>
   <li><b>静态重扫</b>：生成 <code>scatter.scat</code> 后重新点「开始扫描」，确认「诊断」无 <code>ERROR</code>、「布局」中目标落点符合预期。</li>
-  <li><b>编译后事实校验（「验证 .map/.elf…」）</b>：静态分析基于估算（尤其是 <code>max_size</code> 与 <code>#if</code> 条件）；实际交叉编译完成后，务必点右下角<b>「验证 .map/.elf…」</b>导入 <code>.map</code> 或 <code>.elf</code>，用真实链接结果核对：
-    <ul>
-      <li>真实容量与溢出（<code>OVERFLOW</code>）</li>
-      <li>区域地址重叠（<code>OVERLAP</code>）与窗口越界（<code>OUTSIDE_WINDOW</code>）</li>
-      <li>静态期望与实际落点不一致（<code>PLACEMENT_MISMATCH</code>，<code>.map</code>）</li>
-    </ul>
+  <li><b>编译后事实校验（「验证 .map/.elf…」）</b>：静态分析基于源码与 <code>.scat</code> 文本（不知道真实字节大小，<code>size</code> 留空时也只能按估算值算）；交叉编译链接出产物后，自动识别 <b>.map（ADS <code>armlink</code> / GHS <code>elxr</code>）</b> 与 <b>.elf（ELF32 / ELF64）</b>：
+    <table>
+      <tr><th>检查项</th><th>级别</th><th>内容</th></tr>
+      <tr><td><b>溢出（<code>OVERFLOW</code>）</b></td><td>错误</td><td>实际占用字节数是否超过区域上限 <code>max_size</code>（并汇总占用率）</td></tr>
+      <tr><td><b>越界（<code>OUTSIDE_WINDOW</code>）</b></td><td>错误</td><td>实际 VMA（运行地址）和 LMA（加载地址）是否完整落在芯片物理窗口内</td></tr>
+      <tr><td><b>重叠（<code>OVERLAP</code>）</b></td><td>错误</td><td>任意两个区域的实际地址区间是否相互重叠</td></tr>
+      <tr><td><b>孤儿段（<code>ORPHAN</code>）</b></td><td>警告</td><td>是否存在未归入任何执行区域的段（仅 <code>.map</code>）</td></tr>
+      <tr><td><b>落点不一致（<code>PLACEMENT_MISMATCH</code>）</b></td><td>警告</td><td>实际落点与静态扫描期望区域不一致（仅 <code>.map</code>）</td></tr>
+    </table>
+    <i>差异与用法：</i><code>.elf</code> 不含执行区域名，只查前 3 项（跳过 <code>ORPHAN</code> 与 <code>PLACEMENT_MISMATCH</code>）。除了点右下角按钮手动检查外，也可在 <code>memorymap.json</code> 的 <code>options.map_file</code> 中配置产物路径，点「开始扫描」时会自动合并结果并在「布局」中标注落点来源（<code>.map</code> / <code>.elf</code>）。
   </li>
   <li><b>版本控制建议</b>：提交工程 <code>.dpa</code>（保存目录、<code>-D</code> 宏与链接文件路径）与 <code>IntegrationProject/linkedFile/memorymap.json</code>（布局源配置）。<code>scatter.scat</code> 与 <code>gen/</code> 均应视为可重建产物。</li>
 </ol>
