@@ -156,6 +156,19 @@ def test_merge_marks_regions_no_longer_asked_for_but_keeps_them():
     gone = rg.merge_required(config, result)
     assert config.region("OLD_DATA") is not None and gone == ["OLD_DATA"]
     assert config.region("OLD_DATA").origin == rg.NO_LONGER_NEEDED
+    # A no-longer-needed required region can now be renamed (becoming user-owned) or removed
+    config.rename_region("OLD_DATA", "MY_OLD_DATA")
+    renamed = config.region("MY_OLD_DATA")
+    assert renamed is not None and not renamed.required and renamed.origin == cfg.USER
+    config.remove_region("MY_OLD_DATA")
+    assert config.region("MY_OLD_DATA") is None
+
+    # Removing directly without renaming also works
+    config.regions.append(
+        cfg.ExecRegion("STALE_DATA", "GMU", "GMU_NORMAL", "data", 2, 64, required=True,
+                       origin=rg.NO_LONGER_NEEDED))
+    config.remove_region("STALE_DATA")
+    assert config.region("STALE_DATA") is None
 
 
 def test_merge_records_the_trimmed_names():

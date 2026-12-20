@@ -41,6 +41,7 @@ _ACCEPTS = {CODE: "TEXT", CONST: "RODATA", DATA: "DATA", BSS: "BSS", NOINIT: "BS
 
 FACTORY, USER = "factory", "user"
 REQUIRED_ORIGIN, DEFAULT_ORIGIN = "required", "default"
+NO_LONGER_NEEDED_ORIGIN = "no-longer-needed"
 
 AFTER, OFFSET, FIXED = "after", "offset", "fixed"
 START_MODES = (AFTER, OFFSET, FIXED)
@@ -420,20 +421,24 @@ class MemoryMapConfig:
         self.regions.append(region)
 
     def remove_region(self, name: str) -> None:
-        """Remove a user region.  The placements that pointed at it stay in the configuration."""
+        """Remove a user region or a required region marked no-longer-needed.
+        The placements that pointed at it stay in the configuration."""
         region = self._existing(name)
-        if region.required:
+        if region.required and region.origin != NO_LONGER_NEEDED_ORIGIN:
             raise ConfigError(f"区域 {name} 是必需区域（代码按名字引用它），不能删除")
         self.regions.remove(region)
         self.confirm_kind(name)
 
     def rename_region(self, old: str, new: str) -> None:
         region = self._existing(old)
-        if region.required:
+        if region.required and region.origin != NO_LONGER_NEEDED_ORIGIN:
             raise ConfigError(f"区域 {old} 是必需区域（代码按名字引用它），不能改名")
         check_region_name(new)
         if new != old and self.region(new) is not None:
             raise ConfigError(f"区域 {new} 已存在")
+        if new != old and region.required and region.origin == NO_LONGER_NEEDED_ORIGIN:
+            region.required = False
+            region.origin = USER
         region.name = new
         self._rename_unconfirmed(old, new)
         for key in (STARTUP_STACK_REGIONS_KEY, VECTOR_REGIONS_KEY):

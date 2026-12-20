@@ -496,3 +496,40 @@ def test_import_build_updates_defines_and_marks_stale(qtbot, tmp_path, monkeypat
     assert project.memmap_defines["FOO"] == "1"
     assert project.memmap_defines["BAR"] == "1"
     assert not workbench.stale_label.isHidden()
+
+
+def test_panels_collapse_to_prevent_crushing_and_dir_colors_follow_theme(qtbot, tmp_path):
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    project = _project(tmp_path)
+    project.memmap_source_dirs = [str(src_dir)]
+    workbench = MemoryMapWorkbench(project)
+    qtbot.addWidget(workbench)
+    workbench.resize(1280, 720)
+    workbench.show()
+    qtbot.waitExposed(workbench)
+
+    # Configured directories start collapsed; normal item lets theme stylesheet supply color
+    assert workbench.dirs_panel.isHidden()
+    assert "目录 (1/0)" in workbench.dirs_toggle_button.text()
+    assert workbench.source_dirs.list.item(0).data(Qt.ForegroundRole) is None
+
+    # Many scan notes stay collapsed in a scrollable panel instead of crushing tabs
+    result = _check_result()
+    result.notes = [f"提示 {i}：发现同名头文件或地址估算说明" for i in range(15)]
+    workbench.show_result(result)
+    assert workbench.notes_panel.isHidden()
+    assert "扫描提示（15）" in workbench.notes_toggle_button.text()
+    workbench.notes_toggle_button.click()
+    assert not workbench.notes_panel.isHidden()
+    workbench.notes_toggle_button.click()
+    assert workbench.notes_panel.isHidden()
+
+    # Inside the embedded-height ConfigTab, controls remain readable (never crushed flat)
+    workbench.tabs.setCurrentIndex(2)
+    qtbot.wait(20)
+    tab = workbench.config_tab
+    for widget in (tab.workflow_label, tab.module_combo, tab.place_button,
+                   tab.rules_button, tab.save_button, tab.generate_button, tab.prop_apply):
+        assert widget.height() >= 18, (widget, widget.height())
+    assert workbench.tabs.height() >= 400, workbench.tabs.height()

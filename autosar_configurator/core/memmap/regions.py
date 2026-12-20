@@ -25,6 +25,7 @@ from .config import (
     CODE,
     DATA,
     LIMIT_SUFFIX,
+    NO_LONGER_NEEDED_ORIGIN,
     REQUIRED_ORIGIN,
     RESERVED,
     STACK,
@@ -36,7 +37,7 @@ from .symbols import CLEAR, COPY, STACK as USE_STACK, RegionNeed
 
 FROM_CODE = "code"
 FROM_DEFAULT = "default"
-NO_LONGER_NEEDED = "no-longer-needed"
+NO_LONGER_NEEDED = NO_LONGER_NEEDED_ORIGIN
 
 _CORE = re.compile(r"(?:^|_)(?:CORE|C)(\d+)(?:_|$)", re.I)
 _STACK_NAME = re.compile(r"(?:^|_)STACK(?:_|$)", re.I)

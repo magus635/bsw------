@@ -93,9 +93,10 @@ def test_rules_place_the_sections_and_the_table_shows_status_and_target(qtbot, t
     assert _status(tab, BSS0) == (rl.BY_RULE, "PRIVATE_BSS_CORE0")
     assert _status(tab, TEXT) == (rl.BY_RULE, "EX_CODE")
     assert _table_row(tab, DATA1) == [DATA1, "DATA", "1", "SPI", "规则", "PRIVATE_DATA_CORE1"]
-    assert "诊断、布局页签描述的是磁盘上的链接文件" in tab.disk_note.text()
-    assert "出厂初始规则" in tab.notes_label.text()          # session.prepared.notes()
     assert "默认布局" in tab.notes_label.text()              # no needs scanned
+    assert "出厂初始规则" not in tab.notes_label.text()      # routine boilerplate removed
+    assert "必需区域来自扫描到的代码引用" not in tab.notes_label.text()
+    assert not hasattr(tab, "disk_note")
 
 
 def test_the_tree_shows_memory_window_region_required_and_counts(qtbot, tmp_path, chip_regions, no_question):
@@ -198,6 +199,16 @@ def test_a_required_region_cannot_be_removed_or_renamed(qtbot, tmp_path, chip_re
     assert "必需区域" in tab.message_label.text() and "不能删除" in tab.message_label.text()
     assert tab.region_item("PRIVATE_BSS_CORE0") is not None
     assert "不能改名" in tab.rename_region("PRIVATE_BSS_CORE0", "X")
+
+
+def test_a_no_longer_needed_region_shows_single_mark_and_can_be_removed(qtbot, tmp_path, chip_regions, no_question):
+    tab = _open(qtbot, tmp_path, chip_regions).config_tab
+    region = tab.session.config.region("PRIVATE_BSS_CORE0")
+    region.origin = tab_module.NO_LONGER_NEEDED
+    tab.refresh()
+    assert tab.region_item("PRIVATE_BSS_CORE0").text(2) == "不再需要"
+    assert tab.remove_region("PRIVATE_BSS_CORE0") == ""
+    assert tab.region_item("PRIVATE_BSS_CORE0") is None
 
 
 def test_user_region_added_filled_renamed_and_removed(qtbot, tmp_path, chip_regions, no_question):
@@ -412,3 +423,59 @@ def test_a_damaged_file_is_named_on_the_tab(qtbot, tmp_path, chip_regions, no_qu
     path.write_text("{bad", encoding="utf-8")
     tab = _open(qtbot, tmp_path, chip_regions).config_tab
     assert "无法读取" in tab.notes_label.text() and "memorymap.json" in tab.notes_label.text()
+    assert not tab.notes_panel.isHidden()
+
+
+def test_guidance_notes_collapse_and_expand(qtbot, tmp_path, chip_regions):
+    workbench = _open(qtbot, tmp_path, chip_regions)
+    tab = workbench.config_tab
+    assert tab.notes_panel.isHidden()
+    assert not tab.notes_toggle_button.isHidden()
+    tab.notes_toggle_button.click()
+    assert not tab.notes_panel.isHidden()
+    assert "▴" in tab.notes_toggle_button.text()
+    tab.notes_toggle_button.click()
+    assert tab.notes_panel.isHidden()
+    assert "▾" in tab.notes_toggle_button.text()
+    # Bulky no_longer_needed lists are no longer dumped into the top notes bar
+    tab.session.prepared.no_longer_needed = ["EX_CODE", "UNDEFINE_RAM_BSS"]
+    tab.refresh()
+    assert "不再需要" not in tab.notes_label.text()
+    assert "不再需要" not in tab.notes_toggle_button.text()
+
+
+def test_workflow_label_and_selection_hints(qtbot, tmp_path, chip_regions):
+    workbench = MemoryMapWorkbench(_project(tmp_path))
+    qtbot.addWidget(workbench)
+    tab = workbench.config_tab
+    assert "<b>① 扫描源码</b>" in tab.workflow_label.text()
+
+    workbench.show_result(_result(chip_regions))
+    assert "<b>③ 保存配置 *" in tab.workflow_label.text() or "<b>② 放置段" in tab.workflow_label.text()
+
+    # Clear manual/rule match for a section so step ② highlights
+    tab.session.config.rules = []
+    tab.session.config.manual = {}
+    tab.refresh()
+    assert "<b>② 放置段（待处理" in tab.workflow_label.text()
+    tab.select_sections([".mcal_bss_asil_d_unspecified"])
+    assert "尚未放置" in tab.selection_hint_label.text() and "→ 放置" in tab.selection_hint_label.text()
+
+    # Place manually and verify hint explains how to revert
+    tab.select_region("UNDEFINE_RAM_BSS")
+    tab.place_button.click()
+    tab.select_sections([".mcal_bss_asil_d_unspecified"])
+    assert "手动放置" in tab.selection_hint_label.text() and "← 退回" in tab.selection_hint_label.text()
+
+
+def test_help_dialog_is_non_modal_and_reused(qtbot, tmp_path, chip_regions):
+    workbench = _open(qtbot, tmp_path, chip_regions)
+    workbench.help_button.click()
+    dlg = workbench.config_tab.help_dialog
+    assert dlg is not None and not dlg.isModal()
+    assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())] == [
+        "底层原理", "配置实战", "规则与属性", "启动与多核", "排错与验证"]
+    assert not hasattr(workbench.config_tab, "help_button")
+    workbench.help_button.click()
+    assert workbench.config_tab.help_dialog is dlg
+    dlg.close()
