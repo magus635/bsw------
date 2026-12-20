@@ -324,15 +324,34 @@ STARTUP_HTML = _wrap("""
   <li><b>常见坑：</b>不要把栈放到 Flash；务必给每个栈填写明确大小（如 <code>0x1000</code>）且核间栈区互不重叠。</li>
   <li><b>「模式栈数量」的作用</b>（仅勾选「同时生成启动初始化表」时参与校验）：用于计算每个核启动栈区域的最小容量要求：<br>
       <code>最小要求 = 模式栈数量 × 单个模式栈大小 + 额外余量</code>（默认 <code>6 × 0x80 + 0x100 = 0x400</code> = 1024B）。<br>
-      若启动栈区域 <code>size</code> 小于该值，生成链接文件会被拒绝；设为 <code>0</code> 时仅保留额外余量（默认 <code>0x100</code>）。单个模式栈大小（<code>mode_stack_size</code>）与余量（<code>startup_stack_margin</code>）在<b>「启动设置…」</b>中调整。<br>
+      若启动栈区域 <code>size</code> 小于该值，生成链接文件会被拒绝；设为 <code>0</code> 时仅保留额外余量（默认 <code>0x100</code>）。单个模式栈大小（<code>mode_stack_size</code>，全局统一估算值）与余量（<code>startup_stack_margin</code>）在<b>「启动设置…」</b>中调整；如需给各个独立栈执行区域（如 <code>CORE0_IRQ_STACK</code>）分别设不同大小，请在主界面右树选中对应区域后在<b>「执行区域属性 → 大小」</b>中单独填写。<br>
       <i>注意：</i>该值<b>仅作校验门槛</b>，不会修改链接脚本布局、栈区域大小或启动汇编中的模式数。填<b>少于</b>实际模式数时校验偏松（若栈区 <code>size</code> 也配小了，上板切换异常模式可能栈溢出）；填<b>多于</b>实际模式数时，只要栈区 <code>size</code> 足够大（如 <code>0x1000</code>）无影响，仅在介于两者之间时会偏严拦截生成。</li>
 </ul>
 
 <h3>3. 区域初始化阶段与归属核（init_tables）</h3>
 <ul>
-  <li>勾选<b>「同时生成启动初始化表」</b>后，工具会额外在 <code>scatter.scat</code> 同级目录生成启动清零/拷贝初始化表伴随文件。</li>
-  <li><b>启动核</b>：没有显式指定 <code>owner_core</code> 的共享 RAM 区域，默认由该核统一执行清零/拷贝，避免两个核同时清零覆盖彼此数据。</li>
-  <li><b>初始化阶段（init_stage）</b>：控制区域在哪个阶段（如 <code>EARLY</code> / <code>ZERO</code> / <code>ONE</code> / <code>TWO</code> / <code>THREE</code> / <code>HARD_RESET</code> / <code>POWER_ON</code> / <code>NONE</code>）被清零或拷贝。</li>
+  <li>勾选<b>「同时生成启动初始化表」</b>后（目前仅 <b>ADS</b> 支持），工具会额外在 <code>scatter.scat</code> 同级目录生成启动清零/拷贝初始化表伴随文件。</li>
+  <li><b>「启动设置… → 区域初始化」的数据来源</b>：直接读取 <code>memorymap.json</code> 中的 <code>regions[]</code>（自动排除 <code>stack</code> / <code>reserved</code> / <code>noinit</code> 三类，仅保留 <code>code/const/data/bss</code>）。其中：
+    <ul>
+      <li><b>所属物理核（<code>owner_core</code>）</b>：留空显示「自动」（按所在物理窗口 <code>core</code> 分配；共享窗口交给主界面配置的「启动核」，避免多核重复清零/拷贝）。</li>
+      <li><b>初始化阶段（<code>init_stage</code>）</b>：沿用 Vector <code>vLinkGen</code> 启动初始化表命名，默认 <code>ONE</code>（不确定时保持默认即可）：
+        <table>
+          <tr><th>阶段</th><th>清零</th><th>拷贝</th><th>说明</th></tr>
+          <tr><td><code>EARLY</code></td><td>✅</td><td>❌</td><td>启动极早期（如 ECC 预清零）；给 <code>DATA</code>/<code>RAM_CODE</code> 选它会被拒绝</td></tr>
+          <tr><td><code>ZERO</code></td><td>✅</td><td>✅</td><td>阶段 0（早于 <code>ONE</code>），供启动早期基础变量使用</td></tr>
+          <tr><td><code>ONE</code>（默认）</td><td>✅</td><td>✅</td><td>阶段 1，绝大多数普通 <code>BSS</code> / <code>DATA</code> 区域</td></tr>
+          <tr><td><code>TWO</code> / <code>THREE</code></td><td>✅</td><td>✅</td><td>晚于 <code>ONE</code> 的常规批次（如依赖前序初始化或外设就绪后）</td></tr>
+          <tr><td><code>HARD_RESET</code></td><td>✅</td><td>✅</td><td>仅硬复位执行（软复位保留数据，如复位原因/诊断状态）</td></tr>
+          <tr><td><code>HARD_RESET_ONLY</code></td><td>✅</td><td>✅</td><td><code>HARD_RESET</code> 的历史别名，内部归一化为 <code>HARD_RESET</code></td></tr>
+          <tr><td><code>POWER_ON</code></td><td>✅</td><td>✅</td><td>仅冷启动上电（POR）执行，硬/软复位保留原值</td></tr>
+          <tr><td><code>NONE</code></td><td>—</td><td>—</td><td>不生成表项；若区域本身需清零或拷贝，选它会被拒绝（应改为 <code>noinit</code>）</td></tr>
+        </table>
+      </li>
+      <li><b>对齐（<code>init_alignment</code>）</b>：留空显示「自动（ECC）」，按芯片 YAML 中对应窗口的 <code>ecc_granularity</code> 自动取对齐（可选 <code>0</code> 或 <code>4</code>）。</li>
+    </ul>
+  </li>
+  <li>仅实际需要拷贝或清零的区域（如 <code>data</code>、<code>bss</code>、<code>RAM_CODE</code>）才会生成初始化表项；在 Flash 原地执行的 <code>code/const</code> 不会生成。修改后需点「应用」再回主界面点「保存配置」。</li>
+  <li><b>关于「ADS 预处理」页签</b>：仅用于 ADS <code>.scat</code> 文件头的 <code>#! armclang -E --target=... -march=...</code> 预处理指令；使用 GHS 等其他编译器时可忽略。</li>
 </ul>
 
 <h3>4. 为芯片没有的核写保留区域</h3>
