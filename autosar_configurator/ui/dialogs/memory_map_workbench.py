@@ -164,42 +164,59 @@ def _row_text(findings: List[Finding]) -> str:
 
 
 def fix_suggestion(finding: Finding) -> str:
-    """Return an actionable fix hint for a memory-map diagnostic finding."""
-    cat, text = finding.category, finding.text
+    """Return a prioritized, context-aware fix hint for a diagnostic finding."""
+    cat, text, note = finding.category, finding.text, finding.note or ""
+    norm_path = finding.path.replace("\\", "/").lower()
+    is_generated = norm_path.startswith("gen/") or "/gen/" in norm_path or "generatecode/" in norm_path
+
     if cat == "usage":
         if "之后没有 #include MemMap" in text:
-            return "在 #define <X>_START_SEC_* / _STOP_SEC_* 紧接着补上对应的 #include \"<Msn>_MemMap.h\"（中间不要隔其它预处理指令）。"
+            return "优先：在 #define <X>_START_SEC_* / _STOP_SEC_* 紧接着补上 #include \"<Msn>_MemMap.h\"（中间不要隔其它预处理指令）。"
         if "没有对应的 STOP" in text or "前面没有对应的 START" in text:
-            return "检查并成对补齐 START_SEC 与 STOP_SEC 宏，并确保在同一 #if 层级。"
+            return "优先：成对补齐 START_SEC 与 STOP_SEC 宏，并确保在同一 #if 层级。"
         if "缺少显式 section_attributes" in text:
-            return "在 memorymap.json 的 options.section_attributes 中为该段显式配置 module/core/cacheable。"
-        return "检查段声明写法及 #include MemMap 顺序。"
+            return "优先：在 memorymap.json 的 options.section_attributes 中为该段显式配置 module/core/cacheable。"
+        return "优先：检查段声明写法及 #include MemMap 顺序。"
     if cat == "unmapped":
         if "找不到 " in text:
-            return "检查 #include 相对路径，或将该头文件所在目录添加到 MemMap 头目录（也可使用「从构建文件导入…」）。"
-        return "在对应的 *_MemMap.h（或其生成模板/配置，如 MemMap_Project.m）中补齐该 START_SEC 分支并输出 #pragma clang section 或 MEMMAP_START_*。"
+            return "优先：使用「从构建文件导入…」同步编译器真实 -I 目录顺序；若仍缺失，再检查 #include 相对路径。"
+        if is_generated:
+            return "优先：修改 MemMap 配置或生成模板（如 templates/MemMap/MemMap_Project.m）并重新生成；不要直接手改 gen/ 下文件。"
+        return "优先：在对应的手写 *_MemMap.h 中补齐该 START_SEC 分支并输出 #pragma clang section 或 MEMMAP_START_*。"
     if cat == "duplicate":
-        return "在 MemMap 生成模板或头文件中去除重复的 #elif defined 分支，然后重新生成头文件。"
+        if is_generated:
+            return "优先：在 MemMap 生成模板/配置中去重并重新生成（不要直接手改 gen/ 下文件）。"
+        return "优先：直接在头文件中删除重复的 #elif defined 分支。"
     if cat == "unplaced":
-        return "在「配置」页签或链接脚本中为该段添加显式选择器/规则。"
+        return "优先：在「配置」页签为该段添加规则或手动放置，并重新生成链接文件。"
     if cat == "multiple":
-        return "在链接脚本中只保留一个显式执行区域选择器，避免依赖链接器选择顺序。"
+        return "优先：在链接脚本中只保留一个显式执行区域选择器，避免依赖链接器选择顺序。"
     if cat == "core":
         if "冲突" in text:
-            return "核对该段的显式 section_attributes.core 与段命名约定，修正不一致项。"
-        return "将该核私有数据段迁移到本核私有 RAM 窗口（如 CPU0BTCM / CPU1BTCM），或核对 section_attributes。"
+            return "优先：核对并修正显式 section_attributes.core 与段命名约定之间的不一致。"
+        if "通配候选不止一处" in note or "max_size 估算" in note:
+            return "优先：先通过「验证 .map/.elf…」确认实际落点，再决定是否迁移窗口（避免依据静态猜测误改）。"
+        return "优先：在「配置」页签将该核私有数据段迁移到本核私有 RAM 窗口（如 CPU0BTCM / CPU1BTCM）。"
     if cat == "cache":
         if "冲突" in text:
-            return "核对该段的显式 section_attributes.cacheable 与段命名约定，修正不一致项。"
-        return "将不可缓存段迁移到 non-cacheable 区域（如 TCM 或 uncached 窗口）。"
+            return "优先：核对并修正显式 section_attributes.cacheable 与段命名约定之间的不一致。"
+        if "通配候选不止一处" in note or "max_size 估算" in note:
+            return "优先：先通过「验证 .map/.elf…」确认实际落点，再决定是否迁移窗口。"
+        return "优先：在「配置」页签将不可缓存段迁移到 non-cacheable 区域（如 TCM 或 uncached 窗口）。"
     if cat == "flash":
-        return "将 DATA/BSS 运行期区域从 Flash 迁移到 RAM 窗口（DATA 的加载地址 LMA 保留在 Flash）。"
+        if "通配候选不止一处" in note or "max_size 估算" in note:
+            return "优先：先通过「验证 .map/.elf…」确认实际落点，再将 DATA/BSS 运行期区域迁至 RAM。"
+        return "优先：将 DATA/BSS 运行期区域从 Flash 迁移到 RAM 窗口（DATA 的加载地址 LMA 保留在 Flash）。"
     if cat == "wildcard":
-        return "建议在链接脚本中改为显式段名匹配，或编译后使用「验证 .map/.elf…」确认实际落点。"
+        if "静态候选为" in text:
+            return "优先：在「配置」页签改成显式段名匹配消除歧义；编译后再用「验证 .map/.elf…」核实。"
+        return "优先：编译后使用「验证 .map/.elf…」确认实际落点（如对位置敏感再改为显式匹配）。"
     if cat == "symbol":
-        return "在「配置」页签补齐缺失的执行区域或 <R>_LIMIT 界限区域，或同步更新启动代码引用的符号名。"
+        if "界限区域" in text:
+            return "优先：在「配置」页签或链接脚本中补齐对应的 <R>_LIMIT 界限区域（不要修改启动代码符号）。"
+        return "优先：在「配置」页签补齐缺失的执行区域以保持与启动/OS 符号契约一致（仅在确需改名时同步修改启动代码）。"
     if cat == "map":
-        return "结合编译后 .map 报告中的溢出/重叠/越界/orphan/落点不一致信息调整区域大小、基址或放置规则。"
+        return "优先：按 .map 报告中的具体错误调整对应区域大小/基址或放置规则后重新链接验证。"
     return ""
 
 
