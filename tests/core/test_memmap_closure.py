@@ -956,6 +956,54 @@ def test_manifest_detects_template_drift_and_reports_owner(tmp_path):
     assert any("清单所有权：integration/bsw/Os（role=forwarder）" in n for n in res.notes)
 
 
+def test_extract_cfg_defines_filters_inactive_branches_safely(tmp_path):
+    from autosar_configurator.core.memmap.pp import eval_condition, extract_cfg_defines
+
+    cfg_a = (
+        "#ifndef OS_CFG_H\n"
+        "#define OS_CFG_H\n"
+        "#define OS_CFG_PRETASKHOOK (STD_OFF)\n"
+        "#define FLS_CORE_ALLOCATION (0U)\n"
+        "#define CONFLICT_VAL (1U)\n"
+        "#if SOME_FLAG\n"
+        "#define COND_ONLY (1U)\n"
+        "#endif\n"
+        "#endif\n"
+    )
+    cfg_b = "#define CONFLICT_VAL (2U)\n"
+    extracted = extract_cfg_defines([cfg_a, cfg_b])
+    assert extracted["OS_CFG_PRETASKHOOK"] == "0"
+    assert extracted["FLS_CORE_ALLOCATION"] == "0"
+    assert "CONFLICT_VAL" not in extracted
+    assert "COND_ONLY" not in extracted
+
+    # Value comparisons resolve via cfg_defines, while defined(X) stays undecided (None)
+    assert eval_condition("if", "OS_CFG_PRETASKHOOK == STD_ON", None, cfg_defines=extracted) is False
+    assert eval_condition("if", "(0U == FLS_CORE_ALLOCATION)", None, cfg_defines=extracted) is True
+    assert eval_condition("if", "defined(__clang__)", None, cfg_defines=extracted) is None
+    assert eval_condition("ifdef", "SOME_MACRO", None, cfg_defines=extracted) is None
+
+    # End-to-end run_check picks up *_Cfg.h automatically with defines=None
+    src = tmp_path / "src"
+    hdr = tmp_path / "hdr"
+    src.mkdir()
+    hdr.mkdir()
+    (src / "Mod_Cfg.h").write_text(cfg_a, encoding="utf-8")
+    (hdr / "Mod_MemMap.h").write_text(
+        '#if defined MOD_START_SEC_CODE\nMEMMAP_START_TEXT(".mod_code")\n#endif\n',
+        encoding="utf-8",
+    )
+    (src / "Mod.c").write_text(
+        "#if OS_CFG_PRETASKHOOK == STD_ON\n"
+        '#define MOD_START_SEC_UNUSED\n#include "Mod_MemMap.h"\n'
+        '#define MOD_STOP_SEC_UNUSED\n#include "Mod_MemMap.h"\n'
+        "#endif\n",
+        encoding="utf-8",
+    )
+    res = run_check([src], [hdr], base=tmp_path)
+    assert res.findings == []
+
+
 def test_ambiguous_candidates_are_preserved_and_map_resolves_them(tmp_path):
     src = tmp_path / "src"
     hdr = tmp_path / "hdr"

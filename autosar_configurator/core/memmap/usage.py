@@ -93,7 +93,8 @@ def exclusive(a: Branch, b: Branch) -> bool:
 
 
 def scan_source(text: str, path: str,
-                defines: Optional[Dict[str, str]] = None) -> Tuple[List[SectionUse], List[UsageProblem]]:
+                defines: Optional[Dict[str, str]] = None,
+                cfg_defines: Optional[Dict[str, str]] = None) -> Tuple[List[SectionUse], List[UsageProblem]]:
     """Section uses and writing problems of one C file.
 
     A definition may sit in one branch of an ``#if``/``#elif`` chain with the
@@ -142,7 +143,7 @@ def scan_source(text: str, path: str,
                 m_dir = _DIRECTIVE.match(line)
                 expr = m_dir.group(2) if m_dir else ""
                 parent_ok = all(frame[1] is not False for frame in cond_stack)
-                ev = eval_condition(kind, expr, defines) if parent_ok else False
+                ev = eval_condition(kind, expr, defines, cfg_defines=cfg_defines) if parent_ok else False
                 cond_stack.append([parent_ok, False if not parent_ok else ev, ev is True])
             continue
         if kind in ("elif", "else"):
@@ -157,7 +158,7 @@ def scan_source(text: str, path: str,
                     if not parent_ok or frame[2] is True:
                         frame[1] = False
                     else:
-                        ev = eval_condition("elif", expr, defines)
+                        ev = eval_condition("elif", expr, defines, cfg_defines=cfg_defines)
                         frame[1] = ev
                         if ev is True:
                             frame[2] = True

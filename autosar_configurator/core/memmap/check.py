@@ -280,6 +280,22 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
     mappings: Dict[str, List[Dict[str, SectionMapping]]] = {}     # header basename -> maps
     header_entries: List[Tuple[str, Path, Dict[str, SectionMapping]]] = []
     header_forwards: Dict[Path, List[str]] = {}
+    # Pre-collect unambiguous scalar constants from *_Cfg.h so conditions like
+    # ``#if (OS_CFG_PRETASKHOOK == STD_ON)`` and ``#if (0U == FLS_CORE_ALLOCATION)``
+    # resolve from the actual generated configuration headers without manual duplication.
+    from .pp import extract_cfg_defines
+
+    cfg_texts: List[str] = []
+    for p in sources.values():
+        if p.name.lower().endswith("_cfg.h"):
+            try:
+                if p.stat().st_size <= MAX_SCAN_BYTES:
+                    t = _read(p)
+                    if t is not None and TEMPLATE_MARK not in t:
+                        cfg_texts.append(t)
+            except OSError:
+                continue
+    cfg_defines = extract_cfg_defines(cfg_texts) if cfg_texts else None
     for index, path in enumerate(ordered):
         shown = display_path(path, base)
         if progress is not None and progress(index, len(ordered), shown) is False:
@@ -312,7 +328,7 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
                 result.findings.append(Finding(DUPLICATE, m.path, m.line,
                                                f"{m.name} 重复映射到 {m.output}"))
             continue
-        found_uses, problems = scan_source(text, shown, defines=defines)
+        found_uses, problems = scan_source(text, shown, defines=defines, cfg_defines=cfg_defines)
         uses.extend(found_uses)
         references.extend(scan_needs(text, shown))
         result.findings.extend(Finding(USAGE, p.path, p.line, p.text, possible=p.conditional)
