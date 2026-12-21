@@ -500,7 +500,8 @@ class WorkspaceProject:
     def add_module_from_package(self, pkg: "ModulePackage", lib_index: int,
                                 persist: bool = True, confirm=None,
                                 reconcile: bool = True,
-                                init_baseline: bool = True) -> ConfigurationManager:
+                                init_baseline: bool = True,
+                                instance_name: Optional[str] = None) -> ConfigurationManager:
         """Add the module provided by ``pkg`` (from ``module_libraries[lib_index]``).
 
         Parses the package's definition file for ``selected_chip``, adds the module and
@@ -544,9 +545,9 @@ class WorkspaceProject:
         parser = EcucDefParser()
         parser.set_selector_values(_chip_selector_values(self))
         module_def = parser.parse_module_def_file(def_file)
-        name = module_def.short_name
+        name = instance_name or module_def.short_name
         stashed = self.unloaded_variant_overrides.get(name)
-        manager = self.add_module(module_def, def_file)
+        manager = self.add_module(module_def, def_file, instance_name=name)
 
         entry = self.module_entries.get(name)
         new_entry = entry is None
@@ -1704,16 +1705,18 @@ class WorkspaceProject:
         for sub in container.sub_containers:
             self._copy_container_to_base(sub, base_dict)
         
-    def add_module(self, module_def: EcucModuleDef, def_path: Path, def_missing: bool = False) -> ConfigurationManager:
+    def add_module(self, module_def: EcucModuleDef, def_path: Path, def_missing: bool = False,
+                   instance_name: Optional[str] = None) -> ConfigurationManager:
         """Add a new module to the project"""
-        if module_def.short_name in self.module_managers:
-            raise ValueError(f"Module {module_def.short_name} already exists in project")
-            
+        key = instance_name or module_def.short_name
+        if key in self.module_managers:
+            raise ValueError(f"Module {key} already exists in project")
+
         manager = ConfigurationManager(module_def, project_context=self, def_missing=def_missing)
-        self.module_managers[module_def.short_name] = manager
-        self.module_defs[module_def.short_name] = def_path
+        self.module_managers[key] = manager
+        self.module_defs[key] = def_path
         # Overrides kept from an earlier failed load of this module come back with it
-        stashed = self.unloaded_variant_overrides.pop(module_def.short_name, None)
+        stashed = self.unloaded_variant_overrides.pop(key, None)
         if stashed is not None:
             manager.configuration.variant_overrides = stashed
         return manager

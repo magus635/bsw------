@@ -2157,6 +2157,258 @@ def test_import_project_missing_mapped_variant_does_not_fallback_to_other_varian
     )
 
 
+def _write_simple_bswmd(path: Path, pkg_parts: tuple, module: str, container: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    open_pkgs = "".join(f"<AR-PACKAGE><SHORT-NAME>{p}</SHORT-NAME>" for p in pkg_parts[:-1])
+    close_pkgs = "".join("</AR-PACKAGE>" for _ in pkg_parts[:-1])
+    ar_packages_open = "<AR-PACKAGES>" * len(pkg_parts[:-1])
+    ar_packages_close = "</AR-PACKAGES>" * len(pkg_parts[:-1])
+    path.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES>{open_pkgs}<AR-PACKAGES>
+    <AR-PACKAGE><SHORT-NAME>{pkg_parts[-1]}</SHORT-NAME><ELEMENTS>
+      <ECUC-MODULE-DEF>
+        <SHORT-NAME>{module}</SHORT-NAME>
+        <CONTAINERS>
+          <ECUC-PARAM-CONF-CONTAINER-DEF>
+            <SHORT-NAME>{container}</SHORT-NAME>
+            <LOWER-MULTIPLICITY>0</LOWER-MULTIPLICITY><UPPER-MULTIPLICITY>10</UPPER-MULTIPLICITY>
+          </ECUC-PARAM-CONF-CONTAINER-DEF>
+        </CONTAINERS>
+      </ECUC-MODULE-DEF>
+    </ELEMENTS></AR-PACKAGE>
+  </AR-PACKAGES>{close_pkgs}</AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+
+
+def _write_simple_eb_plugin(root: Path, plugin_dir_name: str, vendor_pkg: str, module: str, container: str, epc_container: str = None):
+    plugin = root / plugin_dir_name
+    (plugin / "META-INF").mkdir(parents=True, exist_ok=True)
+    (plugin / "plugin.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+  <extension point="dreisoft.tresos.launcher2.plugin.module" id="{plugin_dir_name}" name="{plugin_dir_name}">
+    <module id="{plugin_dir_name}" label="{module}" mandatory="false" allowMultiple="false"
+            swVersionMajor="1" swVersionMinor="0" swVersionPatch="0"
+            specVersionMajor="4" specVersionMinor="4" specVersionPatch="0"/>
+  </extension>
+  <extension point="dreisoft.tresos.launcher2.plugin.configuration" id="{module}_Config">
+    <configuration moduleId="{plugin_dir_name}">
+      <schema><resource type="xdm" value="config/{module}.xdm"/></schema>
+      <data><schemaNode path="ASPath:/{vendor_pkg}/{module}"/></data>
+    </configuration>
+  </extension>
+</plugin>""", encoding="utf-8")
+    (plugin / "config").mkdir(parents=True, exist_ok=True)
+    (plugin / "config" / f"{module}.xdm").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<datamodel version="7.0" xmlns="http://www.tresos.de/_projects/DataModel2/16/root.xsd"
+  xmlns:a="http://www.tresos.de/_projects/DataModel2/16/attribute.xsd"
+  xmlns:v="http://www.tresos.de/_projects/DataModel2/06/schema.xsd"
+  xmlns:d="http://www.tresos.de/_projects/DataModel2/06/data.xsd">
+  <d:ctr type="AUTOSAR" factory="autosar">
+    <d:lst type="TOP-LEVEL-PACKAGES">
+      <d:ctr name="{vendor_pkg}" type="AR-PACKAGE">
+        <d:lst type="ELEMENTS">
+          <d:chc name="{module}" type="AR-ELEMENT" value="MODULE-DEF">
+            <v:ctr type="MODULE-DEF">
+              <a:a name="ADMIN-DATA" type="ADMIN-DATA"/>
+              <v:ctr name="{container}" type="IDENTIFIABLE"/>
+            </v:ctr>
+          </d:chc>
+        </d:lst>
+      </d:ctr>
+    </d:lst>
+  </d:ctr>
+</datamodel>""", encoding="utf-8")
+    if epc_container:
+        epc_dir = root.parent / "epc_values"
+        epc_dir.mkdir(parents=True, exist_ok=True)
+        (epc_dir / f"{module}.xdm").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<datamodel version="7.0" xmlns="http://www.tresos.de/_projects/DataModel2/16/root.xsd"
+  xmlns:a="http://www.tresos.de/_projects/DataModel2/16/attribute.xsd"
+  xmlns:d="http://www.tresos.de/_projects/DataModel2/06/data.xsd">
+  <d:ctr type="AUTOSAR" factory="autosar">
+    <d:lst type="TOP-LEVEL-PACKAGES">
+      <d:ctr name="ActiveEcuC" type="AR-PACKAGE">
+        <d:lst type="ELEMENTS">
+          <d:chc name="{module}" type="AR-ELEMENT" value="MODULE-CONFIGURATION">
+            <d:ctr type="MODULE-CONFIGURATION">
+              <a:a name="DEF" value="ASPath:/{vendor_pkg}/{module}"/>
+              <d:ctr name="{epc_container}" type="IDENTIFIABLE"/>
+            </d:ctr>
+          </d:chc>
+        </d:lst>
+      </d:ctr>
+    </d:lst>
+  </d:ctr>
+</datamodel>""", encoding="utf-8")
+
+
+def test_davinci_fee_not_taken_over_by_different_vendor_eb_fee(tmp_path):
+    """Non-empty EB /THA6_AS440_FuSa/Fee must not take over DaVinci /MICROSAR/Fee_30_FlexNor/Fee."""
+    dpa, eb_root = _create_sample_sip_and_davinci(tmp_path)
+    sip = dpa.parents[2]
+    _write_simple_bswmd(
+        sip / "Components" / "Fee_30_FlexNor" / "BSWMD" / "Fee_bswmd.arxml",
+        ("MICROSAR", "Fee_30_FlexNor"),
+        "Fee",
+        "FeeBlockConfiguration",
+    )
+    ecuc_dir = dpa.parent / "Config" / "ECUC"
+    (ecuc_dir / "MyApp_Fee_ecuc.arxml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>ActiveEcuC</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>Fee</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Fee_30_FlexNor/Fee</DEFINITION-REF>
+      <CONTAINERS>
+        <ECUC-CONTAINER-VALUE>
+          <SHORT-NAME>FeeTestBlock_NvMBlock1</SHORT-NAME>
+          <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/Fee_30_FlexNor/Fee/FeeBlockConfiguration</DEFINITION-REF>
+        </ECUC-CONTAINER-VALUE>
+      </CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+    dpa_text = dpa.read_text(encoding="utf-8")
+    dpa_text = dpa_text.replace(
+        "</ModuleDefinitionMappings>",
+        '  <ModuleDefinitionMapping ModuleConfigName="Fee" ModuleDefinitionRef="/MICROSAR/Fee_30_FlexNor/Fee"/>\n    </ModuleDefinitionMappings>',
+    ).replace(
+        "</EcucSplitter>",
+        '  <Splitter File=".\\Config\\ECUC\\MyApp_Fee_ecuc.arxml"><Module Name="Fee"/></Splitter>\n  </EcucSplitter>',
+    )
+    dpa.write_text(dpa_text, encoding="utf-8")
+    plugins_dir = next(eb_root.rglob("plugin.xml")).parent.parent
+    _write_simple_eb_plugin(plugins_dir, "Fee_THA6206", "THA6_AS440_FuSa", "Fee", "FeeGeneral", epc_container="FeeGeneral")
+
+    project, report = WorkspaceManager().import_davinci_project(
+        dpa, target_dir=tmp_path / "out", eb_plugins_dir=plugins_dir, eb_values_dir=plugins_dir.parent / "epc_values"
+    )
+    assert project.module_entries["Fee"].definition == "/MICROSAR/Fee_30_FlexNor/Fee"
+    assert report.module_stats["Fee"]["config_source"] == "davinci_ecuc"
+    assert any(c.short_name == "FeeTestBlock_NvMBlock1" for c in project.module_managers["Fee"].configuration.containers)
+
+
+def test_davinci_values_override_stale_eb_xdm_for_same_definition(tmp_path):
+    """When .dpa configures the same definition as an EB plugin, EB supplies definition/templates
+    while DaVinci ECUC supplies the configuration values."""
+    dpa, eb_root = _create_sample_sip_and_davinci(tmp_path)
+    plugins_dir = next(eb_root.rglob("plugin.xml")).parent.parent
+    _write_simple_eb_plugin(plugins_dir, "Can_THA6206", "THA6_AS440_FuSa", "Can", "CanConfigSet", epc_container="CanConfigSet")
+    epc_file = plugins_dir.parent / "epc_values" / "Can.xdm"
+    epc_file.write_text(epc_file.read_text(encoding="utf-8").replace('name="CanConfigSet"', 'name="CT_CAN3_stale"'), encoding="utf-8")
+    # Match the EB plugin's definition file to the container name used in ECUC
+    xdm_def = plugins_dir / "Can_THA6206" / "config" / "Can.xdm"
+    xdm_def.write_text(xdm_def.read_text(encoding="utf-8").replace(
+        '<v:ctr name="CanConfigSet" type="IDENTIFIABLE"/>',
+        '<v:ctr name="CT_MotorDomain" type="IDENTIFIABLE"/>\n              <v:ctr name="CT_CAN3_stale" type="IDENTIFIABLE"/>',
+    ), encoding="utf-8")
+    ecuc_dir = dpa.parent / "Config" / "ECUC"
+    (ecuc_dir / "MyApp_Can_ecuc.arxml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>ActiveEcuC</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>Can</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/THA6_AS440_FuSa/Can</DEFINITION-REF>
+      <CONTAINERS>
+        <ECUC-CONTAINER-VALUE>
+          <SHORT-NAME>CT_MotorDomain</SHORT-NAME>
+          <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/THA6_AS440_FuSa/Can/CT_MotorDomain</DEFINITION-REF>
+        </ECUC-CONTAINER-VALUE>
+      </CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+    dpa_text = dpa.read_text(encoding="utf-8")
+    dpa_text = dpa_text.replace(
+        "</ModuleDefinitionMappings>",
+        '  <ModuleDefinitionMapping ModuleConfigName="Can" ModuleDefinitionRef="/THA6_AS440_FuSa/Can"/>\n    </ModuleDefinitionMappings>',
+    ).replace(
+        "</EcucSplitter>",
+        '  <Splitter File=".\\Config\\ECUC\\MyApp_Can_ecuc.arxml"><Module Name="Can"/></Splitter>\n  </EcucSplitter>',
+    )
+    dpa.write_text(dpa_text, encoding="utf-8")
+
+    project, report = WorkspaceManager().import_davinci_project(
+        dpa, target_dir=tmp_path / "out", eb_plugins_dir=plugins_dir, eb_values_dir=plugins_dir.parent / "epc_values"
+    )
+    entry = project.module_entries["Can"]
+    assert project.module_libraries[entry.library].kind == "eb-plugins"
+    assert report.module_stats["Can"]["config_source"] == "davinci_ecuc"
+    names = {c.short_name for c in project.module_managers["Can"].configuration.containers}
+    assert "CT_MotorDomain" in names
+    assert "CT_CAN3_stale" not in names
+
+
+def test_dual_vendor_wdg_preserves_dpa_instance_names(tmp_path):
+    """DaVinci Wdg (/MICROSAR/Wdg_30_Sbc/Wdg) and Wdg_001 (/THA6_AS440_FuSa/Wdg) must both
+    be retained under their original .dpa instance names alongside an EB Wdg plugin."""
+    dpa, eb_root = _create_sample_sip_and_davinci(tmp_path)
+    sip = dpa.parents[2]
+    _write_simple_bswmd(
+        sip / "Components" / "Wdg_30_Sbc" / "BSWMD" / "Wdg_bswmd.arxml",
+        ("MICROSAR", "Wdg_30_Sbc"),
+        "Wdg",
+        "WdgGeneral",
+    )
+    plugins_dir = next(eb_root.rglob("plugin.xml")).parent.parent
+    _write_simple_eb_plugin(plugins_dir, "Wdg_THA6206", "THA6_AS440_FuSa", "Wdg", "WdgGeneral", epc_container="WdgGeneral")
+    ecuc_dir = dpa.parent / "Config" / "ECUC"
+    (ecuc_dir / "MyApp_Wdg_ecuc.arxml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>ActiveEcuC</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>Wdg</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Wdg_30_Sbc/Wdg</DEFINITION-REF>
+      <CONTAINERS>
+        <ECUC-CONTAINER-VALUE>
+          <SHORT-NAME>WdgGeneral_Core0</SHORT-NAME>
+          <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/Wdg_30_Sbc/Wdg/WdgGeneral</DEFINITION-REF>
+        </ECUC-CONTAINER-VALUE>
+      </CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+    (ecuc_dir / "MyApp_Wdg_001_ecuc.arxml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>ActiveEcuC</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>Wdg_001</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/THA6_AS440_FuSa/Wdg</DEFINITION-REF>
+      <CONTAINERS>
+        <ECUC-CONTAINER-VALUE>
+          <SHORT-NAME>WdgGeneral_Core1</SHORT-NAME>
+          <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/THA6_AS440_FuSa/Wdg/WdgGeneral</DEFINITION-REF>
+        </ECUC-CONTAINER-VALUE>
+      </CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+    dpa_text = dpa.read_text(encoding="utf-8")
+    dpa_text = dpa_text.replace(
+        "</ModuleDefinitionMappings>",
+        '  <ModuleDefinitionMapping ModuleConfigName="Wdg" ModuleDefinitionRef="/MICROSAR/Wdg_30_Sbc/Wdg"/>\n'
+        '  <ModuleDefinitionMapping ModuleConfigName="Wdg_001" ModuleDefinitionRef="/THA6_AS440_FuSa/Wdg"/>\n'
+        '    </ModuleDefinitionMappings>',
+    ).replace(
+        "</EcucSplitter>",
+        '  <Splitter File=".\\Config\\ECUC\\MyApp_Wdg_ecuc.arxml"><Module Name="Wdg"/></Splitter>\n'
+        '  <Splitter File=".\\Config\\ECUC\\MyApp_Wdg_001_ecuc.arxml"><Module Name="Wdg_001"/></Splitter>\n'
+        '  </EcucSplitter>',
+    )
+    dpa.write_text(dpa_text, encoding="utf-8")
+
+    project, report = WorkspaceManager().import_davinci_project(
+        dpa, target_dir=tmp_path / "out", eb_plugins_dir=plugins_dir, eb_values_dir=plugins_dir.parent / "epc_values"
+    )
+    assert "Wdg" in project.module_managers
+    assert "Wdg_001" in project.module_managers
+    assert project.module_entries["Wdg"].definition == "/MICROSAR/Wdg_30_Sbc/Wdg"
+    assert project.module_entries["Wdg_001"].definition == "/THA6_AS440_FuSa/Wdg"
+    assert any(c.short_name == "WdgGeneral_Core0" for c in project.module_managers["Wdg"].configuration.containers)
+    assert any(c.short_name == "WdgGeneral_Core1" for c in project.module_managers["Wdg_001"].configuration.containers)
+
+
 def test_import_project_ecuc_definition_overrides_stale_dpa_mapping(tmp_path):
     """Stale .dpa mapping (/MICROSAR/Sbc/Sbc) must yield to the ECUC DEFINITION-REF
     (/MICROSAR/Sbc_Tlf35584/Sbc) when both variants exist in the SIP."""

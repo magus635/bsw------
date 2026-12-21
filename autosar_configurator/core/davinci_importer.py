@@ -3528,7 +3528,8 @@ class DaVinciProjectImporter:
                     eff_values_root, policy=on_conflict, merging=into_project is not None, confirm=confirm,
                     davinci_configured_defs=davinci_configured_defs,
                     selected_eb_modules=selected_eb_modules,
-                    variant_hints=dv.module_definitions if selected_eb_modules is not None else None)
+                    variant_hints=dv.module_definitions if selected_eb_modules is not None else None,
+                    dv=dv)
                 for name, reason in sorted(preflight_errors.items()):
                     if name not in source_decisions:
                         source_decisions[name] = SourceDecision('failed', reason=reason)
@@ -3735,12 +3736,34 @@ class DaVinciProjectImporter:
         declared_modules = dv.active_modules
         # Source ownership is evidence-based; namespaces are not module roles.
         mcal_names = set(source_decisions)
+        # Count declared instances per canonical module name so single aliases keep
+        # canonical naming while dual-vendor instances (e.g. Wdg + Wdg_001) keep their
+        # original .dpa instance keys.
+        canonical_instance_counts: Dict[str, int] = {}
+        for _m in declared_modules:
+            _mapped = dv.module_definitions.get(_m, '').rstrip('/')
+            _canon = (_mapped.rsplit('/', 1)[-1] if _mapped else _m) or _m
+            canonical_instance_counts[_canon] = canonical_instance_counts.get(_canon, 0) + 1
+
         target_bsw: List[str] = []
         for mod_name in sorted(declared_modules):
             mapped = dv.module_definitions.get(mod_name, '').rstrip('/')
             canonical = mapped.rsplit('/', 1)[-1] if mapped else mod_name
+            std_ref = f'/AUTOSAR/EcucDefs/{canonical}'
             decision = source_decisions.get(mod_name) or source_decisions.get(canonical)
             if decision is not None:
+                dec_def = (decision.definition or '').rstrip('/')
+                # Only suppress this DaVinci instance if the EB decision actually owns
+                # the same definition (or DaVinci has no vendor-specific definition).
+                same_owner = (
+                    not dec_def
+                    or not mapped
+                    or mapped == std_ref
+                    or mapped == dec_def
+                )
+                if not same_owner and mod_name in davinci_configured_defs:
+                    target_bsw.append(mod_name)
+                    continue
                 if decision.status in ('committed', 'retained'):
                     report.skipped_mcal_modules.append(dict(module=mod_name,
                         reason=f'跳过 DaVinci 模块（已改用或保留 EB MCAL：{decision.definition}；{decision.reason}）'))
@@ -3852,7 +3875,15 @@ class DaVinciProjectImporter:
                     report.failed_modules.append((mod_name, msg))
                     continue
 
-            target_name = pkg.manifest.module or mod_name
+            # Preserve the original .dpa instance name (e.g. Wdg_001) when a canonical
+            # module has multiple declared instances, so dual-vendor instances can coexist.
+            canon_key = pkg.manifest.module or mod_name
+            preserve_instance_name = (
+                bool(mod_name)
+                and mod_name != canon_key
+                and canonical_instance_counts.get(canon_key, 0) > 1
+            )
+            target_name = mod_name if preserve_instance_name else canon_key
             replace_backup = None
             replacing = into_project is not None and (
                 target_name in new_project.module_managers or target_name in new_project.module_entries
@@ -3953,6 +3984,7 @@ class DaVinciProjectImporter:
                     persist=True,
                     confirm=confirm_cb,
                     reconcile=True,
+                    instance_name=target_name if target_name != (pkg.manifest.module or "") else None,
                 )
             except Exception as exc:
                 if written_cfg_path is not None and written_cfg_path.is_file():
@@ -3962,14 +3994,14 @@ class DaVinciProjectImporter:
                 continue
 
             if merge_rejected[0]:
-                new_project.remove_module(mgr.module_def.short_name, archive=False)
+                new_project.remove_module(target_name, archive=False)
                 if written_cfg_path is not None and written_cfg_path.is_file():
                     written_cfg_path.unlink(missing_ok=True)
                 new_project._restore_module_replace_backup(replace_backup)
                 report.rejected_modules.append(target_name)
                 continue
 
-            actual_name = mgr.module_def.short_name
+            actual_name = target_name
             sip_changes.committed.add(actual_name)
             if extracted_cfg is None and mgr.loaded_config_path is not None:
                 config_source = "local_config"

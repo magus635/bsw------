@@ -223,13 +223,57 @@ def collect_davinci_configured_definitions(dv) -> Dict[str, Set[str]]:
     return configured
 
 
+def _find_matching_davinci_module(dv, pkg_def: str, canonical_module: str) -> Optional[str]:
+    """Find the active DaVinci module key whose definition matches pkg_def."""
+    if dv is None:
+        return None
+    norm_pkg_def = (pkg_def or '').rstrip('/')
+    std_ref = f'/AUTOSAR/EcucDefs/{canonical_module}'
+    matches = []
+    for mod_name in sorted(dv.active_modules):
+        mapped = (dv.module_definitions.get(mod_name) or '').rstrip('/')
+        mapped_leaf = mapped.rsplit('/', 1)[-1] if mapped else mod_name
+        if mod_name == canonical_module or mapped_leaf == canonical_module:
+            if mapped == norm_pkg_def or (not mapped and mod_name == canonical_module) or mapped == std_ref:
+                matches.append((0 if mod_name == canonical_module else 1, mod_name))
+    if not matches:
+        return None
+    matches.sort()
+    return matches[0][1]
+
+
+def _extract_davinci_values_for_eb(dv, mod_name: str, pkg_def: str):
+    """Extract DaVinci ECUC configuration values for a matching EB package definition."""
+    from .davinci_importer import DaVinciProjectImporter
+
+    if dv is None or not mod_name:
+        return None, None
+    ecuc_file = dv.resolve_ecuc_file(mod_name)
+    if ecuc_file is None:
+        return None, None
+    extracted = DaVinciProjectImporter._extract_module_config(
+        ecuc_file,
+        mod_name,
+        pkg_def,
+        dv.active_config_paths.get(mod_name),
+    )
+    if extracted is None:
+        return None, None
+    has_values = bool(getattr(extracted, 'containers', None) or getattr(extracted, 'parameter_values', None))
+    if not has_values:
+        return None, None
+    return extracted, ecuc_file
+
+
 def commit_eb_sources(project, report, survey, library_index, source_dir, *, policy, merging, confirm,
                       davinci_configured_defs: Optional[Dict[str, Set[str]]] = None,
                       selected_eb_modules: Optional[Set[str]] = None,
-                      variant_hints: Optional[Dict[str, str]] = None):
+                      variant_hints: Optional[Dict[str, str]] = None,
+                      dv=None):
     """Commit before suppression; failures/rejections never become winning owners."""
     from .davinci_importer import DaVinciProjectImporter, compare_module_values
     from .baseline.merge import MergeKind
+    from .serializer.ecuc_serializer import EcucValueSerializer
 
     decisions: Dict[str, SourceDecision] = retained_eb_sources(project, policy, merging)
     candidates = EpcFileScanner.discover_value_candidates(source_dir, project.selected_chip, report.warnings) if source_dir is not None else []
@@ -260,6 +304,22 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
             report.failed_modules.append((name, reason))
             decisions[name] = SourceDecision('failed', reason=reason)
             continue
+        pkg_def = pkg.manifest.definition.rstrip('/')
+        std_ref = f'/AUTOSAR/EcucDefs/{name}'
+        dv_defs = davinci_configured_defs.get(name) if davinci_configured_defs else None
+        # Protect DaVinci-configured modules from being silently taken over by a
+        # different vendor's EB package (e.g. /MICROSAR/Fee_30_FlexNor/Fee vs /THA6_AS440_FuSa/Fee).
+        dv_has_vendor_mismatch = bool(
+            dv_defs
+            and pkg_def not in dv_defs
+            and not any(d == std_ref for d in dv_defs)
+        )
+        if dv_has_vendor_mismatch and selected_eb_modules is None:
+            report.warnings.append(
+                f'跳过 EB 插件 {name}（{pkg_def}），保留厂商不同的 DaVinci 配置（{", ".join(sorted(dv_defs))}）'
+            )
+            continue
+
         is_empty_eb_stub = value is None and not pkg.manifest.pre and not pkg.manifest.rec
         if existing and is_empty_eb_stub:
             existing_mgr = project.module_managers.get(name)
@@ -273,13 +333,11 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
             if existing_has_config:
                 report.warnings.append(f'跳过空 EB 插件 {name}（无 EPC 且无 Pre/Rec），保留已有配置')
                 continue
-        elif is_empty_eb_stub and davinci_configured_defs and name in davinci_configured_defs:
-            pkg_def = pkg.manifest.definition.rstrip('/')
-            if pkg_def not in davinci_configured_defs[name]:
-                report.warnings.append(
-                    f'跳过空 EB 插件 {name}（{pkg_def}，无 EPC 且无 Pre/Rec），保留 DaVinci 配置'
-                )
-                continue
+        elif is_empty_eb_stub and dv_defs and pkg_def not in dv_defs:
+            report.warnings.append(
+                f'跳过空 EB 插件 {name}（{pkg_def}，无 EPC 且无 Pre/Rec），保留 DaVinci 配置'
+            )
+            continue
         try:
             # A manifest and a chip condition are not proof of a loadable definition.
             pkg.definition_file(project.selected_chip)
@@ -288,8 +346,25 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
             report.failed_modules.append((name, reason))
             decisions[name] = SourceDecision('failed', reason=reason)
             continue
-        backup = project._capture_module_replace_backup(name) if existing else None
-        path = project_paths.config_file(project, name)
+
+        # Prefer DaVinci ECUC values over EB .xdm values when importing a .dpa project
+        # whose active module uses the same definition (keeping the EB plugin for defs/templates).
+        dv_mod_name = None
+        dv_extracted_cfg = None
+        dv_ecuc_file = None
+        if selected_eb_modules is None and dv is not None and dv_defs and pkg_def in dv_defs:
+            dv_mod_name = _find_matching_davinci_module(dv, pkg_def, name)
+            if dv_mod_name is not None:
+                try:
+                    dv_extracted_cfg, dv_ecuc_file = _extract_davinci_values_for_eb(dv, dv_mod_name, pkg_def)
+                except (OSError, ValueError, etree.XMLSyntaxError) as exc:
+                    report.warnings.append(f'{dv_mod_name}: 无法读取 DaVinci ECUC ({exc})，回退使用 EB 值')
+                    dv_extracted_cfg = None
+                    dv_ecuc_file = None
+
+        target_name = dv_mod_name or name
+        backup = project._capture_module_replace_backup(target_name) if existing else None
+        path = project_paths.config_file(project, target_name)
         previous = path.read_bytes() if path.is_file() else None
         rejected = [False]
         def tracked(preview, result):
@@ -298,25 +373,45 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
             return accepted
         try:
             if existing:
-                project._purge_module_for_replace(name)
-            if value is not None:
+                project._purge_module_for_replace(target_name)
+            use_davinci_values = dv_extracted_cfg is not None
+            if use_davinci_values:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                EcucValueSerializer().serialize_to_file(dv_extracted_cfg, path)
+                if value is not None:
+                    report.warnings.append(
+                        f'{target_name}: 定义/模板采用 EB 插件（{pkg_def}），配置值优先采用 DaVinci ECUC（{dv_ecuc_file.name}）'
+                    )
+            elif value is not None:
                 eb_import.write_epc_values(value, path)
             manager = project.add_module_from_package(pkg=pkg, lib_index=library_index,
-                persist=True, confirm=tracked if confirm is not None else None, reconcile=True)
+                persist=True, confirm=tracked if confirm is not None else None, reconcile=True,
+                instance_name=target_name if target_name != name else None)
             if rejected[0]:
                 raise ValueError('EB baseline confirmation rejected')
-            actual = manager.module_def.short_name
+            actual = target_name if target_name != name else manager.module_def.short_name
             from datetime import datetime
             source_epc = None
-            if value is not None:
+            if not use_davinci_values and value is not None:
                 try:
                     source_epc = value.file.relative_to(Path(source_dir)).as_posix()
                 except ValueError:
                     source_epc = value.file.name
-            project.module_provenance[actual] = dict(origin='eb-import',
-                source_epc=source_epc, imported_at=datetime.now().isoformat())
+            if use_davinci_values:
+                project.module_provenance[actual] = dict(
+                    origin='davinci-import',
+                    source_ecuc=dv_ecuc_file.name if dv_ecuc_file else None,
+                    provider='eb-plugins',
+                    imported_at=datetime.now().isoformat(),
+                )
+            else:
+                project.module_provenance[actual] = dict(origin='eb-import',
+                    source_epc=source_epc, imported_at=datetime.now().isoformat())
             stats = DaVinciProjectImporter._count_module_items(manager.configuration)
-            stats.update(config_source='eb_mcal', definition=pkg.manifest.definition)
+            stats.update(
+                config_source='davinci_ecuc' if use_davinci_values else 'eb_mcal',
+                definition=pkg.manifest.definition,
+            )
             report.module_stats[actual] = stats
             forced = set()
             merged = project.last_merge_results.get(actual)
@@ -326,12 +421,16 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
                         forced.add(item.key)
                         report.pre_inconsistencies.append(dict(module=actual, kind=item.kind.value,
                             key=item.key, active=item.active_value, pre=item.new_value))
-            if value is not None:
+            if use_davinci_values:
+                for diff in compare_module_values(dv_extracted_cfg, manager.configuration, actual, forced):
+                    report.value_diffs.append(dict(module=actual, source='davinci_ecuc', source_value=diff['source'], **diff))
+            elif value is not None:
                 for diff in compare_module_values(value.configuration, manager.configuration, actual, forced):
                     report.value_diffs.append(dict(module=actual, source='eb_mcal', source_value=diff['source'], **diff))
                 if len(value.files) > 1:
                     report.warnings.append(f'Merged value sources for {name}: ' + ', '.join(p.as_posix() for p in value.files))
-            decisions[name] = SourceDecision('committed', pkg.manifest.definition, 'source-takeover EB committed')
+            reason = 'source-takeover EB committed (DaVinci values)' if use_davinci_values else 'source-takeover EB committed'
+            decisions[actual] = SourceDecision('committed', pkg.manifest.definition, reason)
         except Exception as exc:
             if name in project.module_managers or name in project.module_entries:
                 project.remove_module(name, archive=False)
