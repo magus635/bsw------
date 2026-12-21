@@ -14,8 +14,9 @@ Improvements:
 import hashlib
 import json
 import logging
+import re
 from typing import Dict, Any, List, Tuple, Optional
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from ..core.model.configuration_model import EcucModuleConfiguration, EcucContainerValue
 from ..core.model.ecuc_paths import strip_ecuc_prefixes
 from ..core.model.definition_model import EcucModuleDef, EcucContainerDef, EcucParameterDef, EcucParameterType, ConfigClass
@@ -407,7 +408,21 @@ class CodeGenerator:
                 if err_msg:
                     self.last_errors.append(err_msg)
             else:
-                pending_writes.append((target_parent / out_name, rendered, rel_path))
+                try:
+                    for name, text in self._rendered_outputs(t_info, out_name, rendered):
+                        path = target_parent / name
+                        pending_writes.append((path, text, path.relative_to(out_module_dir).as_posix()))
+                except ValueError as exc:
+                    failed_files.append(rel_path)
+                    self.last_errors.append(f"{rel_path}: {exc}")
+
+        if any(t.get("split_files") for t in template_types):
+            claimed_paths = set()
+            for _, _, rel_path in pending_writes:
+                if rel_path.casefold() in claimed_paths:
+                    failed_files.append(rel_path)
+                    self.last_errors.append(f"Duplicate template output: {rel_path}")
+                claimed_paths.add(rel_path.casefold())
 
         if memmap_pack is not None and not failed_files:
             from .memmap_eb import render_headers
@@ -604,6 +619,8 @@ class CodeGenerator:
                         'type': out_name,
                         'rel_dir': rel_dir,
                         'explicit_rel_dir': True,
+                        'split_files': item.get('split_files') is True,
+                        'skip_empty': item.get('skip_empty') is True,
                         'template_name': tpl_path.name,
                         'output_name': out_name,
                         'original_path': str(tpl_path),
@@ -1150,6 +1167,32 @@ class CodeGenerator:
 
         return rendered, None
 
+    @staticmethod
+    def _rendered_outputs(t_info: Dict[str, Any], name: str, text: str) -> List[Tuple[str, str]]:
+        """Expand only opt-in outputs.json entries. The EB template supplies all names.
+
+        A split template emits zero or more blocks starting with @@FILE <basename>.
+        The manifest fixes the directory and extension. Validate the entire result
+        before writing anything, including on case-insensitive filesystems.
+        """
+        if not t_info.get("split_files"):
+            return [] if t_info.get("skip_empty") and not text.strip() else [(name, text)]
+        parts = re.split(r"(?m)^@@FILE ([^\r\n]*)\r?$(?:\n)?", text)
+        if parts[0].strip():
+            raise ValueError("Expected @@FILE before output content")
+        outputs = []
+        seen = set()
+        for filename, content in zip(parts[1::2], parts[2::2]):
+            if (not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", filename)
+                    or Path(filename).suffix != Path(name).suffix
+                    or PureWindowsPath(filename).is_reserved()):
+                raise ValueError(f"Invalid output filename: {filename!r}")
+            if filename.casefold() in seen:
+                raise ValueError(f"Duplicate template output: {filename}")
+            seen.add(filename.casefold())
+            outputs.append((filename, content))
+        return outputs
+
     def _generate_single_file(self, t_info: Dict[str, Any], output_parent: Path) -> bool:
         """Generate a single file from a template type"""
         module_name = self.configuration.short_name
@@ -1161,10 +1204,12 @@ class CodeGenerator:
                 self.last_error = "; ".join(self.last_errors)
             return False
 
-        output_file = output_parent / (t_info.get('output_name') or f"{module_name}_{template_type}")
+        output_name = t_info.get('output_name') or f"{module_name}_{template_type}"
+        output_file = output_parent / output_name
         try:
-            with open(output_file, 'w', encoding='utf-8') as f:
-                f.write(rendered)
+            for name, text in self._rendered_outputs(t_info, output_name, rendered):
+                output_file = output_parent / name
+                output_file.write_text(text, encoding='utf-8')
         except Exception as e:
             err_msg = f"Failed to write generated file '{output_file}': {e}"
             logger.error(err_msg, exc_info=True)
