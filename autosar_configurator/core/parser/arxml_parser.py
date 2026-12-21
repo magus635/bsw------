@@ -862,6 +862,9 @@ class ArxmlParser:
         """Extract SHORT-NAME from element"""
         # SHORT-NAME is typically a direct child
         for child in element:
+            # Comments/PIs have a callable .tag, which QName() rejects.
+            if not isinstance(child.tag, str):
+                continue
             if etree.QName(child).localname == 'SHORT-NAME':
                 return child.text
         return None

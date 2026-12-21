@@ -2157,6 +2157,76 @@ def test_import_project_missing_mapped_variant_does_not_fallback_to_other_varian
     )
 
 
+def test_import_project_ecuc_definition_overrides_stale_dpa_mapping(tmp_path):
+    """Stale .dpa mapping (/MICROSAR/Sbc/Sbc) must yield to the ECUC DEFINITION-REF
+    (/MICROSAR/Sbc_Tlf35584/Sbc) when both variants exist in the SIP."""
+    from autosar_configurator.core.davinci_importer import DaVinciProjectImporter
+
+    root = tmp_path / "sbc"
+    sip = root / "sip"
+    for comp, pkg_name in (("Sbc_30_Generic", "Sbc"), ("Sbc_30_Tlf35584", "Sbc_Tlf35584")):
+        bswmd = sip / "Components" / comp / "BSWMD"
+        bswmd.mkdir(parents=True)
+        (bswmd / f"{comp}_bswmd.arxml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><AR-PACKAGES>
+    <AR-PACKAGE><SHORT-NAME>{pkg_name}</SHORT-NAME><ELEMENTS>
+      <ECUC-MODULE-DEF>
+        <SHORT-NAME>Sbc</SHORT-NAME>
+        <CONTAINERS>
+          <ECUC-PARAM-CONF-CONTAINER-DEF>
+            <SHORT-NAME>SbcGeneral</SHORT-NAME>
+            <LOWER-MULTIPLICITY>0</LOWER-MULTIPLICITY><UPPER-MULTIPLICITY>1</UPPER-MULTIPLICITY>
+          </ECUC-PARAM-CONF-CONTAINER-DEF>
+        </CONTAINERS>
+      </ECUC-MODULE-DEF>
+    </ELEMENTS></AR-PACKAGE>
+  </AR-PACKAGES></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+
+    app_dir = sip / "Applications" / "MyApp"
+    ecuc_dir = app_dir / "Config" / "ECUC"
+    ecuc_dir.mkdir(parents=True)
+    (ecuc_dir / "Sbc_ecuc.arxml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>ActiveEcuC</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>Sbc</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Sbc_Tlf35584/Sbc</DEFINITION-REF>
+      <CONTAINERS/>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+
+    dpa_file = app_dir / "MyApp.dpa"
+    dpa_file.write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<ProjectAssistant Version="5.30.35 SP2">
+  <Folders>
+    <SIP>.\\..\\..</SIP>
+    <ECUC>.\\Config\\ECUC</ECUC>
+  </Folders>
+  <Display>
+    <ModuleDefinitionMappings>
+      <ModuleDefinitionMapping ModuleConfigName="Sbc" ModuleDefinitionRef="/MICROSAR/Sbc/Sbc"/>
+    </ModuleDefinitionMappings>
+  </Display>
+  <EcucSplitter>
+    <Splitter File=".\\Config\\ECUC\\Sbc_ecuc.arxml"><Module Name="Sbc"/></Splitter>
+  </EcucSplitter>
+</ProjectAssistant>""", encoding="utf-8")
+
+    project, report = DaVinciProjectImporter.import_project(
+        workspace_manager=WorkspaceManager(),
+        dpa_path=dpa_file,
+        target_dir=root / "out",
+        project_name="OutApp",
+        confirm=lambda *_: True,
+    )
+    assert report.failed_modules == []
+    assert project.module_entries["Sbc"].definition == "/MICROSAR/Sbc_Tlf35584/Sbc"
+    assert any("Sbc" in w and "/MICROSAR/Sbc/Sbc" in w and "Sbc_Tlf35584" in w for w in report.warnings)
+
+
 def test_import_project_unmapped_multi_variant_disambiguates_by_ecuc_or_fails_ambiguous(tmp_path):
     """Without <ModuleDefinitionMapping>, multi-variant SIP modules use ECUC DEFINITION-REF to
     disambiguate; if ECUC lacks a specific variant def (or is missing), import fails unambiguously."""

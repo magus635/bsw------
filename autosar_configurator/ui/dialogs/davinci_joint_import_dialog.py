@@ -98,11 +98,13 @@ class DaVinciJointImportDialog(QDialog):
 
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ["导入", "模块名", "动作", "构建启用", "DaVinci", "EB 值来源", "变体提示"]
+            ["导入", "模块名", "动作", "构建启用", "DaVinci", "EB 值来源", "定义状态"]
         )
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.itemChanged.connect(lambda _item: self._update_mixed_source_warning())
+        self.table.itemChanged.connect(
+            lambda _item: (self._update_table_actions(), self._update_mixed_source_warning())
+        )
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -190,9 +192,44 @@ class DaVinciJointImportDialog(QDialog):
                 5,
                 QTableWidgetItem(", ".join(row.eb_value_files) if row.eb_value_files else ("无值文件" if row.in_eb_plugins else "-")),
             )
-            self.table.setItem(idx, 6, QTableWidgetItem(row.variant_hint or "-"))
+            self.table.setItem(idx, 6, QTableWidgetItem(self._definition_status(row)))
         self.table.blockSignals(False)
+        self._update_table_actions()
         self._update_mixed_source_warning()
+
+    def _update_table_actions(self) -> None:
+        """Keep the action column aligned with the current import checkboxes."""
+        if self.discovery is None:
+            return
+        self.table.blockSignals(True)
+        try:
+            for idx, row in enumerate(self.discovery.modules):
+                checked = self.table.item(idx, 0) is not None and self.table.item(idx, 0).checkState() == Qt.Checked
+                if checked and row.in_eb_values:
+                    action = "替换 DaVinci" if row.in_davinci else "新增"
+                elif row.in_davinci:
+                    action = "保留 DaVinci"
+                elif row.in_eb_plugins:
+                    action = "不导入"
+                else:
+                    action = "无可用来源"
+                self.table.item(idx, 2).setText(action)
+        finally:
+            self.table.blockSignals(False)
+
+    @staticmethod
+    def _definition_status(row) -> str:
+        """Show explicit source status instead of an unexplained empty hint."""
+        dv = (row.variant_hint or "").strip()
+        if row.in_davinci and row.in_eb_values:
+            return f"待校验（DaVinci: {dv}）" if dv else "待校验（两侧均有定义）"
+        if row.in_davinci:
+            return f"仅 DaVinci（{dv}）" if dv else "仅 DaVinci"
+        if row.in_eb_values:
+            return "仅 EB（未找到 DaVinci 定义）"
+        if row.in_eb_plugins:
+            return "仅 EB 插件定义，暂无值文件"
+        return "无可用定义"
 
     def _update_mixed_source_warning(self) -> None:
         if self.discovery is None:
@@ -248,3 +285,4 @@ class DaVinciJointImportDialog(QDialog):
         if self.reuse_eb_cb is None:
             return True
         return self.reuse_eb_cb.isChecked()
+

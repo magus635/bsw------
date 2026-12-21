@@ -3767,6 +3767,37 @@ class DaVinciProjectImporter:
                 or bsw_candidates_by_name.get(canonical_module, [])
             )
 
+            # ECUC DEFINITION-REF is the authoritative binding; the .dpa mapping is a
+            # cached hint that DaVinci may leave stale after a variant switch/migration.
+            if ecuc_file is not None and len(candidates_for_mod) > 1:
+                ecuc_variant_defs: Set[str] = set()
+                try:
+                    for cfg in dv.read_configurations(ecuc_file, mod_name):
+                        norm_dref = (cfg.definition_ref or "").rstrip("/")
+                        leaf = norm_dref.rsplit("/", 1)[-1] if norm_dref else ""
+                        if (
+                            norm_dref
+                            and norm_dref != std_ref
+                            and norm_dref in bsw_by_def
+                            and (
+                                leaf in (mod_name, canonical_module)
+                                or cfg.short_name in (mod_name, canonical_module)
+                            )
+                        ):
+                            ecuc_variant_defs.add(norm_dref)
+                except (OSError, ValueError, etree.XMLSyntaxError) as exc:
+                    report.failed_modules.append((mod_name, f"{ecuc_file}: {exc}"))
+                    continue
+                if len(ecuc_variant_defs) == 1:
+                    ecuc_def = next(iter(ecuc_variant_defs))
+                    if ecuc_def != norm_expected:
+                        report.warnings.append(
+                            f"{mod_name}: DPA mapping {norm_expected or '(none)'} differs from "
+                            f"ECUC DEFINITION-REF {ecuc_def}; using ECUC definition"
+                        )
+                        norm_expected = ecuc_def
+                        has_specific_expected = True
+
             pkg: Optional[ModulePackage] = None
             if norm_expected in ambiguous_sip_definitions:
                 providers = ambiguous_sip_definitions[norm_expected]
