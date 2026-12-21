@@ -98,11 +98,13 @@ class DaVinciJointImportDialog(QDialog):
 
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ["导入", "模块名", "动作", "构建启用", "DaVinci", "EB 值来源", "变体提示"]
+            ["导入", "模块名", "动作", "构建启用", "DaVinci", "EB 值来源", "定义状态"]
         )
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.itemChanged.connect(lambda _item: self._update_mixed_source_warning())
+        self.table.itemChanged.connect(
+            lambda _item: (self._update_table_actions(), self._update_mixed_source_warning())
+        )
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -192,7 +194,28 @@ class DaVinciJointImportDialog(QDialog):
             )
             self.table.setItem(idx, 6, QTableWidgetItem(self._definition_status(row)))
         self.table.blockSignals(False)
+        self._update_table_actions()
         self._update_mixed_source_warning()
+
+    def _update_table_actions(self) -> None:
+        """Keep the action column aligned with the current import checkboxes."""
+        if self.discovery is None:
+            return
+        self.table.blockSignals(True)
+        try:
+            for idx, row in enumerate(self.discovery.modules):
+                checked = self.table.item(idx, 0) is not None and self.table.item(idx, 0).checkState() == Qt.Checked
+                if checked and row.in_eb_values:
+                    action = "替换 DaVinci" if row.in_davinci else "新增"
+                elif row.in_davinci:
+                    action = "保留 DaVinci"
+                elif row.in_eb_plugins:
+                    action = "不导入"
+                else:
+                    action = "无可用来源"
+                self.table.item(idx, 2).setText(action)
+        finally:
+            self.table.blockSignals(False)
 
     @staticmethod
     def _definition_status(row) -> str:
