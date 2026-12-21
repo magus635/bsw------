@@ -190,9 +190,23 @@ class DaVinciJointImportDialog(QDialog):
                 5,
                 QTableWidgetItem(", ".join(row.eb_value_files) if row.eb_value_files else ("无值文件" if row.in_eb_plugins else "-")),
             )
-            self.table.setItem(idx, 6, QTableWidgetItem(row.variant_hint or "-"))
+            self.table.setItem(idx, 6, QTableWidgetItem(self._definition_status(row)))
         self.table.blockSignals(False)
         self._update_mixed_source_warning()
+
+    @staticmethod
+    def _definition_status(row) -> str:
+        """Show explicit source status instead of an unexplained empty hint."""
+        dv = (row.variant_hint or "").strip()
+        if row.in_davinci and row.in_eb_values:
+            return f"待校验（DaVinci: {dv}）" if dv else "待校验（两侧均有定义）"
+        if row.in_davinci:
+            return f"仅 DaVinci（{dv}）" if dv else "仅 DaVinci"
+        if row.in_eb_values:
+            return "仅 EB（未找到 DaVinci 定义）"
+        if row.in_eb_plugins:
+            return "仅 EB 插件定义，暂无值文件"
+        return "无可用定义"
 
     def _update_mixed_source_warning(self) -> None:
         if self.discovery is None:
@@ -248,3 +262,4 @@ class DaVinciJointImportDialog(QDialog):
         if self.reuse_eb_cb is None:
             return True
         return self.reuse_eb_cb.isChecked()
+
