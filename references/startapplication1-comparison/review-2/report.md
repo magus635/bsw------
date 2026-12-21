@@ -83,7 +83,6 @@ Os的92个C/H与5个链接片段、EcuM9、vBRS3、vLinkGen3保持参考等价�
 | [config-comparison.json](config-comparison.json) | 全模块输入数量与精确/数值规范化差异 |
 | [mcal-findings.md](mcal-findings.md) | MCAL字段、声明和配置详细证据 |
 | [mcal-results.json](mcal-results.json) | 24个PBcfg与10个实际驱动版本结果 |
-| [run_mcal_checks.py](run_mcal_checks.py) | 本轮可复现MCAL验证 |
 | [bsw-findings.md](bsw-findings.md) | 通信配置、ARM验证和callout证据 |
 | [startup-findings.md](startup-findings.md) | 启动/RTE/MemMap验证 |
 | [ecuc-pdu-width-checks.json](ecuc-pdu-width-checks.json) | EcuC保存配置与实际类型宽度验证 |

@@ -55,10 +55,8 @@ mcal-interface-checks.json记录了6个PBcfg头的当前hash，它们都与revie
 
 消费方使用_Default名字时仍需要对应的定义或明确桥接；消费方使用旧ConfigSet名字时也不能从这些新头取得声明。这是有源代码证据的条件性链接风险，不是本轮已执行全链接失败的结论。
 
-## 本轮可复现检查
+## 本轮复核结果
 
-    python3 references/startapplication1-comparison/review-3/run_mcal_checks.py
-
-脚本复用原只读检查函数，将输出位置设为review-3，保留原INTEGRATION路径。首批执行Mcu/Can/Lin的6个PBcfg case与Can/Mcall的4个真实SDK版本case；随后仅补查更新后的Mcu两例。精确命令、当前退出码和各批前后hash保存在mcal-results.json；Mcu最新日志已更新，其他案例/日志未重跑或覆盖。单项PBcfg结果也保存为mcal-*-pb-check.json，避免与版本检查JSON混淆。
+本节结果由历史 MCAL 复核脚本生成。脚本及其 THA6206 集成输入已经移除，现有 mcal-results.json、日志和单项检查 JSON 作为历史证据保留。首批 Mcu/Can/Lin 的 PBcfg case 与 Can/Mcall 的真实 SDK 版本 case，以及后续 Mcu 补查结果均保存在这些文件中。
 
 验证使用真实THA6206 ARM静态驱动及参考BSW/MemMap隔离MCAL问题，没有证明新MemMap、BSW或整体链接已通过。

@@ -80,8 +80,4 @@ N/config/Lin.arxml:12的CONTAINERS为空；统计为0容器、0参数、0引用�
 
 ## 可复现证据
 
-从工作区执行：
-
-    python3 references/startapplication1-comparison/review-2/run_mcal_checks.py
-
-run_mcal_checks.py只复用第一轮只读检查函数，并将输出位置改为review-2；保留原helper的INTEGRATION路径。24个PBcfg退出码、10个真实SDK版本退出码及精确命令保存在mcal-results.json；每次检查均有独立日志。mcal-token-diff.json保存全部模块token差异和源文件hash，mcal-config-summary.json记录当前配置的数量/hash，mcal-declarations.json与mcal-core-allocations.json保存接口和核归属证据。所有结论都来自本轮重新读取与运行，不沿用旧日志。
+本节结果由历史 MCAL 复核脚本生成。脚本及其 THA6206 集成输入已经移除，现有 JSON、日志和 hash 文件作为历史证据保留。24个PBcfg退出码、10个真实SDK版本退出码及精确命令保存在 mcal-results.json；mcal-token-diff.json 保存全部模块 token 差异和源文件 hash，mcal-config-summary.json 记录当前配置的数量和 hash，mcal-declarations.json 与 mcal-core-allocations.json 保存接口和核归属证据。
