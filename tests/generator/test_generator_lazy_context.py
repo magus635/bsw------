@@ -3,6 +3,8 @@
 import logging
 from pathlib import Path
 
+import pytest
+
 from autosar_configurator.core.hardware.chip_database import ChipDefinition
 from autosar_configurator.core.hardware.project_chip_store import ProjectChipStore
 from autosar_configurator.core.memmap.config import (
@@ -61,6 +63,39 @@ def test_resolve_chip_prefers_project_local_copy_and_caches(tmp_path: Path, capl
     assert ctx1["chip_definition"] is c1
     assert ctx2["chip_definition"] is c1
     assert not [r for r in caplog.records if "Failed to resolve chip definition" in r.getMessage()]
+
+
+@pytest.mark.parametrize("contents", ["name: [broken", "", "family: THA6"])
+def test_strict_chip_resolution_rejects_corrupt_project_copy_even_after_fallback(tmp_path: Path, contents):
+    store = ProjectChipStore(tmp_path)
+    store.directory.mkdir(parents=True)
+    store.path_for("THA6206_LFBGA292").write_text(contents, encoding="utf-8")
+
+    gen = _make_gen(tmp_path)
+    # Legacy callers may still resolve a library fallback, but generation must
+    # not silently reuse that cached fallback after discovering a corrupt copy.
+    assert gen._resolve_chip_definition() is not None
+    with pytest.raises(ValueError, match="工程芯片文件"):
+        gen._resolve_chip_definition(strict=True)
+
+
+def test_strict_layout_resolution_rechecks_cached_absence(tmp_path):
+    gen = _make_gen(tmp_path)
+    assert gen._resolve_memory_map_config() is None
+    path = config_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("{broken")
+    with pytest.raises(ValueError, match="memorymap.json"):
+        gen._resolve_memory_map_config(strict=True)
+
+
+def test_prepare_context_rejects_invalid_memory_map_config(tmp_path):
+    gen = _make_gen(tmp_path)
+    path = config_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("{broken", encoding="utf-8")
+    with pytest.raises(ValueError, match="memorymap.json"):
+        gen._prepare_context()
 
 
 def test_resolve_memory_map_config_absent_and_present_and_caches(tmp_path: Path, caplog):

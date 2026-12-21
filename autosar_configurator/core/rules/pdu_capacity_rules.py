@@ -145,6 +145,11 @@ def _views(configuration, project):
 
 
 def _handles(project, variant) -> Iterable[int]:
+    for number, _path in _located_handles(project, variant):
+        yield number
+
+
+def _located_handles(project, variant):
     managers = project.module_managers
     for module, queries in sorted(PDU_HANDLE_QUERIES.items()):
         manager = managers.get(module)
@@ -160,10 +165,15 @@ def _handles(project, variant) -> Iterable[int]:
                     continue
                 number = _numeric_parameter(parameter, _value(cfg, container, parameter, name, path, variant))
                 if number is not None:
-                    yield number
+                    yield number, f"{path}.{name}"
 
 
 def _lengths(configuration, project) -> Iterable[int]:
+    for number, _path in _located_lengths(configuration, project):
+        yield number
+
+
+def _located_lengths(configuration, project):
     for variant in _views(configuration, project):
         for container, path in _walk(configuration, "EcuC", variant):
             if _relative(container.definition_ref, "EcuC") != "EcucPduCollection/Pdu":
@@ -173,10 +183,16 @@ def _lengths(configuration, project) -> Iterable[int]:
                     continue
                 number = _numeric_parameter(parameter, _value(configuration, container, parameter, name, path, variant))
                 if number is not None:
-                    yield number
+                    yield number, f"{path}.{name}"
 
 
-def _diagnostic(rule, collection, parameter, maximum, recommended, improvement=False, repair=None):
+def _max_with_path(located):
+    """Return (maximum, path of the first item holding it) or (None, None)."""
+    best = max(located, key=lambda item: item[0], default=None)
+    return best if best is not None else (None, None)
+
+
+def _diagnostic(rule, collection, parameter, maximum, recommended, improvement=False, repair=None, culprit=None):
     kind = "PDUID" if parameter == "PduIdTypeEnum" else "PDULENGTH"
     code = f"TOO_BIG_{kind}_TYPE_IMROVEMENT" if improvement else f"TOO_SMALL_{kind}_TYPE_ERROR"
     subject = "PDU handle" if kind == "PDUID" else "PduLength"
@@ -186,7 +202,9 @@ def _diagnostic(rule, collection, parameter, maximum, recommended, improvement=F
         rule_name=rule.name,
         container_path=collection.get_path(),
         parameter_name=parameter,
-        details=f"code={code}; maximum={maximum}; category={'improvement' if improvement else 'error'}",
+        details=(f"code={code}; maximum={maximum}; category={'improvement' if improvement else 'error'}"
+                 + (f"; source={culprit}" if culprit else "")),
+        culprit_path=culprit,
         suggested_fix=f"Set {parameter} to {repair or recommended}.",
         diagnostic_code=code,
         diagnostic_category="improvement" if improvement else "error",
@@ -208,13 +226,13 @@ class PduIdTypeValidationRule(ValidationRule):
         value = _enum(configuration, collection, "PduIdTypeEnum", path, variant)
         if value not in ("UINT8", "UINT16"):
             return result
-        maximum = max(_handles(project_context, variant), default=None)
+        maximum, culprit = _max_with_path(_located_handles(project_context, variant))
         if maximum is None:
             return result
         if value == "UINT8" and maximum > 255:
-            result.add_message(_diagnostic(self, collection, "PduIdTypeEnum", maximum, "UINT16"))
+            result.add_message(_diagnostic(self, collection, "PduIdTypeEnum", maximum, "UINT16", culprit=culprit))
         elif value == "UINT16" and maximum <= 255 and not _loadable(configuration):
-            result.add_message(_diagnostic(self, collection, "PduIdTypeEnum", maximum, "UINT8", improvement=True))
+            result.add_message(_diagnostic(self, collection, "PduIdTypeEnum", maximum, "UINT8", improvement=True, culprit=culprit))
         return result
 
 
@@ -232,15 +250,15 @@ class PduLengthTypeValidationRule(ValidationRule):
         value = _enum(configuration, collection, "PduLengthTypeEnum", path, DEFAULT_VARIANT)
         if value not in ("UINT8", "UINT16", "UINT32"):
             return result
-        maximum = max(_lengths(configuration, project_context), default=None)
+        maximum, culprit = _max_with_path(_located_lengths(configuration, project_context))
         if maximum is None:
             return result
         if maximum > 65535 and value != "UINT32":
-            result.add_message(_diagnostic(self, collection, "PduLengthTypeEnum", maximum, "UINT16", repair="UINT32"))
+            result.add_message(_diagnostic(self, collection, "PduLengthTypeEnum", maximum, "UINT16", repair="UINT32", culprit=culprit))
         elif 255 < maximum <= 65535 and value == "UINT8":
-            result.add_message(_diagnostic(self, collection, "PduLengthTypeEnum", maximum, "UINT16"))
+            result.add_message(_diagnostic(self, collection, "PduLengthTypeEnum", maximum, "UINT16", culprit=culprit))
         elif not _loadable(configuration):
             recommended = "UINT8" if maximum <= 255 else "UINT16" if maximum <= 65535 else "UINT32"
             if value != recommended:
-                result.add_message(_diagnostic(self, collection, "PduLengthTypeEnum", maximum, recommended, improvement=True))
+                result.add_message(_diagnostic(self, collection, "PduLengthTypeEnum", maximum, recommended, improvement=True, culprit=culprit))
         return result

@@ -445,13 +445,17 @@ class ProjectController:
                     or not session.config.regions):
                 return
             database = getattr(project, "chip_database", None)
-            old_chip = chip_for_project(project, database)[1]
+            session.validate_chip()
+            old_chip = chip_for_project(project, database, strict=True)[1]
             new_project = SimpleNamespace(path=getattr(project, "path", None), selected_chip=chip_name,
                                           chip_database=database)
-            new_chip = chip_for_project(new_project, database)[1]
+            new_chip = chip_for_project(new_project, database, strict=True)[1]
             change = chipchange.compare(session.config,
                                         list(getattr(old_chip, "memory_regions", None) or []),
                                         list(getattr(new_chip, "memory_regions", None) or []))
+        except ValueError as exc:
+            report.layout_lines = [f"内存布局无法迁移，保留原配置。{exc}"]
+            return
         except Exception:  # noqa: BLE001 - the preview must not block the change
             logger.exception("Could not preview the memory layout for chip %s", chip_name)
             return
@@ -1748,6 +1752,25 @@ class ProjectController:
             return Path(chosen), reuse, True
         return None, reuse, True
 
+    def _choose_davinci_joint_eb_sources(self, dpa_file, has_existing_eb):
+        """Show the one-step DaVinci + EB joint import dialog.
+
+        Returns ``(eb_plugins_dir, eb_values_dir, selected_eb_modules, reuse_eb, accepted)``.
+        """
+        from ..dialogs.davinci_joint_import_dialog import DaVinciJointImportDialog
+
+        dialog = DaVinciJointImportDialog(
+            Path(dpa_file),
+            parent=self.win,
+            has_existing_eb=has_existing_eb,
+        )
+        if dialog.exec() != QDialog.Accepted:
+            return None, None, None, True, False
+        selected = dialog.selected_eb_modules()
+        plugins_dir = dialog.eb_plugins_dir() if selected else None
+        values_dir = dialog.eb_values_dir() if selected else None
+        return plugins_dir, values_dir, (selected if selected else None), dialog.reuse_eb_libraries(), True
+
     def import_davinci_project(self):
         """Import BSW modules + ECUC values from a DaVinci .dpa into a Format 8 project."""
         from PySide6.QtWidgets import QApplication
@@ -1804,8 +1827,10 @@ class ProjectController:
             project_name = project_name.strip()
             has_existing_eb = False
 
-        # 4. Source intent remains selectable when merging into an EB project.
-        mcal_dir, reuse_eb, accepted = self._choose_davinci_eb_source(dpa_file, has_existing_eb)
+        # 4. One-step joint discovery & module selection dialog.
+        eb_plugins_dir, eb_values_dir, selected_eb_modules, reuse_eb, accepted = (
+            self._choose_davinci_joint_eb_sources(dpa_file, has_existing_eb)
+        )
         if not accepted:
             return
 
@@ -1842,7 +1867,10 @@ class ProjectController:
                 dpa_path=dpa_file,
                 target_dir=target_dir,
                 project_name=project_name,
-                mcal_source_dir=mcal_dir,
+                mcal_source_dir=None,
+                eb_plugins_dir=eb_plugins_dir,
+                eb_values_dir=eb_values_dir,
+                selected_eb_modules=selected_eb_modules,
                 include_resources=import_resources,
                 confirm=self._confirm_merge_preview,
                 autoload_referenced_modules=autoload_referenced,
@@ -1856,11 +1884,19 @@ class ProjectController:
 
             self._load_project_at_path(new_project.path)
 
-            summary_header = (
-                "DaVinci configuration merged into current project successfully."
-                if merge_into_current
-                else "DaVinci project imported successfully."
+            missing = getattr(report, "missing_ecuc_files", {})
+            warnings = getattr(report, "warnings", [])
+            external = getattr(report, "unresolved_foreign_references", [])
+            needs_review = bool(
+                report.failed_modules or missing or warnings or report.rejected_modules
+                or report.unresolved_references or external
             )
+            if needs_review:
+                summary_header = "DaVinci import requires review. See details below."
+            elif merge_into_current:
+                summary_header = "DaVinci configuration merged into current project successfully."
+            else:
+                summary_header = "DaVinci project imported successfully."
             summary = (
                 f"{summary_header}\n\n"
                 f"Source: {dpa_file}\n"
@@ -1871,6 +1907,17 @@ class ProjectController:
                 f"Failed: {len(report.failed_modules)}\n"
                 f"Unresolved references: {len(report.unresolved_references)}"
             )
+            if external:
+                summary += f"\nUnresolved external references: {len(external)}"
+            if missing:
+                local = {name for name in missing if report.module_stats[name]["config_source"] == "local_config"}
+                baseline = set(missing) - local
+                if local:
+                    summary += "\nMissing ECUC files (loaded local configuration): " + ", ".join(sorted(local))
+                if baseline:
+                    summary += "\nMissing ECUC files (SIP baseline only): " + ", ".join(sorted(baseline))
+            if warnings:
+                summary += f"\nWarnings: {len(warnings)}"
             autoloaded = getattr(report, "autoloaded_modules", None)
             if autoloaded:
                 summary += (
@@ -1884,8 +1931,8 @@ class ProjectController:
                 summary += f"\n\n导入报告：{report.report_files[0]}"
 
             box = QMessageBox(self.win)
-            box.setIcon(QMessageBox.Information)
-            box.setWindowTitle("DaVinci Import Complete")
+            box.setIcon(QMessageBox.Warning if needs_review else QMessageBox.Information)
+            box.setWindowTitle("Review DaVinci Import" if needs_review else "DaVinci Import Complete")
             box.setText(summary)
             box.setDetailedText(report.to_markdown())
             box.exec()

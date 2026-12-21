@@ -1,0 +1,151 @@
+[
+  {
+    "file": "/Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Dsadc/src/Dsadc.c",
+    "uses": [
+      {
+        "macro": "DSADC_START_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+        "line": 224,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+        "line": 233,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_START_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+        "line": 239,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+        "line": 246,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_START_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+        "line": 256,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+        "line": 268,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_START_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+        "line": 279,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+        "line": 291,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_START_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+        "line": 302,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+        "line": 314,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_START_SEC_VAR_CLEARED_ASIL_D_GLOBAL_UNSPECIFIED_NO_CACHEABLE",
+        "line": 321,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_GLOBAL_UNSPECIFIED_NO_CACHEABLE",
+        "line": 333,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_START_SEC_CONST_ASIL_D_GLOBAL_UNSPECIFIED",
+        "line": 340,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_CONST_ASIL_D_GLOBAL_UNSPECIFIED",
+        "line": 504,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_START_SEC_CODE_ASIL_D_GLOBAL",
+        "line": 519,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_CODE_ASIL_D_GLOBAL",
+        "line": 633,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_START_SEC_CODE_ASIL_D_GLOBAL",
+        "line": 639,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_CODE_ASIL_D_GLOBAL",
+        "line": 1918,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_START_SEC_CODE_ASIL_D_GLOBAL",
+        "line": 1924,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_CODE_ASIL_D_GLOBAL",
+        "line": 3672,
+        "supported": true
+      }
+    ]
+  },
+  {
+    "file": "/Users/qlwang/Desktop/未命名文件夹/mcuapp/ThirdParty/Mcal_Tha62x/Supply/TMC_THA6_Series_MCAL_AS440_V1.2.0_release/02_code/THA6XXX_MC_AS440/Mcal/Code/Dsadc/src/Dsadc_Irq.c",
+    "uses": [
+      {
+        "macro": "DSADC_START_SEC_CODE_ASIL_D_GLOBAL",
+        "line": 63,
+        "supported": true
+      },
+      {
+        "macro": "DSADC_STOP_SEC_CODE_ASIL_D_GLOBAL",
+        "line": 370,
+        "supported": true
+      }
+    ]
+  },
+  {
+    "file": "/Users/qlwang/Desktop/test1/StartApplication1/gen/Dsadc/src/Dsadc_PBcfg.c",
+    "uses": [
+      {
+        "macro": "DSADC_START_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED",
+        "line": 57,
+        "supported": false
+      },
+      {
+        "macro": "DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED",
+        "line": 339,
+        "supported": false
+      },
+      {
+        "macro": "DSADC_START_SEC_CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED",
+        "line": 354,
+        "supported": false
+      },
+      {
+        "macro": "DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED",
+        "line": 430,
+        "supported": false
+      }
+    ]
+  },
+  {
+    "file": "/Users/qlwang/Desktop/test1/StartApplication1/gen/Dsadc/src/Dsadc_Cfg.c",
+    "uses": []
+  }
+]

@@ -173,7 +173,8 @@ def test_project_properties_applies_the_layout_only_on_confirm(tmp_path):
                 patch.object(ppd, "ProjectPropertiesDialog", return_value=dialog), \
                 patch.object(ProjectController, "preview_chip_change", return_value=report), \
                 patch.object(ProjectController, "_show_chip_change_preview", return_value=confirm), \
-                patch.object(ProjectController, "apply_project_chip"), \
+                patch.object(ProjectController, "apply_project_chip",
+                             side_effect=lambda chip, **kw: setattr(project, "selected_chip", chip)), \
                 patch.object(ProjectController, "_ecu_resource_status", return_value=""), \
                 patch.object(ProjectController, "_selector_status", return_value=""), \
                 patch("PySide6.QtWidgets.QApplication.setOverrideCursor"), \

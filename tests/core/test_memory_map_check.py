@@ -236,8 +236,8 @@ def test_scatter_regions_and_addresses():
         "CORE0_USER_STACK", "EX_CODE", "PRIVATE_DATA_CORE0", "UNDEFINE_RAM_DATA",
         "UNDEFINE_RAM_BSS", "GLOBAL_UNCACHED_BSS"]
     bss = scatter.region("UNDEFINE_RAM_BSS")
-    assert (bss.follows, bss.address, bss.line) == ("UNDEFINE_RAM_DATA", 0x10000000, 27)
-    assert scatter.region("EX_CODE").address == 0x8000000
+    assert (bss.follows, bss.address, bss.line) == ("UNDEFINE_RAM_DATA", 0x10010000, 27)
+    assert scatter.region("EX_CODE").address == 0x8001000
     assert scatter.region("GLOBAL_UNCACHED_BSS").address == 0x82020400
     assert [s.text() for s in bss.selectors] == ["*(+BSS)", "*(.os_bss)"]
     assert bss.selectors[0].line == 29
@@ -271,6 +271,12 @@ LR 0x0 {
     # a file-specific attribute selector catches nothing in general; .ANY does
     caught = placements(scatter, ".mcal_bss_x", "BSS")
     assert [(p.region.name, p.explicit) for p in caught] == [("ER_C", False)]
+
+
+def test_file_qualified_explicit_selector_is_not_global_placement():
+    scatter = parse_scatter("LR 0x0 { ER_FILE 0x100 { foo.o(.mcal_text_asil_d) } }", "v.scat")
+    assert scatter.region("ER_FILE").selectors[0].files == "foo.o"
+    assert placements(scatter, ".mcal_text_asil_d", "TEXT") == []
 
 
 # --- memory regions ----------------------------------------------------------------
@@ -352,7 +358,11 @@ def test_check_t1_like_project(tmp_path):
     assert (wildcard.path, wildcard.line) == ("scatter.scat", 29)
     assert wildcard.note == ("CAN_START_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED；"
                              "使用于 Mcal/Can/src/Can.c:9")
-    assert result.notes == ["芯片的内存区域数据标记为待确认，核心、缓存和 flash 类型检查的结论需人工核对"]
+    assert result.notes == [
+        "芯片的内存区域数据标记为待确认，核心、缓存和 flash 类型检查的结论需人工核对",
+        "执行区域 EX_CODE 的基址按散列 max_size 估算，非链接后实际地址，相关属性检查需结合 .map 核实",
+        "执行区域 UNDEFINE_RAM_BSS 的基址按散列 max_size 估算，非链接后实际地址，相关属性检查需结合 .map 核实",
+    ]
     assert (result.files_scanned, result.headers_read, result.sections_used) == (2, 1, 3)
 
 
@@ -438,12 +448,14 @@ def test_check_project_settings(tmp_path):
     project.memmap_source_dirs = ["../Mcal"]
     project.memmap_header_dirs = ["../CommonFile/Memmap"]
     project.memmap_linker_file = "../scatter.scat"
+    project.memmap_defines = {"BRS_COMP_LLVMHIGHTEC": "1", "THA6_THA6206": "1"}
     manager.save_project()
 
     reopened, _ = WorkspaceManager().load_project(tmp_path / "proj" / "demo.dpa")
     assert reopened.memmap_source_dirs == ["../Mcal"]
     assert reopened.memmap_header_dirs == ["../CommonFile/Memmap"]
     assert reopened.memmap_linker_file == "../scatter.scat"
+    assert reopened.memmap_defines == {"BRS_COMP_LLVMHIGHTEC": "1", "THA6_THA6206": "1"}
     result = check.check_project(reopened)
     assert result.source_dirs == ["../Mcal", "gen"]
     assert [f.path for f in result.by_category(check.UNMAPPED)] == ["gen/Can/src/Can_Lcfg.c"]
@@ -466,12 +478,12 @@ def test_check_project_settings(tmp_path):
     assert [f.path for f in legacy_result.by_category(check.UNMAPPED)] == ["generateCode/Can/src/Can_Lcfg.c"]
 
     data = json.loads((tmp_path / "proj" / "demo.dpa").read_text(encoding="utf-8"))
-    for key in ("memmap_source_dirs", "memmap_header_dirs", "memmap_linker_file"):
+    for key in ("memmap_source_dirs", "memmap_header_dirs", "memmap_linker_file", "memmap_defines"):
         del data[key]
     (tmp_path / "proj" / "demo.dpa").write_text(json.dumps(data), encoding="utf-8")
     older, _ = WorkspaceManager().load_project(tmp_path / "proj" / "demo.dpa")
-    assert (older.memmap_source_dirs, older.memmap_header_dirs, older.memmap_linker_file) == (
-        [], [], None)
+    assert (older.memmap_source_dirs, older.memmap_header_dirs, older.memmap_linker_file,
+            older.memmap_defines) == ([], [], None, {})
 
 
 def test_section_attributes_from_names():

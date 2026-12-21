@@ -1,0 +1,6 @@
+#ifndef OS_ACCESSCHECK_CFG_H
+# define OS_ACCESSCHECK_CFG_H
+# include "Std_Types.h"
+# define OS_CFG_ACCESSCHECK (STD_OFF)
+# define OS_CFG_NUM_ACCESSCHECK_NOACCESS_REGIONS ((Os_AccessCheckIdx)0)
+#endif /* OS_ACCESSCHECK_CFG_H */

@@ -137,7 +137,8 @@ def _user_file(source: Path, relative: str) -> str:
 
 
 def render_headers(pack: Path, source: Path, configs: dict[str, Any],
-                   variant: str | None = None, overrides: dict | None = None) -> dict[str, str]:
+                   variant: str | None = None, overrides: dict | None = None, *,
+                   compiler: str = "ads") -> dict[str, str]:
     """Render the project's EB file plan, then each declared header in memory.
 
     Each line is a destination and an opaque EB record separated by '|'.
@@ -145,7 +146,7 @@ def render_headers(pack: Path, source: Path, configs: dict[str, Any],
     The Python adapter neither sorts sections nor interprets allocation data.
     """
     engine = _make_engine(pack, source, configs, variant, overrides)
-    fields = {"PreConfig": "", "PostConfig": ""}
+    fields = {"PreConfig": "", "PostConfig": "", "Compiler": compiler}
 
     def render(template: Path, code: str, **context: str) -> str:
         return engine.render(code, module_name="MemMapInput", template_file=str(template),

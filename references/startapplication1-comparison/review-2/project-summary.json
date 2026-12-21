@@ -1,0 +1,194 @@
+{
+  "selected_chip": "THA6206_LFBGA292",
+  "derivative_uuid": "B632B9EE-F23D-43CD-9C54-542178A058D9",
+  "modules": [
+    {
+      "name": "Adc",
+      "origin": "eb-import",
+      "config_path": "config/Adc.arxml"
+    },
+    {
+      "name": "BswM",
+      "origin": "davinci-import",
+      "config_path": "config/BswM.arxml"
+    },
+    {
+      "name": "Can",
+      "origin": "eb-import",
+      "config_path": "config/Can.arxml"
+    },
+    {
+      "name": "CanIf",
+      "origin": "davinci-import",
+      "config_path": "config/CanIf.arxml"
+    },
+    {
+      "name": "CanNm",
+      "origin": "davinci-import-autoload",
+      "config_path": "config/CanNm.arxml"
+    },
+    {
+      "name": "CanSM",
+      "origin": "davinci-import",
+      "config_path": "config/CanSM.arxml"
+    },
+    {
+      "name": "CanTp",
+      "origin": "davinci-import",
+      "config_path": "config/CanTp.arxml"
+    },
+    {
+      "name": "CanTrcv",
+      "origin": "davinci-import",
+      "config_path": "config/CanTrcv.arxml"
+    },
+    {
+      "name": "Com",
+      "origin": "davinci-import",
+      "config_path": "config/Com.arxml"
+    },
+    {
+      "name": "ComM",
+      "origin": "davinci-import",
+      "config_path": "config/ComM.arxml"
+    },
+    {
+      "name": "Crc",
+      "origin": "davinci-import",
+      "config_path": "config/Crc.arxml"
+    },
+    {
+      "name": "Dcm",
+      "origin": "davinci-import",
+      "config_path": "config/Dcm.arxml"
+    },
+    {
+      "name": "Det",
+      "origin": "davinci-import",
+      "config_path": "config/Det.arxml"
+    },
+    {
+      "name": "Dio",
+      "origin": "eb-import",
+      "config_path": "config/Dio.arxml"
+    },
+    {
+      "name": "Dsadc",
+      "origin": "eb-import",
+      "config_path": "config/Dsadc.arxml"
+    },
+    {
+      "name": "EcuC",
+      "origin": "davinci-import",
+      "config_path": "config/EcuC.arxml"
+    },
+    {
+      "name": "EcuM",
+      "origin": "davinci-import",
+      "config_path": "config/EcuM.arxml"
+    },
+    {
+      "name": "Fls",
+      "origin": "eb-import",
+      "config_path": "config/Fls.arxml"
+    },
+    {
+      "name": "Gpt",
+      "origin": "eb-import",
+      "config_path": "config/Gpt.arxml"
+    },
+    {
+      "name": "Lin",
+      "origin": "davinci-import-autoload",
+      "config_path": "config/Lin.arxml"
+    },
+    {
+      "name": "Mcu",
+      "origin": "eb-import",
+      "config_path": "config/Mcu.arxml"
+    },
+    {
+      "name": "MemMap",
+      "origin": "davinci-import",
+      "config_path": "config/MemMap.arxml"
+    },
+    {
+      "name": "Nm",
+      "origin": "davinci-import-autoload",
+      "config_path": "config/Nm.arxml"
+    },
+    {
+      "name": "Os",
+      "origin": "davinci-import",
+      "config_path": "config/Os.arxml"
+    },
+    {
+      "name": "PduR",
+      "origin": "davinci-import",
+      "config_path": "config/PduR.arxml"
+    },
+    {
+      "name": "Port",
+      "origin": "eb-import",
+      "config_path": "config/Port.arxml"
+    },
+    {
+      "name": "Pwm",
+      "origin": "eb-import",
+      "config_path": "config/Pwm.arxml"
+    },
+    {
+      "name": "Resource",
+      "origin": "davinci-import",
+      "config_path": "config/Resource.arxml"
+    },
+    {
+      "name": "Rte",
+      "origin": "davinci-import",
+      "config_path": "config/Rte.arxml"
+    },
+    {
+      "name": "Spi",
+      "origin": "eb-import",
+      "config_path": "config/Spi.arxml"
+    },
+    {
+      "name": "VTTMemMap",
+      "origin": "davinci-import",
+      "config_path": "config/VTTMemMap.arxml"
+    },
+    {
+      "name": "VX1000",
+      "origin": "davinci-import",
+      "config_path": "config/VX1000.arxml"
+    },
+    {
+      "name": "Wdg",
+      "origin": "eb-import",
+      "config_path": "config/Wdg.arxml"
+    },
+    {
+      "name": "vBRS",
+      "origin": "davinci-import",
+      "config_path": "config/vBRS.arxml"
+    },
+    {
+      "name": "vBaseEnv",
+      "origin": "davinci-import",
+      "config_path": "config/vBaseEnv.arxml"
+    },
+    {
+      "name": "vLinkGen",
+      "origin": "davinci-import",
+      "config_path": "config/vLinkGen.arxml"
+    },
+    {
+      "name": "vSet",
+      "origin": "davinci-import",
+      "config_path": "config/vSet.arxml"
+    }
+  ],
+  "without_gen_files": [
+    "vBaseEnv"
+  ]
+}

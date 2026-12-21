@@ -73,15 +73,15 @@ ROM_CODE CPUXPFLASH0_ADDRESS 0x300000
 
 # --- registry -------------------------------------------------------------------------
 
-def test_registry_lists_five_compilers_only_ads_supported():
+def test_registry_lists_five_compilers_with_ads_and_ghs_supported():
     entries = gen.compilers()
     assert [e.key for e in entries] == [gen.ADS, gen.GHS, gen.HIGHTEC, gen.IAR, gen.TASKING]
-    assert [e.key for e in entries if e.supported] == [gen.ADS]
-    for entry in entries[1:]:
+    assert [e.key for e in entries if e.supported] == [gen.ADS, gen.GHS]
+    for entry in entries[2:]:
         assert entry.reason.startswith(gen.NOT_YET)
 
 
-@pytest.mark.parametrize("key", [gen.GHS, gen.HIGHTEC, gen.IAR, gen.TASKING])
+@pytest.mark.parametrize("key", [gen.HIGHTEC, gen.IAR, gen.TASKING])
 def test_unsupported_compiler_raises_and_gives_no_text(key):
     with pytest.raises(gen.UnsupportedCompiler, match=gen.NOT_YET):
         gen.generate(key, _plan())

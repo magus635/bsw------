@@ -25,7 +25,7 @@ from ..hardware.chip_dependency_scan import (
     resolve_scan_dir,
 )
 from ..hardware.memory_regions import LOCAL, MemoryRegionDef, region_at
-from .headers import SectionMapping, parse_header
+from .headers import SectionMapping, header_includes, parse_header
 from .scatter import ScatterFile, parse_scatter, placements
 from .symbols import LIMIT_REGION_SUFFIX, Reference, RegionNeed, merge, scan_needs
 from .usage import TEMPLATE_MARK, SectionUse, is_memmap_header, scan_source
@@ -42,7 +42,8 @@ CACHE = "cache"
 FLASH = "flash"
 WILDCARD = "wildcard"
 SYMBOL = "symbol"
-CATEGORIES = (UNMAPPED, USAGE, DUPLICATE, UNPLACED, MULTIPLE, CORE, CACHE, FLASH, WILDCARD, SYMBOL)
+MAP = "map"
+CATEGORIES = (UNMAPPED, USAGE, DUPLICATE, UNPLACED, MULTIPLE, CORE, CACHE, FLASH, WILDCARD, SYMBOL, MAP)
 CATEGORY_LABELS = {
     UNMAPPED: "用到但没有映射的段",
     USAGE: "段声明写法问题",
@@ -54,6 +55,7 @@ CATEGORY_LABELS = {
     FLASH: "数据段放在 flash",
     WILDCARD: "未显式放置的段",
     SYMBOL: "链接符号缺失",
+    MAP: "编译后 .map 校验问题",
 }
 NO_REGIONS_NOTE = "芯片没有内存区域数据（memory_regions），核心、缓存和 flash 类型检查已跳过"
 DATA_KINDS = ("DATA", "BSS")
@@ -82,9 +84,10 @@ SEVERITY = {
     CACHE: WARNING,
     DUPLICATE: WARNING,
     WILDCARD: INFO,
+    MAP: WARNING,
 }
 # These findings belong to no output section, so no section row can hold them.
-NO_SECTION_CATEGORIES = (UNMAPPED, USAGE, DUPLICATE, SYMBOL)
+NO_SECTION_CATEGORIES = (UNMAPPED, USAGE, DUPLICATE, SYMBOL, MAP)
 STATIC_NOTE = ("静态检查：#if 分支一律当作会编译，其中的问题标为“可能”；"
                "通配选择器的归属按段的种类推断，与链接器的实际结果可能不同。")
 
@@ -130,6 +133,10 @@ class RowPlacement:
     address: Optional[int] = None   # base of the execution region, None when unresolved
     chip_region: Optional[str] = None       # chip region containing that base
     also: Tuple[str, ...] = ()      # further execution regions selecting it by name
+    address_is_estimate: bool = False       # True when address used scatter max_size estimate
+    candidates: Tuple[str, ...] = ()
+    ambiguous: bool = False
+    source: str = "static"                 # static | map | elf
 
 
 @dataclass
@@ -144,6 +151,7 @@ class SectionRow:
     uses: Tuple[Tuple[str, int], ...]       # (path, line) of the uses
     placement: Optional[RowPlacement] = None
     findings: List[Finding] = field(default_factory=list)
+    attrs_source: str = "inferred"  # "explicit" when overridden via section_attributes
 
 
 @dataclass
@@ -167,6 +175,7 @@ class CheckResult:
     scatter_read: bool = False                              # an ADS linker file was read
     placement_checked: bool = False         # the sections were looked up in an ADS linker file
     unchecked_reason: str = ""              # why not: no linker file, or a format not supported
+    map_report: Optional[object] = None     # optional post-link map_check.MapReport
 
     def by_category(self, category: str) -> List[Finding]:
         return [f for f in self.findings if f.category == category]
@@ -231,7 +240,11 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
               linker_file: Optional[Path] = None,
               regions: Optional[List[MemoryRegionDef]] = None, regions_unconfirmed: bool = False,
               base: Optional[Path] = None,
-              progress: Optional[Callable[[int, int, str], bool]] = None) -> CheckResult:
+              progress: Optional[Callable[[int, int, str], bool]] = None,
+              map_file: Optional[Path] = None,
+              defines: Optional[Dict[str, str]] = None,
+              section_attributes: Optional[Dict[str, Dict[str, object]]] = None,
+              strict_section_attributes: bool = False) -> CheckResult:
     """Check the sources in ``source_dirs`` against the MemMap headers found there and
     in ``header_dirs`` and against ``linker_file``.
 
@@ -264,7 +277,25 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
 
     uses: List[SectionUse] = []
     references: List[Reference] = []
-    mappings: Dict[str, List[Dict[str, SectionMapping]]] = {}     # header file name -> maps
+    mappings: Dict[str, List[Dict[str, SectionMapping]]] = {}     # header basename -> maps
+    header_entries: List[Tuple[str, Path, Dict[str, SectionMapping]]] = []
+    header_forwards: Dict[Path, List[str]] = {}
+    # Pre-collect unambiguous scalar constants from *_Cfg.h so conditions like
+    # ``#if (OS_CFG_PRETASKHOOK == STD_ON)`` and ``#if (0U == FLS_CORE_ALLOCATION)``
+    # resolve from the actual generated configuration headers without manual duplication.
+    from .pp import extract_cfg_defines
+
+    cfg_texts: List[str] = []
+    for p in sources.values():
+        if p.name.lower().endswith("_cfg.h"):
+            try:
+                if p.stat().st_size <= MAX_SCAN_BYTES:
+                    t = _read(p)
+                    if t is not None and TEMPLATE_MARK not in t:
+                        cfg_texts.append(t)
+            except OSError:
+                continue
+    cfg_defines = extract_cfg_defines(cfg_texts) if cfg_texts else None
     for index, path in enumerate(ordered):
         shown = display_path(path, base)
         if progress is not None and progress(index, len(ordered), shown) is False:
@@ -284,19 +315,104 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
             continue
         result.files_scanned += 1
         if path.resolve() in headers:
-            found, repeated = parse_header(text, shown)
-            mappings.setdefault(path.name.lower(), []).append({m.name: m for m in found})
+            found, repeated = parse_header(text, shown, defines=defines)
+            table = {m.name: m for m in found}
+            resolved_hdr = path.resolve()
+            mappings.setdefault(path.name.lower(), []).append(table)
+            header_entries.append((shown.replace("\\", "/").lower(), resolved_hdr, table))
+            fwd = [inc for inc in header_includes(text) if is_memmap_header(inc.rsplit("/", 1)[-1])]
+            if fwd:
+                header_forwards[resolved_hdr] = fwd
             result.headers_read += 1
             for m in repeated:
                 result.findings.append(Finding(DUPLICATE, m.path, m.line,
                                                f"{m.name} 重复映射到 {m.output}"))
             continue
-        found_uses, problems = scan_source(text, shown)
+        found_uses, problems = scan_source(text, shown, defines=defines, cfg_defines=cfg_defines)
         uses.extend(found_uses)
         references.extend(scan_needs(text, shown))
         result.findings.extend(Finding(USAGE, p.path, p.line, p.text, possible=p.conditional)
                                for p in problems)
     result.needs = merge(references)
+
+    # Check SHA-256 manifest drift and header ownership registry when present
+    owners: Dict[str, Dict[str, str]] = {}
+    if base is not None:
+        from .manifest import load_owners, verify_manifest
+
+        result.notes.extend(verify_manifest(base))
+        owners = load_owners(base)
+
+    # Note duplicate MemMap header basenames across different directories
+    for base_name, tables in sorted(mappings.items()):
+        if len(tables) > 1:
+            paths = sorted({
+                shown for shown, _, _ in header_entries
+                if shown.rsplit("/", 1)[-1] == base_name
+            })
+            meta = owners.get(base_name)
+            if meta:
+                result.notes.append(
+                    f"发现同名 MemMap 头文件 {base_name}（{len(tables)} 处：{'、'.join(paths)}）；"
+                    f"清单所有权：{meta['owner']}（role={meta['role']}）"
+                )
+            else:
+                result.notes.append(
+                    f"发现同名 MemMap 头文件 {base_name}（{len(tables)} 处：{'、'.join(paths)}），"
+                    "按相对路径与同目录优先匹配"
+                )
+
+    search_roots = [d.resolve() for d in header_dirs + source_dirs if d.is_dir()]
+
+    def _resolve_entries(inc_raw: str, use_dir: str) -> List[Tuple[str, Path, Dict[str, SectionMapping]]]:
+        inc = inc_raw.replace("\\", "/").lower()
+        inc_base = inc.rsplit("/", 1)[-1]
+        if "/" in inc:
+            exact = [
+                entry for entry in header_entries
+                if entry[0] == inc or entry[0].endswith("/" + inc)
+            ]
+            if exact:
+                return exact
+        if inc_base not in mappings:
+            return []
+        candidates = [
+            entry for entry in header_entries
+            if entry[0].rsplit("/", 1)[-1] == inc_base
+        ]
+        def _rank(item):
+            shown, resolved, _ = item
+            hdr_dir = shown.rsplit("/", 1)[0] if "/" in shown else ""
+            same_dir = 0 if hdr_dir == use_dir else 1
+            root_idx = len(search_roots)
+            for idx, root in enumerate(search_roots):
+                try:
+                    resolved.relative_to(root)
+                    root_idx = idx
+                    break
+                except ValueError:
+                    continue
+            return (same_dir, root_idx, shown)
+        candidates.sort(key=_rank)
+        return candidates
+
+    def _resolve_tables(use: SectionUse) -> List[Dict[str, SectionMapping]]:
+        use_dir = use.path.replace("\\", "/").rsplit("/", 1)[0].lower() if "/" in use.path.replace("\\", "/") else ""
+        queue = _resolve_entries(use.header, use_dir)
+        visited: set = set()
+        tables: List[Dict[str, SectionMapping]] = []
+        idx = 0
+        while idx < len(queue):
+            shown, resolved, table = queue[idx]
+            idx += 1
+            if resolved in visited:
+                continue
+            visited.add(resolved)
+            tables.append(table)
+            hdr_dir = shown.rsplit("/", 1)[0] if "/" in shown else ""
+            for fwd in header_forwards.get(resolved, ()):
+                queue.extend(_resolve_entries(fwd, hdr_dir))
+        return tables
 
     # --- mapping ---------------------------------------------------------------
     everywhere: Dict[str, SectionMapping] = {}
@@ -308,11 +424,12 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
     names: Dict[str, set] = {}                    # output section -> <X>_START_SEC_<Y> names
     missing_headers: Dict[str, List[SectionUse]] = {}
     for use in uses:
-        if use.header and use.header.lower() not in mappings:
-            missing_headers.setdefault(use.header, []).append(use)
-            continue
         if use.header:
-            mapping = next((t[use.name] for t in mappings[use.header.lower()] if use.name in t), None)
+            candidate_tables = _resolve_tables(use)
+            if not candidate_tables:
+                missing_headers.setdefault(use.header, []).append(use)
+                continue
+            mapping = next((t[use.name] for t in candidate_tables if use.name in t), None)
         else:
             mapping = everywhere.get(use.name)
         if mapping is None:
@@ -323,7 +440,8 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
             continue
         outputs.setdefault(mapping.output, (mapping, []))[1].append(use)
         names.setdefault(mapping.output, set()).add(use.name)
-    result.rows = _rows(outputs, names)
+    result.rows = _rows(outputs, names, section_attributes)
+    _validate_section_metadata(result, section_attributes, strict_section_attributes)
     result.regions, result.regions_unconfirmed = list(regions or []), regions_unconfirmed
     for header, header_uses in sorted(missing_headers.items()):
         first = header_uses[0]
@@ -342,17 +460,20 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
     if linker_file is None:
         result.unchecked_reason = NO_LINKER_FILE
         result.notes.append("没有设置链接文件，放置检查已跳过")
+        _attach_map_check(result, map_file, regions or [], base)
         return _finish(result, progress, len(ordered))
     result.linker_file = display_path(linker_file, base)
     if linker_file.suffix.lower() not in SCATTER_SUFFIXES:
         result.unchecked_reason = NOT_ADS_FILE
         result.notes.append(f"目前只支持 ADS 分散加载文件（.scat、.sct），"
                             f"{linker_file.name} 的放置检查已跳过")
+        _attach_map_check(result, map_file, regions or [], base)
         return _finish(result, progress, len(ordered))
     text = _read(linker_file)
     if text is None:
         result.unchecked_reason = UNREADABLE_FILE
         result.notes.append(f"链接文件无法读取，放置检查已跳过：{result.linker_file}")
+        _attach_map_check(result, map_file, regions or [], base)
         return _finish(result, progress, len(ordered))
     scatter = parse_scatter(text, result.linker_file)
     result.scatter_regions = [r.name for r in scatter.regions]
@@ -361,7 +482,81 @@ def run_check(source_dirs: Iterable[Path], header_dirs: Iterable[Path] = (),
     result.placement_checked = True
     _check_symbols(result, scatter)
     _check_placement(result, scatter, outputs, regions or [])
+    _attach_map_check(result, map_file, regions or [], base)
     return _finish(result, progress, len(ordered))
+
+
+def _attach_map_check(result: CheckResult, map_file: Optional[Path],
+                      regions: List[MemoryRegionDef], base: Optional[Path]):
+    """Run optional post-link ``.map`` verification and merge its findings into ``result``."""
+    if map_file is None:
+        return
+    from .map_check import load_map, verify_map
+
+    shown = display_path(map_file, base)
+    try:
+        report = load_map(map_file)
+    except (OSError, ValueError) as exc:
+        result.notes.append(f"编译后 .map/.elf 文件无法读取或解析：{shown}（{exc}）")
+        return
+    expected = {
+        row.output: row.placement.region
+        for row in result.rows
+        if row.placement is not None and row.placement.region and not row.placement.ambiguous
+    } or None
+    verify_map(report, chip_regions=regions, expected_placements=expected)
+    result.map_report = report
+    _resolve_map_ambiguities(result, report, regions)
+    for mf in report.findings:
+        result.findings.append(Finding(MAP, shown, 0, mf.message, f"来源：{mf.category}"))
+    result.notes.append(
+        f"已结合编译后 .map 验证：{shown}（格式 {report.format}，区域 {len(report.regions)}，问题 {len(report.findings)}）"
+    )
+
+
+def _resolve_map_ambiguities(result: CheckResult, report, regions: List[MemoryRegionDef]) -> None:
+    """Replace an ambiguous static placement with a unique post-link fact."""
+    # ELF section headers do not contain execution-region names.
+    if report.format == "elf":
+        return
+    actual: Dict[str, List[str]] = {}
+    for section in report.sections:
+        if section.region:
+            actual.setdefault(section.name, []).append(section.region)
+    for row in result.rows:
+        old = row.placement
+        if old is None or not old.ambiguous:
+            continue
+        names = tuple(dict.fromkeys(actual.get(row.output, ())))
+        if len(names) != 1:
+            continue
+        region_name = names[0]
+        map_region = report.region(region_name)
+        if map_region is None:
+            continue
+        memory = region_at(regions, map_region.exec_addr) if regions else None
+        row.placement = RowPlacement(region_name, old.line, old.selector, old.explicit,
+                                     map_region.exec_addr, memory.name if memory else None,
+                                     old.also, False, old.candidates, False,
+                                     "elf" if report.format == "elf" else "map")
+        for finding in list(row.findings):
+            if finding.category in (CORE, CACHE, FLASH) and "通配候选不止一处" in finding.note:
+                row.findings.remove(finding)
+                if finding in result.findings:
+                    result.findings.remove(finding)
+        if memory is not None:
+            def add(category: str, text: str):
+                finding = Finding(category, result.linker_file, old.line, text,
+                                  "依据编译后实际落点", False)
+                row.findings.append(finding)
+                result.findings.append(finding)
+            if (row.core is not None and row.kind in DATA_KINDS and memory.core != LOCAL
+                    and memory.core != row.core):
+                add(CORE, f"核心 {row.core} 的 {row.output} 实际链接在 {region_name}，位于 {memory.name}（{memory.core_text()}）")
+            if row.non_cacheable and memory.cacheable:
+                add(CACHE, f"不可缓存的 {row.output} 实际链接在可缓存区域 {memory.name}")
+            if row.kind in DATA_KINDS and memory.type == "flash":
+                add(FLASH, f"{row.kind} 段 {row.output} 实际链接在 flash 区域 {memory.name}")
 
 
 def _check_symbols(result: CheckResult, scatter: ScatterFile):
@@ -386,24 +581,94 @@ def _check_symbols(result: CheckResult, scatter: ScatterFile):
 
 
 def _rows(outputs: Dict[str, Tuple[SectionMapping, List[SectionUse]]],
-          names: Dict[str, set]) -> List[SectionRow]:
+          names: Dict[str, set],
+          section_attributes: Optional[Dict[str, Dict[str, object]]] = None) -> List[SectionRow]:
+    attrs_map = section_attributes or {}
     rows = []
     for output in sorted(outputs):
         mapping, uses = outputs[output]
         section_names = tuple(sorted(names[output]))
+        override = attrs_map.get(output)
+        has_override = isinstance(override, dict) and bool(override)
+        override = override if isinstance(override, dict) else {}
+        modules = tuple(sorted({section_module(n) for n in section_names}))
+        if "module" in override and override["module"]:
+            mod = override["module"]
+            modules = tuple(mod) if isinstance(mod, (list, tuple, set)) else (str(mod),)
+        core = section_core(*section_names, output)
+        if "core" in override:
+            core = int(override["core"]) if override["core"] is not None else None  # type: ignore[arg-type]
+        non_cacheable = is_non_cacheable(*section_names, output)
+        if "cacheable" in override:
+            non_cacheable = not bool(override["cacheable"])
         rows.append(SectionRow(
             output=output, kind=mapping.kind, names=section_names,
-            modules=tuple(sorted({section_module(n) for n in section_names})),
-            core=section_core(*section_names, output),
-            non_cacheable=is_non_cacheable(*section_names, output),
-            uses=tuple(sorted({(u.path, u.line) for u in uses}))))
+            modules=modules,
+            core=core,
+            non_cacheable=non_cacheable,
+            uses=tuple(sorted({(u.path, u.line) for u in uses})),
+            attrs_source="explicit" if has_override else "inferred"))
     return rows
+
+
+def _validate_section_metadata(
+    result: CheckResult,
+    section_attributes: Optional[Dict[str, Dict[str, object]]],
+    strict_section_attributes: bool = False,
+) -> None:
+    """Validate explicit ``section_attributes`` against section naming conventions.
+
+    When ``strict_section_attributes`` is True, any row falling back to naming-convention
+    inference (even when ``section_attributes`` is empty) is reported as an error.
+    """
+    if not section_attributes and not strict_section_attributes:
+        return
+    attrs_map = section_attributes or {}
+    inferred: List[str] = []
+    for row in result.rows:
+        override = attrs_map.get(row.output)
+        path, line = row.uses[0] if row.uses else ("", 0)
+        if not isinstance(override, dict) or not override:
+            inferred.append(row.output)
+            if strict_section_attributes:
+                finding = Finding(
+                    USAGE, path, line,
+                    f"段 {row.output} 缺少显式 section_attributes（已禁止按命名约定推导）",
+                    "请在 memorymap.json 的 options.section_attributes 中显式配置 module/core/cacheable",
+                )
+                result.findings.append(finding)
+                row.findings.append(finding)
+            continue
+        name_core = section_core(*row.names, row.output)
+        if "core" in override and name_core is not None and row.core != name_core:
+            finding = Finding(
+                CORE, path, line,
+                f"{row.output} 的显式 core={row.core} 与命名约定 core={name_core} 冲突",
+                "已按显式 section_attributes 执行校验，请核对段命名或元数据",
+            )
+            result.findings.append(finding)
+            row.findings.append(finding)
+        name_nc = is_non_cacheable(*row.names, row.output)
+        if "cacheable" in override and row.non_cacheable != name_nc:
+            exp = "不可缓存" if row.non_cacheable else "可缓存"
+            got = "不可缓存" if name_nc else "可缓存"
+            finding = Finding(
+                CACHE, path, line,
+                f"{row.output} 的显式缓存属性（{exp}）与命名约定（{got}）冲突",
+                "已按显式 section_attributes 执行校验，请核对段命名或元数据",
+            )
+            result.findings.append(finding)
+            row.findings.append(finding)
+    if inferred:
+        sample = "、".join(inferred[:MAX_USES_SHOWN])
+        more = f" 等 {len(inferred)} 个" if len(inferred) > MAX_USES_SHOWN else ""
+        result.notes.append(f"以下段未提供显式 section_attributes，属性按命名约定推导：{sample}{more}")
 
 
 def _check_placement(result: CheckResult, scatter: ScatterFile,
                      outputs: Dict[str, Tuple[SectionMapping, List[SectionUse]]],
                      regions: List[MemoryRegionDef]):
-    unresolved, outside = set(), set()
+    unresolved, outside, estimated = set(), set(), set()
     rows = {row.output: row for row in result.rows}
 
     def report(output: str, finding: Finding):
@@ -421,53 +686,123 @@ def _check_placement(result: CheckResult, scatter: ScatterFile,
                                    f"{output}（{mapping.kind}）没有被任何执行区域接收", note, possible))
             continue
         chosen = found[0]
-        region, selector = chosen.region, chosen.selector
-        others = tuple(dict.fromkeys(p.region.name for p in found[1:] if p.region.name != region.name))
+        candidates = tuple(dict.fromkeys(p.region.name for p in found))
+        selector = chosen.selector
+        ambiguous = len(candidates) > 1 and any(
+            p.selector.is_any or p.match_kind in ("exact", "wildcard") for p in found
+        )
+        region = chosen.region if not ambiguous else None
+        others = tuple(name for name in candidates if name != chosen.region.name)
+        is_est = bool(getattr(region, "address_is_estimate", False)) if region else False
         row = rows[output]
-        row.placement = RowPlacement(region.name, selector.line, selector.text(), chosen.explicit,
-                                     region.address, None, others)
+        row.placement = RowPlacement(region.name if region else "", selector.line, selector.text(),
+                                     chosen.explicit, region.address if region else None, None, others,
+                                     is_est, candidates, ambiguous, "static")
         if chosen.explicit and others:
             report(output, Finding(
                 MULTIPLE, scatter.path, selector.line,
-                f"{output} 被多个执行区域显式选中：{region.name}、{'、'.join(others)}",
+                f"{output} 被多个执行区域显式选中：{'、'.join(candidates)}",
                 f"{note}；链接器取哪一个由其选择规则决定，请只保留一处", possible))
         if not chosen.explicit:
             more = "；另有 " + "、".join(f"{p.region.name} 的 {p.selector.text()}" for p in found[1:]) \
                 if len(found) > 1 else ""
+            placement_text = (
+                f"{output} 未显式放置，静态候选为 {'、'.join(candidates)}"
+                if ambiguous else
+                f"{output} 未显式放置，由 {chosen.region.name} 的 {selector.text()} 接收"
+            )
             report(output, Finding(WILDCARD, scatter.path, selector.line,
-                                   f"{output} 未显式放置，由 {region.name} 的 {selector.text()} 接收",
+                                   placement_text,
                                    note + more, possible))
         if not regions:
             continue
-        if region.address is None:
-            unresolved.add(region.name)
+        if ambiguous:
+            _check_ambiguous_attributes(result, row, mapping, found, regions, note)
             continue
+        if region is None or region.address is None:
+            unresolved.add(region.name if region else candidates[0])
+            continue
+        if is_est:
+            estimated.add(region.name)
         memory = region_at(regions, region.address)
         if memory is None:
             outside.add((region.name, region.address))
             continue
         row.placement = RowPlacement(region.name, selector.line, selector.text(), chosen.explicit,
-                                     region.address, memory.name, others)
-        core = section_core(mapping.name, output)
+                                     region.address, memory.name, others, is_est, candidates, False, "static")
+        # Hardware attribute checks based on an ambiguous wildcard candidate or a max_size
+        # address estimate are marked possible so they are not reported as certain link facts.
+        attr_possible = possible or is_est or len(candidates) > 1
+        attr_note = note
+        if len(candidates) > 1:
+            attr_note += "；通配候选不止一处，按散列文件顺序采用首个属性候选"
+        if is_est:
+            attr_note += "；基址按散列 max_size 估算，以链接后 .map 为准"
+        core = row.core
         if (core is not None and mapping.kind in DATA_KINDS and memory.core != LOCAL
                 and memory.core != core):
             report(output, Finding(
                 CORE, scatter.path, selector.line,
                 f"核心 {core} 的 {output} 放在 {region.name}，位于 {memory.name}（{memory.core_text()}）",
-                note, possible))
-        if is_non_cacheable(mapping.name, output) and memory.cacheable:
+                attr_note, attr_possible))
+        if row.non_cacheable and memory.cacheable:
             report(output, Finding(
                 CACHE, scatter.path, selector.line,
-                f"不可缓存的 {output} 放在 {region.name}，位于可缓存的 {memory.name}", note, possible))
+                f"不可缓存的 {output} 放在 {region.name}，位于可缓存的 {memory.name}", attr_note, attr_possible))
         if mapping.kind in DATA_KINDS and memory.type == "flash":
             report(output, Finding(
                 FLASH, scatter.path, selector.line,
                 f"{mapping.kind} 段 {output} 放在 {region.name}，位于 flash 区域 {memory.name}",
-                note, possible))
+                attr_note, attr_possible))
     for name in sorted(unresolved):
         result.notes.append(f"执行区域 {name} 的基址无法解析，其中的段未做核心和缓存检查")
+    for name in sorted(estimated):
+        result.notes.append(f"执行区域 {name} 的基址按散列 max_size 估算，非链接后实际地址，相关属性检查需结合 .map 核实")
     for name, address in sorted(outside):
         result.notes.append(f"执行区域 {name} 的基址 {address:#x} 不在芯片的任何内存区域内")
+
+
+def _check_ambiguous_attributes(result: CheckResult, row: SectionRow,
+                                mapping: SectionMapping, found, regions: List[MemoryRegionDef],
+                                note: str) -> None:
+    """Check every static candidate and report only set-level conclusions."""
+    # Deduplicate candidates by region name so repeated selectors in one region
+    # do not duplicate names in messages or skew all-bad counts.
+    by_region = {}
+    for p in found:
+        by_region.setdefault(p.region.name, p.region)
+    all_regions = list(by_region.values())
+    memories = []
+    has_unknown_or_est = False
+    for reg in all_regions:
+        if reg.address is None:
+            has_unknown_or_est = True
+            continue
+        if getattr(reg, "address_is_estimate", False):
+            has_unknown_or_est = True
+        mem = region_at(regions, reg.address)
+        if mem is None:
+            has_unknown_or_est = True
+            continue
+        memories.append((reg.name, mem))
+    if not memories:
+        return
+    def emit(category: str, message: str, bad: List[str], all_violated: bool):
+        if not bad:
+            return
+        possible = has_unknown_or_est or not all_violated
+        suffix = "、".join(bad)
+        result.findings.append(Finding(category, mapping.path, mapping.line, message + f"（候选：{suffix}）",
+                                       note + "；通配候选不止一处，待 .map/.elf 确认", possible))
+        row.findings.append(result.findings[-1])
+    core_bad = [name for name, mem in memories
+                if row.core is not None and mapping.kind in DATA_KINDS and mem.core != LOCAL and mem.core != row.core]
+    cache_bad = [name for name, mem in memories if row.non_cacheable and mem.cacheable]
+    flash_bad = [name for name, mem in memories if mapping.kind in DATA_KINDS and mem.type == "flash"]
+    total = len(all_regions)
+    emit(CORE, f"核心 {row.core} 的 {row.output} 候选存在核心不匹配", core_bad, len(core_bad) == total)
+    emit(CACHE, f"不可缓存的 {row.output} 候选存在可缓存区域", cache_bad, len(cache_bad) == total)
+    emit(FLASH, f"{mapping.kind} 段 {row.output} 候选存在 flash 区域", flash_bad, len(flash_bad) == total)
 
 
 def _finish(result: CheckResult, progress, total: int) -> CheckResult:
@@ -495,7 +830,9 @@ def project_regions(project) -> Tuple[List[MemoryRegionDef], bool, str]:
     from ..hardware.project_chip_store import SOURCE_PROJECT
 
     try:
-        source, chip = chip_for_project(project, getattr(project, "chip_database", None))
+        source, chip = chip_for_project(project, strict=True)
+    except ValueError as exc:
+        return [], False, str(exc)
     except Exception as e:  # noqa: BLE001 - the check runs without chip data
         logger.warning("Chip data not available for the memory map check: %s", e)
         return [], False, ""
@@ -511,6 +848,21 @@ def project_regions(project) -> Tuple[List[MemoryRegionDef], bool, str]:
     return regions, any(k.split(".", 1)[0] == "memory_regions" for k in unconfirmed_marks(chip)), note
 
 
+def _project_memmap_options(project, base: Optional[Path]) -> Dict[str, object]:
+    """Read optional ``map_file``, ``defines``, and ``section_attributes`` from ``memorymap.json``."""
+    if base is None:
+        return {}
+    try:
+        from .config import config_path, load_config
+        cfg_path = config_path(base)
+        if not cfg_path.is_file():
+            return {}
+        cfg = load_config(cfg_path)
+        return dict(getattr(cfg, "options", None) or {})
+    except Exception:  # noqa: BLE001 - invalid config is reported by strict generation
+        return {}
+
+
 def check_project(project, progress=None) -> CheckResult:
     """Run the check with the project's settings; the generation output
     (``generateCode``) is always scanned as a source directory."""
@@ -521,9 +873,36 @@ def check_project(project, progress=None) -> CheckResult:
         dirs.append(gen)
     header_dirs = [resolve_scan_dir(d, base) for d in getattr(project, "memmap_header_dirs", []) or []]
     linker = getattr(project, "memmap_linker_file", None)
+    opts = _project_memmap_options(project, base)
+
+    raw_map = getattr(project, "memmap_map_file", None) or opts.get("map_file")
+    map_file = resolve_scan_dir(str(raw_map), base) if raw_map else None
+
+    merged_defines: Dict[str, str] = {}
+    if isinstance(opts.get("defines"), dict):
+        merged_defines.update({str(k): str(v) for k, v in opts["defines"].items()})
+    proj_defines = getattr(project, "memmap_defines", None)
+    if isinstance(proj_defines, dict):
+        merged_defines.update({str(k): str(v) for k, v in proj_defines.items()})
+    defines = merged_defines or None
+
+    raw_attrs = getattr(project, "memmap_section_attributes", None)
+    if raw_attrs is None and isinstance(opts.get("section_attributes"), dict):
+        raw_attrs = opts.get("section_attributes")
+    section_attributes = raw_attrs if isinstance(raw_attrs, dict) else None
+
+    strict_attrs = bool(
+        getattr(project, "memmap_strict_section_attributes", False)
+        or opts.get("strict_section_attributes", False)
+    )
+
     regions, unconfirmed, note = project_regions(project)
-    result = run_check(dirs, header_dirs, resolve_scan_dir(linker, base) if linker else None,
-                       regions, unconfirmed, base, progress)
+    result = run_check(
+        dirs, header_dirs, resolve_scan_dir(linker, base) if linker else None,
+        regions, unconfirmed, base, progress,
+        map_file=map_file, defines=defines, section_attributes=section_attributes,
+        strict_section_attributes=strict_attrs,
+    )
     if note:
         result.notes.append(note)
     return result

@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "module": "EcuC",
+  "layers": {
+    "C:/EcuC/EcucGeneral": "rec",
+    "P:/EcuC/EcucGeneral.ArrayAlignment": "rec",
+    "P:/EcuC/EcucGeneral.AtomicBitAccessInBitfield": "rec",
+    "P:/EcuC/EcucGeneral.AtomicVariableAccess": "rec",
+    "P:/EcuC/EcucGeneral.BitFieldDataType": "default",
+    "P:/EcuC/EcucGeneral.BitOrder": "pre",
+    "P:/EcuC/EcucGeneral.ByteOrder": "pre",
+    "P:/EcuC/EcucGeneral.CPUType": "pre",
+    "P:/EcuC/EcucGeneral.ConditionalGenerating": "default",
+    "P:/EcuC/EcucGeneral.DummyFunction": "rec",
+    "P:/EcuC/EcucGeneral.DummyStatement": "rec",
+    "P:/EcuC/EcucGeneral.DummyStatementKind": "rec",
+    "P:/EcuC/EcucGeneral.EcuCUseStdReturnTypeForRte": "default",
+    "P:/EcuC/EcucGeneral.EcucBswImplementationCodeType": "default",
+    "P:/EcuC/EcucGeneral.SizeOfEnum": "rec",
+    "P:/EcuC/EcucGeneral.SizeOfInt": "pre",
+    "P:/EcuC/EcucGeneral.SizeOfRAMPointer": "rec",
+    "P:/EcuC/EcucGeneral.SizeOfROMPointer": "rec",
+    "P:/EcuC/EcucGeneral.StructAlignment": "rec",
+    "P:/EcuC/EcucGeneral.StructInArrayAlignment": "rec"
+  },
+  "pre_keys": [
+    "C:/EcuC/EcucGeneral",
+    "P:/EcuC/EcucGeneral.BitOrder",
+    "P:/EcuC/EcucGeneral.ByteOrder",
+    "P:/EcuC/EcucGeneral.CPUType",
+    "P:/EcuC/EcucGeneral.SizeOfInt"
+  ],
+  "has_layers": true,
+  "snapshot_hash": "sha256:562850f1c768503a5bc55101e042897846bd678b8ccd2bb24f3bc0430d1c88d4"
+}

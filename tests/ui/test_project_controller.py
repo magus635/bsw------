@@ -526,7 +526,8 @@ def test_import_eb_project_can_merge_into_open_v8_project(tmp_path, monkeypatch)
     assert existing_proj.project_type == ProjectType.VECTOR
 
 
-def test_import_davinci_project_can_merge_into_open_v8_project(tmp_path, monkeypatch):
+@pytest.mark.parametrize("issue", ["none", "baseline", "local_config", "unresolved", "foreign"])
+def test_import_davinci_project_can_merge_into_open_v8_project(tmp_path, monkeypatch, issue):
     """When a Format 8 EB project is already open, import_davinci_project offers merging into it,
     skips target dir / project name / external MCAL prompts, and forwards into_project + on_conflict."""
     from types import SimpleNamespace
@@ -549,6 +550,7 @@ def test_import_davinci_project_can_merge_into_open_v8_project(tmp_path, monkeyp
 
     class _FakeMsgBox:
         Information = 1
+        Warning = 2
         Yes = 16384
         No = 65536
         question_titles = []
@@ -556,14 +558,14 @@ def test_import_davinci_project_can_merge_into_open_v8_project(tmp_path, monkeyp
         def __init__(self, *args, **kwargs):
             pass
 
-        def setIcon(self, *args):
-            pass
+        def setIcon(self, icon):
+            type(self).icon = icon
 
         def setWindowTitle(self, *args):
             pass
 
-        def setText(self, *args):
-            pass
+        def setText(self, text):
+            type(self).summary = text
 
         def setDetailedText(self, *args):
             pass
@@ -590,11 +592,14 @@ def test_import_davinci_project_can_merge_into_open_v8_project(tmp_path, monkeyp
 
     fake_report = SimpleNamespace(
         imported_count=2,
+        missing_ecuc_files={"Com": "missing.arxml"} if issue in ("baseline", "local_config") else {},
+        module_stats={"Com": {"config_source": issue}},
         skipped_mcal_modules=[{"module": "Dio", "reason": "kept"}],
         skipped_existing_modules=[],
         rejected_modules=[],
         failed_modules=[],
-        unresolved_references=[],
+        unresolved_references=[{}] if issue == "unresolved" else [],
+        unresolved_foreign_references=[{}] if issue == "foreign" else [],
         report_files=[],
         to_markdown=lambda: "# report",
     )
@@ -607,6 +612,18 @@ def test_import_davinci_project_can_merge_into_open_v8_project(tmp_path, monkeyp
         _run(ctrl, patches, ctrl.import_davinci_project)
 
     assert "EB MCAL Source" not in _FakeMsgBox.question_titles
+    if issue != "none":
+        assert _FakeMsgBox.icon == _FakeMsgBox.Warning
+        if issue == "baseline":
+            assert "SIP baseline only): Com" in _FakeMsgBox.summary
+        if issue == "local_config":
+            assert "local configuration" in _FakeMsgBox.summary
+            assert "SIP baseline only" not in _FakeMsgBox.summary
+        if issue == "foreign":
+            assert "Unresolved external references: 1" in _FakeMsgBox.summary
+        assert "successfully" not in _FakeMsgBox.summary
+    else:
+        assert _FakeMsgBox.icon == _FakeMsgBox.Information
     kwargs = win.workspace_manager.import_davinci_project.call_args.kwargs
     assert kwargs["into_project"] is existing_proj
     assert kwargs["on_conflict"] == "auto"

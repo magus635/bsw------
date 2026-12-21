@@ -7,7 +7,7 @@ from autosar_configurator.core.memmap import check
 from autosar_configurator.core.memmap.check import Finding
 
 ERROR_CATEGORIES = (check.UNMAPPED, check.SYMBOL, check.FLASH, check.USAGE)
-WARNING_CATEGORIES = (check.UNPLACED, check.MULTIPLE, check.CORE, check.CACHE, check.DUPLICATE)
+WARNING_CATEGORIES = (check.UNPLACED, check.MULTIPLE, check.CORE, check.CACHE, check.DUPLICATE, check.MAP)
 INFO_CATEGORIES = (check.WILDCARD,)
 
 
@@ -102,7 +102,7 @@ def test_findings_without_a_section_are_the_four_categories(tmp_path):
     loose = result.findings_without_section()
     assert {f.category for f in loose} == {check.UNMAPPED, check.SYMBOL}
     assert {f.category for f in loose} <= set(check.NO_SECTION_CATEGORIES)
-    assert set(check.NO_SECTION_CATEGORIES) == {check.UNMAPPED, check.USAGE, check.DUPLICATE, check.SYMBOL}
+    assert set(check.NO_SECTION_CATEGORIES) == {check.UNMAPPED, check.USAGE, check.DUPLICATE, check.SYMBOL, check.MAP}
 
 
 def test_section_findings_are_not_counted_as_loose(tmp_path):

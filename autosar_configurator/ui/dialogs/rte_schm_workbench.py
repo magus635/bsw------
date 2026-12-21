@@ -1094,18 +1094,27 @@ class RteSchmWorkbench(QDialog):
         self.config_changed.emit()
         self._emit_live_commit_if_embedded("编辑 RTE / SchM 配置")
 
+    def focus_diagnostic(self, diag: RteSchmDiagnostic) -> None:
+        if diag.target_key:
+            self.tabs.setCurrentWidget(self.assistants_tab)
+            if self.assistants_tab in self._dirty_tabs:
+                self._dirty_tabs.discard(self.assistants_tab)
+                self.assistants_tab.reload()
+            self.assistants_tab.focus_target(diag.target_key)
+        elif diag.code == "EA_INVALID_CONFIG":
+            self._jump_to_ea_issues()
+        elif diag.code in ("DATA_MAPPING_DIRECTION_MISMATCH", "QUEUED_SR_INVALID_LENGTH"):
+            self.tabs.setCurrentWidget(self.assistants_tab)
+            self.assistants_tab.select_data_mapping()
+        else:
+            self.select_tab(diag.workbench_tab)
+
     def _on_solving_action_requested(self, diag: RteSchmDiagnostic) -> None:
         action_id = diag.solving_action_id
         if not action_id:
             return
         if action_id == "goto_tab":
-            if diag.code == "EA_INVALID_CONFIG":
-                self._jump_to_ea_issues()
-            elif diag.code in ("DATA_MAPPING_DIRECTION_MISMATCH", "QUEUED_SR_INVALID_LENGTH"):
-                self.tabs.setCurrentWidget(self.assistants_tab)
-                self.assistants_tab.select_data_mapping()
-            else:
-                self.select_tab(diag.workbench_tab)
+            self.focus_diagnostic(diag)
             return
 
         mutated, _msg = self.service.apply_solving_action(action_id, diag)
@@ -1146,6 +1155,11 @@ class RteSchmWorkbench(QDialog):
         self.ea_tab.module_filter.setCurrentIndex(0)
         self.ea_tab.search_edit.clear()
         self.ea_tab.only_issues_check.setChecked(True)
+        if self.ea_tab.table.rowCount() > 0:
+            self.ea_tab.table.selectRow(0)
+            self.ea_tab.table.scrollToItem(
+                self.ea_tab.table.item(0, 0), QAbstractItemView.PositionAtCenter
+            )
 
     def _jump_to_unloaded_instances(self) -> None:
         self.tabs.setCurrentWidget(self.bsw_tab)
@@ -1166,15 +1180,39 @@ class RteSchmWorkbench(QDialog):
 
     def _jump_to_data_mapping(self) -> None:
         self.tabs.setCurrentWidget(self.assistants_tab)
+        if self.assistants_tab in self._dirty_tabs:
+            self._dirty_tabs.discard(self.assistants_tab)
+            self.assistants_tab.reload()
         self.assistants_tab.select_data_mapping()
-        idx = self.data_mapping_tab.status_combo.findData("errors")
+        tab = self.data_mapping_tab
+        tab.search_edit.clear()
+        tab.dir_combo.setCurrentIndex(0)
+        idx = tab.status_combo.findData("errors")
         if idx >= 0:
-            self.data_mapping_tab.status_combo.setCurrentIndex(idx)
+            tab.status_combo.setCurrentIndex(idx)
+        tab._apply_filters()
+        if tab.table.rowCount() > 0:
+            tab.table.selectRow(0)
+            tab.table.scrollToItem(tab.table.item(0, 0), QAbstractItemView.PositionAtCenter)
+            tab.table.setFocus()
 
     def _jump_to_service_mapping(self) -> None:
         self.tabs.setCurrentWidget(self.assistants_tab)
+        if self.assistants_tab in self._dirty_tabs:
+            self._dirty_tabs.discard(self.assistants_tab)
+            self.assistants_tab.reload()
         self.assistants_tab.select_service_mapping()
-        self.service_mapping_tab.only_issues_check.setChecked(True)
+        tab = self.service_mapping_tab
+        tab.search_edit.clear()
+        tab.only_service_check.setChecked(False)
+        tab.only_issues_check.setChecked(True)
+        tab._apply_filters()
+        if tab.ports_table.rowCount() > 0:
+            tab.ports_table.selectRow(0)
+            tab.ports_table.scrollToItem(
+                tab.ports_table.item(0, 0), QAbstractItemView.PositionAtCenter
+            )
+            tab.ports_table.setFocus()
 
     def _update_header_summary(self) -> None:
         proj_name = getattr(self.project, "name", "Project")

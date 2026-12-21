@@ -265,8 +265,10 @@ def other_chip_keys(project, chip_database: Optional[ChipDatabase] = None) -> Di
     return {key: sorted(chips) for key, chips in result.items()}
 
 
-def chip_for_project(project, chip_database: Optional[ChipDatabase] = None):
+def chip_for_project(project, chip_database: Optional[ChipDatabase] = None, *, strict: bool = False):
     """The chip definition that supplies the project's chip resources.
+
+    With strict=True, a broken project copy stops resolution before library lookup.
 
     Returns:
         ``(source, chip)`` where ``source`` is SOURCE_PROJECT (the project's own
@@ -279,7 +281,7 @@ def chip_for_project(project, chip_database: Optional[ChipDatabase] = None):
         return SOURCE_NONE, None
     project_dir = _project_dir(project)
     if project_dir is not None:
-        local = ProjectChipStore(project_dir).load(selected)
+        local = ProjectChipStore(project_dir).load(selected, strict=strict)
         if local is not None:
             return SOURCE_PROJECT, local
     db = chip_database or getattr(project, "chip_database", None) or get_default_chip_database()

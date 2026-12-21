@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QSplitter,
@@ -78,6 +79,55 @@ def _configure_table(table: QTableWidget) -> None:
 # ----------------------------------------------------------------------
 # Tab 1: EcuM Startup & Shutdown
 # ----------------------------------------------------------------------
+
+
+def _add_ecum_init_item(
+    parent: QWidget, service: SystemServicesWorkbenchService, *,
+    list_name: Optional[str] = None, module: str = "",
+) -> bool:
+    dlg = QDialog(parent)
+    dlg.setWindowTitle("新增 EcuM 初始化项")
+    form = QFormLayout(dlg)
+    list_cb = QComboBox()
+    for ln in ECUM_INIT_LIST_NAMES:
+        list_cb.addItem(ln)
+    list_cb.setCurrentText(list_name or "EcuMDriverInitListOne")
+    default_name = f"{module}_Init" if module else ""
+    name_ed = QLineEdit(default_name)
+    mod_ed = QLineEdit(module)
+    mod_ed.setReadOnly(bool(module))
+    svc_ed = QLineEdit(default_name)
+    hdr_ed = QLineEdit(f"{module}.h" if module else "")
+    code_ed = QPlainTextEdit()
+    code_ed.setObjectName("additionalCodeEdit")
+    code_ed.setPlaceholderText("可选 C 初始化代码（如 Mcu_InitClock(...);）")
+    code_ed.setMaximumHeight(72)
+    form.addRow("目标列表:", list_cb)
+    form.addRow("条目名称:", name_ed)
+    form.addRow("ModuleID:", mod_ed)
+    form.addRow("初始化函数:", svc_ed)
+    form.addRow("头文件:", hdr_ed)
+    form.addRow("附加代码:", code_ed)
+    btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    btns.accepted.connect(dlg.accept)
+    btns.rejected.connect(dlg.reject)
+    form.addRow(btns)
+    if dlg.exec() != QDialog.Accepted:
+        return False
+    try:
+        clean_mod = mod_ed.text().strip() or "Code"
+        service.add_ecum_init_item(
+            list_cb.currentText(),
+            name_ed.text().strip() or f"{clean_mod}_Init",
+            clean_mod,
+            service_name=svc_ed.text().strip(),
+            header=hdr_ed.text().strip(),
+            additional_code=code_ed.toPlainText().strip(),
+        )
+        return True
+    except (PreLockedError, ValueError, RuntimeError) as exc:
+        QMessageBox.warning(parent, "新增失败", str(exc))
+        return False
 
 
 class EcuMTab(QWidget):
@@ -143,12 +193,15 @@ class EcuMTab(QWidget):
         self.btn_add_init = QPushButton("新增初始化项...")
         self.btn_del_init = QPushButton("删除选中")
         self.btn_locate_init = QPushButton("定位")
+        self.btn_sync_callouts = QPushButton("同步 Callout_Stubs.c")
+        self.btn_sync_callouts.setToolTip("根据当前 EcuM / EcuC 初始化列表生成或同步 EcuM_Callout_Stubs.c，自动保留 <USERBLOCK> 用户代码")
 
         self.btn_move_up.clicked.connect(lambda: self._on_move_init(-1))
         self.btn_move_down.clicked.connect(lambda: self._on_move_init(1))
         self.btn_add_init.clicked.connect(self._on_add_init)
         self.btn_del_init.clicked.connect(self._on_del_init)
         self.btn_locate_init.clicked.connect(self._on_locate_init)
+        self.btn_sync_callouts.clicked.connect(self._on_sync_callouts)
 
         bar.addStretch()
         bar.addWidget(self.btn_move_up)
@@ -156,6 +209,7 @@ class EcuMTab(QWidget):
         bar.addWidget(self.btn_add_init)
         bar.addWidget(self.btn_del_init)
         bar.addWidget(self.btn_locate_init)
+        bar.addWidget(self.btn_sync_callouts)
         il.addLayout(bar)
 
         self.init_table = QTableWidget(0, 7)
@@ -345,40 +399,9 @@ class EcuMTab(QWidget):
                 break
 
     def _on_add_init(self) -> None:
-        dlg = QDialog(self)
-        dlg.setWindowTitle("新增 EcuM 初始化项")
-        form = QFormLayout(dlg)
-        list_cb = QComboBox()
-        for ln in ECUM_INIT_LIST_NAMES:
-            list_cb.addItem(ln)
-        list_cb.setCurrentText(self.init_list_combo.currentData() or "EcuMDriverInitListOne")
-        name_ed = QLineEdit()
-        mod_ed = QLineEdit()
-        svc_ed = QLineEdit()
-        hdr_ed = QLineEdit()
-        form.addRow("目标列表:", list_cb)
-        form.addRow("条目名称:", name_ed)
-        form.addRow("ModuleID:", mod_ed)
-        form.addRow("初始化函数:", svc_ed)
-        form.addRow("头文件:", hdr_ed)
-        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        btns.accepted.connect(dlg.accept)
-        btns.rejected.connect(dlg.reject)
-        form.addRow(btns)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        try:
-            self.service.add_ecum_init_item(
-                list_cb.currentText(),
-                name_ed.text().strip() or f"{mod_ed.text().strip()}_Init",
-                mod_ed.text().strip() or "Code",
-                service_name=svc_ed.text().strip(),
-                header=hdr_ed.text().strip(),
-            )
+        if _add_ecum_init_item(self, self.service, list_name=self.init_list_combo.currentData()):
             self.reload()
             self.config_changed.emit()
-        except (PreLockedError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(self, "新增失败", str(exc))
 
     def _on_del_init(self) -> None:
         meta = self._selected_init_meta()
@@ -395,6 +418,30 @@ class EcuMTab(QWidget):
         meta = self._selected_init_meta()
         if meta and meta[2]:
             self.navigate_requested.emit(meta[2])
+
+    def _on_sync_callouts(self) -> None:
+        from ...generator.ecum_callouts import sync_ecum_callout_stubs
+
+        try:
+            res = sync_ecum_callout_stubs(self.service.project)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "同步 EcuM_Callout_Stubs.c 失败", str(exc))
+            return
+
+        parent = self.parentWidget()
+        while parent is not None:
+            if hasattr(parent, "_update_header_summary"):
+                parent._update_header_summary()
+                break
+            parent = parent.parentWidget()
+
+        if res.unchanged:
+            msg = f"EcuM_Callout_Stubs.c 已与当前配置一致，无需修改：\n{res.path}"
+        else:
+            backup_note = f"\n旧文件已备份至：{res.backup}" if res.backup else ""
+            ub_note = f"\n已保留 {len(res.preserved_userblocks)} 个 <USERBLOCK> 块" if res.preserved_userblocks else ""
+            msg = f"已同步写入：{res.path}{backup_note}{ub_note}"
+        QMessageBox.information(self, "已同步 EcuM_Callout_Stubs.c", msg)
 
     def _on_ws_sel(self) -> None:
         sel = self.ws_table.selectionModel().selectedRows()
@@ -1656,7 +1703,7 @@ class DetCddTab(QWidget):
         c_box = QGroupBox("CDD 与平台服务扩展模块 (vBRS / vBaseEnv / vSet / VX1000 / Crc / CDD)")
         cl = QVBoxLayout(c_box)
         cbar = QHBoxLayout()
-        self.btn_reg_ecum = QPushButton("注册选中模块到 EcuM InitListOne")
+        self.btn_reg_ecum = QPushButton("注册选中模块到 EcuM…")
         self.btn_locate_cdd = QPushButton("在基础编辑器中定位")
         self.btn_reg_ecum.clicked.connect(self._on_reg_ecum)
         self.btn_locate_cdd.clicked.connect(self._on_locate_cdd)
@@ -1766,20 +1813,9 @@ class DetCddTab(QWidget):
 
     def _on_reg_ecum(self) -> None:
         row = self._selected_cdd()
-        if not row:
-            return
-        try:
-            self.service.add_ecum_init_item(
-                "EcuMDriverInitListOne",
-                f"{row.module_name}_Init",
-                row.module_name,
-                service_name=f"{row.module_name}_Init",
-                header=f"{row.module_name}.h",
-            )
+        if row and _add_ecum_init_item(self, self.service, module=row.module_name):
             self.reload()
             self.config_changed.emit()
-        except (PreLockedError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(self, "注册失败", str(exc))
 
     def _on_locate_cdd(self) -> None:
         row = self._selected_cdd()

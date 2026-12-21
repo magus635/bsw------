@@ -106,3 +106,73 @@ def test_bad_memmap_plan_never_partially_writes(tmp_path, plan):
     assert list(out.rglob("*.h")) == [original]
     assert original.read_text() == "unchanged"
     assert not (out / "outside.h").exists()
+
+
+@pytest.mark.parametrize("flat", [False, True])
+def test_missing_compiler_template_preserves_previous_platform_output(tmp_path, flat):
+    pack, _, project = _inputs(tmp_path)
+    demo = pack.parent / "Demo"
+    demo.mkdir()
+    (demo / "Demo_MemMap.m").write_text('/* [!"$Compiler"!] */')
+    out = tmp_path / "gen"
+    original = out / ("include" if flat else "MemMap/include") / "Demo_MemMap.h"
+    original.parent.mkdir(parents=True)
+    original.write_text("previous ADS header")
+    with pytest.raises(ValueError, match="Missing MemMap template.*ghs.*Rte"):
+        generate_platform_artifacts(project, out, compiler="ghs", flat=flat, force=True)
+    assert list(out.rglob("*.h")) == [original]
+    assert original.read_text() == "previous ADS header"
+
+
+@pytest.mark.parametrize("problem", ["layout", "chip", "compiler"])
+def test_memmap_preflight_matches_platform_without_vbrs(tmp_path, problem):
+    from autosar_configurator.core.memmap.config import MemoryMapConfig, config_path, save_config
+
+    pack, generator, project = _inputs(tmp_path)
+    (pack / "MemMap_Files.m").write_text("Demo.h|value")
+    (pack / "MemMap_Render.m").write_text('[!"$Compiler"!]')
+    project.selected_chip = generator.selected_chip = "LocalChip"
+    layout = MemoryMapConfig(chip="LocalChip", options={"compiler": "GHS"})
+    save_config(layout, config_path(tmp_path))
+    out = tmp_path / "out"
+    assert generator.generate_all(out), generator.last_error
+    header = out / "MemMap/include/Demo.h"
+    assert header.read_text().strip() == "ghs"
+    if problem == "layout":
+        layout.chip = "OtherChip"
+        expected = "OtherChip"
+    elif problem == "compiler":
+        layout.options["compiler"] = None
+        expected = "编译器"
+    else:
+        path = tmp_path / "chips/LocalChip.yaml"
+        path.parent.mkdir()
+        path.write_text("family: Local")
+        expected = "LocalChip.yaml"
+    save_config(layout, config_path(tmp_path))
+    header.write_text("prior output")
+    assert not generator.generate_all(out)
+    assert expected in generator.last_error
+    with pytest.raises(ValueError, match=expected):
+        generate_platform_artifacts(project, out, include_vbrs=False)
+    assert header.read_text() == "prior output"
+
+
+def test_saved_compiler_shared_between_batch_and_platform(tmp_path):
+    from autosar_configurator.core.memmap.config import MemoryMapConfig, config_path, save_config
+
+    pack, generator, project = _inputs(tmp_path)
+    (pack / "MemMap_Files.m").write_text('Demo.h|[!"$Compiler"!]\n')
+    (pack / "MemMap_Render.m").write_text('[!"$Compiler"!] [!"$Records"!]\n')
+    for key in ("ads", "ghs"):
+        save_config(MemoryMapConfig(options={"compiler": key}), config_path(tmp_path))
+        assert generator.generate_all(tmp_path / "out"), generator.last_error
+        assert (tmp_path / "out/MemMap/include/Demo.h").read_text().strip() == f"{key} {key}"
+        result = generate_platform_artifacts(project, tmp_path / "out", include_comstack=False)
+        assert result.unchanged_files and not result.generated_files
+    with pytest.raises(ValueError, match="conflicts"):
+        generate_platform_artifacts(project, tmp_path / "conflict", compiler="ads")
+    config_path(tmp_path).write_text("{invalid")
+    assert not generator.generate_all(tmp_path / "invalid")
+    assert "memorymap.json" in generator.last_error
+    assert not (tmp_path / "invalid").exists()

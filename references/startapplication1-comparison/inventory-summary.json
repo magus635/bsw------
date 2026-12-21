@@ -1,0 +1,266 @@
+{
+  "new_root": "/Users/qlwang/Desktop/test1/StartApplication1/gen",
+  "reference_root": "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData",
+  "new_total": 403,
+  "reference_total": 461,
+  "status_counts": {
+    "c_tokens_differ": 59,
+    "c_tokens_equal": 280,
+    "new_only": 59,
+    "text_differ": 5
+  },
+  "modules": {
+    "Adc": {
+      "c_tokens_differ": 3
+    },
+    "BswM": {
+      "c_tokens_equal": 2,
+      "new_only": 6,
+      "c_tokens_differ": 1
+    },
+    "Can": {
+      "c_tokens_equal": 1,
+      "c_tokens_differ": 3
+    },
+    "CanIf": {
+      "c_tokens_equal": 5
+    },
+    "CanNm": {
+      "new_only": 4
+    },
+    "CanSM": {
+      "c_tokens_equal": 2
+    },
+    "CanTp": {
+      "c_tokens_equal": 5
+    },
+    "CanTrcv": {
+      "c_tokens_equal": 3
+    },
+    "Com": {
+      "c_tokens_equal": 39
+    },
+    "ComM": {
+      "c_tokens_equal": 5,
+      "new_only": 6
+    },
+    "Crc": {
+      "c_tokens_equal": 1
+    },
+    "Dcm": {
+      "c_tokens_equal": 5
+    },
+    "Det": {
+      "c_tokens_equal": 2
+    },
+    "Dio": {
+      "c_tokens_equal": 2
+    },
+    "Dsadc": {
+      "c_tokens_differ": 3,
+      "new_only": 1
+    },
+    "EcuC": {
+      "c_tokens_equal": 1
+    },
+    "EcuM": {
+      "c_tokens_equal": 9
+    },
+    "Fls": {
+      "c_tokens_differ": 2,
+      "c_tokens_equal": 1,
+      "new_only": 1
+    },
+    "Gpt": {
+      "c_tokens_differ": 2,
+      "c_tokens_equal": 1
+    },
+    "Lin": {
+      "c_tokens_differ": 3
+    },
+    "Mcu": {
+      "c_tokens_equal": 2,
+      "c_tokens_differ": 1
+    },
+    "MemMap": {
+      "c_tokens_differ": 23,
+      "new_only": 11
+    },
+    "Nm": {
+      "new_only": 3
+    },
+    "Os": {
+      "c_tokens_equal": 92,
+      "text_differ": 5
+    },
+    "PduR": {
+      "c_tokens_equal": 10,
+      "new_only": 5
+    },
+    "Port": {
+      "c_tokens_equal": 2,
+      "c_tokens_differ": 1
+    },
+    "Pwm": {
+      "c_tokens_differ": 2,
+      "c_tokens_equal": 1
+    },
+    "Resource": {
+      "c_tokens_differ": 1
+    },
+    "Rte": {
+      "c_tokens_equal": 78,
+      "c_tokens_differ": 13,
+      "new_only": 17
+    },
+    "Spi": {
+      "c_tokens_equal": 2,
+      "c_tokens_differ": 1
+    },
+    "VTTMemMap": {
+      "new_only": 2
+    },
+    "VX1000": {
+      "new_only": 1
+    },
+    "Wdg": {
+      "c_tokens_equal": 3,
+      "new_only": 1
+    },
+    "vBRS": {
+      "c_tokens_equal": 3
+    },
+    "vLinkGen": {
+      "c_tokens_equal": 3
+    },
+    "vSet": {
+      "new_only": 1
+    }
+  },
+  "reference_only": [
+    "Appl_Cbk.h",
+    "Asi_MemMap.h",
+    "Basetimer_MemMap.h",
+    "BswM_XMI21.xml",
+    "Busprot_MemMap.h",
+    "ComM_XMI21.xml",
+    "Components/Asw_UserTestCore1_MemMap.h",
+    "Components/Asw_UserTest_MemMap.h",
+    "Components/DemMaster_Invalid_OsApplication_MemMap.h",
+    "Components/DemSatellite_Invalid_OsApplication_MemMap.h",
+    "Components/Inverter_asw_MemMap.h",
+    "Components/Inverter_bsw_MemMap.h",
+    "Components/McuComplexDrvComponent_MemMap.h.1.bak",
+    "Components/McuFaultDetectionComponent_MemMap.h.1.bak",
+    "Components/McuFsmApplication_MemMap.h",
+    "Components/McuFsmComponent_MemMap.h.1.bak",
+    "Components/McuIocApplicationCore0_MemMap.h",
+    "Components/McuIocApplicationCore1_MemMap.h",
+    "Components/McuIocCore0Component_MemMap.h.1.bak",
+    "Components/McuIocCore1Component_MemMap.h.1.bak",
+    "Components/McuOptCapabilityComponent_MemMap.h.1.bak",
+    "Components/McuSafetyCheckComponent_MemMap.h.1.bak",
+    "Components/McuSampleProcessingComponent_MemMap.h.1.bak",
+    "Components/Os_OsCore0_swc_MemMap.h.1.bak",
+    "Components/Os_OsCore1_swc_MemMap.h.1.bak",
+    "Components/RdcOperate_MemMap.h",
+    "Components/Rte_Asw_UserTest.h",
+    "Components/Rte_Asw_UserTestCore1_Type.h",
+    "Components/Rte_Asw_UserTest_Type.h",
+    "Components/Rte_DemMaster_Invalid_OsApplication.h",
+    "Components/Rte_DemMaster_Invalid_OsApplication_Type.h",
+    "Components/Rte_DemSatellite_Invalid_OsApplication.h",
+    "Components/Rte_DemSatellite_Invalid_OsApplication_Type.h",
+    "Components/Rte_Inverter_asw.h",
+    "Components/Rte_Inverter_asw_Type.h",
+    "Components/Rte_Inverter_bsw.h",
+    "Components/Rte_Inverter_bsw_Type.h",
+    "Components/Rte_McuFsmApplication.h",
+    "Components/Rte_McuFsmApplication_Type.h",
+    "Components/Rte_McuIocApplicationCore0.h",
+    "Components/Rte_McuIocApplicationCore0_Type.h",
+    "Components/Rte_McuIocApplicationCore1.h",
+    "Components/Rte_McuIocApplicationCore1_Type.h",
+    "Components/Rte_NvM.h",
+    "Components/Rte_NvM_Type.h",
+    "Components/Rte_StartApplication.h",
+    "Components/Rte_StartApplicationEth.h",
+    "Components/Rte_StartApplicationEth_Type.h",
+    "Components/Rte_StartApplication_Type.h",
+    "Components/StartApplication_MemMap.h",
+    "Configurator5SystemInfo_StartApplication.json",
+    "Core_MemMap.h",
+    "Cpuwdt_MemMap.h",
+    "E2E_MemMap.h",
+    "EcuM_XMI21.xml",
+    "Gipc_MemMap.h",
+    "Gtm_MemMap.h",
+    "Itmu_MemMap.h",
+    "Make/BswM_rules_generated.mak",
+    "Make/CanTp_rules_generated.mak",
+    "Make/ComM_rules_generated.mak",
+    "Make/Nm_rules_generated.mak",
+    "Make/PduR_rules_generated.mak",
+    "Make/SoAd_rules_generated.mak",
+    "MemMap_Common.h",
+    "MemMap_Compatibility.h",
+    "Pwrc_MemMap.h",
+    "Rcc_MemMap.h",
+    "Rdc_MemMap.h",
+    "Rte.html",
+    "Rte.oil",
+    "RteCache/Rte.html",
+    "RteCache/ast/Rte_Asr4_DVRteParser_ContractPhase_StartApplication_syntaxtree.json",
+    "RteCache/ast/Rte_Asr4_DVRteParser_RtePhase_StartApplication_syntaxtree.json",
+    "RteCache/ast/Rte_Asr4_DVRteParser_Swc.c_StartApplication_syntaxtree.json",
+    "RteCache/execution_results/Calculation_StartApplication_MicrosarRteGen.executionResultEntry",
+    "RteCache/execution_results/Validation_StartApplication_DVRteGen.executionResultEntry",
+    "RteCache/execution_results/Validation_StartApplication_MicrosarRteGen.executionResultEntry",
+    "RteCache/systeminfo_checksums/Calculation_StartApplication_MicrosarRteGen.systemInfoChecksumEntry",
+    "RteCache/systeminfo_checksums/Validation_StartApplication_DVRteGen.systemInfoChecksumEntry",
+    "RteCache/systeminfo_checksums/Validation_StartApplication_MicrosarRteGen.systemInfoChecksumEntry",
+    "Rte_Compiler_Cfg.h.1.bak",
+    "Rte_Compiler_Cfg.h.2.bak",
+    "Rte_Compiler_Cfg.h.3.bak",
+    "Rte_Compiler_Cfg.h.4.bak",
+    "Rte_Compiler_Cfg.h.5.bak",
+    "Rte_Needs.ecuc.arxml",
+    "Rte_UserTypes.h.1.bak",
+    "Sac_MemMap.h",
+    "Safewdt_MemMap.h",
+    "Sdk_MemMap.h",
+    "Stm_MemMap.h",
+    "VX1000_cfg.h",
+    "WdgIf_MemMap.h",
+    "_MemMap_GenTool.py",
+    "include/Dma_Cfg.h",
+    "include/Dma_PBcfg.h",
+    "include/Eth_Cfg.h",
+    "include/Eth_PBcfg.h",
+    "include/Icu_Cfg.h",
+    "include/Icu_PBcfg.h",
+    "include/Ocu_Cfg.h",
+    "include/Ocu_PBcfg.h",
+    "include/Uart_Cfg.h",
+    "include/Uart_PBcfg.h",
+    "include/Wdg_Cbk.h",
+    "mak/Rte_cfg.mak",
+    "mak/Rte_check.mak",
+    "mak/Rte_defs.mak",
+    "mak/Rte_rules.mak",
+    "src/Dma_PBcfg.c",
+    "src/Eth_PBcfg.c",
+    "src/Icu_PBcfg.c",
+    "src/Ocu_PBcfg.c",
+    "src/Uart_PBcfg.c",
+    "usrostyp.h",
+    "usrostyp.h.1.bak"
+  ],
+  "duplicate_new_names": {},
+  "duplicate_reference_names": {
+    "Rte.html": [
+      "Rte.html",
+      "RteCache/Rte.html"
+    ]
+  }
+}

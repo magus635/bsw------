@@ -162,7 +162,7 @@ USER_MANUAL_MD = """
 *   **2. BswM 规则与模式**：管理 `BswMGeneral` 使能开关，递归解码 `BswMRule -> BswMLogicalExpression -> BswMModeCondition` 逻辑表达式树（带循环引用检测），并排序编辑 `BswMActionList` 与 `ModeRequestPort`。
 *   **3. Os 多核与调度资源**：展示 `OsOS` 全局开关与每核系统应用/分区/总栈预算，支持在子页签直接调整 `OsTask`、`OsIsr`、`OsScheduleTable` 及查看 `Counter/Alarm/Resource/Spinlock/IOC`。
 *   **4. Dcm 与 CanTp 诊断**：串联展示 `CanIf CAN ID ↔ CanTp NSdu/FC ↔ PduR TP ↔ Dcm Protocol` 诊断全链路，支持调整 `CanTp BS/STmin/Padding`、`DcmDslBufferSize`，并管理 `UDS 服务表 (DcmDsdService)` 与诊断会话。
-*   **5. Det / CDD 与平台服务**：集中批量切换工程全部模块的 `*DevErrorDetect` 开关，并汇总 CDD 与 `vBRS` / `vBaseEnv` / `vSet` / `VX1000` / `Crc` 扩展模块，一键注册到 `EcuMDriverInitListOne`。
+*   **5. Det / CDD 与平台服务**：集中批量切换工程全部模块的 `*DevErrorDetect` 开关，并汇总 CDD 与 `vBRS` / `vBaseEnv` / `vSet` / `VX1000` / `Crc` 扩展模块，注册到所选 EcuM 阶段，可修改初始化函数和头文件。
 *   **撤销与全局验证**：支持 `恢复打开前状态`/`取消` 多模块回滚与 `ReplaceMultipleModulesCommand` 整批撤销；`SystemServicesRule` 在 `Ctrl+Shift+V` 验证后支持从 Problems 面板直达对应页签。
 
 ### 6.5 通信配置工作台与 CAN 波特率计算器 (Can / CanIf / CanNm / IpduM / SecOC / PduR / Com / EcuC)

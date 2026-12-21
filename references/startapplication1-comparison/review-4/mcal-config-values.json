@@ -1,0 +1,3812 @@
+{
+  "checked_at": "2026-12-19T18:59:56.019310+08:00",
+  "containers": [
+    {
+      "module": "Can",
+      "name": "CanConfigSet",
+      "container_type": "CanConfigSet",
+      "values": [],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CT_CAN3_32e49dc6",
+      "container_type": "CanController",
+      "values": [
+        [
+          "CanBusoffProcessing",
+          "INTERRUPT"
+        ],
+        [
+          "CanControllerActivation",
+          "true"
+        ],
+        [
+          "CanControllerBaseAddress",
+          "0"
+        ],
+        [
+          "CanControllerId",
+          "0"
+        ],
+        [
+          "CanHardwareChannel",
+          "CAN_CONTROLLER_02"
+        ],
+        [
+          "CanRxProcessing",
+          "INTERRUPT"
+        ],
+        [
+          "CanTxProcessing",
+          "INTERRUPT"
+        ],
+        [
+          "CanWakeupFunctionalityAPI",
+          "false"
+        ],
+        [
+          "CanWakeupProcessing",
+          "POLLING"
+        ],
+        [
+          "CanWakeupSupport",
+          "false"
+        ]
+      ],
+      "references": [
+        [
+          "CanControllerDefaultBaudrate",
+          "/Can/Can/CanConfigSet/CT_CAN3_32e49dc6/CanControllerBaudrateConfig"
+        ],
+        [
+          "CanCpuClockRef",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/CAN_CLK"
+        ]
+      ]
+    },
+    {
+      "module": "Can",
+      "name": "CanControllerBaudrateConfig",
+      "container_type": "CanControllerBaudrateConfig",
+      "values": [
+        [
+          "CanControllerBaudRate",
+          "500.0"
+        ],
+        [
+          "CanControllerBaudRateConfigID",
+          "0"
+        ],
+        [
+          "CanControllerPRESDIV",
+          "4"
+        ],
+        [
+          "CanControllerPropSeg",
+          "5"
+        ],
+        [
+          "CanControllerSeg1",
+          "5"
+        ],
+        [
+          "CanControllerSeg2",
+          "3"
+        ],
+        [
+          "CanControllerSyncJumpWidth",
+          "3"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CanControllerFdBaudrateConfig",
+      "container_type": "CanControllerFdBaudrateConfig",
+      "values": [
+        [
+          "CanControllerFdBaudRatePRESDIV",
+          "1"
+        ],
+        [
+          "CanControllerPropSeg",
+          "3"
+        ],
+        [
+          "CanControllerSeg1",
+          "3"
+        ],
+        [
+          "CanControllerSeg2",
+          "1"
+        ],
+        [
+          "CanControllerSyncJumpWidth",
+          "3"
+        ],
+        [
+          "CanControllerSspOffset",
+          "0"
+        ],
+        [
+          "CanFDBytePayload",
+          "64"
+        ],
+        [
+          "CanControllerTxBitRateSwitch",
+          "true"
+        ],
+        [
+          "CanControllerFdBaudRate",
+          "0.0"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CN_CAN3_90a9bc3b_Tx",
+      "container_type": "CanHardwareObject",
+      "values": [
+        [
+          "CanHandleType",
+          "BASIC"
+        ],
+        [
+          "CanHwFIFOThreshold",
+          "1"
+        ],
+        [
+          "CanHwObjectCount",
+          "4"
+        ],
+        [
+          "CanIdType",
+          "STANDARD"
+        ],
+        [
+          "CanObjectId",
+          "0"
+        ],
+        [
+          "CanObjectType",
+          "TRANSMIT"
+        ],
+        [
+          "CanTriggerTransmitEnable",
+          "false"
+        ]
+      ],
+      "references": [
+        [
+          "CanControllerRef",
+          "/Can/Can/CanConfigSet/CT_CAN3_32e49dc6"
+        ],
+        [
+          "CanMainFunctionRWPeriodRef",
+          "/Can/Can/CanGeneral/CanMainFunctionRWPeriods_0"
+        ]
+      ]
+    },
+    {
+      "module": "Can",
+      "name": "CanHwFilter",
+      "container_type": "CanHwFilter",
+      "values": [
+        [
+          "CanHwFilterCode",
+          "0"
+        ],
+        [
+          "CanHwFilterMask",
+          "2047"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CN_CAN3_1a6c13b2_Rx",
+      "container_type": "CanHardwareObject",
+      "values": [
+        [
+          "CanHandleType",
+          "BASIC"
+        ],
+        [
+          "CanHwFIFOThreshold",
+          "1"
+        ],
+        [
+          "CanHwObjectCount",
+          "2"
+        ],
+        [
+          "CanIdType",
+          "STANDARD"
+        ],
+        [
+          "CanObjectId",
+          "1"
+        ],
+        [
+          "CanObjectType",
+          "RECEIVE"
+        ],
+        [
+          "CanTriggerTransmitEnable",
+          "false"
+        ]
+      ],
+      "references": [
+        [
+          "CanControllerRef",
+          "/Can/Can/CanConfigSet/CT_CAN3_32e49dc6"
+        ],
+        [
+          "CanMainFunctionRWPeriodRef",
+          "/Can/Can/CanGeneral/CanMainFunctionRWPeriods_0"
+        ]
+      ]
+    },
+    {
+      "module": "Can",
+      "name": "CanHwFilter",
+      "container_type": "CanHwFilter",
+      "values": [
+        [
+          "CanHwFilterCode",
+          "0"
+        ],
+        [
+          "CanHwFilterMask",
+          "0"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CanIcom",
+      "container_type": "CanIcom",
+      "values": [],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CanIcomConfig_0",
+      "container_type": "CanIcomConfig",
+      "values": [
+        [
+          "CanIcomConfigId",
+          "1"
+        ],
+        [
+          "CanIcomWakeOnBusOff",
+          "true"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CanGeneral",
+      "container_type": "CanGeneral",
+      "values": [
+        [
+          "CanDevErrorDetect",
+          "false"
+        ],
+        [
+          "CanIndex",
+          "0"
+        ],
+        [
+          "CanMainFunctionModePeriod",
+          "0.001"
+        ],
+        [
+          "CanMultiplexedTransmission",
+          "true"
+        ],
+        [
+          "CanNoAckErrSupport",
+          "false"
+        ],
+        [
+          "CanOSCounterSupport",
+          "false"
+        ],
+        [
+          "CanPublicIcomSupport",
+          "false"
+        ],
+        [
+          "CanSafetyErrorDetect",
+          "false"
+        ],
+        [
+          "CanSetBaudrateApi",
+          "true"
+        ],
+        [
+          "CanSupportMultipartition",
+          "true"
+        ],
+        [
+          "CanTimeoutDuration",
+          "1e-06"
+        ],
+        [
+          "CanTimeoutLoopTime",
+          "0.001"
+        ],
+        [
+          "CanVersionInfoApi",
+          "true"
+        ]
+      ],
+      "references": [
+        [
+          "CanSupportTTCANRef",
+          ""
+        ]
+      ]
+    },
+    {
+      "module": "Can",
+      "name": "CanIcomGeneral",
+      "container_type": "CanIcomGeneral",
+      "values": [
+        [
+          "CanIcomVariant",
+          "CAN_ICOM_VARIANT_NONE"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CanMainFunctionRWPeriods_0",
+      "container_type": "CanMainFunctionRWPeriods",
+      "values": [
+        [
+          "CanMainFunctionPeriod",
+          "0.001"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CanMainFunctionRWPeriods_1",
+      "container_type": "CanMainFunctionRWPeriods",
+      "values": [
+        [
+          "CanMainFunctionPeriod",
+          "0.001"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CommonPublishedInformation",
+      "container_type": "CommonPublishedInformation",
+      "values": [
+        [
+          "ArReleaseMajorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseMinorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseRevisionVersion",
+          "0"
+        ],
+        [
+          "ModuleId",
+          "80"
+        ],
+        [
+          "SwMajorVersion",
+          "1"
+        ],
+        [
+          "SwMinorVersion",
+          "2"
+        ],
+        [
+          "SwPatchVersion",
+          "0"
+        ],
+        [
+          "VendorId",
+          "175"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Spi",
+      "name": "CommonPublishedInformation",
+      "container_type": "CommonPublishedInformation",
+      "values": [
+        [
+          "ArReleaseMajorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseMinorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseRevisionVersion",
+          "0"
+        ],
+        [
+          "ModuleId",
+          "83"
+        ],
+        [
+          "SwMajorVersion",
+          "1"
+        ],
+        [
+          "SwMinorVersion",
+          "2"
+        ],
+        [
+          "SwPatchVersion",
+          "0"
+        ],
+        [
+          "VendorId",
+          "175"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Spi",
+      "name": "SpiDriver",
+      "container_type": "SpiDriver",
+      "values": [
+        [
+          "SpiMaxChannel",
+          "3"
+        ],
+        [
+          "SpiMaxJob",
+          "3"
+        ],
+        [
+          "SpiMaxSequence",
+          "3"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Spi",
+      "name": "SpiChannel_0",
+      "container_type": "SpiChannel",
+      "values": [
+        [
+          "SpiChannelId",
+          "0"
+        ],
+        [
+          "SpiChannelType",
+          "EB"
+        ],
+        [
+          "SpiDataWidth",
+          "8"
+        ],
+        [
+          "SpiEbMaxLength",
+          "2"
+        ],
+        [
+          "SpiIbNBuffers",
+          "5"
+        ],
+        [
+          "SpiTransferStart",
+          "MSB"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Spi",
+      "name": "SpiChannel_1",
+      "container_type": "SpiChannel",
+      "values": [
+        [
+          "SpiChannelId",
+          "1"
+        ],
+        [
+          "SpiChannelType",
+          "EB"
+        ],
+        [
+          "SpiDataWidth",
+          "8"
+        ],
+        [
+          "SpiEbMaxLength",
+          "2"
+        ],
+        [
+          "SpiIbNBuffers",
+          "5"
+        ],
+        [
+          "SpiTransferStart",
+          "MSB"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Spi",
+      "name": "SpiChannel_2",
+      "container_type": "SpiChannel",
+      "values": [
+        [
+          "SpiChannelId",
+          "2"
+        ],
+        [
+          "SpiChannelType",
+          "EB"
+        ],
+        [
+          "SpiDataWidth",
+          "8"
+        ],
+        [
+          "SpiEbMaxLength",
+          "2"
+        ],
+        [
+          "SpiIbNBuffers",
+          "5"
+        ],
+        [
+          "SpiTransferStart",
+          "MSB"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Spi",
+      "name": "SpiExternalDevice_CanTrcv_U12",
+      "container_type": "SpiExternalDevice",
+      "values": [
+        [
+          "SpiAutoCalcBaudrateParams",
+          "true"
+        ],
+        [
+          "SpiAutoCalcDelayParams",
+          "true"
+        ],
+        [
+          "SpiBaudrate",
+          "2000000.0"
+        ],
+        [
+          "SpiCsIdentifier",
+          "SLSO_0"
+        ],
+        [
+          "SpiCsPolarity",
+          "LOW"
+        ],
+        [
+          "SpiDataShiftEdge",
+          "LEADING"
+        ],
+        [
+          "SpiEnableCs",
+          "false"
+        ],
+        [
+          "SpiExternalDeviceId",
+          "0"
+        ],
+        [
+          "SpiHwUnit",
+          "Spi_0"
+        ],
+        [
+          "SpiIdleTime",
+          "2e-07"
+        ],
+        [
+          "SpiParitySupport",
+          "Unused"
+        ],
+        [
+          "SpiShiftClockIdleLevel",
+          "LOW"
+        ],
+        [
+          "SpiTimeClk2Cs",
+          "1.2e-06"
+        ],
+        [
+          "SpiTrailingTime",
+          "3e-07"
+        ]
+      ],
+      "references": [
+        [
+          "SpiHwUnitRef",
+          "/Spi/Spi/SpiDriver/HwEspi3SyncToCanTrcv_U12"
+        ],
+        [
+          "SpiModuleClock",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/SPI_CLK"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SpiBaudrateParams_0",
+      "container_type": "SpiBaudrateParams",
+      "values": [
+        [
+          "SpiBaudParamA",
+          "1"
+        ],
+        [
+          "SpiBaudParamB",
+          "1"
+        ],
+        [
+          "SpiBaudParamC",
+          "1"
+        ],
+        [
+          "SpiBaudParamQ",
+          "1"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Spi",
+      "name": "SpiDelayParams_0",
+      "container_type": "SpiDelayParams",
+      "values": [
+        [
+          "SpiParamIdle",
+          "1"
+        ],
+        [
+          "SpiParamIdleUnit",
+          "1"
+        ],
+        [
+          "SpiParamLead",
+          "1"
+        ],
+        [
+          "SpiParamLeadUnit",
+          "1"
+        ],
+        [
+          "SpiParamTrail",
+          "1"
+        ],
+        [
+          "SpiParamTrailUnit",
+          "1"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Spi",
+      "name": "HwEspi3SyncToCanTrcv_U12",
+      "container_type": "SpiHwUnitConfig",
+      "values": [
+        [
+          "SpiEnableDMA",
+          "false"
+        ],
+        [
+          "SpiGlobalClkDivRatioParamTq",
+          "4"
+        ],
+        [
+          "SpiHWUnitMapping",
+          "Spi_3"
+        ],
+        [
+          "SpiHwUnitId",
+          "0"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Spi",
+      "name": "SpiJob_0",
+      "container_type": "SpiJob",
+      "values": [
+        [
+          "SpiJobEndNotification",
+          "Spi_JobNotificationTest0"
+        ],
+        [
+          "SpiJobId",
+          "0"
+        ],
+        [
+          "SpiJobPriority",
+          "0"
+        ],
+        [
+          "SpiReleaseCSEachData",
+          "false"
+        ]
+      ],
+      "references": [
+        [
+          "SpiDeviceAssignment",
+          "/Spi/Spi/SpiDriver/SpiExternalDevice_CanTrcv_U12"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SpiChannelList_0",
+      "container_type": "SpiChannelList",
+      "values": [
+        [
+          "SpiChannelIndex",
+          "0"
+        ]
+      ],
+      "references": [
+        [
+          "SpiChannelAssignment",
+          "/Spi/Spi/SpiDriver/SpiChannel_0"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SpiJob_1",
+      "container_type": "SpiJob",
+      "values": [
+        [
+          "SpiJobEndNotification",
+          "Spi_JobNotificationTest1"
+        ],
+        [
+          "SpiJobId",
+          "1"
+        ],
+        [
+          "SpiJobPriority",
+          "0"
+        ],
+        [
+          "SpiReleaseCSEachData",
+          "false"
+        ]
+      ],
+      "references": [
+        [
+          "SpiDeviceAssignment",
+          "/Spi/Spi/SpiDriver/SpiExternalDevice_CanTrcv_U12"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SpiChannelList_1",
+      "container_type": "SpiChannelList",
+      "values": [
+        [
+          "SpiChannelIndex",
+          "0"
+        ]
+      ],
+      "references": [
+        [
+          "SpiChannelAssignment",
+          "/Spi/Spi/SpiDriver/SpiChannel_1"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SpiJob_2",
+      "container_type": "SpiJob",
+      "values": [
+        [
+          "SpiJobEndNotification",
+          "Spi_JobNotificationTest2"
+        ],
+        [
+          "SpiJobId",
+          "2"
+        ],
+        [
+          "SpiJobPriority",
+          "0"
+        ],
+        [
+          "SpiReleaseCSEachData",
+          "false"
+        ]
+      ],
+      "references": [
+        [
+          "SpiDeviceAssignment",
+          "/Spi/Spi/SpiDriver/SpiExternalDevice_CanTrcv_U12"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SpiChannelList_2",
+      "container_type": "SpiChannelList",
+      "values": [
+        [
+          "SpiChannelIndex",
+          "0"
+        ]
+      ],
+      "references": [
+        [
+          "SpiChannelAssignment",
+          "/Spi/Spi/SpiDriver/SpiChannel_2"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SEQ_RW_DATA_LARGE",
+      "container_type": "SpiSequence",
+      "values": [
+        [
+          "SpiInterruptibleSequence",
+          "false"
+        ],
+        [
+          "SpiSequenceId",
+          "2"
+        ]
+      ],
+      "references": [
+        [
+          "SpiJobAssignment",
+          "/Spi/Spi/SpiDriver/SpiJob_0"
+        ],
+        [
+          "SpiJobAssignment",
+          "/Spi/Spi/SpiDriver/SpiJob_1"
+        ],
+        [
+          "SpiJobAssignment",
+          "/Spi/Spi/SpiDriver/SpiJob_2"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SEQ_RW_DATA_MEDIUM",
+      "container_type": "SpiSequence",
+      "values": [
+        [
+          "SpiInterruptibleSequence",
+          "false"
+        ],
+        [
+          "SpiSequenceId",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "SpiJobAssignment",
+          "/Spi/Spi/SpiDriver/SpiJob_0"
+        ],
+        [
+          "SpiJobAssignment",
+          "/Spi/Spi/SpiDriver/SpiJob_1"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SEQ_RW_DATA_NORMAL",
+      "container_type": "SpiSequence",
+      "values": [
+        [
+          "SpiInterruptibleSequence",
+          "false"
+        ],
+        [
+          "SpiSequenceId",
+          "0"
+        ]
+      ],
+      "references": [
+        [
+          "SpiJobAssignment",
+          "/Spi/Spi/SpiDriver/SpiJob_0"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SpiGeneral",
+      "container_type": "SpiGeneral",
+      "values": [
+        [
+          "SpiCancelApi",
+          "true"
+        ],
+        [
+          "SpiChannelBuffersAllowed",
+          "2"
+        ],
+        [
+          "SpiDevErrorDetect",
+          "true"
+        ],
+        [
+          "SpiHwStatusApi",
+          "true"
+        ],
+        [
+          "SpiInterruptibleSeqAllowed",
+          "true"
+        ],
+        [
+          "SpiLevelDelivered",
+          "2"
+        ],
+        [
+          "SpiMainFunctionPeriod",
+          "0.01"
+        ],
+        [
+          "SpiSafetyErrorDetect",
+          "false"
+        ],
+        [
+          "SpiSupportConcurrentSyncTransmit",
+          "true"
+        ],
+        [
+          "SpiTransmitTimeout",
+          "10000"
+        ],
+        [
+          "SpiVersionInfoApi",
+          "true"
+        ]
+      ],
+      "references": [
+        [
+          "SpiEcucPartitionRef",
+          "/ActiveEcuC/EcuC/EcucPartitionCollection/EcucPartition_core0"
+        ],
+        [
+          "SpiKernelEcucPartitionRef",
+          "/ActiveEcuC/EcuC/EcucPartitionCollection/EcucPartition_core0"
+        ]
+      ]
+    },
+    {
+      "module": "Spi",
+      "name": "SpiPublishedInformation",
+      "container_type": "SpiPublishedInformation",
+      "values": [
+        [
+          "SpiMaxHwUnit",
+          "9"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Resource",
+      "name": "CommonPublishedInformation",
+      "container_type": "CommonPublishedInformation",
+      "values": [
+        [
+          "ArReleaseMajorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseMinorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseRevisionVersion",
+          "0"
+        ],
+        [
+          "ModuleId",
+          "255"
+        ],
+        [
+          "SwMajorVersion",
+          "1"
+        ],
+        [
+          "SwMinorVersion",
+          "2"
+        ],
+        [
+          "SwPatchVersion",
+          "0"
+        ],
+        [
+          "VendorId",
+          "175"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Resource",
+      "name": "ResourceCoreConfigSet",
+      "container_type": "ResourceCoreConfigSet",
+      "values": [
+        [
+          "ResourceMasterCore",
+          "CORE0"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Resource",
+      "name": "ResourceCoreConfig_0",
+      "container_type": "ResourceCoreConfig",
+      "values": [
+        [
+          "ResourceCoreEnable",
+          "true"
+        ],
+        [
+          "ResourceCoreId",
+          "CORE0"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Resource",
+      "name": "ResourceAllocation_2",
+      "container_type": "ResourceAllocation",
+      "values": [
+        [
+          "ResourceModule",
+          "SPI"
+        ]
+      ],
+      "references": [
+        [
+          "ResourceModuleRef",
+          "/Spi/Spi/SpiDriver/HwEspi3SyncToCanTrcv_U12"
+        ]
+      ]
+    },
+    {
+      "module": "Resource",
+      "name": "ResourceAllocation",
+      "container_type": "ResourceAllocation",
+      "values": [
+        [
+          "ResourceModule",
+          "CAN"
+        ]
+      ],
+      "references": [
+        [
+          "ResourceModuleRef",
+          "/ActiveEcuC/Can/CanConfigSet/CT_CAN3_32e49dc6"
+        ]
+      ]
+    },
+    {
+      "module": "Resource",
+      "name": "ResourceCoreConfig_1",
+      "container_type": "ResourceCoreConfig",
+      "values": [
+        [
+          "ResourceCoreEnable",
+          "true"
+        ],
+        [
+          "ResourceCoreId",
+          "CORE1"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Resource",
+      "name": "ResourceGeneral",
+      "container_type": "ResourceGeneral",
+      "values": [
+        [
+          "ResourceSubderivative",
+          "THA6206_LFBGA292"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Adc",
+      "name": "AdcConfigSet",
+      "container_type": "AdcConfigSet",
+      "values": [],
+      "references": [
+        [
+          "AdcAnalogClockSource",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/ADC_CLK"
+        ]
+      ]
+    },
+    {
+      "module": "Adc",
+      "name": "Adc_U",
+      "container_type": "AdcHwUnit",
+      "values": [
+        [
+          "AdcHwUnitId",
+          "SARADC0"
+        ],
+        [
+          "AdcKernelChSampleTime",
+          "4"
+        ],
+        [
+          "AdcPrescale",
+          "14"
+        ],
+        [
+          "AdcRefVoltsrcHigh",
+          "REF_VOLTAGE_VAREF"
+        ],
+        [
+          "AdcRequestSource0Prio",
+          "LOWEST"
+        ],
+        [
+          "AdcRequestSource1Prio",
+          "LOWEST"
+        ],
+        [
+          "AdcRequestSource2Prio",
+          "LOWEST"
+        ],
+        [
+          "AdcResolution",
+          "BITS_12"
+        ],
+        [
+          "AdcResultHandlingImplementation",
+          "POLLING_MODE"
+        ],
+        [
+          "AdcSyncConvMode",
+          "ADC_SYNC_CONV_MASTER"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Adc",
+      "name": "AN7",
+      "container_type": "AdcChannel",
+      "values": [
+        [
+          "AdcAnChannelNum",
+          "AN7"
+        ],
+        [
+          "AdcChannelId",
+          "0"
+        ],
+        [
+          "AdcChannelSyncConvEnable",
+          "true"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Adc",
+      "name": "GroupSyncConv",
+      "container_type": "AdcGroup",
+      "values": [
+        [
+          "AdcGroupAccessMode",
+          "ADC_ACCESS_MODE_STREAMING"
+        ],
+        [
+          "AdcGroupConversionMode",
+          "ADC_CONV_MODE_ONESHOT"
+        ],
+        [
+          "AdcGroupId",
+          "0"
+        ],
+        [
+          "AdcGroupRequestSource",
+          "REQUESTSOURCE_QUEUE0"
+        ],
+        [
+          "AdcGroupTriggSrc",
+          "ADC_TRIGG_SRC_HW"
+        ],
+        [
+          "AdcStreamingBufferMode",
+          "ADC_STREAM_BUFFER_LINEAR"
+        ],
+        [
+          "AdcStreamingNumSamples",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "AdcHwExtTrigSelect",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmToPeripheral_0/SaradcSent_0"
+        ],
+        [
+          "AdcGroupDefinition",
+          "/Adc/Adc/AdcConfigSet/Adc_U/AN7"
+        ]
+      ]
+    },
+    {
+      "module": "Adc",
+      "name": "Adc_V",
+      "container_type": "AdcHwUnit",
+      "values": [
+        [
+          "AdcHwUnitId",
+          "SARADC1"
+        ],
+        [
+          "AdcKernelChSampleTime",
+          "4"
+        ],
+        [
+          "AdcPrescale",
+          "14"
+        ],
+        [
+          "AdcRequestSource0Prio",
+          "LOWEST"
+        ],
+        [
+          "AdcRequestSource1Prio",
+          "LOWEST"
+        ],
+        [
+          "AdcRequestSource2Prio",
+          "LOWEST"
+        ],
+        [
+          "AdcResolution",
+          "BITS_12"
+        ],
+        [
+          "AdcResultHandlingImplementation",
+          "POLLING_MODE"
+        ],
+        [
+          "AdcSyncConvMode",
+          "ADC_SYNC_CONV_SLAVE"
+        ]
+      ],
+      "references": [
+        [
+          "AdcSyncConvMasterObject",
+          "/Adc/Adc/AdcConfigSet/Adc_U"
+        ]
+      ]
+    },
+    {
+      "module": "Adc",
+      "name": "AN8",
+      "container_type": "AdcChannel",
+      "values": [
+        [
+          "AdcAnChannelNum",
+          "AN15"
+        ],
+        [
+          "AdcChannelId",
+          "0"
+        ],
+        [
+          "AdcChannelSyncConvEnable",
+          "false"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Adc",
+      "name": "Adc_syncgrop1",
+      "container_type": "AdcGroup",
+      "values": [
+        [
+          "AdcGroupAccessMode",
+          "ADC_ACCESS_MODE_SINGLE"
+        ],
+        [
+          "AdcGroupConversionMode",
+          "ADC_CONV_MODE_ONESHOT"
+        ],
+        [
+          "AdcGroupId",
+          "32"
+        ],
+        [
+          "AdcGroupRequestSource",
+          "REQUESTSOURCE_QUEUE0"
+        ],
+        [
+          "AdcGroupTriggSrc",
+          "ADC_TRIGG_SRC_SW"
+        ],
+        [
+          "AdcStreamingBufferMode",
+          "ADC_STREAM_BUFFER_LINEAR"
+        ],
+        [
+          "AdcStreamingNumSamples",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "AdcGroupDefinition",
+          "/Adc/Adc/AdcConfigSet/Adc_V/AN8"
+        ]
+      ]
+    },
+    {
+      "module": "Adc",
+      "name": "Adc_W",
+      "container_type": "AdcHwUnit",
+      "values": [
+        [
+          "AdcHwUnitId",
+          "SARADC2"
+        ],
+        [
+          "AdcKernelChSampleTime",
+          "4"
+        ],
+        [
+          "AdcPrescale",
+          "14"
+        ],
+        [
+          "AdcRequestSource0Prio",
+          "LOWEST"
+        ],
+        [
+          "AdcRequestSource1Prio",
+          "LOWEST"
+        ],
+        [
+          "AdcRequestSource2Prio",
+          "LOWEST"
+        ],
+        [
+          "AdcResolution",
+          "BITS_12"
+        ],
+        [
+          "AdcResultHandlingImplementation",
+          "POLLING_MODE"
+        ],
+        [
+          "AdcSyncConvMode",
+          "ADC_SYNC_CONV_SLAVE"
+        ]
+      ],
+      "references": [
+        [
+          "AdcSyncConvMasterObject",
+          "/Adc/Adc/AdcConfigSet/Adc_U"
+        ]
+      ]
+    },
+    {
+      "module": "Adc",
+      "name": "AN23",
+      "container_type": "AdcChannel",
+      "values": [
+        [
+          "AdcAnChannelNum",
+          "AN23"
+        ],
+        [
+          "AdcChannelId",
+          "0"
+        ],
+        [
+          "AdcChannelSyncConvEnable",
+          "false"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Adc",
+      "name": "Adcsyncgroup2",
+      "container_type": "AdcGroup",
+      "values": [
+        [
+          "AdcGroupAccessMode",
+          "ADC_ACCESS_MODE_SINGLE"
+        ],
+        [
+          "AdcGroupConversionMode",
+          "ADC_CONV_MODE_ONESHOT"
+        ],
+        [
+          "AdcGroupId",
+          "64"
+        ],
+        [
+          "AdcGroupRequestSource",
+          "REQUESTSOURCE_QUEUE0"
+        ],
+        [
+          "AdcGroupTriggSrc",
+          "ADC_TRIGG_SRC_SW"
+        ],
+        [
+          "AdcStreamingBufferMode",
+          "ADC_STREAM_BUFFER_LINEAR"
+        ],
+        [
+          "AdcStreamingNumSamples",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "AdcGroupDefinition",
+          "/Adc/Adc/AdcConfigSet/Adc_W/AN23"
+        ]
+      ]
+    },
+    {
+      "module": "Adc",
+      "name": "AdcGeneral",
+      "container_type": "AdcGeneral",
+      "values": [
+        [
+          "AdcDeInitApi",
+          "true"
+        ],
+        [
+          "AdcDevErrorDetect",
+          "true"
+        ],
+        [
+          "AdcEnableLimitCheck",
+          "true"
+        ],
+        [
+          "AdcEnableQueuing",
+          "false"
+        ],
+        [
+          "AdcEnableStartStopGroupApi",
+          "true"
+        ],
+        [
+          "AdcGrpNotifCapability",
+          "true"
+        ],
+        [
+          "AdcHwTriggerApi",
+          "true"
+        ],
+        [
+          "AdcPriorityImplementation",
+          "ADC_PRIORITY_NONE"
+        ],
+        [
+          "AdcReadGroupApi",
+          "true"
+        ],
+        [
+          "AdcResultAlignment",
+          "ADC_ALIGN_RIGHT"
+        ],
+        [
+          "AdcSafetyErrorDetect",
+          "true"
+        ],
+        [
+          "AdcStartupCalibration",
+          "true"
+        ],
+        [
+          "AdcSyncConvEnable",
+          "true"
+        ],
+        [
+          "AdcVersionInfoApi",
+          "true"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Adc",
+      "name": "AdcPublishedInformation",
+      "container_type": "AdcPublishedInformation",
+      "values": [
+        [
+          "AdcChannelValueSigned",
+          "false"
+        ],
+        [
+          "AdcGroupFirstChannelFixed",
+          "false"
+        ],
+        [
+          "AdcMaxChannelResolution",
+          "12"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Adc",
+      "name": "CommonPublishedInformation",
+      "container_type": "CommonPublishedInformation",
+      "values": [
+        [
+          "ArReleaseMajorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseMinorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseRevisionVersion",
+          "0"
+        ],
+        [
+          "ModuleId",
+          "123"
+        ],
+        [
+          "SwMajorVersion",
+          "1"
+        ],
+        [
+          "SwMinorVersion",
+          "2"
+        ],
+        [
+          "SwPatchVersion",
+          "0"
+        ],
+        [
+          "VendorId",
+          "175"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Gpt",
+      "name": "CommonPublishedInformation",
+      "container_type": "CommonPublishedInformation",
+      "values": [
+        [
+          "ArReleaseMajorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseMinorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseRevisionVersion",
+          "0"
+        ],
+        [
+          "ModuleId",
+          "100"
+        ],
+        [
+          "SwMajorVersion",
+          "1"
+        ],
+        [
+          "SwMinorVersion",
+          "2"
+        ],
+        [
+          "SwPatchVersion",
+          "0"
+        ],
+        [
+          "VendorId",
+          "175"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfigSet",
+      "container_type": "GptChannelConfigSet",
+      "values": [],
+      "references": []
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_0",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "GptAssignedHwUnit",
+          "GTM"
+        ],
+        [
+          "GptChannelId",
+          "0"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_CONTINUOUS"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "100000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "65535"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptNotification",
+          "Gpt_Notification_0"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_TIMER_CHANNEL_NORMAL"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/CMU_FXCLK"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GtmTimerOutputModuleConfiguration_0",
+      "container_type": "GtmTimerOutputModuleConfiguration",
+      "values": [
+        [
+          "GtmTimerClockSelect",
+          "CMU_FXCLK0"
+        ]
+      ],
+      "references": [
+        [
+          "GtmTimerUsed",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_0"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_1",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "GptAssignedHwUnit",
+          "GTM"
+        ],
+        [
+          "GptChannelId",
+          "1"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_ONESHOT"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "100000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "65535"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptNotification",
+          "Gpt_Notification_1"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_TIMER_CHANNEL_NORMAL"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/CMU_FXCLK"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GtmTimerOutputModuleConfiguration_0",
+      "container_type": "GtmTimerOutputModuleConfiguration",
+      "values": [
+        [
+          "GtmTimerClockSelect",
+          "CMU_FXCLK0"
+        ]
+      ],
+      "references": [
+        [
+          "GtmTimerUsed",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_1"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_2",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "GptAssignedHwUnit",
+          "GTM"
+        ],
+        [
+          "GptChannelId",
+          "2"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_CONTINUOUS"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "100000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "65535"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptNotification",
+          "Gpt_Notification_2"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_TIMER_CHANNEL_NORMAL"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/CMU_FXCLK"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GtmTimerOutputModuleConfiguration_0",
+      "container_type": "GtmTimerOutputModuleConfiguration",
+      "values": [
+        [
+          "GtmTimerClockSelect",
+          "CMU_FXCLK0"
+        ]
+      ],
+      "references": [
+        [
+          "GtmTimerUsed",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_2"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_3",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "GptAssignedHwUnit",
+          "GTM"
+        ],
+        [
+          "GptChannelId",
+          "3"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_ONESHOT"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "100000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "65535"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptNotification",
+          "Gpt_Notification_3"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_TIMER_CHANNEL_NORMAL"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/CMU_FXCLK"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GtmTimerOutputModuleConfiguration_0",
+      "container_type": "GtmTimerOutputModuleConfiguration",
+      "values": [
+        [
+          "GtmTimerClockSelect",
+          "CMU_FXCLK0"
+        ]
+      ],
+      "references": [
+        [
+          "GtmTimerUsed",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_3"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_6",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "GptAssignedHwUnit",
+          "GTM"
+        ],
+        [
+          "GptChannelId",
+          "4"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_CONTINUOUS"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "100000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "65535"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptNotification",
+          "Gpt_Notification_UartPrintf"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_TIMER_CHANNEL_NORMAL"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/CMU_FXCLK"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GtmTimerOutputModuleConfiguration_0",
+      "container_type": "GtmTimerOutputModuleConfiguration",
+      "values": [
+        [
+          "GtmTimerClockSelect",
+          "CMU_FXCLK0"
+        ]
+      ],
+      "references": [
+        [
+          "GtmTimerUsed",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_10"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptForMcu_SetMode",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "GptAssignedHwUnit",
+          "GTM"
+        ],
+        [
+          "GptChannelId",
+          "9"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_ONESHOT"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "100000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "65535"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptNotification",
+          "Gpt_Notification_9"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_TIMER_CHANNEL_NORMAL"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/CMU_FXCLK"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GtmTimerOutputModuleConfiguration_0",
+      "container_type": "GtmTimerOutputModuleConfiguration",
+      "values": [
+        [
+          "GtmTimerClockSelect",
+          "CMU_FXCLK0"
+        ]
+      ],
+      "references": [
+        [
+          "GtmTimerUsed",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_1/GtmTomChannel_8"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_5",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "BaseTimerUsed",
+          "BASETIMER5"
+        ],
+        [
+          "GptAssignedHwUnit",
+          "BASETIMER"
+        ],
+        [
+          "GptChannelId",
+          "10"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_CONTINUOUS"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "1000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "4294967295"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_PREDEF_TIMER_1US_16_24_32BIT_ENABLED"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/BASETIMER5_1M"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_7",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "BaseTimerUsed",
+          "BASETIMER0"
+        ],
+        [
+          "GptAssignedHwUnit",
+          "BASETIMER"
+        ],
+        [
+          "GptChannelId",
+          "5"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_CONTINUOUS"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "1000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "4294967295"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptNotification",
+          "Gpt_Notification_5"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_TIMER_CHANNEL_NORMAL"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/BASETIMER0_1M"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_8",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "BaseTimerUsed",
+          "BASETIMER1"
+        ],
+        [
+          "GptAssignedHwUnit",
+          "BASETIMER"
+        ],
+        [
+          "GptChannelId",
+          "6"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_CONTINUOUS"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "1000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "4294967295"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptNotification",
+          "Gpt_Notification_6"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_TIMER_CHANNEL_NORMAL"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/BASETIMER1_1M"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_9",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "BaseTimerUsed",
+          "BASETIMER2"
+        ],
+        [
+          "GptAssignedHwUnit",
+          "BASETIMER"
+        ],
+        [
+          "GptChannelId",
+          "7"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_ONESHOT"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "1000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "4294967295"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptNotification",
+          "Gpt_Notification_7"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_TIMER_CHANNEL_NORMAL"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/BASETIMER2_1M"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_10",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "BaseTimerUsed",
+          "BASETIMER3"
+        ],
+        [
+          "GptAssignedHwUnit",
+          "BASETIMER"
+        ],
+        [
+          "GptChannelId",
+          "8"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_ONESHOT"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "1000000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "4294967295"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptNotification",
+          "Gpt_Notification_8"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_TIMER_CHANNEL_NORMAL"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/BASETIMER3_1M"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptChannelConfiguration_4",
+      "container_type": "GptChannelConfiguration",
+      "values": [
+        [
+          "BaseTimerUsed",
+          "BASETIMER4"
+        ],
+        [
+          "GptAssignedHwUnit",
+          "BASETIMER"
+        ],
+        [
+          "GptChannelId",
+          "11"
+        ],
+        [
+          "GptChannelMode",
+          "GPT_CH_MODE_CONTINUOUS"
+        ],
+        [
+          "GptChannelTickFrequency",
+          "10000.0"
+        ],
+        [
+          "GptChannelTickValueMax",
+          "4294967295"
+        ],
+        [
+          "GptEnableWakeup",
+          "false"
+        ],
+        [
+          "GptTimerChannelUsage",
+          "GPT_PREDEF_TIMER_100US_32BIT_ENABLED"
+        ]
+      ],
+      "references": [
+        [
+          "GptChannelClkSrcRef",
+          "/Gpt/Gpt/GptDriverConfiguration/BASETIMER4_10K"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "GptConfigurationOfOptApiServices",
+      "container_type": "GptConfigurationOfOptApiServices",
+      "values": [
+        [
+          "GptDeinitApi",
+          "true"
+        ],
+        [
+          "GptEnableDisableNotificationApi",
+          "true"
+        ],
+        [
+          "GptTimeElapsedApi",
+          "true"
+        ],
+        [
+          "GptTimeRemainingApi",
+          "true"
+        ],
+        [
+          "GptVersionInfoApi",
+          "true"
+        ],
+        [
+          "GptWakeupFunctionalityApi",
+          "false"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Gpt",
+      "name": "GptDriverConfiguration",
+      "container_type": "GptDriverConfiguration",
+      "values": [
+        [
+          "GptDevErrorDetect",
+          "true"
+        ],
+        [
+          "GptPredefTimer100us32bitEnable",
+          "true"
+        ],
+        [
+          "GptPredefTimer1usEnablingGrade",
+          "GPT_PREDEF_TIMER_1US_16_24_32BIT_ENABLED"
+        ],
+        [
+          "GptReportWakeupSource",
+          "false"
+        ],
+        [
+          "GptSafetyErrorDetect",
+          "true"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Gpt",
+      "name": "CMU_FXCLK",
+      "container_type": "GptClockReferencePoint",
+      "values": [],
+      "references": [
+        [
+          "GptClockReference",
+          "/Mcu/Mcu/GtmConfiguration_0/Cmu_0/FixClock"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "BASETIMER0_1M",
+      "container_type": "GptClockReferencePoint",
+      "values": [],
+      "references": [
+        [
+          "GptClockReference",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/BASETIMER0_1M"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "BASETIMER1_1M",
+      "container_type": "GptClockReferencePoint",
+      "values": [],
+      "references": [
+        [
+          "GptClockReference",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/BASETIMER1_1M"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "BASETIMER2_1M",
+      "container_type": "GptClockReferencePoint",
+      "values": [],
+      "references": [
+        [
+          "GptClockReference",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/BASETIMER2_1M"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "BASETIMER3_1M",
+      "container_type": "GptClockReferencePoint",
+      "values": [],
+      "references": [
+        [
+          "GptClockReference",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/BASETIMER3_1M"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "BASETIMER4_10K",
+      "container_type": "GptClockReferencePoint",
+      "values": [],
+      "references": [
+        [
+          "GptClockReference",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/BASETIMER4_10K"
+        ]
+      ]
+    },
+    {
+      "module": "Gpt",
+      "name": "BASETIMER5_1M",
+      "container_type": "GptClockReferencePoint",
+      "values": [],
+      "references": [
+        [
+          "GptClockReference",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/BASETIMER5_1M"
+        ]
+      ]
+    },
+    {
+      "module": "Pwm",
+      "name": "CommonPublishedInformation",
+      "container_type": "CommonPublishedInformation",
+      "values": [
+        [
+          "ArReleaseMajorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseMinorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseRevisionVersion",
+          "0"
+        ],
+        [
+          "ModuleId",
+          "121"
+        ],
+        [
+          "SwMajorVersion",
+          "1"
+        ],
+        [
+          "SwMinorVersion",
+          "2"
+        ],
+        [
+          "SwPatchVersion",
+          "0"
+        ],
+        [
+          "VendorId",
+          "175"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Pwm",
+      "name": "PwmChannelConfigSet",
+      "container_type": "PwmChannelConfigSet",
+      "values": [],
+      "references": []
+    },
+    {
+      "module": "Pwm",
+      "name": "Positive_U",
+      "container_type": "PwmChannel",
+      "values": [
+        [
+          "PwmChannelClass",
+          "PWM_FIXED_PERIOD"
+        ],
+        [
+          "PwmChannelId",
+          "0"
+        ],
+        [
+          "PwmClockSrc",
+          "CMU_FXCLK0"
+        ],
+        [
+          "PwmCoherentUpdate",
+          "false"
+        ],
+        [
+          "PwmDutycycleDefault",
+          "2500"
+        ],
+        [
+          "PwmIdleState",
+          "PWM_LOW"
+        ],
+        [
+          "PwmNotification",
+          "Pwm_Notification_0"
+        ],
+        [
+          "PwmPeriodDefault",
+          "5.001e-05"
+        ],
+        [
+          "PwmPolarity",
+          "PWM_HIGH"
+        ],
+        [
+          "PwmShiftValue",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "PwmChannelSelection",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_1"
+        ],
+        [
+          "PwmMcuClockReferencePoint",
+          "/Mcu/Mcu/GtmConfiguration_0/Cmu_0/FixClock"
+        ]
+      ]
+    },
+    {
+      "module": "Pwm",
+      "name": "Positive_V",
+      "container_type": "PwmChannel",
+      "values": [
+        [
+          "PwmChannelClass",
+          "PWM_VARIABLE_PERIOD"
+        ],
+        [
+          "PwmChannelId",
+          "1"
+        ],
+        [
+          "PwmClockSrc",
+          "CMU_FXCLK0"
+        ],
+        [
+          "PwmCoherentUpdate",
+          "false"
+        ],
+        [
+          "PwmDutycycleDefault",
+          "2500"
+        ],
+        [
+          "PwmIdleState",
+          "PWM_LOW"
+        ],
+        [
+          "PwmPeriodDefault",
+          "5.001e-05"
+        ],
+        [
+          "PwmPolarity",
+          "PWM_HIGH"
+        ],
+        [
+          "PwmShiftValue",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "PwmChannelSelection",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_2"
+        ],
+        [
+          "PwmMcuClockReferencePoint",
+          "/Mcu/Mcu/GtmConfiguration_0/Cmu_0/FixClock"
+        ]
+      ]
+    },
+    {
+      "module": "Pwm",
+      "name": "Positive_W",
+      "container_type": "PwmChannel",
+      "values": [
+        [
+          "PwmChannelClass",
+          "PWM_FIXED_PERIOD"
+        ],
+        [
+          "PwmChannelId",
+          "2"
+        ],
+        [
+          "PwmClockSrc",
+          "CMU_FXCLK0"
+        ],
+        [
+          "PwmCoherentUpdate",
+          "false"
+        ],
+        [
+          "PwmDutycycleDefault",
+          "2500"
+        ],
+        [
+          "PwmIdleState",
+          "PWM_LOW"
+        ],
+        [
+          "PwmPeriodDefault",
+          "5.001e-05"
+        ],
+        [
+          "PwmPolarity",
+          "PWM_HIGH"
+        ],
+        [
+          "PwmShiftValue",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "PwmChannelSelection",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_7"
+        ],
+        [
+          "PwmMcuClockReferencePoint",
+          "/Mcu/Mcu/GtmConfiguration_0/Cmu_0/FixClock"
+        ]
+      ]
+    },
+    {
+      "module": "Pwm",
+      "name": "Negative_U",
+      "container_type": "PwmChannel",
+      "values": [
+        [
+          "PwmChannelClass",
+          "PWM_FIXED_PERIOD"
+        ],
+        [
+          "PwmChannelId",
+          "3"
+        ],
+        [
+          "PwmClockSrc",
+          "CMU_FXCLK0"
+        ],
+        [
+          "PwmCoherentUpdate",
+          "false"
+        ],
+        [
+          "PwmDutycycleDefault",
+          "2500"
+        ],
+        [
+          "PwmIdleState",
+          "PWM_LOW"
+        ],
+        [
+          "PwmPeriodDefault",
+          "5.001e-05"
+        ],
+        [
+          "PwmPolarity",
+          "PWM_LOW"
+        ],
+        [
+          "PwmShiftValue",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "PwmChannelSelection",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_3"
+        ],
+        [
+          "PwmMcuClockReferencePoint",
+          "/Mcu/Mcu/GtmConfiguration_0/Cmu_0/FixClock"
+        ]
+      ]
+    },
+    {
+      "module": "Pwm",
+      "name": "Negative_V",
+      "container_type": "PwmChannel",
+      "values": [
+        [
+          "PwmChannelClass",
+          "PWM_FIXED_PERIOD"
+        ],
+        [
+          "PwmChannelId",
+          "4"
+        ],
+        [
+          "PwmClockSrc",
+          "CMU_FXCLK0"
+        ],
+        [
+          "PwmCoherentUpdate",
+          "false"
+        ],
+        [
+          "PwmDutycycleDefault",
+          "2500"
+        ],
+        [
+          "PwmIdleState",
+          "PWM_LOW"
+        ],
+        [
+          "PwmPeriodDefault",
+          "5.001e-05"
+        ],
+        [
+          "PwmPolarity",
+          "PWM_LOW"
+        ],
+        [
+          "PwmShiftValue",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "PwmChannelSelection",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_4"
+        ],
+        [
+          "PwmMcuClockReferencePoint",
+          "/Mcu/Mcu/GtmConfiguration_0/Cmu_0/FixClock"
+        ]
+      ]
+    },
+    {
+      "module": "Pwm",
+      "name": "Negative_W",
+      "container_type": "PwmChannel",
+      "values": [
+        [
+          "PwmChannelClass",
+          "PWM_VARIABLE_PERIOD"
+        ],
+        [
+          "PwmChannelId",
+          "5"
+        ],
+        [
+          "PwmClockSrc",
+          "CMU_FXCLK0"
+        ],
+        [
+          "PwmCoherentUpdate",
+          "false"
+        ],
+        [
+          "PwmDutycycleDefault",
+          "2500"
+        ],
+        [
+          "PwmIdleState",
+          "PWM_LOW"
+        ],
+        [
+          "PwmPeriodDefault",
+          "5.001e-05"
+        ],
+        [
+          "PwmPolarity",
+          "PWM_LOW"
+        ],
+        [
+          "PwmShiftValue",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "PwmChannelSelection",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_5"
+        ],
+        [
+          "PwmMcuClockReferencePoint",
+          "/Mcu/Mcu/GtmConfiguration_0/Cmu_0/FixClock"
+        ]
+      ]
+    },
+    {
+      "module": "Pwm",
+      "name": "FastInterrupt",
+      "container_type": "PwmChannel",
+      "values": [
+        [
+          "PwmChannelClass",
+          "PWM_FIXED_PERIOD"
+        ],
+        [
+          "PwmChannelId",
+          "6"
+        ],
+        [
+          "PwmClockSrc",
+          "CMU_FXCLK0"
+        ],
+        [
+          "PwmCoherentUpdate",
+          "false"
+        ],
+        [
+          "PwmDutycycleDefault",
+          "2500"
+        ],
+        [
+          "PwmIdleState",
+          "PWM_LOW"
+        ],
+        [
+          "PwmPeriodDefault",
+          "5.001e-05"
+        ],
+        [
+          "PwmPolarity",
+          "PWM_HIGH"
+        ],
+        [
+          "PwmShiftValue",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "PwmChannelSelection",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_6"
+        ],
+        [
+          "PwmMcuClockReferencePoint",
+          "/Mcu/Mcu/GtmConfiguration_0/Cmu_0/FixClock"
+        ]
+      ]
+    },
+    {
+      "module": "Pwm",
+      "name": "SlowInterrupt",
+      "container_type": "PwmChannel",
+      "values": [
+        [
+          "PwmChannelClass",
+          "PWM_FIXED_PERIOD"
+        ],
+        [
+          "PwmChannelId",
+          "7"
+        ],
+        [
+          "PwmClockSrc",
+          "CMU_FXCLK0"
+        ],
+        [
+          "PwmCoherentUpdate",
+          "false"
+        ],
+        [
+          "PwmDutycycleDefault",
+          "25000"
+        ],
+        [
+          "PwmIdleState",
+          "PWM_LOW"
+        ],
+        [
+          "PwmPeriodDefault",
+          "0.0005001"
+        ],
+        [
+          "PwmPolarity",
+          "PWM_HIGH"
+        ],
+        [
+          "PwmShiftValue",
+          "1"
+        ]
+      ],
+      "references": [
+        [
+          "PwmChannelSelection",
+          "/Mcu/Mcu/GtmConfiguration_0/GtmResourceAllocationConf_0/GtmTom_0/GtmTomChannel_0"
+        ],
+        [
+          "PwmMcuClockReferencePoint",
+          "/Mcu/Mcu/GtmConfiguration_0/Cmu_0/FixClock"
+        ]
+      ]
+    },
+    {
+      "module": "Pwm",
+      "name": "PwmConfigurationOfOptApiServices",
+      "container_type": "PwmConfigurationOfOptApiServices",
+      "values": [
+        [
+          "PwmDeInitApi",
+          "true"
+        ],
+        [
+          "PwmGetOutputState",
+          "false"
+        ],
+        [
+          "PwmSetDutyCycle",
+          "true"
+        ],
+        [
+          "PwmSetOutputToIdle",
+          "true"
+        ],
+        [
+          "PwmSetPeriodAndDuty",
+          "false"
+        ],
+        [
+          "PwmVersionInfoApi",
+          "false"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Pwm",
+      "name": "PwmGeneral",
+      "container_type": "PwmGeneral",
+      "values": [
+        [
+          "PwmChannelCoherentSelection",
+          "false"
+        ],
+        [
+          "PwmDevErrorDetect",
+          "true"
+        ],
+        [
+          "PwmDutyShiftInTicks",
+          "true"
+        ],
+        [
+          "PwmDutycycleUpdatedEndperiod",
+          "true"
+        ],
+        [
+          "PwmEnable0Or100DutyHandle",
+          "true"
+        ],
+        [
+          "PwmHandleShiftByOffset",
+          "false"
+        ],
+        [
+          "PwmIndex",
+          "0"
+        ],
+        [
+          "PwmNotificationSupported",
+          "true"
+        ],
+        [
+          "PwmPeriodUpdatedEndperiod",
+          "true"
+        ],
+        [
+          "PwmRefChannelOutputAhead",
+          "false"
+        ],
+        [
+          "PwmSafetyErrorDetect",
+          "true"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Fls",
+      "name": "CommonPublishedInformation",
+      "container_type": "CommonPublishedInformation",
+      "values": [
+        [
+          "ArReleaseMajorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseMinorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseRevisionVersion",
+          "0"
+        ],
+        [
+          "ModuleId",
+          "92"
+        ],
+        [
+          "SwMajorVersion",
+          "1"
+        ],
+        [
+          "SwMinorVersion",
+          "2"
+        ],
+        [
+          "SwPatchVersion",
+          "0"
+        ],
+        [
+          "VendorId",
+          "175"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Fls",
+      "name": "FlsConfigSet",
+      "container_type": "FlsConfigSet",
+      "values": [
+        [
+          "FlsAcErase",
+          "0"
+        ],
+        [
+          "FlsAcWrite",
+          "0"
+        ],
+        [
+          "FlsCallCycle",
+          "0.01"
+        ],
+        [
+          "FlsDefaultMode",
+          "MEMIF_MODE_FAST"
+        ],
+        [
+          "FlsJobEndNotification",
+          "Fee_JobEndNotification"
+        ],
+        [
+          "FlsJobErrorNotification",
+          "Fee_JobErrorNotification"
+        ],
+        [
+          "FlsMaxReadFastMode",
+          "256"
+        ],
+        [
+          "FlsMaxReadNormalMode",
+          "128"
+        ],
+        [
+          "FlsMaxWriteFastMode",
+          "128"
+        ],
+        [
+          "FlsMaxWriteNormalMode",
+          "128"
+        ],
+        [
+          "FlsProtection",
+          "0"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Fls",
+      "name": "FlsSectorList",
+      "container_type": "FlsSectorList",
+      "values": [],
+      "references": []
+    },
+    {
+      "module": "Fls",
+      "name": "FlsSector_0",
+      "container_type": "FlsSector",
+      "values": [
+        [
+          "FlsNumberOfSectors",
+          "32"
+        ],
+        [
+          "FlsPageSize",
+          "16"
+        ],
+        [
+          "FlsSectorSize",
+          "8192"
+        ],
+        [
+          "FlsSectorStartaddress",
+          "0"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Fls",
+      "name": "FlsSector_1",
+      "container_type": "FlsSector",
+      "values": [
+        [
+          "FlsNumberOfSectors",
+          "32"
+        ],
+        [
+          "FlsPageSize",
+          "32"
+        ],
+        [
+          "FlsSectorSize",
+          "16384"
+        ],
+        [
+          "FlsSectorStartaddress",
+          "268435456"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Fls",
+      "name": "FlsGeneral",
+      "container_type": "FlsGeneral",
+      "values": [
+        [
+          "FlsAcLoadOnJobStart",
+          "false"
+        ],
+        [
+          "FlsBaseAddress",
+          "2483027968"
+        ],
+        [
+          "FlsBlankCheckApi",
+          "true"
+        ],
+        [
+          "FlsCancelApi",
+          "true"
+        ],
+        [
+          "FlsCompareApi",
+          "true"
+        ],
+        [
+          "FlsDevErrorDetect",
+          "true"
+        ],
+        [
+          "FlsDflashECCTriggerBusErrorMaskEnable",
+          "true"
+        ],
+        [
+          "FlsDriverIndex",
+          "0"
+        ],
+        [
+          "FlsEraseVerificationEnabled",
+          "true"
+        ],
+        [
+          "FlsGetJobResultApi",
+          "true"
+        ],
+        [
+          "FlsGetStatusApi",
+          "true"
+        ],
+        [
+          "FlsSafetyErrorDetect",
+          "true"
+        ],
+        [
+          "FlsSetModeApi",
+          "true"
+        ],
+        [
+          "FlsTimeoutSupervisionEnabled",
+          "true"
+        ],
+        [
+          "FlsTotalSize",
+          "524288"
+        ],
+        [
+          "FlsUseInterrupts",
+          "false"
+        ],
+        [
+          "FlsVersionInfoApi",
+          "true"
+        ],
+        [
+          "FlsWriteVerificationEnabled",
+          "true"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Fls",
+      "name": "FlsPublishedInformation",
+      "container_type": "FlsPublishedInformation",
+      "values": [
+        [
+          "FlsAcLocationErase",
+          "0"
+        ],
+        [
+          "FlsAcLocationWrite",
+          "0"
+        ],
+        [
+          "FlsAcSizeErase",
+          "0"
+        ],
+        [
+          "FlsAcSizeWrite",
+          "0"
+        ],
+        [
+          "FlsEraseTime",
+          "16000.0"
+        ],
+        [
+          "FlsErasedValue",
+          "255"
+        ],
+        [
+          "FlsExpectedHwId",
+          "0"
+        ],
+        [
+          "FlsSpecifiedEraseCycles",
+          "100000"
+        ],
+        [
+          "FlsWriteTime",
+          "1500.0"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "CommonPublishedInformation",
+      "container_type": "CommonPublishedInformation",
+      "values": [
+        [
+          "ArReleaseMajorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseMinorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseRevisionVersion",
+          "0"
+        ],
+        [
+          "ModuleId",
+          "255"
+        ],
+        [
+          "SwMajorVersion",
+          "1"
+        ],
+        [
+          "SwMinorVersion",
+          "2"
+        ],
+        [
+          "SwPatchVersion",
+          "0"
+        ],
+        [
+          "VendorId",
+          "175"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcConfigSet",
+      "container_type": "DsadcConfigSet",
+      "values": [],
+      "references": [
+        [
+          "DsadcAnalogClockSource",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/ADC_CLK"
+        ]
+      ]
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcCarrierGenerator_0",
+      "container_type": "DsadcCarrierGenerator",
+      "values": [
+        [
+          "DsadcCarrierGenerationMode",
+          "DSADC_NORMAL_MODE"
+        ],
+        [
+          "DsadcGetCarrierDelayValueApi",
+          "true"
+        ],
+        [
+          "DsadcPCMEnable",
+          "false"
+        ],
+        [
+          "DsadcSetCarrierSyncParamApi",
+          "true"
+        ],
+        [
+          "DsadcCarrierSignalMode",
+          "DSADC_CARRIER_SINE"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcRdcChannel_0",
+      "container_type": "DsadcChannel",
+      "values": [
+        [
+          "DsadcAccessMode",
+          "DSADC_ACCESS_MODE_SINGLE"
+        ],
+        [
+          "DsadcChAuxiliaryFilterChainEnable",
+          "false"
+        ],
+        [
+          "DsadcChTimestampEnable",
+          "false"
+        ],
+        [
+          "DsadcChannelId",
+          "0"
+        ],
+        [
+          "DsadcGateActiveLevel",
+          "DSADC_GATE_HIGH_LEVEL"
+        ],
+        [
+          "DsadcHwUnitId",
+          "DSADC1"
+        ],
+        [
+          "DsadcResultHandlingImplementation",
+          "DSADC_POLLING_MODE"
+        ],
+        [
+          "DsadcStreamBufferMode",
+          "DSADC_STREAM_BUFFER_CIRCULAR"
+        ],
+        [
+          "DsadcStreamingNumSamples",
+          "1"
+        ],
+        [
+          "DsadcTriggerMode",
+          "DSADC_TRIGG_MODE_CONTINUOUS"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcDemodulatorConfig_0",
+      "container_type": "DsadcDemodulatorConfig",
+      "values": [
+        [
+          "DsadcResultDisplayMode",
+          "DSADC_RES_MODE_SIGNED"
+        ],
+        [
+          "DsadcTriggerSelect",
+          "DSADC_4_P33_1_INPUT_TRIGGER"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcFilterConfig_0",
+      "container_type": "DsadcFilterConfig",
+      "values": [
+        [
+          "DsadcChIntegratorEnable",
+          "false"
+        ],
+        [
+          "DsadcChMeanMode",
+          "DSADC_SINGLE_CARRIER_MODE"
+        ],
+        [
+          "DsadcChMeanPointShiftLength",
+          "DSADC_MEAN_POINT_2"
+        ],
+        [
+          "DsadcChMeanPoints",
+          "1"
+        ],
+        [
+          "DsadcFilterCICEnable",
+          "true"
+        ],
+        [
+          "DsadcFilterCICSamplingFactor",
+          "25"
+        ],
+        [
+          "DsadcFilterCICSelect",
+          "CIC3"
+        ],
+        [
+          "DsadcFilterFIR0DecimationRate",
+          "2"
+        ],
+        [
+          "DsadcFilterFIR0Enable",
+          "true"
+        ],
+        [
+          "DsadcFilterFIR0OutputShift",
+          "1"
+        ],
+        [
+          "DsadcFilterFIR1DecimationRate",
+          "2"
+        ],
+        [
+          "DsadcFilterFIR1Enable",
+          "true"
+        ],
+        [
+          "DsadcFilterFIR1OutputShift",
+          "0"
+        ],
+        [
+          "DsadcFilterOffsetComp",
+          "DSADC_OFFSET_COMP_FILTER_DISABLE"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcAuxFilterConfig",
+      "container_type": "DsadcAuxFilterConfig",
+      "values": [
+        [
+          "DsadcAuxFilterCICDecimationFactor",
+          "32"
+        ],
+        [
+          "DsadcAuxFilterCICEnable",
+          "false"
+        ],
+        [
+          "DsadcAuxFilterCICSelect",
+          "CIC1"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcModulatorConfig_0",
+      "container_type": "DsadcModulatorConfig",
+      "values": [
+        [
+          "DsadcCommonModeVoltageSelect",
+          "DSADC_COMM_MODE_VOLT_0"
+        ],
+        [
+          "DsadcDitheringEnable",
+          "false"
+        ],
+        [
+          "DsadcInputGain",
+          "DSADC_INPUT_GAIN_0dB"
+        ],
+        [
+          "DsadcInputMuxChangeMode",
+          "DSADC_INPUTMUX_CHANGE_PRESET"
+        ],
+        [
+          "DsadcInputMuxInitPin",
+          "DSADC_INPUT_PIN_A"
+        ],
+        [
+          "DsadcNegativeInputLine",
+          "DSADC_NEG_INPUT_PIN"
+        ],
+        [
+          "DsadcPositiveInputLine",
+          "DSADC_POS_INPUT_PIN"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcRdcChannel_1",
+      "container_type": "DsadcChannel",
+      "values": [
+        [
+          "DsadcAccessMode",
+          "DSADC_ACCESS_MODE_SINGLE"
+        ],
+        [
+          "DsadcChAuxiliaryFilterChainEnable",
+          "false"
+        ],
+        [
+          "DsadcChTimestampEnable",
+          "false"
+        ],
+        [
+          "DsadcChannelId",
+          "1"
+        ],
+        [
+          "DsadcGateActiveLevel",
+          "DSADC_GATE_HIGH_LEVEL"
+        ],
+        [
+          "DsadcHwUnitId",
+          "DSADC3"
+        ],
+        [
+          "DsadcResultHandlingImplementation",
+          "DSADC_POLLING_MODE"
+        ],
+        [
+          "DsadcStreamBufferMode",
+          "DSADC_STREAM_BUFFER_CIRCULAR"
+        ],
+        [
+          "DsadcStreamingNumSamples",
+          "1"
+        ],
+        [
+          "DsadcTriggerMode",
+          "DSADC_TRIGG_MODE_CONTINUOUS"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcDemodulatorConfig_0",
+      "container_type": "DsadcDemodulatorConfig",
+      "values": [
+        [
+          "DsadcResultDisplayMode",
+          "DSADC_RES_MODE_SIGNED"
+        ],
+        [
+          "DsadcTriggerSelect",
+          "DSADC_5_P00_9_INPUT_TRIGGER"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcFilterConfig_0",
+      "container_type": "DsadcFilterConfig",
+      "values": [
+        [
+          "DsadcChIntegratorEnable",
+          "false"
+        ],
+        [
+          "DsadcChMeanMode",
+          "DSADC_SINGLE_CARRIER_MODE"
+        ],
+        [
+          "DsadcChMeanPointShiftLength",
+          "DSADC_MEAN_POINT_2"
+        ],
+        [
+          "DsadcChMeanPoints",
+          "1"
+        ],
+        [
+          "DsadcFilterCICEnable",
+          "true"
+        ],
+        [
+          "DsadcFilterCICSamplingFactor",
+          "25"
+        ],
+        [
+          "DsadcFilterCICSelect",
+          "CIC3"
+        ],
+        [
+          "DsadcFilterFIR0DecimationRate",
+          "2"
+        ],
+        [
+          "DsadcFilterFIR0Enable",
+          "true"
+        ],
+        [
+          "DsadcFilterFIR0OutputShift",
+          "1"
+        ],
+        [
+          "DsadcFilterFIR1DecimationRate",
+          "2"
+        ],
+        [
+          "DsadcFilterFIR1Enable",
+          "true"
+        ],
+        [
+          "DsadcFilterFIR1OutputShift",
+          "0"
+        ],
+        [
+          "DsadcFilterOffsetComp",
+          "DSADC_OFFSET_COMP_FILTER_DISABLE"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcAuxFilterConfig",
+      "container_type": "DsadcAuxFilterConfig",
+      "values": [
+        [
+          "DsadcAuxFilterCICDecimationFactor",
+          "32"
+        ],
+        [
+          "DsadcAuxFilterCICEnable",
+          "false"
+        ],
+        [
+          "DsadcAuxFilterCICSelect",
+          "CIC1"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcModulatorConfig_0",
+      "container_type": "DsadcModulatorConfig",
+      "values": [
+        [
+          "DsadcCommonModeVoltageSelect",
+          "DSADC_COMM_MODE_VOLT_0"
+        ],
+        [
+          "DsadcDitheringEnable",
+          "false"
+        ],
+        [
+          "DsadcInputGain",
+          "DSADC_INPUT_GAIN_0dB"
+        ],
+        [
+          "DsadcInputMuxChangeMode",
+          "DSADC_INPUTMUX_CHANGE_PRESET"
+        ],
+        [
+          "DsadcInputMuxInitPin",
+          "DSADC_INPUT_PIN_A"
+        ],
+        [
+          "DsadcNegativeInputLine",
+          "DSADC_NEG_INPUT_PIN"
+        ],
+        [
+          "DsadcPositiveInputLine",
+          "DSADC_POS_INPUT_PIN"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Dsadc",
+      "name": "DsadcGeneral",
+      "container_type": "DsadcGeneral",
+      "values": [
+        [
+          "DsadcAuxLimitCheckingEnable",
+          "true"
+        ],
+        [
+          "DsadcAuxiliaryFilterChainEnable",
+          "true"
+        ],
+        [
+          "DsadcClockSyncEnable",
+          "true"
+        ],
+        [
+          "DsadcDeInitApi",
+          "true"
+        ],
+        [
+          "DsadcDevErrorDetect",
+          "true"
+        ],
+        [
+          "DsadcGetStreamLastPointerApi",
+          "true"
+        ],
+        [
+          "DsadcInitSyncEnableHWUnit",
+          "false"
+        ],
+        [
+          "DsadcIntegratorEnable",
+          "true"
+        ],
+        [
+          "DsadcNotifCapability",
+          "true"
+        ],
+        [
+          "DsadcSafetyErrorDetect",
+          "true"
+        ],
+        [
+          "DsadcTimestampEnable",
+          "true"
+        ],
+        [
+          "DsadcVersionInfoApi",
+          "true"
+        ]
+      ],
+      "references": []
+    }
+  ]
+}

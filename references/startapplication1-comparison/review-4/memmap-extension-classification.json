@@ -1,0 +1,334 @@
+[
+  {
+    "file": "Fls_MemMap.h",
+    "old_unique_macros": 28,
+    "new_unique_macros": 28,
+    "added_macros": [],
+    "removed_macros": [],
+    "existing_first_branch_pragma_changes": [],
+    "duplicate_branches": [
+      {
+        "macro": "FLS_START_SEC_CODE_ASIL_D_GLOBAL",
+        "lines": [
+          25,
+          46
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_STOP_SEC_CODE_ASIL_D_GLOBAL",
+        "lines": [
+          34,
+          55
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_START_SEC_CONST_ASIL_D_CORE0_UNSPECIFIED",
+        "lines": [
+          90,
+          113
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_STOP_SEC_CONST_ASIL_D_CORE0_UNSPECIFIED",
+        "lines": [
+          100,
+          123
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_START_SEC_CONST_ASIL_D_CORE1_UNSPECIFIED",
+        "lines": [
+          136,
+          159
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_STOP_SEC_CONST_ASIL_D_CORE1_UNSPECIFIED",
+        "lines": [
+          146,
+          169
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_START_SEC_CONST_ASIL_D_CORE2_UNSPECIFIED",
+        "lines": [
+          182,
+          205
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_STOP_SEC_CONST_ASIL_D_CORE2_UNSPECIFIED",
+        "lines": [
+          192,
+          215
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_START_SEC_CONST_ASIL_D_CORE3_UNSPECIFIED",
+        "lines": [
+          228,
+          251
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_STOP_SEC_CONST_ASIL_D_CORE3_UNSPECIFIED",
+        "lines": [
+          238,
+          261
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_START_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+        "lines": [
+          297,
+          322
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_STOP_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+        "lines": [
+          308,
+          333
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_START_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+        "lines": [
+          347,
+          372
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_STOP_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+        "lines": [
+          358,
+          383
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_START_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+        "lines": [
+          397,
+          422
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_STOP_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+        "lines": [
+          408,
+          433
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_START_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+        "lines": [
+          447,
+          472
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "FLS_STOP_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+        "lines": [
+          458,
+          483
+        ],
+        "pragmas_equal": true
+      }
+    ]
+  },
+  {
+    "file": "Wdg_MemMap.h",
+    "old_unique_macros": 26,
+    "new_unique_macros": 26,
+    "added_macros": [],
+    "removed_macros": [],
+    "existing_first_branch_pragma_changes": [],
+    "duplicate_branches": [
+      {
+        "macro": "WDG_START_SEC_CODE_ASIL_D_GLOBAL",
+        "lines": [
+          4,
+          25
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_STOP_SEC_CODE_ASIL_D_GLOBAL",
+        "lines": [
+          13,
+          34
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_START_SEC_CONST_ASIL_D_GLOBAL_UNSPECIFIED",
+        "lines": [
+          161,
+          184
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_STOP_SEC_CONST_ASIL_D_GLOBAL_UNSPECIFIED",
+        "lines": [
+          171,
+          194
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_START_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+        "lines": [
+          207,
+          232
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_STOP_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+        "lines": [
+          218,
+          243
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_START_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+        "lines": [
+          257,
+          282
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_STOP_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+        "lines": [
+          268,
+          293
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_START_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+        "lines": [
+          307,
+          332
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_STOP_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+        "lines": [
+          318,
+          343
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_START_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+        "lines": [
+          357,
+          382
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_STOP_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+        "lines": [
+          368,
+          393
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_START_SEC_VAR_CLEARED_ASIL_D_GLOBAL_UNSPECIFIED_NO_CACHEABLE",
+        "lines": [
+          407,
+          432
+        ],
+        "pragmas_equal": true
+      },
+      {
+        "macro": "WDG_STOP_SEC_VAR_CLEARED_ASIL_D_GLOBAL_UNSPECIFIED_NO_CACHEABLE",
+        "lines": [
+          418,
+          443
+        ],
+        "pragmas_equal": true
+      }
+    ]
+  },
+  {
+    "file": "MemMap_Compatibility.h",
+    "old_unique_macros": 1294,
+    "new_unique_macros": 1340,
+    "added_macros": [
+      "DSADC_START_SEC_CODE_ASIL_D_GLOBAL",
+      "DSADC_START_SEC_CONST_ASIL_D_GLOBAL_UNSPECIFIED",
+      "DSADC_START_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+      "DSADC_START_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+      "DSADC_START_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+      "DSADC_START_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+      "DSADC_START_SEC_VAR_CLEARED_ASIL_D_GLOBAL_UNSPECIFIED_NO_CACHEABLE",
+      "DSADC_STOP_SEC_CODE_ASIL_D_GLOBAL",
+      "DSADC_STOP_SEC_CONST_ASIL_D_GLOBAL_UNSPECIFIED",
+      "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+      "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+      "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+      "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+      "DSADC_STOP_SEC_VAR_CLEARED_ASIL_D_GLOBAL_UNSPECIFIED_NO_CACHEABLE",
+      "FLS_START_SEC_CODE_ASIL_D_GLOBAL",
+      "FLS_START_SEC_CONST_ASIL_D_CORE0_UNSPECIFIED",
+      "FLS_START_SEC_CONST_ASIL_D_CORE1_UNSPECIFIED",
+      "FLS_START_SEC_CONST_ASIL_D_CORE2_UNSPECIFIED",
+      "FLS_START_SEC_CONST_ASIL_D_CORE3_UNSPECIFIED",
+      "FLS_START_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+      "FLS_START_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+      "FLS_START_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+      "FLS_START_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+      "FLS_STOP_SEC_CODE_ASIL_D_GLOBAL",
+      "FLS_STOP_SEC_CONST_ASIL_D_CORE0_UNSPECIFIED",
+      "FLS_STOP_SEC_CONST_ASIL_D_CORE1_UNSPECIFIED",
+      "FLS_STOP_SEC_CONST_ASIL_D_CORE2_UNSPECIFIED",
+      "FLS_STOP_SEC_CONST_ASIL_D_CORE3_UNSPECIFIED",
+      "FLS_STOP_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+      "FLS_STOP_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+      "FLS_STOP_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+      "FLS_STOP_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+      "WDG_START_SEC_CODE_ASIL_D_GLOBAL",
+      "WDG_START_SEC_CONST_ASIL_D_GLOBAL_UNSPECIFIED",
+      "WDG_START_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+      "WDG_START_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+      "WDG_START_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+      "WDG_START_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+      "WDG_START_SEC_VAR_CLEARED_ASIL_D_GLOBAL_UNSPECIFIED_NO_CACHEABLE",
+      "WDG_STOP_SEC_CODE_ASIL_D_GLOBAL",
+      "WDG_STOP_SEC_CONST_ASIL_D_GLOBAL_UNSPECIFIED",
+      "WDG_STOP_SEC_VAR_CLEARED_ASIL_D_CORE0_UNSPECIFIED",
+      "WDG_STOP_SEC_VAR_CLEARED_ASIL_D_CORE1_UNSPECIFIED",
+      "WDG_STOP_SEC_VAR_CLEARED_ASIL_D_CORE2_UNSPECIFIED",
+      "WDG_STOP_SEC_VAR_CLEARED_ASIL_D_CORE3_UNSPECIFIED",
+      "WDG_STOP_SEC_VAR_CLEARED_ASIL_D_GLOBAL_UNSPECIFIED_NO_CACHEABLE"
+    ],
+    "removed_macros": [],
+    "existing_first_branch_pragma_changes": [],
+    "duplicate_branches": []
+  }
+]

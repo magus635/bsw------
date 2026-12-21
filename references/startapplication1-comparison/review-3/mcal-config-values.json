@@ -1,0 +1,306 @@
+{
+  "checked_at": "2026-12-19T18:17:16.695348+08:00",
+  "containers": [
+    {
+      "module": "Can",
+      "name": "CT_CAN3_32e49dc6",
+      "definition": "/THA6_AS440_FuSa/Can/CanConfigSet/CanController",
+      "values": [
+        [
+          "CanBusoffProcessing",
+          "INTERRUPT"
+        ],
+        [
+          "CanControllerActivation",
+          "true"
+        ],
+        [
+          "CanControllerBaseAddress",
+          "0"
+        ],
+        [
+          "CanControllerId",
+          "0"
+        ],
+        [
+          "CanHardwareChannel",
+          "CAN_CONTROLLER_02"
+        ],
+        [
+          "CanRxProcessing",
+          "INTERRUPT"
+        ],
+        [
+          "CanTxProcessing",
+          "INTERRUPT"
+        ],
+        [
+          "CanWakeupFunctionalityAPI",
+          "false"
+        ],
+        [
+          "CanWakeupProcessing",
+          "POLLING"
+        ],
+        [
+          "CanWakeupSupport",
+          "false"
+        ]
+      ],
+      "references": [
+        [
+          "CanControllerDefaultBaudrate",
+          "/Can/Can/CanConfigSet/CT_CAN3_32e49dc6/CanControllerBaudrateConfig"
+        ],
+        [
+          "CanCpuClockRef",
+          "/Mcu/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/CAN_CLK"
+        ]
+      ]
+    },
+    {
+      "module": "Can",
+      "name": "CanControllerBaudrateConfig",
+      "definition": "/THA6_AS440_FuSa/Can/CanConfigSet/CanController/CanControllerBaudrateConfig",
+      "values": [
+        [
+          "CanControllerBaudRate",
+          "500.0"
+        ],
+        [
+          "CanControllerBaudRateConfigID",
+          "0"
+        ],
+        [
+          "CanControllerPRESDIV",
+          "4"
+        ],
+        [
+          "CanControllerPropSeg",
+          "5"
+        ],
+        [
+          "CanControllerSeg1",
+          "5"
+        ],
+        [
+          "CanControllerSeg2",
+          "3"
+        ],
+        [
+          "CanControllerSyncJumpWidth",
+          "3"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Can",
+      "name": "CanControllerFdBaudrateConfig",
+      "definition": "/THA6_AS440_FuSa/Can/CanConfigSet/CanController/CanControllerBaudrateConfig/CanControllerFdBaudrateConfig",
+      "values": [
+        [
+          "CanControllerFdBaudRatePRESDIV",
+          "1"
+        ],
+        [
+          "CanControllerPropSeg",
+          "3"
+        ],
+        [
+          "CanControllerSeg1",
+          "3"
+        ],
+        [
+          "CanControllerSeg2",
+          "1"
+        ],
+        [
+          "CanControllerSyncJumpWidth",
+          "3"
+        ],
+        [
+          "CanControllerSspOffset",
+          "0"
+        ],
+        [
+          "CanFDBytePayload",
+          "64"
+        ],
+        [
+          "CanControllerTxBitRateSwitch",
+          "true"
+        ],
+        [
+          "CanControllerFdBaudRate",
+          "0.0"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Lin",
+      "name": "LinClockSet",
+      "definition": "/THA6_AS440_FuSa/Lin/LinClockSet",
+      "values": [],
+      "references": [
+        [
+          "LinSysClockRef",
+          "/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/LIN_CLK"
+        ]
+      ]
+    },
+    {
+      "module": "Lin",
+      "name": "LinGeneral",
+      "definition": "/THA6_AS440_FuSa/Lin/LinGeneral",
+      "values": [
+        [
+          "LinIndex",
+          "0"
+        ],
+        [
+          "LinTimeoutDuration",
+          "1000"
+        ],
+        [
+          "LinDevErrorDetect",
+          "false"
+        ],
+        [
+          "LinVersionInfoApi",
+          "false"
+        ],
+        [
+          "LinInterruptEnable",
+          "true"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Lin",
+      "name": "LinGlobalConfig",
+      "definition": "/THA6_AS440_FuSa/Lin/LinGlobalConfig",
+      "values": [],
+      "references": []
+    },
+    {
+      "module": "Lin",
+      "name": "LinChannel_0",
+      "definition": "/THA6_AS440_FuSa/Lin/LinGlobalConfig/LinChannel",
+      "values": [
+        [
+          "LinChannelId",
+          "0"
+        ],
+        [
+          "LinHwUnit",
+          "ASI0"
+        ],
+        [
+          "LinChannelBaudRate",
+          "19200"
+        ],
+        [
+          "LinFrameBreakFieldLength",
+          "LIN_BREAKLEN_13BIT"
+        ],
+        [
+          "LinChannelWakeupSupport",
+          "false"
+        ],
+        [
+          "LinNodeType",
+          "MASTER"
+        ]
+      ],
+      "references": [
+        [
+          "LinClockRef",
+          "/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/LIN_CLK"
+        ]
+      ]
+    },
+    {
+      "module": "Lin",
+      "name": "CommonPublishedInformation",
+      "definition": "/THA6_AS440_FuSa/Lin/CommonPublishedInformation",
+      "values": [
+        [
+          "ArReleaseMajorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseMinorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseRevisionVersion",
+          "0"
+        ],
+        [
+          "ModuleId",
+          "82"
+        ],
+        [
+          "SwMajorVersion",
+          "1"
+        ],
+        [
+          "SwMinorVersion",
+          "2"
+        ],
+        [
+          "SwPatchVersion",
+          "0"
+        ],
+        [
+          "VendorId",
+          "175"
+        ]
+      ],
+      "references": []
+    },
+    {
+      "module": "Resource",
+      "name": "CommonPublishedInformation",
+      "definition": "/THA6_AS440_FuSa/Resource/CommonPublishedInformation",
+      "values": [
+        [
+          "ArReleaseMajorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseMinorVersion",
+          "4"
+        ],
+        [
+          "ArReleaseRevisionVersion",
+          "0"
+        ],
+        [
+          "ModuleId",
+          "255"
+        ],
+        [
+          "SwMajorVersion",
+          "1"
+        ],
+        [
+          "SwMinorVersion",
+          "2"
+        ],
+        [
+          "SwPatchVersion",
+          "0"
+        ],
+        [
+          "VendorId",
+          "175"
+        ]
+      ],
+      "references": []
+    }
+  ]
+}

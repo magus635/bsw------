@@ -1,0 +1,29 @@
+/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/logs/bsw-combined-Nm_Lcfg.o: \
+  /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/frozen-input/gen/Nm/src/Nm_Lcfg.c \
+  /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/frozen-input/gen/Nm/include/Nm_Cfg.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/ComStack_Types.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Std_Types.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Platform_Types.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Compiler.h \
+  /Users/qlwang/Desktop/bsw图形配置工具/THA6206_Integration/integration/include/Compiler_Cfg.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Rte_Compiler_Cfg.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Os_Compiler_Cfg.h \
+  /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/frozen-input/gen/EcuC/include/ComStack_Cfg.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Nm/Implementation/NmStack_Types.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/OsInt.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Os_Lcfg.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Os_Cfg.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Os_Hal_Cfg.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_Types.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Os_Types_Lcfg.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_Hal_Os_Types.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Os_Hal_Lcfg.h \
+  /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/frozen-input/gen/MemMap/include/Os_MemMap.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_Hal_OsInt.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_MemMap.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Os_MemMapInt.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_Hal_Os.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/Os/Implementation/Os_MemMap_OsCode.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Os_MemMap_OsCodeInt.h \
+  /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/frozen-input/gen/MemMap/include/Nm_MemMap.h

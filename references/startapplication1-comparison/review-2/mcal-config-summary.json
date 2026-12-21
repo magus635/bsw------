@@ -1,0 +1,109 @@
+{
+  "checked_at": "2026-12-19T17:17:17.454662+08:00",
+  "modules": [
+    {
+      "module": "Mcu",
+      "containers": 477,
+      "parameters": 1216,
+      "references": 0,
+      "sha256": "4307487301fc88193921e4978dacc2aba77c2bc911bb55e2ab34e2dd82e53151",
+      "mtime": "2026-12-19T13:22:02.688243+08:00"
+    },
+    {
+      "module": "Port",
+      "containers": 168,
+      "parameters": 2546,
+      "references": 0,
+      "sha256": "59232df050989c57d5a69a4086472472593397da6cb7af662574924ac3592a86",
+      "mtime": "2026-12-19T13:22:02.707148+08:00"
+    },
+    {
+      "module": "Dio",
+      "containers": 23,
+      "parameters": 36,
+      "references": 0,
+      "sha256": "500980575fc1c8848c56b1cb160f7e2dcec260a7d008a684d6f2f8763608299a",
+      "mtime": "2026-12-19T13:22:02.678595+08:00"
+    },
+    {
+      "module": "Can",
+      "containers": 13,
+      "parameters": 59,
+      "references": 7,
+      "sha256": "e21834507c0d302cfa245379798de95304ce7f1e50703402b3e23c8a3923d8ee",
+      "mtime": "2026-12-19T13:22:02.672370+08:00"
+    },
+    {
+      "module": "Adc",
+      "containers": 13,
+      "parameters": 83,
+      "references": 7,
+      "sha256": "2b19528d688d9214edd47e5d3510f91fbbb3e35f730a69fa8a1366191650dfe1",
+      "mtime": "2026-12-19T13:22:02.667747+08:00"
+    },
+    {
+      "module": "Gpt",
+      "containers": 29,
+      "parameters": 125,
+      "references": 25,
+      "sha256": "363dbc528143e616e5450310a6b36c2df729919b2b8b1aeb1d05e4a5777bae62",
+      "mtime": "2026-12-19T13:22:02.682322+08:00"
+    },
+    {
+      "module": "Pwm",
+      "containers": 12,
+      "parameters": 98,
+      "references": 16,
+      "sha256": "8adf75ca3f8662160cadad80b4877946f4211f974129e609a301d36832d4fcb0",
+      "mtime": "2026-12-19T13:22:02.708381+08:00"
+    },
+    {
+      "module": "Spi",
+      "containers": 20,
+      "parameters": 90,
+      "references": 16,
+      "sha256": "6b28bb3b415514f3cb3b5a49a0dd2d54568a3510feb9f2d81ce4cb11e1db465b",
+      "mtime": "2026-12-19T16:08:51.237750+08:00"
+    },
+    {
+      "module": "Wdg",
+      "containers": 11,
+      "parameters": 35,
+      "references": 1,
+      "sha256": "4a22378dbed949e706b8edb25e5e5f3e749d659982887aa01dc3427562de09bf",
+      "mtime": "2026-12-19T13:22:02.717818+08:00"
+    },
+    {
+      "module": "Fls",
+      "containers": 7,
+      "parameters": 54,
+      "references": 0,
+      "sha256": "8d6259e7271f2b287b2dfa2630bb98ba625089198f282f71bf7e0c4d3e09880e",
+      "mtime": "2026-12-19T13:22:02.681632+08:00"
+    },
+    {
+      "module": "Lin",
+      "containers": 0,
+      "parameters": 0,
+      "references": 0,
+      "sha256": "b71c2a73281bd4cb522f9956b9db3c2abd9eae734306c59e1184b82c893db716",
+      "mtime": "2026-12-19T13:22:02.682472+08:00"
+    },
+    {
+      "module": "Dsadc",
+      "containers": 14,
+      "parameters": 97,
+      "references": 1,
+      "sha256": "970cd79c651c8e65b0019980faf8de63f0ebd2b50e91170ecce251d74c9059c4",
+      "mtime": "2026-12-19T13:22:02.679074+08:00"
+    },
+    {
+      "module": "Resource",
+      "containers": 7,
+      "parameters": 16,
+      "references": 2,
+      "sha256": "c3e97fd3259e9ba80d72cf844f3b26b896078a9ca9b21182643f698130ec3ba2",
+      "mtime": "2026-12-19T16:08:51.205640+08:00"
+    }
+  ]
+}

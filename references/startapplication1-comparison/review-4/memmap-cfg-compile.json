@@ -1,0 +1,23 @@
+{
+  "command": [
+    "clang",
+    "--target=arm-none-eabi",
+    "-std=c99",
+    "-fsyntax-only",
+    "-I",
+    "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include",
+    "-I",
+    "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/Rte/include/Components",
+    "-I",
+    "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/include",
+    "-I",
+    "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation",
+    "-I",
+    "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include",
+    "-I",
+    "/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/IncludeHw",
+    "/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/src/MemMap_Cfg.c"
+  ],
+  "exit": 1,
+  "stderr": "In file included from /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-4/frozen-input/gen/MemMap/src/MemMap_Cfg.c:14:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Std_Types.h:58:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Compiler.h:39:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/Include/Compiler_Cfg.h:2116:10: fatal error: 'Os_Compiler_Cfg.h' file not found\n 2116 | #include \"Os_Compiler_Cfg.h\"\n      |          ^~~~~~~~~~~~~~~~~~~\n1 error generated.\n"
+}

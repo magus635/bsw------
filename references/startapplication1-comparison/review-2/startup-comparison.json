@@ -1,0 +1,43 @@
+{
+  "Os": {
+    "files": 97,
+    "equal_stripped": 97,
+    "differences": []
+  },
+  "EcuM": {
+    "files": 9,
+    "equal_stripped": 9,
+    "differences": []
+  },
+  "vBRS": {
+    "files": 3,
+    "equal_stripped": 3,
+    "differences": []
+  },
+  "vLinkGen": {
+    "files": 3,
+    "equal_stripped": 3,
+    "differences": []
+  },
+  "Rte.c": {
+    "old_function_count": 308,
+    "new_function_count": 308,
+    "removed": [],
+    "added": [],
+    "changed": []
+  },
+  "Rte_SystemApplication_OsCore0.c": {
+    "old_function_count": 42,
+    "new_function_count": 42,
+    "removed": [],
+    "added": [],
+    "changed": []
+  },
+  "Rte_SystemApplication_OsCore1.c": {
+    "old_function_count": 3,
+    "new_function_count": 3,
+    "removed": [],
+    "added": [],
+    "changed": []
+  }
+}

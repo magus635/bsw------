@@ -82,7 +82,14 @@ def test_existing_eb_library_reuse_is_explicit_for_new_modules(tmp_path, reuse):
     project, report = manager.import_davinci_project(dpa, into_project=project,
         reuse_eb_libraries=reuse, on_conflict='auto')
     assert 'Dio' in project.module_managers
-    assert report.module_stats['Dio']['config_source'] == ('eb_mcal' if reuse else 'sip_baseline')
+    # Removing the module leaves its compatible Active values on disk.
+    # Provider selection and the source of the loaded values are independent.
+    entry = project.module_entries['Dio']
+    assert project.module_libraries[entry.library].kind == ('eb-plugins' if reuse else 'package')
+    assert report.module_stats['Dio']['config_source'] == ('eb_mcal' if reuse else 'local_config')
+    if not reuse:
+        assert project.module_managers['Dio'].loaded_config_path == project.path.parent / entry.config_path
+        assert 'Dio' in report.missing_ecuc_files
 
 
 def test_existing_eb_variants_use_exact_dpa_mapping(tmp_path):

@@ -1,0 +1,17 @@
+[
+  {
+    "header": "LinSM.h",
+    "exit": 1,
+    "diagnostics": "In file included from <stdin>:1:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/LinSM/Implementation/LinSM.h:58:10: fatal error: 'LinSM_Cfg.h' file not found\n   58 | #include \"LinSM_Cfg.h\"\n      |          ^~~~~~~~~~~~~\n1 error generated.\n"
+  },
+  {
+    "header": "FrSM.h",
+    "exit": 1,
+    "diagnostics": "<stdin>:1:10: fatal error: 'FrSM.h' file not found\n    1 | #include \"FrSM.h\"\n      |          ^~~~~~~~\n1 error generated.\n"
+  },
+  {
+    "header": "EthSM.h",
+    "exit": 1,
+    "diagnostics": "In file included from <stdin>:1:\nIn file included from /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/EthSM/Implementation/EthSM.h:148:\n/Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/EthSM/Implementation/EthSM_Types.h:39:10: fatal error: 'EthSM_Cfg.h' file not found\n   39 | #include \"EthSM_Cfg.h\"\n      |          ^~~~~~~~~~~~~\n1 error generated.\n"
+  }
+]

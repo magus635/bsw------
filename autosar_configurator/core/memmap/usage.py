@@ -9,7 +9,9 @@ scanned; their generated output is.
 """
 import re
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
+
+from .pp import eval_condition
 
 _DEFINE = re.compile(r"^\s*#\s*define\s+(\w+?_(START|STOP)_SEC_\w+)\b")
 _INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
@@ -90,7 +92,9 @@ def exclusive(a: Branch, b: Branch) -> bool:
     return False
 
 
-def scan_source(text: str, path: str) -> Tuple[List[SectionUse], List[UsageProblem]]:
+def scan_source(text: str, path: str,
+                defines: Optional[Dict[str, str]] = None,
+                cfg_defines: Optional[Dict[str, str]] = None) -> Tuple[List[SectionUse], List[UsageProblem]]:
     """Section uses and writing problems of one C file.
 
     A definition may sit in one branch of an ``#if``/``#elif`` chain with the
@@ -121,12 +125,14 @@ def scan_source(text: str, path: str) -> Tuple[List[SectionUse], List[UsageProbl
                 depth = max(depth - 1, 0)
             elif depth == 0:
                 m = _INCLUDE.match(directives[j][1])
-                name = m.group(1).replace("\\", "/").rsplit("/", 1)[-1] if m else ""
-                return name if is_memmap_header(name) else None
+                raw = m.group(1).replace("\\", "/").lstrip("./") if m else ""
+                name = raw.rsplit("/", 1)[-1]
+                return raw if is_memmap_header(name) else None
             j += 1
         return None
 
     stack: List[List[int]] = []     # per open #if: [chain id, branch index]
+    cond_stack: List[List[Optional[bool]]] = []   # [parent_active, branch_active, any_taken]
     chains = 0
     for index, (number, line) in enumerate(directives):
         kind = kinds[index]
@@ -134,14 +140,42 @@ def scan_source(text: str, path: str) -> Tuple[List[SectionUse], List[UsageProbl
             if number != guard_line:
                 chains += 1
                 stack.append([chains, 0])
+                m_dir = _DIRECTIVE.match(line)
+                expr = m_dir.group(2) if m_dir else ""
+                parent_ok = all(frame[1] is not False for frame in cond_stack)
+                ev = eval_condition(kind, expr, defines, cfg_defines=cfg_defines) if parent_ok else False
+                cond_stack.append([parent_ok, False if not parent_ok else ev, ev is True])
             continue
         if kind in ("elif", "else"):
             if stack:
                 stack[-1][1] += 1
+            if cond_stack:
+                frame = cond_stack[-1]
+                parent_ok = bool(frame[0])
+                if kind == "elif":
+                    m_dir = _DIRECTIVE.match(line)
+                    expr = m_dir.group(2) if m_dir else ""
+                    if not parent_ok or frame[2] is True:
+                        frame[1] = False
+                    else:
+                        ev = eval_condition("elif", expr, defines, cfg_defines=cfg_defines)
+                        frame[1] = ev
+                        if ev is True:
+                            frame[2] = True
+                else:
+                    if not parent_ok or frame[2] is True:
+                        frame[1] = False
+                    else:
+                        frame[1] = None if frame[1] is None else True
+                        frame[2] = True
             continue
         if kind == "endif":
             if stack:
                 stack.pop()
+            if cond_stack:
+                cond_stack.pop()
+            continue
+        if any(frame[1] is False for frame in cond_stack):
             continue
         d = _DEFINE.match(line)
         if not d:

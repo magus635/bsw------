@@ -1,0 +1,12 @@
+new: MCU preprocessor exit 0
+
+new: VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED compiler exit 0: ['.section\t.OS_CORE0_VAR,"aw",%progbits', '.section\t".note.GNU-stack","",%progbits']
+
+new: VAR_SystemApplication_OsCore1_NOCACHE_ZERO_INIT_8BIT compiler exit 0: ['.section\t.OS_SystemApplication_OsCore1_VAR_ZERO_INIT,"aw",%nobits', '.section\t".note.GNU-stack","",%progbits']
+
+reference: MCU preprocessor exit 0
+
+reference: VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED compiler exit 0: ['.section\t.OS_CORE0_VAR,"aw",%progbits', '.section\t".note.GNU-stack","",%progbits']
+
+reference: VAR_SystemApplication_OsCore1_NOCACHE_ZERO_INIT_8BIT compiler exit 0: ['.section\t.OS_SystemApplication_OsCore1_VAR_ZERO_INIT,"aw",%nobits', '.section\t".note.GNU-stack","",%progbits']
+

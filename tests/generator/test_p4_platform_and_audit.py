@@ -15,6 +15,7 @@ from autosar_configurator.core.model.definition_model import (
     EcucParameterType,
 )
 from autosar_configurator.core.workspace_manager import WorkspaceManager
+from autosar_configurator.core.memmap.config import MemoryMapConfig, ExecRegion, STACK
 from autosar_configurator.generator import (
     audit_project_templates,
     generate_platform_artifacts,
@@ -100,8 +101,13 @@ def _build_platform_project(tmp_path: Path):
     _p(deriv, "vBaseEnvCpuMaxFrequency", 400000000)
     _p(deriv, "vBaseEnvCpuCoreAmount", 2)
 
-    _c(mods["Os"], "OsCore0", "/MICROSAR/Os/OsCore")
-    _c(mods["Os"], "OsCore1", "/MICROSAR/Os/OsCore")
+    project.memory_map_config = MemoryMapConfig()
+    for cid in (0, 1):
+        core = _c(mods["Os"], f"OsCore{cid}", "/MICROSAR/Os/OsCore")
+        _p(core, "OsCoreId", cid)
+        project.memory_map_config.regions.append(
+            ExecRegion(name=f"STACK_C{cid}", memory="RAM", window="RAM", kind=STACK, order=cid, size=2048)
+        )
     return project, proj_dir
 
 
@@ -225,7 +231,7 @@ def test_vbrs_lcfg_matches_7_field_brsmain_coretype_abi_and_macros(tmp_path):
     vbrs_gen = project.module_managers["vBRS"].configuration.containers[0]
     _p(vbrs_gen, "vBRSExecutionInstance", "FBL", "ECUC-ENUMERATION-PARAM-DEF")
     hw_cfg = project.module_managers["vBRS"].configuration.containers[1]
-    _p(hw_cfg, "vBRSPeriphClock", 100_000)  # sub-1MHz Hz must not become 100000 MHz
+    _p(hw_cfg, "vBRSPeriphClock", 100_000)  # Non-whole MHz values must retain their Hz precision.
 
     files = render_vbrs_files(project)
     lcfg_c = files["vBrs_Lcfg.c"]
@@ -244,11 +250,12 @@ def test_vbrs_lcfg_matches_7_field_brsmain_coretype_abi_and_macros(tmp_path):
     assert "(Brs_AddressOfConstType)(&BRSHW_DEFINE_STARTUP_STACK(1))," in lcfg_c
 
     assert "#define BRS_ENABLE_FBL_SUPPORT" in cfg_h
-    assert "#define BRS_PERIPH_CLOCK 100000" not in cfg_h
+    assert "#define BRS_PERIPH_CLOCK 100000" in cfg_h
 
     # Ensure core naming like "OsCore10" does not collide with core 0 via endswith("0")
     os_cfg.containers.clear()
-    _c(os_cfg, "MasterCore", "/MICROSAR/Os/OsCore")
+    _p(_c(os_cfg, "MasterCore", "/MICROSAR/Os/OsCore"), "OsCoreId", 0)
+    project.memory_map_config.options["startup_stack_regions"] = {"2": "STACK_C1"}
     c2 = _c(os_cfg, "OsCore2", "/MICROSAR/Os/OsCore")
     _p(c2, "OsCoreId", 2)
     files2 = render_vbrs_files(project)
@@ -437,8 +444,9 @@ def test_rte_companion_headers_and_audit_service(tmp_path):
 
 
 def test_real_startapplication1_p4_1_audit_and_parity_readonly(tmp_path):
-    real_dpa = Path("/Users/qlwang/Desktop/test3/StartApplication1/StartApplication1.dpa")
-    ref_gendata = Path("/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData")
+    desktop = Path(__file__).resolve().parents[3]
+    real_dpa = desktop / "test3/StartApplication1/StartApplication1.dpa"
+    ref_gendata = desktop / "未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData"
     if not real_dpa.is_file() or not ref_gendata.is_dir():
         pytest.skip("External StartApplication1.dpa or StartApplication GenData fixture not available")
 
@@ -450,10 +458,21 @@ def test_real_startapplication1_p4_1_audit_and_parity_readonly(tmp_path):
         run_clang=False,
     )
 
+    # This project selects the two-file overlay. A stale local chip definition
+    # must block that module without destroying results for the other modules.
+    from lxml import etree
+    import yaml
+    root = real_dpa.parent
+    metadata = yaml.safe_load((root / "chips/THA6206_LFBGA292.yaml").read_text())["metadata"]
+    xml = etree.parse(str(root / "config/vBaseEnv.arxml"))
+    frequency = xml.xpath("string(//*[local-name()='SHORT-NAME' and text()='Tongxin_THA6206']/.."
+                          "//*[local-name()='DEFINITION-REF' and contains(., '/vBaseEnvCpuMaxFrequency')]"
+                          "/../*[local-name()='VALUE'])")
+    conflict = int(frequency) != metadata["cpu_frequency"]
     assert rep.total_loaded_modules == 28
-    assert rep.ok_modules == 28
+    assert rep.ok_modules == 28 - int(conflict)
     assert rep.skipped_modules == 0
-    assert rep.error_modules == 0
+    assert rep.error_modules == int(conflict)
     assert rep.total_unexpanded_files == 0
 
     # CanTrcv must route through CanTrcv_Tle9255 and render CanTrcv_30_Tle9255_Cfg.h/.c
@@ -473,18 +492,21 @@ def test_real_startapplication1_p4_1_audit_and_parity_readonly(tmp_path):
     assert by_file["Rte_Hook.h"].status == "matched"
     assert by_file["McuFsmComponent_MemMap.h"].status == "matched"
     assert by_file["BswM_MemMap.h"].status == "matched"
-    assert by_file["vBrsCfg.h"].status == "matched"
-    assert by_file["vBrs_Lcfg.h"].status == "matched"
-    assert by_file["vBrs_Lcfg.c"].status == "matched"
-    assert by_file["vBrsCfg.h"].define_match == by_file["vBrsCfg.h"].define_total
+    brs = next(m for m in rep.module_results if m.module_name == "vBRS")
+    if conflict:
+        assert brs.status == "ERROR" and brs.generated_count == 0
+        assert "cpu_frequency" in brs.error_message and frequency in brs.error_message
+    else:
+        assert brs.status == "OK"
+        assert {"vBRS_Cfg.h", "vBRS_Cfg.c"} <= by_file.keys()
+    assert not {"vBrsCfg.h", "vBrs_Lcfg.h", "vBrs_Lcfg.c", "Makefile.config.generated"} & by_file.keys()
     assert by_file["Det_Cfg.h"].define_match == by_file["Det_Cfg.h"].define_total
     assert by_file["Crc_Cfg.h"].define_match == by_file["Crc_Cfg.h"].define_total
-    assert "Makefile.config.generated" in by_file
 
-    # CLI run passes with exit 0 (--fail-on-error) on StartApplication1
+    # The CLI must expose exactly the same validation outcome.
     md_out = tmp_path / "sa1_audit.md"
     rc = audit_cli_main(["--dpa", str(real_dpa), "--ref-gendata", str(ref_gendata), "--md", str(md_out), "--fail-on-error"])
-    assert rc == 0
+    assert rc == int(conflict)
     assert md_out.is_file()
 
 
@@ -539,3 +561,57 @@ def test_audit_reports_template_execution_error_platform_files_and_clang_gate(tm
     )
     monkeypatch.setattr("tools.audit_templates.audit_project_templates", lambda *_a, **_kw: fake_rep)
     assert audit_cli_main(["--dpa", str(project.path), "--clang", "--fail-on-error"]) == 1
+
+
+def test_render_module_memmap_h_rejects_gcc_and_allows_explicit_host_stub(tmp_path):
+    project, _proj_dir = _build_platform_project(tmp_path)
+
+    for bad_compiler in ("gcc", "GCC", "ghs", ""):
+        with pytest.raises(ValueError, match="Missing MemMap template"):
+            render_module_memmap_h("Rte", compiler=bad_compiler)
+
+    out_dir = tmp_path / "gen_gcc_refused"
+    with pytest.raises(ValueError, match="Missing MemMap template"):
+        generate_platform_artifacts(
+            project,
+            out_dir,
+            flat=False,
+            include_memmap=True,
+            include_comstack=False,
+            include_vbrs=False,
+            compiler="GCC",
+        )
+    assert not out_dir.exists() or list(out_dir.rglob("*")) == []
+
+    host_hdr = render_module_memmap_h("Rte", compiler="host")
+    assert "host stub Memory Mapping header" in host_hdr
+    assert "pragma-free" in host_hdr
+    assert "# pragma clang section" not in host_hdr
+    assert "#ifndef MICROSAR_DISABLE_MEMMAP" in host_hdr
+    assert "# error" in host_hdr or "#  error" in host_hdr
+    assert "# pragma clang section" not in host_hdr
+    assert "pragma clang section" not in host_hdr
+
+
+def test_render_module_memmap_h_rejects_gcc_and_requires_explicit_host(tmp_path):
+    assert render_module_memmap_h("BswM", compiler="ads")
+    host_mm = render_module_memmap_h("BswM", compiler="host")
+    assert "host stub Memory Mapping header" in host_mm
+    assert "# pragma clang section" not in host_mm
+
+    project, _ = _build_platform_project(tmp_path)
+    out_dir = tmp_path / "rejected_gcc"
+    for bad_compiler in ("gcc", "ghs", "unsupported"):
+        with pytest.raises(ValueError, match="Missing MemMap template"):
+            render_module_memmap_h("BswM", compiler=bad_compiler)
+        with pytest.raises(ValueError, match="Missing MemMap template"):
+            generate_platform_artifacts(
+                project,
+                out_dir,
+                flat=False,
+                include_memmap=True,
+                include_comstack=False,
+                include_vbrs=False,
+                compiler=bad_compiler,
+            )
+    assert not out_dir.exists()

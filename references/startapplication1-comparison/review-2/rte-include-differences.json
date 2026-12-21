@@ -1,0 +1,74 @@
+[
+  {
+    "file": "Rte.c",
+    "added_includes": [
+      "SchM_Adc.h",
+      "SchM_Can.h",
+      "SchM_CanNm.h",
+      "SchM_Dio.h",
+      "SchM_Dma.h",
+      "SchM_Dsadc.h",
+      "SchM_Eth.h",
+      "SchM_Fls.h",
+      "SchM_Gpt.h",
+      "SchM_Icu.h",
+      "SchM_Lin.h",
+      "SchM_Mcu.h",
+      "SchM_Ocu.h",
+      "SchM_Port.h",
+      "SchM_Pwm.h",
+      "SchM_Spi.h",
+      "SchM_Uart.h",
+      "SchM_Wdg.h"
+    ],
+    "removed_includes": []
+  },
+  {
+    "file": "Rte_SystemApplication_OsCore0.c",
+    "added_includes": [
+      "SchM_Adc.h",
+      "SchM_Can.h",
+      "SchM_CanNm.h",
+      "SchM_Dio.h",
+      "SchM_Dma.h",
+      "SchM_Dsadc.h",
+      "SchM_Eth.h",
+      "SchM_Fls.h",
+      "SchM_Gpt.h",
+      "SchM_Icu.h",
+      "SchM_Lin.h",
+      "SchM_Mcu.h",
+      "SchM_Ocu.h",
+      "SchM_Port.h",
+      "SchM_Pwm.h",
+      "SchM_Spi.h",
+      "SchM_Uart.h",
+      "SchM_Wdg.h"
+    ],
+    "removed_includes": []
+  },
+  {
+    "file": "Rte_SystemApplication_OsCore1.c",
+    "added_includes": [
+      "SchM_Adc.h",
+      "SchM_Can.h",
+      "SchM_CanNm.h",
+      "SchM_Dio.h",
+      "SchM_Dma.h",
+      "SchM_Dsadc.h",
+      "SchM_Eth.h",
+      "SchM_Fls.h",
+      "SchM_Gpt.h",
+      "SchM_Icu.h",
+      "SchM_Lin.h",
+      "SchM_Mcu.h",
+      "SchM_Ocu.h",
+      "SchM_Port.h",
+      "SchM_Pwm.h",
+      "SchM_Spi.h",
+      "SchM_Uart.h",
+      "SchM_Wdg.h"
+    ],
+    "removed_includes": []
+  }
+]

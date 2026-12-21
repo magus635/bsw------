@@ -4,6 +4,7 @@ import copy
 import difflib
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -141,6 +142,8 @@ class RteSchmDiagnostic:
     suggested_fix: Optional[str] = None
     solving_action_id: Optional[str] = None
     solving_action_label: Optional[str] = None
+    # Component + port, plus the data element for sender/receiver mappings.
+    target_key: Optional[Tuple[str, ...]] = None
 
 
 @dataclass
@@ -381,6 +384,10 @@ class DataMappingRow:
     binding_target_kind: str = "COM_SIGNAL"  # "COM_SIGNAL" | "COM_SIGNAL_GROUP" | "LDCOM_IPDU"
     transformer_summary: str = ""
 
+    @property
+    def target_key(self) -> Tuple[str, str, str]:
+        return self.component_name, self.port_name, self.data_element_name
+
 
 @dataclass
 class ServicePortRow:
@@ -397,6 +404,10 @@ class ServicePortRow:
     server_symbol: str = ""
     status: str = "unconnected"  # "connected" | "unconnected" | "broken"
     source: str = "none"  # "arxml" | "overlay" | "none"
+
+    @property
+    def target_key(self) -> Tuple[str, str]:
+        return self.requester_component, self.requester_port
 
 
 @dataclass
@@ -2269,38 +2280,50 @@ class RteWorkbenchService:
             return True
         return False
 
-    def auto_match_data_mappings(self) -> int:
-        """Match unmapped or broken SR ports to ``ComSignal``s by signal name/direction."""
+    @staticmethod
+    def _signal_token(text: str) -> str:
+        t = re.sub(r"^(?:SigPP|SigRP|PpSignal|RpSignal|Pp|Rp|DeSignal|Sig_VarDataProto)_(?:Proto_)?", "", text or "")
+        t = re.sub(r"_(?:Tx|Rx)$", "", t)
+        t = re.sub(r"_o[^_]+(?:_[0-9a-fA-F]{6,12})?$", "", t)
+        return re.sub(r"[^A-Za-z0-9]", "", t).lower()
+
+    def _signal_candidates(self, rows: Sequence[DataMappingRow]) -> Dict[Tuple[str, ...], Set[str]]:
+        """Use the same direction-aware lookup for diagnostics and execution."""
+        # The overlay is keyed by component and port. An element-level auto-fix on
+        # a multi-element port would replace the binding for its siblings.
+        counts = Counter((row.component_name, row.port_name) for row in rows)
+        eligible = [
+            r for r in rows
+            if r.status in ("unmapped", "broken_com") and counts[r.component_name, r.port_name] == 1
+        ]
+        if not eligible:
+            return {}
+        index: Dict[Tuple[str, str], Set[str]] = {}
+        for name, direction, leaf in self.list_available_com_signals():
+            for token in (self._signal_token(name), self._signal_token(leaf)):
+                if token:
+                    index.setdefault((direction or "", token), set()).add(name)
+        matches = {}
+        for row in eligible:
+            candidates = set()
+            for field_name in (row.system_signal_name, row.port_name, row.data_element_name):
+                token = self._signal_token(field_name)
+                candidates.update(index.get((row.direction, token), ()))
+                candidates.update(index.get(("", token), ()))
+            matches[row.target_key] = candidates
+        return matches
+
+    def auto_match_data_mappings(self, target_keys: Optional[Set[Tuple[str, ...]]] = None) -> int:
+        """Bind only unambiguous SR mappings within the requested selection."""
         rows = self.list_data_mapping_rows()
-        avail = self.list_available_com_signals()
-        if not avail:
-            return 0
-
-        def _norm_tok(text: str) -> str:
-            t = re.sub(r"^(?:SigPP|SigRP|PpSignal|RpSignal|Pp|Rp|DeSignal|Sig_VarDataProto)_(?:Proto_)?", "", text or "")
-            t = re.sub(r"_(?:Tx|Rx)$", "", t)
-            t = re.sub(r"_o[^_]+(?:_[0-9a-fA-F]{6,12})?$", "", t)
-            return re.sub(r"[^A-Za-z0-9]", "", t).lower()
-
+        matches = self._signal_candidates(rows)
         matched = 0
         for r in rows:
-            if r.status not in ("unmapped", "broken_com"):
+            if target_keys is not None and r.target_key not in target_keys:
                 continue
-            cand_tokens = [
-                _norm_tok(r.system_signal_name),
-                _norm_tok(r.port_name),
-                _norm_tok(r.data_element_name),
-            ]
-            cand_tokens = [t for t in cand_tokens if t]
-            chosen: Optional[str] = None
-            for sig_name, sig_dir, sys_leaf in avail:
-                if sig_dir and sig_dir != r.direction:
-                    continue
-                sig_toks = {_norm_tok(sig_name), _norm_tok(sys_leaf)}
-                if any(ct in sig_toks for ct in cand_tokens):
-                    chosen = sig_name
-                    break
-            if chosen:
+            candidates = matches.get(r.target_key, ())
+            if len(candidates) == 1:
+                (chosen,) = candidates
                 self.set_data_mapping(
                     r.component_name,
                     r.port_name,
@@ -3215,28 +3238,31 @@ class RteWorkbenchService:
             return True
         return False
 
-    def auto_connect_service_ports(self) -> int:
+    def _provider_candidates(self, row: ServicePortRow) -> List[Tuple[str, str, str]]:
+        cands = self.list_compatible_provider_ports(row.requester_component, row.requester_port)
+        exact = [c for c in cands if c[2] == row.interface_name or c[1] == row.requester_port]
+        if len(exact) == 1:
+            return exact
+        if row.requester_port.startswith("UR_"):
+            comm = [c for c in cands if c[0] == "ComM"]
+            if len(comm) == 1:
+                return comm
+            if len(cands) == 1:
+                return []  # A non-ComM provider without an exact match needs manual review.
+        return cands
+
+    def auto_connect_service_ports(self, target_keys: Optional[Set[Tuple[str, ...]]] = None) -> int:
         """Connect unconnected R-ports when a clear compatible Service or single provider port exists."""
         rows = self.list_service_port_rows()
         connected = 0
         for r in rows:
             if r.status not in ("unconnected", "broken"):
                 continue
-            cands = self.list_compatible_provider_ports(r.requester_component, r.requester_port)
-            if not cands:
+            if target_keys is not None and r.target_key not in target_keys:
                 continue
-            # Prefer exact interface/port name match or unique compatible provider
-            chosen: Optional[Tuple[str, str]] = None
-            exact_iface = [c for c in cands if c[2] == r.interface_name or c[1] == r.requester_port]
-            if len(exact_iface) == 1:
-                chosen = (exact_iface[0][0], exact_iface[0][1])
-            elif r.requester_port.startswith("UR_"):
-                srv_hits = [c for c in cands if c[0] == "ComM"]
-                if len(srv_hits) == 1:
-                    chosen = (srv_hits[0][0], srv_hits[0][1])
-            elif len(cands) == 1:
-                chosen = (cands[0][0], cands[0][1])
-            if chosen is not None:
+            candidates = self._provider_candidates(r)
+            if len(candidates) == 1:
+                chosen = candidates[0]
                 self.connect_ports(r.requester_component, r.requester_port, chosen[0], chosen[1])
                 connected += 1
         return connected
@@ -3895,79 +3921,81 @@ class RteWorkbenchService:
             getattr(self.project, "rte_service_connectors", None)
         )
         if has_swc_ctx:
-            for dm in self.list_data_mapping_rows():
-                if dm.status == "broken_com":
-                    diags.append(
-                        RteSchmDiagnostic(
-                            severity="error",
-                            code="DATA_MAPPING_BROKEN_COM_SIGNAL",
-                            message=f"SWC 数据端口 {dm.component_name}.{dm.port_name} 引用的 ComSignal '{dm.com_signal_name or dm.system_signal_name}' 不存在或未绑定",
-                            container_path=f"/Rte/{dm.component_name}",
-                            parameter_name=None,
-                            workbench_tab=3,
-                            suggested_fix="在 RTE 工作台页签 4「批量映射与连接助手」重新选择有效的 ComSignal 或点击自动匹配",
-                            solving_action_id="auto_match_data_mapping",
-                            solving_action_label="⚡ 自动匹配 ComSignal",
-                        )
-                    )
-                elif dm.status == "direction_mismatch":
+            data_rows = self.list_data_mapping_rows()
+            matches = self._signal_candidates(data_rows)
+            for dm in data_rows:
+                if dm.status == "direction_mismatch":
                     diags.append(
                         RteSchmDiagnostic(
                             severity="error",
                             code="DATA_MAPPING_DIRECTION_MISMATCH",
                             message=f"SWC 端口 {dm.component_name}.{dm.port_name} ({dm.direction}) 与 ComSignal '{dm.com_signal_name}' ({dm.com_signal_direction}) 收发方向不一致",
                             container_path=f"/Rte/{dm.component_name}",
-                            parameter_name=None,
                             workbench_tab=3,
                             suggested_fix="在 RTE 工作台页签 4「批量映射与连接助手」重新绑定方向匹配的 ComSignal",
                             solving_action_id="goto_tab",
-                            solving_action_label="⚡ 前往数据映射检查",
+                            solving_action_label="前往数据映射检查",
+                            target_key=dm.target_key,
                         )
                     )
-                elif dm.status == "unmapped":
-                    diags.append(
-                        RteSchmDiagnostic(
-                            severity="info",
-                            code="SWC_PORT_UNMAPPED_COM",
-                            message=f"SWC SR 端口 {dm.component_name}.{dm.port_name} ({dm.direction}) 尚未映射到 ComSignal 或 SWC 连接",
-                            container_path=f"/Rte/{dm.component_name}",
-                            parameter_name=None,
-                            workbench_tab=3,
-                            suggested_fix="若需经 CAN 收发，请在页签 4 绑定 ComSignal；若为核内/核间通信，请在页签 4 服务助手连接端口",
-                            solving_action_id="auto_match_data_mapping",
-                            solving_action_label="⚡ 自动匹配 ComSignal",
-                        )
+                    continue
+                if dm.status not in ("unmapped", "broken_com"):
+                    continue
+                broken = dm.status == "broken_com"
+                candidates = matches.get(dm.target_key, ())
+                auto = len(candidates) == 1
+                if auto:
+                    hint = f"将此数据元素绑定到 {next(iter(candidates))}"
+                elif dm.target_key not in matches:
+                    hint = "该端口含多个数据元素，绑定会影响整个端口，请手动确认映射"
+                else:
+                    reason = "有多个匹配的 ComSignal" if candidates else "未找到同名且方向兼容的 ComSignal"
+                    hint = f"{reason}，请手动选择信号或在端口与服务连接助手中配置 SWC 连接"
+                diags.append(
+                    RteSchmDiagnostic(
+                        severity="error" if broken else "info",
+                        code="DATA_MAPPING_BROKEN_COM_SIGNAL" if broken else "SWC_PORT_UNMAPPED_COM",
+                        message=(
+                            f"SWC 数据端口 {dm.component_name}.{dm.port_name} 引用的 ComSignal '{dm.com_signal_name or dm.system_signal_name}' 不存在或未绑定"
+                            if broken else
+                            f"SWC SR 端口 {dm.component_name}.{dm.port_name} ({dm.direction}) 尚未映射到 ComSignal 或 SWC 连接"
+                        ),
+                        container_path=f"/Rte/{dm.component_name}",
+                        workbench_tab=3,
+                        suggested_fix=hint,
+                        solving_action_id="auto_match_data_mapping" if auto else "goto_tab",
+                        solving_action_label="⚡ 自动匹配 ComSignal" if auto else "前往数据映射",
+                        target_key=dm.target_key,
                     )
+                )
 
             for sp in self.list_service_port_rows():
-                if sp.status == "broken":
-                    diags.append(
-                        RteSchmDiagnostic(
-                            severity="error",
-                            code="SERVICE_CONNECTOR_BROKEN",
-                            message=f"端口连接 {sp.requester_component}.{sp.requester_port} -> {sp.provider_component}.{sp.provider_port} 无效或接口类型不匹配",
-                            container_path=f"/Rte/{sp.requester_component}",
-                            parameter_name=None,
-                            workbench_tab=3,
-                            suggested_fix="在 RTE 工作台页签 4「端口与服务连接助手」重新选择兼容的提供方端口",
-                            solving_action_id="auto_connect_services",
-                            solving_action_label="⚡ 自动连接服务端口",
-                        )
+                broken = sp.status == "broken"
+                if not broken and not (sp.status == "unconnected" and (sp.is_service or sp.interface_kind in ("CS", "MODE"))):
+                    continue
+                providers = self._provider_candidates(sp)
+                auto = len(providers) == 1
+                if auto:
+                    hint = f"将此端口连接到 {providers[0][0]}.{providers[0][1]}"
+                else:
+                    hint = "有多个兼容的提供方端口，请手动选择" if providers else "未找到兼容的提供方端口，请检查 SWC 输入和接口定义"
+                diags.append(
+                    RteSchmDiagnostic(
+                        severity="error" if broken else "warning",
+                        code="SERVICE_CONNECTOR_BROKEN" if broken else "SERVICE_PORT_UNCONNECTED",
+                        message=(
+                            f"端口连接 {sp.requester_component}.{sp.requester_port} -> {sp.provider_component}.{sp.provider_port} 无效或接口类型不匹配"
+                            if broken else
+                            f"{'服务' if sp.is_service else ''}请求端口 {sp.requester_component}.{sp.requester_port} ({sp.interface_name}) 尚未连接到提供方端口"
+                        ),
+                        container_path=f"/Rte/{sp.requester_component}",
+                        workbench_tab=3,
+                        suggested_fix=hint,
+                        solving_action_id="auto_connect_services" if auto else "goto_tab",
+                        solving_action_label="⚡ 自动连接服务端口" if auto else "前往服务连接",
+                        target_key=sp.target_key,
                     )
-                elif sp.status == "unconnected" and (sp.is_service or sp.interface_kind in ("CS", "MODE")):
-                    diags.append(
-                        RteSchmDiagnostic(
-                            severity="warning",
-                            code="SERVICE_PORT_UNCONNECTED",
-                            message=f"{'服务' if sp.is_service else ''}请求端口 {sp.requester_component}.{sp.requester_port} ({sp.interface_name}) 尚未连接到提供方端口",
-                            container_path=f"/Rte/{sp.requester_component}",
-                            parameter_name=None,
-                            workbench_tab=3,
-                            suggested_fix="在 RTE 工作台页签 4 连接兼容的服务端口或点击「自动连接服务端口」",
-                            solving_action_id="auto_connect_services",
-                            solving_action_label="⚡ 自动连接服务端口",
-                        )
-                    )
+                )
 
         # SWC input degradation, invalid queued length, and DRE mapping warnings
         try:
@@ -4100,8 +4128,12 @@ class RteWorkbenchService:
         self,
         action_id: str,
         diag: Optional[RteSchmDiagnostic] = None,
+        *,
+        target_keys: Optional[Set[Tuple[str, ...]]] = None,
     ) -> Tuple[bool, str]:
         """Execute a structured ``solving_action_id`` and return ``(mutated, detail_message)``."""
+        if target_keys is None and getattr(diag, "target_key", None) is not None:
+            target_keys = {diag.target_key}
         if action_id == "clean_unloaded_bsw":
             summary = self.sync_bsw_instances(remove_unloaded=True, sync_exclusive_areas=False)
             return summary.removed_instances > 0, f"已清理 {summary.removed_instances} 个未加载 BSW 实例"
@@ -4112,11 +4144,15 @@ class RteWorkbenchService:
                 msg += f"（跳过 {len(locked)} 项 Pre 锁保护项）"
             return created > 0, msg
         if action_id == "auto_match_data_mapping":
-            matched = self.auto_match_data_mappings()
-            return matched > 0, f"已自动匹配 {matched} 个 SR 端口到 ComSignal"
+            matched = self.auto_match_data_mappings(target_keys)
+            if not matched:
+                return False, "未找到待修复且能唯一匹配 ComSignal 的数据元素，请检查数据映射"
+            return True, f"已自动匹配 {matched} 个数据元素到 ComSignal"
         if action_id == "auto_connect_services":
-            connected = self.auto_connect_service_ports()
-            return connected > 0, f"已自动连接 {connected} 个服务/端口"
+            connected = self.auto_connect_service_ports(target_keys)
+            if not connected:
+                return False, "未找到待修复且能唯一匹配提供方的端口，请检查服务连接"
+            return True, f"已自动连接 {connected} 个服务/端口"
         if action_id == "discover_swc_instances":
             added = self.sync_swc_instances_from_composition()
             return added > 0, f"已从 Composition 自动登记 {added} 个 SWC 实例"

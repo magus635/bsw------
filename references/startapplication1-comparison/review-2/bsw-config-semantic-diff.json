@@ -1,0 +1,244 @@
+[
+  {
+    "module": "CanIf",
+    "new_entries": 218,
+    "new_container_counts": {
+      "CanIfCtrlDrvCfg": 1,
+      "CanIfCtrlCfg": 1,
+      "CanIfInitCfg": 1,
+      "CanIfInitHohCfg": 1,
+      "CanIfHthCfg": 1,
+      "CanIfHrhCfg": 1,
+      "CanIfTxPduCfg": 7,
+      "CanIfBufferCfg": 1,
+      "CanIfRxPduCfg": 6,
+      "CanIfPrivateCfg": 1,
+      "CanIfPublicCfg": 1,
+      "CanIfDispatchCfg": 1,
+      "CanIfTrcvDrvCfg": 1,
+      "CanIfTrcvCfg": 1
+    },
+    "old_entries": 218,
+    "old_container_counts": {
+      "CanIfCtrlDrvCfg": 1,
+      "CanIfCtrlCfg": 1,
+      "CanIfInitCfg": 1,
+      "CanIfInitHohCfg": 1,
+      "CanIfHthCfg": 1,
+      "CanIfHrhCfg": 1,
+      "CanIfTxPduCfg": 7,
+      "CanIfBufferCfg": 1,
+      "CanIfRxPduCfg": 6,
+      "CanIfPrivateCfg": 1,
+      "CanIfPublicCfg": 1,
+      "CanIfDispatchCfg": 1,
+      "CanIfTrcvDrvCfg": 1,
+      "CanIfTrcvCfg": 1
+    },
+    "added": {},
+    "removed": {},
+    "changed": {
+      "CanIf/CanIfCtrlDrvCfg_7d254554/CT_MotorDomain_f3e5a0ca/CanIfCtrlCanCtrlRef": {
+        "old": "/ActiveEcuC/Can/CanConfigSet/CT_MotorDomain_f3e5a0ca",
+        "new": "/ActiveEcuC/Can/CanConfigSet/CT_CAN3_32e49dc6"
+      },
+      "CanIf/CanIfInitCfg/CanIfInitHohCfg/CN_MotorDomain_7dbd6036_Tx/CanIfHthIdSymRef": {
+        "old": "/ActiveEcuC/Can/CanConfigSet/CN_MotorDomain_7dbd6036_Tx",
+        "new": "/ActiveEcuC/Can/CanConfigSet/CN_CAN3_90a9bc3b_Tx"
+      },
+      "CanIf/CanIfInitCfg/CanIfInitHohCfg/CN_MotorDomain_83da2737_Rx/CanIfHrhIdSymRef": {
+        "old": "/ActiveEcuC/Can/CanConfigSet/CN_MotorDomain_83da2737_Rx",
+        "new": "/ActiveEcuC/Can/CanConfigSet/CN_CAN3_1a6c13b2_Rx"
+      }
+    }
+  },
+  {
+    "module": "PduR",
+    "new_entries": 287,
+    "new_container_counts": {
+      "PduRGeneral": 1,
+      "PduRGeneration": 1,
+      "PduRRoutingTables": 1,
+      "PduRRoutingTable": 1,
+      "PduRRoutingPath": 13,
+      "PduRDestPdu": 13,
+      "PduRSrcPdu": 13,
+      "PduRLock": 1,
+      "PduRExclusiveArea": 1,
+      "PduRBswModules": 4
+    },
+    "old_entries": 287,
+    "old_container_counts": {
+      "PduRGeneral": 1,
+      "PduRGeneration": 1,
+      "PduRRoutingTables": 1,
+      "PduRRoutingTable": 1,
+      "PduRRoutingPath": 13,
+      "PduRDestPdu": 13,
+      "PduRSrcPdu": 13,
+      "PduRLock": 1,
+      "PduRExclusiveArea": 1,
+      "PduRBswModules": 4
+    },
+    "added": {},
+    "removed": {},
+    "changed": {}
+  },
+  {
+    "module": "ComM",
+    "new_entries": 24,
+    "new_container_counts": {
+      "ComMConfigSet": 1,
+      "ComMUser": 1,
+      "ComMChannel": 1,
+      "ComMUserPerChannel": 1,
+      "ComMNetworkManagement": 1,
+      "ComMGeneral": 1,
+      "ComMGeneration": 1
+    },
+    "old_entries": 24,
+    "old_container_counts": {
+      "ComMConfigSet": 1,
+      "ComMUser": 1,
+      "ComMChannel": 1,
+      "ComMUserPerChannel": 1,
+      "ComMNetworkManagement": 1,
+      "ComMGeneral": 1,
+      "ComMGeneration": 1
+    },
+    "added": {},
+    "removed": {},
+    "changed": {}
+  },
+  {
+    "module": "BswM",
+    "new_entries": 545,
+    "new_container_counts": {
+      "BswMGeneral": 1,
+      "BswMCommonData": 1,
+      "BswMGeneration": 1,
+      "BswMConfig": 1,
+      "BswMArbitration": 1,
+      "BswMRule": 13,
+      "BswMLogicalExpression": 25,
+      "BswMModeCondition": 26,
+      "BswMConditionValue": 26,
+      "BswMBswMode": 16,
+      "BswMModeRequestPort": 12,
+      "BswMModeRequestSource": 12,
+      "BswMGenericRequest": 1,
+      "BswMGenericRequestMode": 7,
+      "BswMModeInitValue": 10,
+      "BswMBswModeInitValue": 5,
+      "BswMUserConditionRequest": 2,
+      "BswMModeDeclaration": 10,
+      "BswMSwcModeRequest": 4,
+      "BswMSwcModeInitValue": 5,
+      "BswMTimer": 1,
+      "BswMSwcModeNotification": 1,
+      "BswMComMIndication": 1,
+      "BswMCanSMIndication": 1,
+      "BswMDcmComModeRequest": 1,
+      "BswMModeControl": 1,
+      "BswMActionList": 18,
+      "BswMActionListItem": 49,
+      "BswMAction": 38,
+      "BswMAvailableActions": 38,
+      "BswMUserCallout": 18,
+      "BswMGenericModeSwitch": 5,
+      "BswMTimerControl": 1,
+      "BswMRteSwitch": 4,
+      "BswMSwitchPort": 1,
+      "BswMComMAllowCom": 4,
+      "BswMPduGroupSwitch": 4,
+      "BswMDeadlineMonitoringControl": 2,
+      "BswMRteModeDclGroup": 2,
+      "BswMRteMode": 7,
+      "BswMDataTypeMappingSets": 1
+    },
+    "old_entries": 545,
+    "old_container_counts": {
+      "BswMGeneral": 1,
+      "BswMCommonData": 1,
+      "BswMGeneration": 1,
+      "BswMConfig": 1,
+      "BswMArbitration": 1,
+      "BswMRule": 13,
+      "BswMLogicalExpression": 25,
+      "BswMModeCondition": 26,
+      "BswMConditionValue": 26,
+      "BswMBswMode": 16,
+      "BswMModeRequestPort": 12,
+      "BswMModeRequestSource": 12,
+      "BswMGenericRequest": 1,
+      "BswMGenericRequestMode": 7,
+      "BswMModeInitValue": 10,
+      "BswMBswModeInitValue": 5,
+      "BswMUserConditionRequest": 2,
+      "BswMModeDeclaration": 10,
+      "BswMSwcModeRequest": 4,
+      "BswMSwcModeInitValue": 5,
+      "BswMTimer": 1,
+      "BswMSwcModeNotification": 1,
+      "BswMComMIndication": 1,
+      "BswMCanSMIndication": 1,
+      "BswMDcmComModeRequest": 1,
+      "BswMModeControl": 1,
+      "BswMActionList": 18,
+      "BswMActionListItem": 49,
+      "BswMAction": 38,
+      "BswMAvailableActions": 38,
+      "BswMUserCallout": 18,
+      "BswMGenericModeSwitch": 5,
+      "BswMTimerControl": 1,
+      "BswMRteSwitch": 4,
+      "BswMSwitchPort": 1,
+      "BswMComMAllowCom": 4,
+      "BswMPduGroupSwitch": 4,
+      "BswMDeadlineMonitoringControl": 2,
+      "BswMRteModeDclGroup": 2,
+      "BswMRteMode": 7,
+      "BswMDataTypeMappingSets": 1
+    },
+    "added": {},
+    "removed": {},
+    "changed": {}
+  },
+  {
+    "module": "CanNm",
+    "new_entries": 0,
+    "new_container_counts": {}
+  },
+  {
+    "module": "Nm",
+    "new_entries": 0,
+    "new_container_counts": {}
+  },
+  {
+    "module": "Resource",
+    "new_entries": 18,
+    "new_container_counts": {
+      "CommonPublishedInformation": 1,
+      "ResourceCoreConfigSet": 1,
+      "ResourceCoreConfig": 2,
+      "ResourceAllocation": 2,
+      "ResourceGeneral": 1
+    },
+    "old_entries": 18,
+    "old_container_counts": {
+      "CommonPublishedInformation": 1,
+      "ResourceCoreConfigSet": 1,
+      "ResourceCoreConfig": 2,
+      "ResourceAllocation": 2,
+      "ResourceGeneral": 1
+    },
+    "added": {},
+    "removed": {},
+    "changed": {
+      "Resource/ResourceCoreConfigSet/ResourceCoreConfig_0/ResourceAllocation/ResourceModuleRef": {
+        "old": "/ActiveEcuC/Can/CanConfigSet/CT_MotorDomain_f3e5a0ca",
+        "new": "/ActiveEcuC/Can/CanConfigSet/CT_CAN3_32e49dc6"
+      }
+    }
+  }
+]

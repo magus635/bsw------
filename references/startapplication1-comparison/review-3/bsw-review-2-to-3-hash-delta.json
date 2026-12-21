@@ -1,0 +1,116 @@
+[
+  {
+    "file": "config/ComM.arxml",
+    "changed_since_review_2": false,
+    "old_sha256": "2c186567d9643bd7a26490fc34c68b632482f4a8bf0591977f8d6db33b9426a5",
+    "new_sha256": "2c186567d9643bd7a26490fc34c68b632482f4a8bf0591977f8d6db33b9426a5"
+  },
+  {
+    "file": "config/Nm.arxml",
+    "changed_since_review_2": true,
+    "old_sha256": "6acd5c0cd5b7babf20cdc31b8aca154e903f7396e358ffa0ee35c7709d0966f5",
+    "new_sha256": "74aad0246e927f5056795da2ecdd0876ab2001afba4c0edd0b02e9f4c40468c9"
+  },
+  {
+    "file": "config/CanNm.arxml",
+    "changed_since_review_2": true,
+    "old_sha256": "0eb31ae1765b25f37e27e9633ce156b410a7954fff7169d9797fc4c6dfeebd4a",
+    "new_sha256": "80c6c4b6beff63c818e03f02d83fd77a932f4193e7b6dc6f5d1998b37dec12a2"
+  },
+  {
+    "file": "config/BswM.arxml",
+    "changed_since_review_2": false,
+    "old_sha256": "42b7106f75d77bed21c6f0cd7fa551dcecd2fe387da5c4bd789941f9cbb32e55",
+    "new_sha256": "42b7106f75d77bed21c6f0cd7fa551dcecd2fe387da5c4bd789941f9cbb32e55"
+  },
+  {
+    "file": "gen/ComM/include/ComM_Lcfg.h",
+    "changed_since_review_2": true,
+    "old_sha256": "e56423eeaf443bccaedb819d10414b3e57628645f8ed9e5eb88e0ef6a3280287",
+    "new_sha256": "5649b280d3194331bce5c6e7b81a06289707293ca35ea95f52849855f3dbc7f3"
+  },
+  {
+    "file": "gen/ComM/include/ComM_Cfg.h",
+    "changed_since_review_2": true,
+    "old_sha256": "8ae7f3fac2402070abf8d03749e3d143d1a6720ece60b9bfe193463a1a81d72b",
+    "new_sha256": "a509aa3e0c0765e0473054daa84356a2a2c6db303d4a257b314de2f5c93bd8e5"
+  },
+  {
+    "file": "gen/ComM/include/ComM_Private_Cfg.h",
+    "changed_since_review_2": true,
+    "old_sha256": "779c6431ca47b986a53ce8204297860982e6a56c01288afd5404e1f0fdcf49e8",
+    "new_sha256": "f7b252d76c595e243405dfcad400b042bbf28bf2e7b4d1b7f303bbc8ef3aa9cf"
+  },
+  {
+    "file": "gen/ComM/include/ComM_PBcfg.h",
+    "changed_since_review_2": false,
+    "old_sha256": "13eab85ec2c52127516b2d8fe197848f83697549a4a966790919c22f0150f41e",
+    "new_sha256": "13eab85ec2c52127516b2d8fe197848f83697549a4a966790919c22f0150f41e"
+  },
+  {
+    "file": "gen/ComM/include/ComM_GenTypes.h",
+    "changed_since_review_2": true,
+    "old_sha256": "ae79c77babc9763ad9fda2c42dae99c1133e58618cb548ef098d612f87b7780c",
+    "new_sha256": "91c1844bcf9c27aab37632b008a8041f9d9980eb1485d5aa1a0fc95bdc67aa09"
+  },
+  {
+    "file": "gen/ComM/include/ComM_PartitionSpecific_PBcfg.h",
+    "changed_since_review_2": false,
+    "old_sha256": "ff6c2305326484f9961b6be9cf1719de738ec61110aa9e4aeb1cfe0bc43f9840",
+    "new_sha256": "ff6c2305326484f9961b6be9cf1719de738ec61110aa9e4aeb1cfe0bc43f9840"
+  },
+  {
+    "file": "gen/ComM/include/ComM_PartitionSpecific_Lcfg.h",
+    "changed_since_review_2": false,
+    "old_sha256": "918b12db3bd51c2eb448c3533da7059e2259fba34f4fb8bea32d61251d3da4aa",
+    "new_sha256": "918b12db3bd51c2eb448c3533da7059e2259fba34f4fb8bea32d61251d3da4aa"
+  },
+  {
+    "file": "gen/ComM/src/ComM_PBcfg.c",
+    "changed_since_review_2": false,
+    "old_sha256": "b2c50d5cd59af1d9062b5744c86fecf6dba2d3c00cd680dd762a075f1dd47335",
+    "new_sha256": "b2c50d5cd59af1d9062b5744c86fecf6dba2d3c00cd680dd762a075f1dd47335"
+  },
+  {
+    "file": "gen/ComM/src/ComM_PartitionSpecific_Lcfg.c",
+    "changed_since_review_2": false,
+    "old_sha256": "4001a09d16e917af31c870e3c4a863940264956abab07dd7466f0c838cd30f08",
+    "new_sha256": "4001a09d16e917af31c870e3c4a863940264956abab07dd7466f0c838cd30f08"
+  },
+  {
+    "file": "gen/ComM/src/ComM_PartitionSpecific_PBcfg.c",
+    "changed_since_review_2": false,
+    "old_sha256": "8edbb88a26c63aac2d991572ad8360953864cfb7ae9d9e7a8490c5fa0b95a3ec",
+    "new_sha256": "8edbb88a26c63aac2d991572ad8360953864cfb7ae9d9e7a8490c5fa0b95a3ec"
+  },
+  {
+    "file": "gen/ComM/src/ComM_Lcfg.c",
+    "changed_since_review_2": true,
+    "old_sha256": "fc8587dc5a3739534ddf0b680f84152bd12e3327107886dd201de44fe6fe13f0",
+    "new_sha256": "4ba42198c5b230883a86dd3d060f3d8666111c921ed9277780ecea5f133f9b3e"
+  },
+  {
+    "file": "gen/BswM/src/BswM_Callout_Stubs.c",
+    "changed_since_review_2": false,
+    "old_sha256": "c4c2c8cdb8fc793dd03a5286f7c2c03ee8382d38e34b36a8049bf8b6a6eccfbc",
+    "new_sha256": "c4c2c8cdb8fc793dd03a5286f7c2c03ee8382d38e34b36a8049bf8b6a6eccfbc"
+  },
+  {
+    "file": "gen/BswM/src/BswM_Lcfg.c",
+    "changed_since_review_2": false,
+    "old_sha256": "d8fc3a2f1d03d1058fe7da1682f305c05cd93800e3fce6b129a7288c3c932c54",
+    "new_sha256": "d8fc3a2f1d03d1058fe7da1682f305c05cd93800e3fce6b129a7288c3c932c54"
+  },
+  {
+    "file": "gen/Nm/include/Nm_Cfg.h",
+    "changed_since_review_2": true,
+    "old_sha256": "9a16c988d93f4b1543250eac1627eb6af3bc778de8e5d0b43689f319db598d23",
+    "new_sha256": "1497ff0b5d5331273797380b997ee70297f8ffb671f87ebadd24a93c44c1ab99"
+  },
+  {
+    "file": "gen/CanNm/include/CanNm_Cfg.h",
+    "changed_since_review_2": false,
+    "old_sha256": "8418a2e10b2377ce636b9181330147e6f79839233462ae8e90b3c7e0362cd729",
+    "new_sha256": "8418a2e10b2377ce636b9181330147e6f79839233462ae8e90b3c7e0362cd729"
+  }
+]

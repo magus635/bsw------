@@ -358,3 +358,20 @@ def test_generate_project_code_dispatches_platform_artifacts_for_ecuc_vbrs_and_m
     assert (gen_root / "MemMap" / "include" / "Brs_MemMap.h").is_file()
     assert not mock_msg.critical.called
 
+
+
+def test_single_module_refusal_never_reports_success(tmp_path):
+    win = SimpleNamespace(
+        current_project=None, config_manager=SimpleNamespace(configuration=SimpleNamespace(short_name="vBRS")),
+        module_def=object(), statusbar=MagicMock(),
+    )
+    with patch("autosar_configurator.ui.controllers.generation_controller.QFileDialog.getExistingDirectory",
+               return_value=str(tmp_path)), \
+         patch("autosar_configurator.ui.controllers.generation_controller.QMessageBox") as messages, \
+         patch("autosar_configurator.generator.generator.CodeGenerator") as generator:
+        generator.return_value.generate_all.return_value = False
+        generator.return_value.last_status = "failed"
+        generator.return_value.last_error = "Missing vBRSOscClock"
+        GenerationController(win)._generate_single_module_code()
+    messages.information.assert_not_called()
+    assert "Missing vBRSOscClock" in messages.critical.call_args.args[-1]

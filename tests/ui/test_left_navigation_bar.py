@@ -53,12 +53,12 @@ def test_startup_defaults_to_home_and_recent_files_render(qtbot, tmp_path, monke
     ):
         assert win.nav_bar.buttons[aid].isEnabled() is False
 
-    # View -> Navigation Bar toggles rail visibility cleanly
-    assert not win.nav_bar.isHidden()
+    # View -> Navigation Bar toggles the whole rail column (the scroll host) cleanly
+    assert not win.nav_scroll.isHidden()
     win.toggle_nav_bar_action.trigger()
-    assert win.nav_bar.isHidden()
+    assert win.nav_scroll.isHidden()
     win.toggle_nav_bar_action.trigger()
-    assert not win.nav_bar.isHidden()
+    assert not win.nav_scroll.isHidden()
 
     # Recent project renders in Home list and clicking dispatches to _open_recent_file
     assert win.home_dashboard.recent_list.count() == 1

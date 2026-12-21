@@ -1,0 +1,63 @@
+{
+  "present_modules": [
+    {
+      "name": "BswM",
+      "definition": "/MICROSAR/BswM",
+      "library": 0,
+      "config_path": "config/BswM.arxml",
+      "origin": "davinci-import"
+    },
+    {
+      "name": "CanNm",
+      "definition": "/MICROSAR/CanNm",
+      "library": 0,
+      "config_path": "config/CanNm.arxml",
+      "origin": "davinci-import-autoload"
+    },
+    {
+      "name": "ComM",
+      "definition": "/MICROSAR/ComM",
+      "library": 0,
+      "config_path": "config/ComM.arxml",
+      "origin": "davinci-import"
+    },
+    {
+      "name": "EcuM",
+      "definition": "/MICROSAR/EcuM",
+      "library": 0,
+      "config_path": "config/EcuM.arxml",
+      "origin": "davinci-import"
+    },
+    {
+      "name": "Lin",
+      "definition": "/THA6_AS440_FuSa/Lin",
+      "library": 0,
+      "config_path": "config/Lin.arxml",
+      "origin": "davinci-import-autoload"
+    },
+    {
+      "name": "Nm",
+      "definition": "/MICROSAR/Nm",
+      "library": 0,
+      "config_path": "config/Nm.arxml",
+      "origin": "davinci-import-autoload"
+    }
+  ],
+  "absent_modules": [
+    "EthSM",
+    "FrSM",
+    "LinSM"
+  ],
+  "integration_files": [],
+  "Nm_actual_channel_containers": 0,
+  "CanNm_actual_channel_containers": 0,
+  "LinSM_Cfg.h_new_gen_paths": [],
+  "FrSM.h_new_gen_paths": [],
+  "EthSM_Cfg.h_new_gen_paths": [],
+  "callout": {
+    "new_body": "",
+    "reference_body": "Os_InitialEnableInterruptSources(FALSE);",
+    "new_empty": true,
+    "reference_interrupt_enable_present": true
+  }
+}

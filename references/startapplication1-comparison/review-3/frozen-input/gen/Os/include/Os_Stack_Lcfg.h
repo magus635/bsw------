@@ -1,0 +1,129 @@
+#ifndef OS_STACK_LCFG_H
+# define OS_STACK_LCFG_H
+# include "Std_Types.h"
+# include "Os_Stack_Cfg.h"
+# include "Os_Stack_Types.h"
+# include "Os_Lcfg.h"
+# define OS_START_SEC_STACK_OSCORE0_ERROR_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Error_Dyn, OS_CFG_SIZE_OSCORE0_ERROR_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_ERROR_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE0_INIT_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Init_Dyn, OS_CFG_SIZE_OSCORE0_INIT_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_INIT_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE0_ISR_CORE_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Isr_Core_Dyn, OS_CFG_SIZE_OSCORE0_ISR_CORE_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_ISR_CORE_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE0_KERNEL_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Kernel_Dyn, OS_CFG_SIZE_OSCORE0_KERNEL_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_KERNEL_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE0_TASK_NONPREEMPTIVEBASIC_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Task_NonPreemptiveBasic_Dyn, OS_CFG_SIZE_OSCORE0_TASK_NONPREEMPTIVEBASIC_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_TASK_NONPREEMPTIVEBASIC_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE0_TASK_PRIO39_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Task_Prio39_Dyn, OS_CFG_SIZE_OSCORE0_TASK_PRIO39_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_TASK_PRIO39_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE0_TASK_PRIO40_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Task_Prio40_Dyn, OS_CFG_SIZE_OSCORE0_TASK_PRIO40_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_TASK_PRIO40_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE0_TASK_PRIO41_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Task_Prio41_Dyn, OS_CFG_SIZE_OSCORE0_TASK_PRIO41_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_TASK_PRIO41_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE0_TASK_PRIO4294967295_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Task_Prio4294967295_Dyn, OS_CFG_SIZE_OSCORE0_TASK_PRIO4294967295_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_TASK_PRIO4294967295_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE0_TASK_PRIO45_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Task_Prio45_Dyn, OS_CFG_SIZE_OSCORE0_TASK_PRIO45_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_TASK_PRIO45_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE0_TASK_PRIO50_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore0_Task_Prio50_Dyn, OS_CFG_SIZE_OSCORE0_TASK_PRIO50_STACK);
+# define OS_STOP_SEC_STACK_OSCORE0_TASK_PRIO50_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE1_ERROR_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore1_Error_Dyn, OS_CFG_SIZE_OSCORE1_ERROR_STACK);
+# define OS_STOP_SEC_STACK_OSCORE1_ERROR_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE1_INIT_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore1_Init_Dyn, OS_CFG_SIZE_OSCORE1_INIT_STACK);
+# define OS_STOP_SEC_STACK_OSCORE1_INIT_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE1_ISR_CORE_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore1_Isr_Core_Dyn, OS_CFG_SIZE_OSCORE1_ISR_CORE_STACK);
+# define OS_STOP_SEC_STACK_OSCORE1_ISR_CORE_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE1_KERNEL_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore1_Kernel_Dyn, OS_CFG_SIZE_OSCORE1_KERNEL_STACK);
+# define OS_STOP_SEC_STACK_OSCORE1_KERNEL_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE1_TASK_NONPREEMPTIVEBASIC_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore1_Task_NonPreemptiveBasic_Dyn, OS_CFG_SIZE_OSCORE1_TASK_NONPREEMPTIVEBASIC_STACK);
+# define OS_STOP_SEC_STACK_OSCORE1_TASK_NONPREEMPTIVEBASIC_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE1_TASK_PRIO40_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore1_Task_Prio40_Dyn, OS_CFG_SIZE_OSCORE1_TASK_PRIO40_STACK);
+# define OS_STOP_SEC_STACK_OSCORE1_TASK_PRIO40_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE1_TASK_PRIO4294967295_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore1_Task_Prio4294967295_Dyn, OS_CFG_SIZE_OSCORE1_TASK_PRIO4294967295_STACK);
+# define OS_STOP_SEC_STACK_OSCORE1_TASK_PRIO4294967295_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+# define OS_START_SEC_STACK_OSCORE1_TASK_PRIO50_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+extern OS_STACK_DECLARE(OsCfg_Stack_OsCore1_Task_Prio50_Dyn, OS_CFG_SIZE_OSCORE1_TASK_PRIO50_STACK);
+# define OS_STOP_SEC_STACK_OSCORE1_TASK_PRIO50_VAR_NOINIT_UNSPECIFIED
+# include "Os_MemMap_Stacks.h"
+#define OS_START_SEC_CORE0_CONST_UNSPECIFIED
+#include "Os_MemMap_OsSections.h"
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Error;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Init;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Isr_Core;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Kernel;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Task_NonPreemptiveBasic;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Task_Prio39;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Task_Prio40;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Task_Prio41;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Task_Prio4294967295;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Task_Prio45;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore0_Task_Prio50;
+#define OS_STOP_SEC_CORE0_CONST_UNSPECIFIED
+#include "Os_MemMap_OsSections.h"
+#define OS_START_SEC_CORE1_CONST_UNSPECIFIED
+#include "Os_MemMap_OsSections.h"
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore1_Error;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore1_Init;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore1_Isr_Core;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore1_Kernel;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore1_Task_NonPreemptiveBasic;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore1_Task_Prio40;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore1_Task_Prio4294967295;
+extern CONST(Os_StackConfigType, OS_CONST) OsCfg_Stack_OsCore1_Task_Prio50;
+#define OS_STOP_SEC_CORE1_CONST_UNSPECIFIED
+#include "Os_MemMap_OsSections.h"
+#endif /* OS_STACK_LCFG_H */

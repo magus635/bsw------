@@ -60,3 +60,36 @@
 - In zsh a variable holding several paths is not split into words (`ruff check $FILES` passes one long path). Use an array, `${=FILES}`, or run the snippet with `bash -c`.
 - macOS has no `timeout` command. Use the tool's own timeout instead of wrapping commands in `timeout N`.
 - A `null` in chip YAML is not always a placeholder: vendor `.properties` lines like `Gtm.TriggerXModule4:` are legitimately empty (49 such values in the library). Count the real data before turning "is `None`" into a warning rule.
+
+## 2026-12-18
+
+- For AUTOSAR integration questions, distinguish target ECU startup (vBRS, vLinkGen, EcuM) from the desktop launcher before tracing code. Check template and fallback generation separately.
+- Resolve the active project's template directory before selecting parity fixtures. The StartApplication1 two-file vBRS overlay and the four-file BrsHw reference pack have distinct output contracts.
+- For multi-core projects, OsApplicationCoreRef may target an EcuC core definition. Resolve OsCoreEcucCoreRef and OsCorePhysicalCoreRef before classifying the core.
+- In vLinkGen tests, make the CPUXATCM fixture satisfy its ECC block-init requirements before testing unrelated startup options. EB count() returns a floating-point number, so emit integer C literals from validated integer inputs.
+- A project chip loader may return None for an empty YAML or a missing name. Strict generation must reject these copies and re-read local inputs after a permissive lookup. Keep the selected chip's memory windows in sync with synthetic scan fixtures.
+- Run repository tests with python -m pytest from the project root so test collection can import autosar_configurator.
+
+## 2026-12-19
+
+- Use triple-quoted raw Python regex strings when C token patterns contain both quote characters; validate the helper before processing the full comparison. Summarize file inventories instead of printing hundreds of absolute paths.
+- Bind each ARM object to the exact source path in the reference response file. A Make vpath search selected Source/RdcOperate.c instead of SourceCore1/CDD/Rdc/src/RdcOperate.c. Verify the first prerequisite of every .d file against the manifest before accepting a link.
+- On GNU Make 3.81, adding a separate prerequisite rule does not make its path the recipe's $<. Put the exact source in the compile recipe and check the expanded command with make -nB.
+- In a generator-only build, preserve module directories so quoted includes do not pick up an unrelated Os_MemMap.h. Select one implementation of BswM_Callout_Stubs.c when both the input application and generator provide it.
+- Use String.raw or character constants when constructing patches that contain Python escaped newlines. JavaScript interpolation can turn a source string into an invalid patch hunk.
+
+- For Python code passed through JavaScript to a shell heredoc, use String.raw with literal Python backslashes from the start. Avoid adding a second escaping layer to regex strings; use a small lexer assertion before processing a generated code inventory.
+- AUTOSAR FUNC/P2CONST macros can collapse graph symbol names to FUNC/void. Use the graph to locate the module, then extract the actual named functions from that file when graph names are insufficient; check exact line numbers before citing manually counted snippet offsets.
+- Path.read_text() normalizes CRLF to LF. Label its equality as normalized text equality; use read_bytes() before claiming byte-for-byte equality of generated files.
+- When comparing actively regenerated output, record source hashes and recheck the final snapshot; retire findings for superseded files and rerun only checks affected by the new bytes.
+- Keep progress updates in commentary and send final only after the report and verification are complete. apply_patch cannot delete and add the same path in one patch; use an update or separate calls.
+- When searching generated MemMap headers, set graph search_code context to 0 or serialize only file/line metadata. Multiple hits in MemMap_Compatibility.h can expand into tens of thousands of context lines even with a small result limit.
+- For MCAL comparison builds, use a known ARM integration include list. A recursive include list can mix VTT Platform_Types with hardware SDK types. Isolate new module configuration from new MemMap/BSW headers first, then report each integration failure separately; resolve required SDK helper headers before judging source syntax.
+- For a generated scalar-width contract, include the actual Platform_Types header directly. Std_Types can pull Compiler_Cfg and unrelated RTE/OS generated dependencies; require the final diagnostic to concern the width assertion before accepting the probe as evidence.
+- 2026-12-20 memory-map review: do not carry forward findings from doc/memory_map_review_report.md without checking current code. In particular, headers.py now tracks conditional branch exclusivity, so the old global-seen duplicate finding is stale. Revalidate parser claims with a constructed scatter and current source before reporting.
+- 2026-12-20 memory-map wording correction: placements() retains selector.files from _selectors(), but the explicit-name branch ignores selector.all_files/files during matching. Describe this as file qualifiers being ignored at match time, not lost during parsing. _resolve_memory_map_config(strict=True) already fails at one generator path, while _prepare_context() uses the default strict=False path and can degrade to None. Scope claims to that call path.
+- 2026-12-20 quickfix review: run pytest with `PYTHONPATH=.` (or `python -m pytest`) from the repository root so the local package is importable; the bare `pytest` entry point omitted the root from sys.path.
+
+## 2026-12-21
+
+- Codebase-memory `trace_path` requires the exact qualified symbol returned by `search_graph`; when a module lookup does not expose a nested function name, use the module-level caller/callee metadata instead of guessing the qualified name.

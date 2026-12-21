@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 from typing import Dict, List
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QDockWidget, QMessageBox
 
@@ -242,23 +242,41 @@ class ImpactProblemsController:
             QMessageBox.critical(win, "Impact Analysis Error", error_msg)
 
     # ----- Problems dock -----------------------------------------------------
+    # The dock is created hidden and only revealed by validation.  Without an
+    # explicit size Qt keeps the size hint (a couple of table rows) and the
+    # panel reads as a strip that cannot be resized.  We therefore give it a
+    # readable height the first time it is shown and never touch it again: from
+    # then on the QMainWindow separator (made visible/larger in theme.py) is
+    # the user's resize handle.
+    _PROBLEMS_DOCK_DEFAULT_HEIGHT = 240
+    _PROBLEMS_DOCK_HEIGHT_RATIO = 0.26
+
     def _setup_problems_view(self):
         """Setup the centralized Problems View bottom dock."""
         win = self.win
         win.problems_dock = QDockWidget("Problems", win)
         win.problems_dock.setObjectName("ProblemsDock")
         win.problems_dock.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.TopDockWidgetArea)
+        win.problems_dock.setFeatures(
+            QDockWidget.DockWidgetFeature.DockWidgetMovable
+            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
+            | QDockWidget.DockWidgetFeature.DockWidgetClosable
+        )
 
         from ..widgets.problems_view import ProblemsView
         win.problems_view = ProblemsView()
         win.problems_view.item_requested.connect(self._on_problems_item_requested)
         win.problems_view.problem_activated.connect(self._on_problem_activated)
+        win.problems_view.culprit_requested.connect(self._on_problem_culprit_requested)
         win.problems_view.solve_requested.connect(self._on_problem_solve_requested)
         win.problems_view.solve_all_requested.connect(self._on_problem_solve_all_requested)
         win.problems_dock.setWidget(win.problems_view)
 
         win.addDockWidget(Qt.BottomDockWidgetArea, win.problems_dock)
         win.problems_dock.hide()
+
+        win._problems_dock_auto_sized = False
+        win.problems_dock.visibilityChanged.connect(self._on_problems_dock_visibility_changed)
 
         # Add to view menu
         win.toggle_problems_action = win.problems_dock.toggleViewAction()
@@ -270,6 +288,34 @@ class ImpactProblemsController:
             if action.text() == "View":
                 action.menu().addAction(win.toggle_problems_action)
                 break
+
+    def _on_problems_dock_visibility_changed(self, visible: bool) -> None:
+        """Give the Problems dock a readable height the first time it is shown."""
+        win = self.win
+        if not visible or getattr(win, "_problems_dock_auto_sized", True):
+            return
+        win._problems_dock_auto_sized = True
+        # Defer: resizeDocks() is ignored while the dock area is still settling
+        # from the show() that triggered this signal.
+        QTimer.singleShot(0, self._apply_problems_dock_default_height)
+
+    def _apply_problems_dock_default_height(self) -> None:
+        """Resize the dock area to a readable default (only before any user drag)."""
+        win = self.win
+        dock = getattr(win, "problems_dock", None)
+        if dock is None or not dock.isVisible() or dock.isFloating():
+            return
+        try:
+            height = int(win.height())
+        except (TypeError, ValueError):
+            return
+        if height <= 0:
+            return
+        target = max(
+            self._PROBLEMS_DOCK_DEFAULT_HEIGHT,
+            int(height * self._PROBLEMS_DOCK_HEIGHT_RATIO),
+        )
+        win.resizeDocks([dock], [target], Qt.Vertical)
 
     def _setup_bottom_aux_docks(self):
         """Setup bottom auxiliary tabified docks: Unresolved References, Difference, Variance, Find/Usage & Workflow Log."""
@@ -372,10 +418,18 @@ class ImpactProblemsController:
         # 1. Expand/select in tree
         win.tree_view.select_item_by_path(container_path)
 
-        # 2. Highlight in config panel if it's a parameter
+        # 2. Highlight the offending parameter row in the config panel
         if parameter_name:
-            # Note: We rely on the selection triggering the load
-            pass
+            config_panel = getattr(win, "config_panel", None)
+            if config_panel is not None:
+                config_panel.highlight_parameter(parameter_name)
+
+    def _on_problem_culprit_requested(self, culprit_path: str):
+        """Jump to the exact object that caused a finding (``<container path>.<parameter>``)."""
+        container_path, _, parameter_name = (culprit_path or "").rpartition(".")
+        if not container_path:
+            container_path, parameter_name = culprit_path, ""
+        self._on_problems_item_requested(container_path, parameter_name)
 
     def _on_problem_activated(self, msg):
         """Route workbench validation findings straight into the matching workbench tab."""
@@ -397,6 +451,10 @@ class ImpactProblemsController:
         mod_name = m_mod.group(1) if m_mod else getattr(msg, "module_name", None)
         if rule_name == "RteSchmRule" and hasattr(self.win, "_launch_rte_schm_workbench"):
             self.win._launch_rte_schm_workbench(initial_tab=tab_idx)
+            workbench = getattr(self.win, "_open_editor_tabs", {}).get("wb_rte")
+            diag = getattr(msg, "solving_payload", None)
+            if diag is not None and hasattr(workbench, "focus_diagnostic"):
+                workbench.focus_diagnostic(diag)
         elif rule_name == "CommunicationRule" and hasattr(self.win, "_launch_communication_workbench"):
             launch_kwargs = {
                 "initial_tab": tab_idx,
@@ -408,175 +466,135 @@ class ImpactProblemsController:
         elif rule_name == "SystemServicesRule" and hasattr(self.win, "_launch_system_services_workbench"):
             self.win._launch_system_services_workbench(initial_tab=tab_idx)
 
-    def _apply_single_solving_message(self, msg) -> bool:
-        """Execute one automated solving message with UndoStack support; return True if mutated."""
+    def _solve_feedback(self, text, *, batch=False, level="INFO"):
         win = self.win
-        project = getattr(win, "current_project", None)
-        action_id = getattr(msg, "solving_action_id", None)
-        if project is None or not action_id:
-            return False
-        if action_id == "goto_tab":
-            self._on_problem_activated(msg)
-            return False
-
-        from ..commands import ReplaceModuleContainersCommand, ReplaceMultipleModulesCommand
-
-        payload = getattr(msg, "solving_payload", None)
-        rule_name = getattr(msg, "rule_name", None)
-        undo_stack = getattr(win, "undo_stack", None)
-
-        if rule_name == "RteSchmRule" or action_id in (
-            "clean_unloaded_bsw",
-            "sync_missing_ea",
-            "discover_swc_instances",
-            "auto_match_data_mapping",
-            "auto_connect_services",
-        ):
-            from ...generator.rte.workbench_service import RteWorkbenchService
-
-            rte_mgr = (getattr(project, "module_managers", None) or {}).get("Rte")
-            rte_cfg = getattr(rte_mgr, "configuration", None) if rte_mgr is not None else None
-            if rte_cfg is None:
-                return False
-            svc = RteWorkbenchService(project)
-            before_snap = svc.capture_snapshot()
-            mutated, detail = svc.apply_solving_action(action_id, payload)
-            if mutated:
-                after_snap = svc.capture_snapshot()
-                if before_snap is not None and after_snap is not None and undo_stack is not None:
-                    undo_stack.push(
-                        ReplaceModuleContainersCommand(
-                            project,
-                            rte_cfg,
-                            before_snap,
-                            after_snap,
-                            text=getattr(msg, "solving_action_label", None) or "⚡ 修复 RTE 问题",
-                            on_applied=win._on_rte_workbench_changed,
-                            skip_first_redo=True,
-                        )
-                    )
-                if hasattr(win, "_on_rte_workbench_changed"):
-                    win._on_rte_workbench_changed()
-                log_fn = getattr(win, "log_workflow", None)
-                if callable(log_fn):
-                    log_fn("Solving Action", detail or msg.message, level="SUCCESS")
-            return bool(mutated)
-
-        if rule_name == "CommunicationRule" or str(action_id).startswith("comm:"):
-            from ...core.communication.service import CommunicationWorkbenchService
-
-            comm_action_id = str(action_id).split(":", 1)[1] if ":" in str(action_id) else str(action_id)
-            svc = CommunicationWorkbenchService(project)
-            before_snaps = svc.capture_snapshots()
-            res = svc.apply_comm_solving(selected_action_ids=[comm_action_id])
-            if getattr(res, "applied_count", 0) > 0:
-                after_snaps = svc.capture_snapshots()
-                if before_snaps is not None and after_snaps is not None and undo_stack is not None:
-                    undo_stack.push(
-                        ReplaceMultipleModulesCommand(
-                            project,
-                            before_snaps,
-                            after_snaps,
-                            text=getattr(msg, "solving_action_label", None) or "⚡ 修复通信问题",
-                            on_applied=win._on_communication_workbench_changed,
-                            skip_first_redo=True,
-                        )
-                    )
-                if hasattr(win, "_on_communication_workbench_changed"):
-                    win._on_communication_workbench_changed()
-                log_fn = getattr(win, "log_workflow", None)
-                if callable(log_fn):
-                    log_fn("Solving Action", f"{msg.message} -> 已应用 {res.applied_count} 项修复", level="SUCCESS")
-                return True
-        return False
+        view = getattr(win, "problems_view", None)
+        if hasattr(view, "show_solve_feedback"):
+            view.show_solve_feedback(text)
+        if getattr(win, "statusbar", None) is not None:
+            win.statusbar.showMessage(text, 7000)
+        if hasattr(win, "log_workflow"):
+            win.log_workflow("Solving Actions" if batch else "Solving Action", text, level=level)
 
     def _on_problem_solve_requested(self, msg):
-        """Handle inline ⚡ solve click from ProblemsView."""
-        mutated = self._apply_single_solving_message(msg)
-        if not mutated:
+        if getattr(msg, "solving_action_id", None) == "goto_tab":
+            self._on_problem_activated(msg)
+            self._solve_feedback(msg.suggested_fix or "请在工作台中手动处理此项")
             return
-        win = self.win
-        sync_fn = getattr(win, "_sync_embedded_workbenches_after_undo", None)
-        if callable(sync_fn):
-            sync_fn()
-        val_ctrl = getattr(win, "validation_controller", None)
-        if val_ctrl is not None and hasattr(val_ctrl, "validate_configuration"):
-            val_ctrl.validate_configuration()
+        self._solve_messages([msg], batch=False)
 
     def _on_problem_solve_all_requested(self):
-        """Execute all automated Solving Actions in ProblemsView inside one undo macro."""
+        view = self.win.problems_view
+        candidates = [m for m in view.messages if view.is_automated_solving_message(m)]
+        if not candidates:
+            self._solve_feedback("当前没有可自动修复的问题", batch=True)
+            return
+        self._solve_messages(candidates, batch=True)
+
+    def _solve_messages(self, messages, *, batch):
+        """Run each action once, restricting port actions to the selected diagnostics."""
+        from ..commands import ReplaceModuleContainersCommand, ReplaceMultipleModulesCommand
+
         win = self.win
         project = getattr(win, "current_project", None)
-        pview = getattr(win, "problems_view", None)
-        if project is None or pview is None:
+        if project is None:
+            self._solve_feedback("请先打开工程", batch=batch)
             return
 
-        candidates = [m for m in list(getattr(pview, "messages", []) or []) if pview.is_automated_solving_message(m)]
-        if not candidates:
-            return
+        comm_ids = []
+        rte_groups = {}
+        for msg in messages:
+            action = msg.solving_action_id or ""
+            if action.startswith("comm:") or msg.rule_name == "CommunicationRule":
+                cid = action.split(":", 1)[-1]
+                if cid and cid not in comm_ids:
+                    comm_ids.append(cid)
+            elif action:
+                rte_groups.setdefault(action, []).append(msg)
 
-        undo_stack = getattr(win, "undo_stack", None)
-        fixed = 0
-        if undo_stack is not None:
-            undo_stack.beginMacro("执行全部可用修复")
+        stack = getattr(win, "undo_stack", None)
+        macro_started = False
+
+        def push(command):
+            # An empty QUndoStack macro would discard the user's redo history.
+            nonlocal macro_started
+            if batch and not macro_started:
+                stack.beginMacro("执行全部可用修复")
+                macro_started = True
+            stack.push(command)
+
+        details = []
+        changed = False
+        failed = False
         try:
-            # Group communication actions efficiently in one batch when possible, plus individual RTE actions
-            comm_action_ids: List[str] = []
-            rte_msgs = []
-            for m in candidates:
-                aid = str(getattr(m, "solving_action_id", "") or "")
-                if aid.startswith("comm:"):
-                    cid = aid.split(":", 1)[1]
-                    if cid and cid not in comm_action_ids:
-                        comm_action_ids.append(cid)
-                else:
-                    rte_msgs.append(m)
-
-            if comm_action_ids:
+            if comm_ids:
                 from ...core.communication.service import CommunicationWorkbenchService
-                from ..commands import ReplaceMultipleModulesCommand
 
-                csvc = CommunicationWorkbenchService(project)
-                before_c = csvc.capture_snapshots()
-                cres = csvc.apply_comm_solving(selected_action_ids=comm_action_ids)
-                if getattr(cres, "applied_count", 0) > 0:
-                    after_c = csvc.capture_snapshots()
-                    if undo_stack is not None:
-                        undo_stack.push(
-                            ReplaceMultipleModulesCommand(
-                                project,
-                                before_c,
-                                after_c,
-                                text="批量修复通信问题",
-                                on_applied=win._on_communication_workbench_changed,
+                comm = CommunicationWorkbenchService(project)
+                before = comm.capture_snapshots()
+                result = comm.apply_comm_solving(selected_action_ids=comm_ids)
+                if result.applied_count:
+                    changed = True
+                    details.append(f"已应用 {result.applied_count} 项通信修复")
+                    if stack is not None:
+                        push(ReplaceMultipleModulesCommand(
+                            project, before, comm.capture_snapshots(),
+                            text="批量修复通信问题" if batch else messages[0].solving_action_label or "修复通信问题",
+                            on_applied=win._on_communication_workbench_changed,
+                            skip_first_redo=True,
+                        ))
+                    win._on_communication_workbench_changed()
+                else:
+                    details.append("未应用通信修复，请检查当前通信配置")
+
+            if rte_groups:
+                from ...generator.rte.workbench_service import RteWorkbenchService
+
+                rte_mgr = (getattr(project, "module_managers", None) or {}).get("Rte")
+                rte_cfg = getattr(rte_mgr, "configuration", None)
+                if rte_cfg is None:
+                    details.append("未加载 Rte 配置，请先加载模块")
+                else:
+                    svc = RteWorkbenchService(project)
+                    for action, group in rte_groups.items():
+                        payload = group[0].solving_payload
+                        keys = {m.solving_payload.target_key for m in group if getattr(m.solving_payload, "target_key", None)}
+                        if action in ("auto_match_data_mapping", "auto_connect_services") and not keys:
+                            details.append("缺少目标端口，请重新验证配置")
+                            continue
+                        before = svc.capture_snapshot()
+                        if batch and keys:
+                            mutated, detail = svc.apply_solving_action(action, target_keys=keys)
+                        else:
+                            mutated, detail = svc.apply_solving_action(action, payload)
+                        details.append(detail)
+                        if not mutated:
+                            continue
+                        changed = True
+                        if stack is not None and before is not None:
+                            push(ReplaceModuleContainersCommand(
+                                project, rte_cfg, before, svc.capture_snapshot(),
+                                text=group[0].solving_action_label or "修复 RTE 问题",
+                                on_applied=win._on_rte_workbench_changed,
                                 skip_first_redo=True,
-                            )
-                        )
-                    if hasattr(win, "_on_communication_workbench_changed"):
-                        win._on_communication_workbench_changed()
-                    fixed += int(cres.applied_count)
-
-            seen_rte = set()
-            for m in rte_msgs:
-                key = (getattr(m, "solving_action_id", None), getattr(m, "container_path", None))
-                if key in seen_rte:
-                    continue
-                seen_rte.add(key)
-                if self._apply_single_solving_message(m):
-                    fixed += 1
+                            ))
+                        win._on_rte_workbench_changed()
+        except Exception as exc:
+            logger.exception("Problems 修复操作失败")
+            failed = True
+            details.insert(0, f"修复失败，{exc}")
         finally:
-            if undo_stack is not None:
-                undo_stack.endMacro()
+            if macro_started:
+                stack.endMacro()
 
-        if fixed > 0:
-            sync_fn = getattr(win, "_sync_embedded_workbenches_after_undo", None)
-            if callable(sync_fn):
-                sync_fn()
-            val_ctrl = getattr(win, "validation_controller", None)
-            if val_ctrl is not None and hasattr(val_ctrl, "validate_configuration"):
-                val_ctrl.validate_configuration()
-            if hasattr(win, "statusbar") and win.statusbar is not None:
-                win.statusbar.showMessage(f"⚡ 已批量自动修复 {fixed} 个问题", 5000)
-            log_fn = getattr(win, "log_workflow", None)
-            if callable(log_fn):
-                log_fn("Solving Actions", f"批量修复完成：共应用 {fixed} 项自动修复", level="SUCCESS")
+        if changed:
+            sync = getattr(win, "_sync_embedded_workbenches_after_undo", None)
+            if callable(sync):
+                sync()
+        validation = getattr(win, "validation_controller", None)
+        if hasattr(validation, "validate_configuration"):
+            validation.validate_configuration()
+        summary = "，".join(details) or "未找到可执行的修复动作"
+        if batch:
+            summary = ("批量修复结果 " if changed else "批量修复未更改配置 ") + summary
+        self._solve_feedback(summary, batch=batch, level="ERROR" if failed else "SUCCESS" if changed else "INFO")

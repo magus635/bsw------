@@ -1,0 +1,20 @@
+new: MCU preprocessor exit 1
+In file included from <stdin>:2:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Mcu_MemMap.h:1245:3: error: "Error in Mcu_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Mcu_MemMap.h: MemMap section not mapped"
+      |   ^
+In file included from <stdin>:5:
+/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Mcu_MemMap.h:1245:3: error: "Error in Mcu_MemMap.h: MemMap section not mapped"
+ 1245 | # error "Error in Mcu_MemMap.h: MemMap section not mapped"
+      |   ^
+2 errors generated.
+new: VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED compiler exit 0: ['.section\t.MSR_VAR_INIT,"aw",%progbits', '.section\t".note.GNU-stack","",%progbits']
+
+new: VAR_SystemApplication_OsCore1_NOCACHE_ZERO_INIT_8BIT compiler exit 0: ['.section\t.MSR_VAR_ZERO_INIT,"aw",%nobits', '.section\t".note.GNU-stack","",%progbits']
+
+reference: MCU preprocessor exit 0
+
+reference: VAR_SystemApplication_OsCore0_INIT_UNSPECIFIED compiler exit 0: ['.section\t.OS_CORE0_VAR,"aw",%progbits', '.section\t".note.GNU-stack","",%progbits']
+
+reference: VAR_SystemApplication_OsCore1_NOCACHE_ZERO_INIT_8BIT compiler exit 0: ['.section\t.OS_SystemApplication_OsCore1_VAR_ZERO_INIT,"aw",%nobits', '.section\t".note.GNU-stack","",%progbits']
+

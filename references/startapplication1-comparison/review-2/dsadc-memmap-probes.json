@@ -1,0 +1,62 @@
+[
+  {
+    "label": "new",
+    "section": "CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "source": "#define DSADC_START_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Dsadc_MemMap.h\"\nconst unsigned probe = 1;\n#define DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Dsadc_MemMap.h\"\n",
+    "exit": 1,
+    "stderr": "In file included from <stdin>:2:\n/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Dsadc_MemMap.h:218:3: error: No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n  218 | # error No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n      |   ^\nIn file included from <stdin>:5:\n/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Dsadc_MemMap.h:218:3: error: No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n  218 | # error No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n      |   ^\n2 errors generated.\n"
+  },
+  {
+    "label": "new",
+    "section": "CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "source": "#define DSADC_START_SEC_CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Dsadc_MemMap.h\"\nconst unsigned probe = 1;\n#define DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Dsadc_MemMap.h\"\n",
+    "exit": 1,
+    "stderr": "In file included from <stdin>:2:\n/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Dsadc_MemMap.h:218:3: error: No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n  218 | # error No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n      |   ^\nIn file included from <stdin>:5:\n/Users/qlwang/Desktop/test1/StartApplication1/gen/MemMap/include/Dsadc_MemMap.h:218:3: error: No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n  218 | # error No MemMap section found in Dsadc_MemMap.h. Check your section define for validity.\n      |   ^\n2 errors generated.\n"
+  },
+  {
+    "label": "reference",
+    "section": "CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "source": "#define DSADC_START_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Dsadc_MemMap.h\"\nconst unsigned probe = 1;\n#define DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Dsadc_MemMap.h\"\n",
+    "exit": 0,
+    "stderr": ""
+  },
+  {
+    "label": "reference",
+    "section": "CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED",
+    "command": [
+      "clang",
+      "--target=arm-none-eabi",
+      "-E",
+      "-x",
+      "c",
+      "-"
+    ],
+    "source": "#define DSADC_START_SEC_CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Dsadc_MemMap.h\"\nconst unsigned probe = 1;\n#define DSADC_STOP_SEC_CONFIG_DATA_ASIL_D_GLOBAL_UNSPECIFIED\n#include \"/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Dsadc_MemMap.h\"\n",
+    "exit": 0,
+    "stderr": ""
+  }
+]

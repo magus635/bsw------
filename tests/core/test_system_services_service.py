@@ -777,3 +777,57 @@ def test_snapshot_covers_all_modules_dcm_routine_ref_and_multi_app_core_summary(
     reloaded_can_gen = project.module_managers["Can"].configuration.containers[0]
     assert reloaded_can_gen.parameter_values["CanDevErrorDetect"].value is False
 
+
+def test_ecum_init_module_loaded_matches_vendor_infix_and_definition_leaf(tmp_path):
+    """Short EcuMModuleID (e.g. 'Sbc') matches vendor-infixed loaded modules without false-matching Can->CanIf."""
+    project, _ = build_synthetic_services_project(tmp_path)
+    svc = SystemServicesWorkbenchService(project)
+
+    # 1. Without any Sbc module loaded, 'Sbc' must still be flagged as not loaded.
+    svc.add_ecum_init_item(
+        "EcuMDriverInitListZero",
+        "Sbc_30_Tlf35584_InitMemory",
+        "Sbc",
+        "Sbc_30_Tlf35584_InitMemory",
+        "Sbc_30_Tlf35584.h",
+    )
+    sbc_row = next(r for r in svc.list_ecum_init_items() if r.short_name == "Sbc_30_Tlf35584_InitMemory")
+    assert sbc_row.module_loaded is False
+    assert any(
+        d.code == "ECUM_INIT_MODULE_NOT_LOADED" and "'Sbc'" in d.message
+        for d in svc.collect_diagnostics()
+    )
+
+    # 2. Loading 'Sbc_30_Tlf35584' must satisfy short EcuMModuleID 'Sbc' (and case-insensitive 'sbc').
+    project.add_module(
+        EcucModuleDef("Sbc_30_Tlf35584", definition_ref="/MICROSAR/Sbc_30_Tlf35584/Sbc"),
+        tmp_path / "Sbc_30_Tlf35584.arxml",
+    )
+    sbc_row_after = next(r for r in svc.list_ecum_init_items() if r.short_name == "Sbc_30_Tlf35584_InitMemory")
+    assert sbc_row_after.module_loaded is True
+    assert svc._ecum_module_is_loaded("  sbc  ") == (True, False)
+    assert not any(
+        d.code == "ECUM_INIT_MODULE_NOT_LOADED" and "'Sbc'" in d.message
+        for d in svc.collect_diagnostics()
+    )
+
+    # 3. Reverse vendor-infix match works even when definition_ref leaf also carries the infix.
+    project.add_module(
+        EcucModuleDef("CanTrcv_30_Tja1043", definition_ref="/MICROSAR/CanTrcv_30_Tja1043"),
+        tmp_path / "CanTrcv_30_Tja1043.arxml",
+    )
+    assert svc._ecum_module_is_loaded("CanTrcv") == (True, False)
+
+    # 4. Loading a custom-named module whose definition_ref leaf is 'Wdg' satisfies EcuMModuleID 'Wdg'.
+    project.add_module(
+        EcucModuleDef("ExtWatchdog", definition_ref="/Vendor/Wdg_30_Sbc/Wdg"),
+        tmp_path / "ExtWatchdog.arxml",
+    )
+    assert svc._ecum_module_is_loaded("Wdg") == (True, False)
+
+    # 5. Negative check: 'CanIf' (already loaded in fixture) must NOT satisfy 'Can' (requires '_' boundary).
+    assert "CanIf" in project.module_managers
+    assert "Can" not in project.module_managers
+    assert svc._ecum_module_is_loaded("Can") == (False, False)
+
+

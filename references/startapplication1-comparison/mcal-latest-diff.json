@@ -1,0 +1,193 @@
+{
+  "checked_at": "2026-12-19T13:30:39.748852",
+  "files": [
+    {
+      "module": "Mcu",
+      "new": "Mcu/include/Mcu_PBcfg.h",
+      "old": "include/Mcu_PBcfg.h",
+      "mtime": "2026-12-19T13:23:40.934941",
+      "status": "same_text",
+      "token_changes": 0,
+      "sample": []
+    },
+    {
+      "module": "Mcu",
+      "new": "Mcu/include/Mcu_Cfg.h",
+      "old": "include/Mcu_Cfg.h",
+      "mtime": "2026-12-19T13:23:40.812080",
+      "status": "same_tokens",
+      "token_changes": 0,
+      "sample": []
+    },
+    {
+      "module": "Mcu",
+      "new": "Mcu/src/Mcu_PBcfg.c",
+      "old": "src/Mcu_PBcfg.c",
+      "mtime": "2026-12-19T13:23:40.888257",
+      "status": "different_tokens",
+      "token_changes": 1,
+      "sample": [
+        {
+          "old": "0U",
+          "new": "U"
+        }
+      ]
+    },
+    {
+      "module": "Port",
+      "new": "Port/include/Port_PBcfg.h",
+      "old": "include/Port_PBcfg.h",
+      "mtime": "2026-12-19T13:24:01.160601",
+      "status": "different_tokens",
+      "token_changes": 1,
+      "sample": [
+        {
+          "old": "Port_ConfigSet",
+          "new": "Port_ConfigSet_Default"
+        }
+      ]
+    },
+    {
+      "module": "Port",
+      "new": "Port/include/Port_Cfg.h",
+      "old": "include/Port_Cfg.h",
+      "mtime": "2026-12-19T13:24:01.038614",
+      "status": "same_tokens",
+      "token_changes": 0,
+      "sample": []
+    },
+    {
+      "module": "Port",
+      "new": "Port/src/Port_PBcfg.c",
+      "old": "src/Port_PBcfg.c",
+      "mtime": "2026-12-19T13:24:01.130423",
+      "status": "same_tokens",
+      "token_changes": 0,
+      "sample": []
+    },
+    {
+      "module": "Dio",
+      "new": "Dio/include/Dio_Cfg.h",
+      "old": "include/Dio_Cfg.h",
+      "mtime": "2026-12-19T13:22:55.181062",
+      "status": "same_text",
+      "token_changes": 0,
+      "sample": []
+    },
+    {
+      "module": "Dio",
+      "new": "Dio/src/Dio_PBcfg.c",
+      "old": "src/Dio_PBcfg.c",
+      "mtime": "2026-12-19T13:22:55.240665",
+      "status": "same_tokens",
+      "token_changes": 0,
+      "sample": []
+    },
+    {
+      "module": "Spi",
+      "new": "Spi/include/Spi_PBcfg.h",
+      "old": "include/Spi_PBcfg.h",
+      "mtime": "2026-12-19T13:23:26.631324",
+      "status": "different_tokens",
+      "token_changes": 1,
+      "sample": [
+        {
+          "old": "Spi_ConfigSet",
+          "new": "Spi_ConfigSet_Default"
+        }
+      ]
+    },
+    {
+      "module": "Spi",
+      "new": "Spi/include/Spi_Cfg.h",
+      "old": "include/Spi_Cfg.h",
+      "mtime": "2026-12-19T13:23:26.443092",
+      "status": "same_tokens",
+      "token_changes": 0,
+      "sample": []
+    },
+    {
+      "module": "Spi",
+      "new": "Spi/src/Spi_PBcfg.c",
+      "old": "src/Spi_PBcfg.c",
+      "mtime": "2026-12-19T13:23:26.571549",
+      "status": "same_tokens",
+      "token_changes": 0,
+      "sample": []
+    },
+    {
+      "module": "Resource",
+      "new": "Resource/include/Mcall_Cfg.h",
+      "old": "include/Mcall_Cfg.h",
+      "mtime": "2026-12-19T13:23:06.112884",
+      "status": "different_tokens",
+      "token_changes": 16,
+      "sample": [
+        {
+          "old": "2U",
+          "new": "0U"
+        },
+        {
+          "old": "MCAL_MODULE_CFG_DEM_USED",
+          "new": "MCAL_MODULE_CFG_CANIF_USED"
+        },
+        {
+          "old": "MCAL_MODULE_CFG_DEM_EN",
+          "new": "MCAL_MODULE_CFG_CANIF_EN ( STD_ON ) # define MCAL_MODULE_CFG_CANNM_USED ( STD_ON ) # define MCAL_MODULE_CFG_CANNM_EN ( STD_ON ) # define MCAL_MODULE_CFG_CANSM_USED ( STD_ON ) # define MCAL_MODULE_CFG_CANSM_EN ( STD_ON ) # define MCAL_MODULE_CFG_CANTP_USED ( STD_ON ) # define MCAL_MODULE_CFG_CANTP_EN ( STD_ON ) # define MCAL_MODULE_CFG_CANTRCV_USED ( STD_ON ) # define MCAL_MODULE_CFG_CANTRCV_EN ( S"
+        },
+        {
+          "old": "MCAL_MODULE_CFG_DMA_USED ( STD_ON ) # define MCAL_MODULE_CFG_DMA_EN ( STD_ON ) # define",
+          "new": ""
+        },
+        {
+          "old": "( STD_ON ) # define MCAL_MODULE_CFG_ECUC_USED ( STD_ON ) # define MCAL_MODULE_CFG_ECUC_EN ( STD_ON ) # define MCAL_MODULE_CFG_ETH_USED ( STD_ON ) # define MCAL_MODULE_CFG_ETH_EN ( STD_ON ) # define MCAL_MODULE_CFG_FEE_USED ( STD_ON ) # define MCAL_MODULE_CFG_FEE_EN",
+          "new": ""
+        },
+        {
+          "old": "MCAL_MODULE_CFG_I2C_USED ( STD_ON ) # define MCAL_MODULE_CFG_I2C_EN ( STD_ON ) # define MCAL_MODULE_CFG_ICU_USED ( STD_ON ) # define MCAL_MODULE_CFG_ICU_EN ( STD_ON ) # define MCAL_MODULE_CFG_INTC_USED ( STD_ON ) # define MCAL_MODULE_CFG_INTC_EN ( STD_ON ) # define MCAL_MODULE_CFG_IOM_USED ( STD_ON ) # define MCAL_MODULE_CFG_IOM_EN ( STD_ON ) # define",
+          "new": ""
+        },
+        {
+          "old": "MCAL_MODULE_CFG_MSC_USED",
+          "new": "MCAL_MODULE_CFG_MEMMAP_USED"
+        },
+        {
+          "old": "MCAL_MODULE_CFG_MSC_EN",
+          "new": "MCAL_MODULE_CFG_MEMMAP_EN"
+        },
+        {
+          "old": "MCAL_MODULE_CFG_OCU_USED",
+          "new": "MCAL_MODULE_CFG_NM_USED"
+        },
+        {
+          "old": "MCAL_MODULE_CFG_OCU_EN",
+          "new": "MCAL_MODULE_CFG_NM_EN ( STD_ON ) # define MCAL_MODULE_CFG_PDUR_USED ( STD_ON ) # define MCAL_MODULE_CFG_PDUR_EN"
+        },
+        {
+          "old": "MCAL_MODULE_CFG_SENT_USED",
+          "new": "MCAL_MODULE_CFG_RTE_USED"
+        },
+        {
+          "old": "MCAL_MODULE_CFG_SENT_EN",
+          "new": "MCAL_MODULE_CFG_RTE_EN"
+        },
+        {
+          "old": "STD_OFF",
+          "new": "STD_ON"
+        },
+        {
+          "old": "MCAL_MODULE_CFG_UART_USED",
+          "new": "MCAL_MODULE_CFG_VTTMEMMAP_USED"
+        },
+        {
+          "old": "MCAL_MODULE_CFG_UART_EN",
+          "new": "MCAL_MODULE_CFG_VTTMEMMAP_EN ( STD_ON ) # define MCAL_MODULE_CFG_VX1000_USED ( STD_ON ) # define MCAL_MODULE_CFG_VX1000_EN"
+        },
+        {
+          "old": "",
+          "new": "define MCAL_MODULE_CFG_VBRS_USED ( STD_ON ) # define MCAL_MODULE_CFG_VBRS_EN ( STD_ON ) # define MCAL_MODULE_CFG_VBASEENV_USED ( STD_ON ) # define MCAL_MODULE_CFG_VBASEENV_EN ( STD_ON ) # define MCAL_MODULE_CFG_VLINKGEN_USED ( STD_ON ) # define MCAL_MODULE_CFG_VLINKGEN_EN ( STD_ON ) # define MCAL_MODULE_CFG_VSET_USED ( STD_ON ) # define MCAL_MODULE_CFG_VSET_EN ( STD_ON ) #"
+        }
+      ]
+    }
+  ]
+}

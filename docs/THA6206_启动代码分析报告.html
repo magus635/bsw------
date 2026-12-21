@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>THA6206 启动代码分析报告 · StartApplication1</title>
+<style>
+:root{--ink:#172d35;--muted:#49616a;--paper:#fbfcf9;--line:#cbd7d4;--teal:#00685e;--wash:#e8f3ee;--red:#ac351e;--peach:#fcece5;--amber:#875300;--mono:"SFMono-Regular",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html{scroll-padding-top:24px}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.78 "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere}
+a{color:var(--teal);text-decoration-thickness:1px;text-underline-offset:4px}
+a:hover{color:var(--red)}
+:focus-visible{outline:3px solid var(--teal);outline-offset:4px}
+header{background:#15343a;color:#f4f8f3}
+.wrap{width:min(1160px,91%);margin:auto}
+header .wrap,footer,.brand,.tools,.heading{display:flex;align-items:center;gap:14px}
+header .wrap,footer{justify-content:space-between}
+header .wrap{min-height:68px}
+.brand{letter-spacing:.07em;font-size:15px;font-weight:650}
+.brand svg{width:44px;color:#8bddbe}
+.tools{font-size:13px;color:#cee0dd;font-variant-numeric:tabular-nums}
+button{display:flex;align-items:center;gap:8px;color:inherit;border:1px solid #699397;padding:8px 14px;background:none;cursor:pointer;border-radius:3px;font:inherit}
+button:hover,button:focus-visible{color:#15343a;background:#e4f5ef}
+.layout{display:grid;grid-template-columns:198px minmax(0,1fr);gap:clamp(30px,5vw,84px);padding-top:48px}
+aside{align-self:start;position:sticky;top:32px}
+nav{display:grid}
+nav a{display:flex;gap:16px;align-items:baseline;color:var(--muted);font-size:15px;text-decoration:none;padding:11px 4px;border-bottom:1px solid var(--line)}
+nav span,.eyebrow,.num,.tag,.kicker{font-size:12px;font-weight:700;letter-spacing:.09em}
+nav a[aria-current]{font-weight:700;color:var(--teal);border-bottom:2px solid var(--teal)}
+.eyebrow,.kicker,.num{color:var(--teal)}
+.eyebrow{margin:0 0 12px}
+aside .eyebrow{border-top:3px solid var(--ink);padding-top:14px}
+aside p{font-size:13px;color:var(--muted);margin-top:28px}
+main{min-width:0}
+h1,h2,h3,p,figure,dl{margin:0}
+h1,h2,h3{line-height:1.35;text-wrap:balance}
+h1{font-size:clamp(32px,4.2vw,52px);font-weight:750;letter-spacing:-.025em}
+h2{font-size:clamp(25px,3vw,32px)}
+h3{font-size:20px;margin:24px 0 10px}
+p+p{margin-top:9px}
+.lead{font-size:clamp(17px,1.6vw,20px);line-height:1.75;margin:20px 0 18px}
+strong,b{font-weight:650}
+.warn{color:var(--red)}
+.kicker{font-size:13px;letter-spacing:.08em;margin-bottom:9px}
+.sheet{margin-bottom:52px}
+.sheet+.sheet{border-top:2px solid var(--ink);padding-top:24px}
+.heading{margin-bottom:18px}
+.num{font-size:16px;letter-spacing:.05em;font-variant-numeric:tabular-nums;flex:none;white-space:nowrap}
+.subtle,figcaption,.source,small{font-size:14px;color:var(--muted)}
+code,.path,pre{font: .91em/1.6 var(--mono);letter-spacing:0}
+code{color:#133d46}
+figure{border-block:1px solid var(--line);padding:20px 0 17px;margin:26px 0}
+figcaption{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+figcaption strong{color:var(--ink);font-size:17px}
+.flow{padding:0;list-style:none;margin:0;position:relative}
+.flow:before{position:absolute;content:"";top:22px;bottom:22px;left:13px;width:2px;background:#9dbbb5}
+.flow li{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1.16fr);align-items:baseline;gap:12px;padding:10px 0;position:relative;font-size:14px}
+.flow li:before{content:"";width:10px;height:10px;border:2px solid var(--teal);border-radius:50%;margin-left:7px;background:var(--paper);align-self:start;margin-top:6px}
+.flow li.focus:before{background:var(--red);border-color:var(--red);box-shadow:0 0 0 4px var(--peach)}
+.flow li.focus{background:linear-gradient(to right,transparent 30px,var(--peach) 30px);color:#882b18}
+.flow b{font-size:15px;padding-left:6px}
+.flow li span{padding-right:8px}
+.flow li.focus a,.focus code{color:inherit}
+.tag{display:inline-block;white-space:nowrap;color:var(--red);background:var(--peach);padding:3px 8px;border-radius:2px;line-height:1.45}
+.cond{color:var(--amber);background:#f8efd8}
+.ok{color:var(--teal);background:var(--wash)}
+.issue{padding:22px 0;border-bottom:1px solid var(--line)}
+.issue:last-child{border-bottom:0;padding-bottom:0}
+.issue h3{display:flex;align-items:baseline;gap:12px;margin:0 0 10px}
+.source{margin-top:11px}
+.source code{color:inherit}
+table{width:100%;border-collapse:collapse;margin:16px 0;font-size:15px;line-height:1.6;text-align:left}
+th,td{border-bottom:1px solid var(--line);padding:10px 12px;vertical-align:top}
+th{color:var(--muted);font-size:13px;font-weight:600;background:#edf2f0}
+td:first-child{font-weight:600}
+tbody tr:hover{background:#edf5f1}
+.note{background:var(--wash);color:#104d47;padding:16px 20px;margin:20px 0;font-size:15px}
+.note strong{color:#05443d}
+pre{background:#18373d;color:#e1efea;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 18px;margin:14px 0;font-size:14px}
+pre em{color:#ffcf9c;font-style:normal}
+.paths{font-size:14px;margin-top:18px}
+.paths dt{font-weight:650;color:var(--muted)}
+.paths dd{margin:2px 0 10px}
+.check{margin:0;padding:0;list-style:none;counter-reset:item}
+.check li{padding:12px 0 12px 38px;position:relative;counter-increment:item;border-bottom:1px solid var(--line)}
+.check li:before{content:counter(item,decimal-leading-zero);position:absolute;left:0;top:15px;color:var(--teal);font-weight:700;font-size:13px}
+footer{border-top:1px solid var(--line);padding:20px 0 36px;color:var(--muted);font-size:13px}
+@media(max-width:900px){
+.layout{display:block;padding-top:20px}
+aside{position:static;margin-bottom:32px}
+aside p,.tools time,aside .eyebrow{display:none}
+nav{grid-template-columns:repeat(3,1fr);gap:0 12px}
+nav a{gap:6px;font-size:14px}
+}
+@media(max-width:610px){
+header .wrap{min-height:58px}.brand{font-size:13px;gap:6px}.brand svg{width:34px}
+button{padding:6px 9px}.tools{font-size:12px}
+nav{grid-template-columns:1fr 1fr}nav a{padding:7px 0;gap:10px}
+body{font-size:15px}.sheet{margin-bottom:34px}.flow li{grid-template-columns:28px minmax(0,1fr);gap:2px 8px}.flow li span{grid-column:2;padding-left:6px}.flow:before{bottom:42px}
+th,td{padding:8px 5px;font-size:13px}td code{font-size:12px}
+h3{font-size:18px}.issue h3{gap:8px}
+.source,figcaption,.subtle{font-size:13px}.note{padding:14px}
+}
+@media screen and (max-width:610px){
+#arm :is(table,tbody,tr,td),#build :is(table,tbody,tr,td){display:block}
+#arm thead,#build thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#arm td:first-child,#build td:first-child{background:var(--wash);border:0;padding:7px 10px}
+#arm td,#build td{font-size:14px;padding:8px 10px 12px}
+#arm td code,#build td code{font-size:13px}
+}
+@page{size:A4;margin:16mm 16mm 15mm}
+@media print{
+*{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+body{font-size:10pt;background:none;line-height:1.6}
+.wrap{width:100%}header .wrap{min-height:11mm}.brand{font-size:10pt}.brand svg{width:30px}.tools time{display:block}
+aside,button,footer{display:none}
+.layout{display:block;padding-top:6mm}.sheet{margin:0}.sheet+.sheet{break-before:page;padding-top:5mm}
+h1{font-size:25pt}h2{font-size:19pt}h3,.issue h3{font-size:13pt}
+h3{margin:13px 0 6px}.heading{margin-bottom:12px}
+.kicker,.num{font-size:10pt}.lead{font-size:12pt;margin:12px 0}
+.subtle,.source,.paths,figcaption,small,th,td,td code{font-size:9pt}
+figure{margin:15px 0;padding:12px 0}.flow li{grid-template-columns:28px minmax(0,1fr) minmax(0,1.16fr);font-size:9pt;padding:7px 0;gap:8px}.flow li span{grid-column:auto;padding-left:0}.flow b{font-size:10pt}.flow:before{bottom:20px}
+.issue{padding:13px 0}.note{padding:10px 14px;margin:12px 0;font-size:10pt}
+pre{font-size:9pt;margin:8px 0;padding:9px 12px}
+table{margin:10px 0}th,td{padding:6px 8px}.check li{padding:8px 0 8px 32px}.check li:before{top:9px}
+a{color:inherit;text-decoration:none}.issue,tr,figure,pre,li,.note{break-inside:avoid}h2,h3{break-after:avoid}
+#build{font-size:9.5pt;line-height:1.46}
+#build .heading{margin-bottom:7px}
+#build h3{margin:10px 0 4px}
+#build table,#build pre,#build .note{margin:7px 0}
+#build .note{font-size:9.5pt;padding:8px 12px}
+#build .check li{padding-block:5px}
+#build .check li:before{top:6px}
+}
+</style>
+</head>
+<body id="top">
+<header><div class="wrap">
+<div class="brand"><svg viewBox="0 0 50 24" aria-hidden="true"><path d="M1 18h10V6h12v12h12V6h14" fill="none" stroke="currentColor" stroke-width="3"/></svg>BSW 工程分析</div>
+<div class="tools"><time datetime="2026-12-19">2026 年 12 月 19 日</time>
+<button type="button" onclick="window.print()"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 7V2h10v5M5 15H2V7h16v8h-3M5 12h10v6H5zM14 9.5h2"/></svg>打印 / 保存 PDF</button></div></div></header>
+<div class="wrap layout">
+<aside>
+<div class="eyebrow">报告目录</div>
+<nav aria-label="章节">
+<a href="#overview" aria-current="location"><span>01</span>启动流程</a>
+<a href="#arm"><span>02</span>ARM 启动集成</a>
+<a href="#build"><span>03</span>编译与链接</a>
+<a href="#drivers"><span>04</span>驱动配置</a>
+<a href="#integration"><span>05</span>集成依赖</a>
+<a href="#verify"><span>06</span>修复与验证</a>
+</nav>
+<p>目标芯片<br><strong>THA6206 · 双核</strong><br>Arm Cortex-R52</p>
+<p>参考驱动<br><strong>MCAL V1.2.0</strong><br>AUTOSAR 4.4.0</p>
+</aside>
+<main>
+<section class="sheet" id="overview">
+<p class="kicker">StartApplication1　/　2026.12.19</p>
+<h1>THA6206 启动代码分析报告</h1>
+<p class="lead">生成的双核启动配置、内存初始化表和 OS 链接片段与参考工程一致。<strong class="warn">将生成配置接入参考工程时，编译在驱动初始化相关代码处失败。</strong>优先检查 MCAL 版本、配置符号和 SchM 临界区实现。</p>
+<p class="subtle">本次以 <code>mcuapp</code> 为基准，检查 <code>StartApplication1/gen</code> 能否替换参考工程中的生成配置。尚无新固件的上板结果，不能据此判定 CPU 实际停在哪条指令。</p>
+<figure aria-labelledby="flow-title">
+<figcaption id="flow-title"><strong>01　从复位到应用任务</strong><span>参考工程调用顺序 · 红色标出集成问题</span></figcaption>
+<ol class="flow">
+<li><b><a href="#arm">ARM CPU 启动代码 · 集成方法</a></b><span><code>ARMStartup_CortexR52.c</code> 设置执行环境，转入 <code>Brs_PreMainStartup()</code>。</span></li>
+<li><b>启动栈与内存初始化</b><span><code>Brs_ApplicationEntry()</code> 按 vLinkGen 表清零 RAM、复制初始化数据。</span></li>
+<li><b><code>main()</code> 与 OS 初始化</b><span><code>Os_InitMemory()</code>、<code>Os_Init()</code> 完成后调用 <code>EcuM_Init()</code>。</span></li>
+<li class="focus"><b><a href="#drivers">EcuM 驱动初始化</a></b><span><code>EcuM_AL_DriverInitOne()</code> 依次涉及 MCU 时钟、VX1000、Port、CAN、SPI 和 Dsadc。</span></li>
+<li><b>启动从核与操作系统</b><span><code>EcuM_StartOS()</code> 调用 <code>StartCore()</code> 和 <code>StartOS()</code>。</span></li>
+<li class="focus"><b><a href="#integration">初始化任务与 RTE</a></b><span>初始化任务调用 <code>EcuM_StartupTwo()</code> 和 <code>Rte_Start()</code>。RTE 还负责提供驱动所需的 SchM 函数。</span></li>
+</ol></figure>
+<h3>哪些部分可以暂时保留</h3>
+<p>忽略注释和空白后，OS 的 97 个同名文件、EcuM 的 9 个同名文件，以及 vBRS 和 vLinkGen 的 6 个对应配置文件均与参考一致。两核各有 1024 字节启动栈。对照检查的 7 个 RTE 和 SchM 启动函数逻辑也一致。</p>
+<div class="note"><strong><a href="#arm">查看 ARM 启动集成步骤</a></strong>　保留参考工程 <code>Appl/Source</code> 中的 ARM 启动代码、BrsMain、EcuM 回调和 <code>vLinkGen_Template.ld</code>。参考主脚本已包含 OS 段布局，无需额外加载 5 份 OS 链接片段。参考脚本和 MAP 可对应初始化表引用的全部 88 个链接符号。</div>
+<p class="source">定位依据　<code>Appl/Makefile:67</code> · <code>Makefile.project.part.defines:544–551</code> · <code>Source/BrsMainStartup.c:133–282</code> · <code>Source/BrsMain.c:1081–1190</code> · <code>gen/EcuM/src/EcuM_Cfg.c:43–44</code></p>
+</section>
+<section class="sheet" id="arm">
+<div class="heading"><span class="num">02</span><h2>如何集成 ARM CPU 启动代码</h2></div>
+<p><strong>建议以完整的 mcuapp 副本为工程骨架，先只换 6 个启动配置文件。</strong>参考工程已经把复位入口、异常向量、内存初始化和 <code>main()</code> 编入固件。沿用原来的 Makefile 和目录结构，就可以单独验证这次生成的启动配置。</p>
+<h3>第一步　建立可对照的参考工程</h3>
+<p>复制完整的 <code>mcuapp</code> 到独立工作目录，保留 <code>Components</code>、<code>DemoComponents</code>、<code>ThirdParty</code> 和 MakeSupport 的相对路径。以下操作都在副本的 <code>Applications/SipAddon/StartApplication/Appl</code> 下进行。先按<a href="#build">第 03 节</a>重建一次原工程，另存基准 ELF 和 MAP。</p>
+<h3>第二步　确认以下静态源码已参与编译</h3>
+<p>核对 <code>Makefile.project.part.defines:544–551</code> 的 <code>APP_SOURCE_LST</code>。下表 8 个文件均在 <code>Appl/Source/</code> 中，原工程已经列出，无需重复添加。</p>
+<table><thead><tr><th>Source 下保留的文件</th><th>在启动链中的作用</th></tr></thead>
+<tbody>
+<tr><td><code>ARMStartup_CortexR52.c</code><br><code>ARMBrsHwIntTb_CortexR52.c</code></td><td>前者提供 <code>brsStartupEntryHyp</code> 和 <code>brsStartupEntry</code>，后者提供异常向量 <code>intvect_CoreExceptions</code>。</td></tr>
+<tr><td><code>ARMBrsHw_CortexR52.c</code><br><code>BrsHw.c</code></td><td>提供 Cortex-R52 与板级硬件支持，包括核识别、异常和复位相关操作。</td></tr>
+<tr><td><code>BrsMainStartup.c</code><br><code>BrsMain.c</code></td><td>前者执行 <code>Brs_PreMainStartup()</code> 和 <code>Brs_ApplicationEntry()</code>，后者提供 <code>main()</code> 与 OS 初始化任务。</td></tr>
+<tr><td><code>BrsMain_Appl.c</code><br><code>BrsMain_Callout_Stubs.c</code></td><td>保留应用初始化和各内存初始化阶段的回调。移植时检查项目已有的用户实现。</td></tr>
+</tbody></table>
+<p class="source">继续使用原工程的 <code>EcuM_Callout_Stubs.c</code>、<code>Os_Callout_Stubs.c</code>、<code>BswInit.c</code> 和 OS 汇编入口 <code>GenData/Os_Hal_EntryAsm_Lcfg.asm</code>。只复制上述 8 个 C 文件无法替代完整工程。</p>
+<h3>第三步　将生成文件按原名放进副本的 GenData 根目录</h3>
+<table><thead><tr><th>StartApplication1/gen 下的来源</th><th>复制到 Appl/GenData/ 的文件名</th></tr></thead><tbody>
+<tr><td><code>vBRS/include/</code></td><td><code>vBrsCfg.h</code>、<code>vBrs_Lcfg.h</code></td></tr>
+<tr><td><code>vBRS/src/</code></td><td><code>vBrs_Lcfg.c</code></td></tr>
+<tr><td><code>vLinkGen/include/</code></td><td><code>vLinkGen_Cfg.h</code>、<code>vLinkGen_Lcfg.h</code></td></tr>
+<tr><td><code>vLinkGen/src/</code></td><td><code>vLinkGen_Lcfg.c</code></td></tr>
+</tbody></table>
+<div class="note"><strong>先验证这一组文件。</strong> 保留其余 GenData 配置和 <code>GenData/mak</code>。注意 <code>vBrsCfg.h</code> 与 <code>vBRS_Cfg.h</code> 是不同文件。不要递归加入整个 gen 目录，也不要同时编译两份同名源文件。通过后再逐模块替换 OS、EcuM、MCAL 和 RTE。</div>
+</section>
+<section class="sheet" id="build">
+<div class="heading"><span class="num">03</span><h2>编译、链接与启动验收</h2></div>
+<h3>第四步　核对编译输入和头文件来源</h3>
+<p>沿用 <code>GENDATA_DIR = GenData</code> 和 <code>GENDATA_OS_DIR = $(GENDATA_DIR)</code>。<code>Makefile.config.generated:64</code> 已加入 <code>vBrs_Lcfg.c</code>。用依赖文件 <code>.d</code> 或编译器的 <code>-H</code> 输出核对下列来源。</p>
+<table><thead><tr><th>文件或目录</th><th>检查要点</th></tr></thead><tbody>
+<tr><td><code>Appl/Include/</code></td><td>保留 <code>ARMStartup_Platform.h</code>、<code>BrsHw.h</code>、<code>BrsMain.h</code> 和 <code>Brs_MemMap.h</code>。维持 <code>Include</code> 在 <code>IncludeHw</code> 之前。</td></tr>
+<tr><td><code>Appl/GenData/</code></td><td>确认 4 个启动配置头文件来自刚替换的目录，<code>Os_MemMapInt.h</code> 与当前 OS 配置配套。</td></tr>
+<tr><td><code>Components/Os/Implementation/</code></td><td>从这里引入 <code>Os_MemMap.h</code>。若迁移到分模块路径，应将它排在 <code>gen/MemMap/include</code> 前。</td></tr>
+</tbody></table>
+<p>参考 Makefile 展开后的关键 C 编译选项如下。复用原工程时只需核对。另建工程时还要保留原有汇编规则、库路径和运行库。</p>
+<pre aria-label="参考工程的 C 编译参数">--target=armv8r-none-eabi -mcpu=cortex-r52 -march=armv8-r -marm
+-mfloat-abi=hard -mfpu=fp-armv8 -std=gnu99 -O2 -g -Wall
+-DBRS_PLATFORM_ARM -DBRS_COMP_LLVMHIGHTEC -DTHA6_THA6206 -D__HIGHTEC__</pre>
+<h3>第五步　使用主链接脚本并全量重建</h3>
+<p>本工程为双核 R52，<code>BRS_FIRST_EXECUTION_INSTANCE = 1</code>，未启用 FBL。参考 <code>Appl/Makefile:67, 493–527</code>，确认 <code>ld.lld</code> 的关键选项如下。不要把 ELF 入口改成 <code>main</code>。</p>
+<pre aria-label="参考链接器参数">-T Source/vLinkGen_Template.ld --entry=intvect_CoreExceptions --Map=TestSuit.map</pre>
+<p>主脚本已直接定义 OS 栈、任务和启动段的布局。保留这份布局时，无需再将 <code>gen/Os/link/</code> 下的 5 个脚本逐个传给 <code>-T</code>。如果 OS 配置改变，需要重新核对主脚本的段映射。</p>
+<p>在配置好 HighTec ARM 工具链和 MakeSupport 的 Windows 命令提示符中，进入副本 <code>Appl</code>，执行 <code>m.bat rebuild</code>。参考 <code>Makefile:84</code> 的工具链路径应与本机安装位置一致。此批处理依赖 Windows 环境。</p>
+<h3>第六步　用新固件确认接入结果</h3>
+<ol class="check">
+<li>检查新 <code>TestSuit.elf.rsp</code>。确认 8 个静态启动对象及 <code>vBrs_Lcfg.o</code>、<code>vLinkGen_Lcfg.o</code>、<code>Os_Hal_EntryAsm_Lcfg.o</code> 均只出现一次。</li>
+<li>对照 <code>TestSuit.map</code> 和 <a href="#verify">参考地址表</a>。检查异常向量、启动入口与初始化表。对 C0、C1 分别计算 <code>_STACK_Cx_LIMIT − _STACK_Cx_START</code>，当前配置均应为 <code>0x400</code> 字节。</li>
+<li>用新 ELF 符号在 <code>brsStartupEntry</code>、<code>Brs_PreMainStartup</code>、<code>Brs_ApplicationEntry</code> 和 <code>main</code> 设置断点。进入 main 后再追踪 EcuM、OS 与 RTE。</li>
+</ol>
+<div class="note"><strong>本次验证到目标文件阶段。</strong> 在临时 GenData 副本中仅替换上述 6 个文件，使用 Clang 编译 8 个静态启动文件、2 个生成源文件和 EcuM 回调，11 个 ARM 目标文件均已生成。已核对入口符号和 4 个头文件来源。未运行 Windows 全量链接，也未上板。</div>
+</section>
+<section class="sheet" id="drivers">
+<div class="heading"><span class="num">04</span><h2>驱动配置为何无法通过编译</h2></div>
+<p>参考工程在启动 OS 前执行 <code>EcuM_AL_DriverInitOne()</code>。以下三项均已通过 Cortex-R52 目标的 Clang 语法或预处理检查复现。</p>
+<article class="issue" id="version">
+<h3><span class="tag">P0 · 01</span>四个驱动拒绝生成的版本号</h3>
+<p>参考 MCAL 要求软件版本 1.2.0，生成配置写入 1.0.0。Mcu、Port、Can 和 Spi 的静态驱动都触发了 <code>Mismatch in Software Minor Version</code>。</p>
+<table><thead><tr><th>模块</th><th>生成头文件与行号</th><th>次版本值 → 期望值</th><th>驱动报错位置</th></tr></thead>
+<tbody>
+<tr><td>Mcu</td><td><code>Mcu_Cfg.h:150</code></td><td>0 → 2</td><td><code>Mcu.c:148</code></td></tr>
+<tr><td>Port</td><td><code>Port_Cfg.h:44</code></td><td>0 → 2</td><td><code>Port.c:84</code></td></tr>
+<tr><td>Can</td><td><code>Can_Cfg.h:36</code></td><td>0 → 2</td><td><code>Can.c:120</code></td></tr>
+<tr><td>Spi</td><td><code>Spi_Cfg.h:38</code></td><td>0 → 2</td><td><code>Spi.c:108</code></td></tr>
+</tbody></table>
+<p>四个模块的 ARXML 已将 <code>SwMinorVersion</code> 保存为 0，模板读取后原样输出。Resource 的 <code>Mcall_Cfg.h:44</code> 也存在相同差异。先核对导入的 MCAL 包及版本默认值，再重新生成，保留驱动的版本检查。</p>
+<p class="source">配置来源　<code>config/{Mcu,Port,Spi,Resource}.arxml:37–38</code> · <code>config/Can.arxml:321–322</code></p>
+</article>
+<article class="issue" id="variant">
+<h3><span class="tag">P0 · 02</span>头文件与源文件使用了不同的配置符号</h3>
+<p>Port、Can、Spi 的头文件第 33 行都带有 <code>_Default</code> 后缀。源文件定义和参考 EcuM 回调使用无后缀名称，导致三个标识符未声明。Lin 也存在同样的差异。</p>
+<pre aria-label="Port 配置符号对比">Port_PBcfg.h:33       extern const Port_ConfigType <em>Port_ConfigSet_Default</em>[…]
+Port_PBcfg.c:4239     const Port_ConfigType <em>Port_ConfigSet</em>[…] = …
+EcuM 回调第 298 行     Port_Init(<em>Port_ConfigSet</em>)</pre>
+<p>项目只有基础配置 <code>Default</code>。头文件模板通过 <code>variant:size()</code> 和 <code>variant:all()</code> 得到一个名为 Default 的变体，源文件模板通过 <code>variant:name()</code> 得到空字符串。应统一三者对隐式默认配置的处理，保留显式变体的命名能力。</p>
+<p class="source">生成器　<code>autosar_configurator/generator/eb/builtins.py:1768–1774, 2466–2477, 3067–3080</code><br>源文件定义　<code>Port_PBcfg.c:4239</code> · <code>Can_PBcfg.c:318</code> · <code>Spi_PBcfg.c:672</code> · <code>Lin_PBcfg.c:167</code></p>
+</article>
+<article class="issue" id="can">
+<h3><span class="tag">P0 · 03</span>CAN 控制器初始化遗漏默认波特率索引</h3>
+<p>在 <code>InterruptState</code> 后应先写入 <code>uint8 DefaultBaudrate</code>。生成代码直接写入波特率配置指针，后续三个字段随之错位。Clang 报告了指针和整数类型不匹配。</p>
+<p>本配置只有一项波特率设置。在内存中补入参考索引 <code>(uint8)0U</code> 后，该文件通过检查。修复时应按引用解析实际索引，并在引用无法匹配时报告错误，避免为所有控制器固定填 0。</p>
+<p class="source">证据　<code>gen/Can/src/Can_PBcfg.c:228–231</code> · <code>config/Can.arxml:64–65</code> · <code>templates/Can/src/Can_PBcfg.c:809–818</code>。引用存在，具体在哪一步匹配失败仍需排查。</p>
+</article>
+</section>
+<section class="sheet" id="integration">
+<div class="heading"><span class="num">05</span><h2>启动链还缺哪些依赖</h2></div>
+<p>保留旧版 <code>GenData</code> 作为备用头文件目录，会掩盖部分缺失依赖。分别检查混合目录和只使用新配置的情况，可区分接口不一致与文件缺失。</p>
+<article class="issue" id="schm">
+<h3><span class="tag">P0 · 04</span>四个驱动依赖的 44 个 SchM 函数缺少实现</h3>
+<p>通过 <code>arm-none-eabi-nm</code> 核对参考工程的目标文件，四个驱动引用的 44 个临界区符号全部由参考 <code>Rte.o</code> 提供。新生成的 C 文件中未找到这些函数。</p>
+<table><thead><tr><th>参考目标文件</th><th>所需函数数</th><th>依赖示例</th></tr></thead><tbody>
+<tr><td>Mcu.o</td><td>12</td><td><code>SchM_Enter_Mcu_InitClock</code></td></tr>
+<tr><td>Port.o</td><td>6</td><td><code>SchM_Enter_Port_SetPinMode</code></td></tr>
+<tr><td>Can.o</td><td>8</td><td><code>SchM_Enter_Can_TxProcessing</code></td></tr>
+<tr><td>Spi.o</td><td>18</td><td><code>SchM_Enter_Spi_AsyncTransmit</code></td></tr>
+</tbody></table>
+<p>新目录还缺少 <code>SchM_Mcu.h</code>、<code>SchM_Port.h</code>、<code>SchM_Spi.h</code>。移除旧配置路径后，三个驱动分别在包含头文件时失败。若不补充实现，沿用参考驱动时还会有未解析符号。应按各模块临界区策略成对生成 Enter 和 Exit 函数。</p>
+<p class="source">对照　<code>gen/Rte/src/Rte.c:270–273</code> 仅保留注释与段结束宏。参考 <code>Appl/GenData/Rte.c:1477, 1503, 1516</code> 提供了 MCU 初始化、时钟设置和分发所需函数。</p>
+</article>
+<article class="issue" id="deps">
+<h3><span class="tag">P0 · 05</span>其他已复现的编译阻断</h3>
+<table><thead><tr><th>依赖项</th><th>检查结果</th><th>修复方向</th></tr></thead><tbody>
+<tr><td>Dsadc</td><td>参考回调第 301 行调用 <code>Dsadc_Init</code>。当前缺少 <code>Dsadc_Cfg.h</code> 和 PBcfg 头文件、源文件。</td><td>若沿用回调，补齐同版配置。若产品不使用该驱动，同步调整初始化清单。</td></tr>
+<tr><td>RTE 类型</td><td><code>Rte_UserTypes.h</code> 为空，3 个 RTE 源文件都无法识别 <code>NetworkHandleType</code>。</td><td>恢复 <code>ComStack_Types.h</code> 依赖。试验中预先引入该头文件后，<code>Rte.c</code> 通过检查。</td></tr>
+<tr><td>VX1000</td><td>编译 EcuM 回调时，<code>VX1000_OLDA_MEMORY_SIZE</code> 和 <code>VX1000_STIM_EVENT_COUNT</code> 未定义。</td><td>核对 <code>VX1000_Cfg.h</code> 的功能开关和静态库需要的配套宏。</td></tr>
+</tbody></table>
+</article>
+<article class="issue" id="memmap">
+<h3><span class="tag cond">条件性风险</span>同名 Os_MemMap.h 会改变编译结果</h3>
+<p>优先搜索 <code>gen/MemMap/include</code> 时，<code>Default_Init_Task</code> 的段映射触发 <code>MemMap section not mapped</code>。优先使用参考 <code>Components/Os/Implementation/Os_MemMap.h</code> 并保留生成的 <code>Os_MemMapInt.h</code> 后，预处理通过。</p>
+<p class="source">文件时间提示　通用 <code>Os_MemMap.h</code> 的修改日期为 12 月 12 日，<code>Rte_UserTypes.h</code> 为 11 月 26 日。两者早于本次主要产物，应在空目录重新生成后确认是否为历史残留。</p>
+</article>
+</section>
+<section class="sheet" id="verify">
+<div class="heading"><span class="num">06</span><h2>修复顺序与验收标准</h2></div>
+<ol class="check">
+<li><strong>完成启动验证后，再检查完整的生成配置。</strong> 保留参考静态启动源码与主链接脚本，在空目录生成配置。记录实际头文件来源，确认没有意外引用旧版 <code>GenData</code>。</li>
+<li><strong>修复版本与变体。</strong> 逐项核对 MCAL 包、ARXML 和生成宏的版本。对单一 Default 与显式多变体分别测试，要求声明、定义和调用使用相同符号。</li>
+<li><strong>补齐初始化依赖。</strong> 修复 CAN 索引输出，补齐 Dsadc、VX1000、RTE 类型和 SchM。重新编译四个驱动、EcuM 回调、PBcfg 与双核 RTE，检查临界区符号均有实现。</li>
+<li><strong>使用原版 HighTec 工具链全量构建。</strong> 检查新 ELF 和 MAP 的入口、向量表、各核启动栈、初始化表和段边界。函数地址可随代码大小变化，应重点核对链接关系。</li>
+<li><strong>上板分段验证。</strong> 依次在 <code>main</code>、<code>EcuM_AL_DriverInitOne</code>、<code>EcuM_StartOS</code> 和两核的初始化任务设置断点。确认两核进入 <code>Rte_Start</code>，应用初始化任务和周期任务按预期执行。</li>
+</ol>
+<h3>参考固件的断点位置</h3>
+<p class="subtle">以下地址来自参考 <code>TestSuit.elf</code> 与 <code>TestSuit.map</code>。ELF 入口和硬件复位路径含义不同，新固件请按自身符号表定位。</p>
+<table><thead><tr><th>启动符号</th><th>参考地址</th><th>启动符号</th><th>参考地址</th></tr></thead><tbody>
+<tr><td><code>brsStartupEntryHyp</code></td><td><code>0x08000000</code></td><td><code>Brs_ApplicationEntry</code></td><td><code>0x08000940</code></td></tr>
+<tr><td>ELF 入口</td><td><code>0x08000100</code></td><td><code>main</code></td><td><code>0x08020C0C</code></td></tr>
+<tr><td><code>brsStartupEntry</code></td><td><code>0x08000140</code></td><td><code>EcuM_Init</code></td><td><code>0x0803D954</code></td></tr>
+<tr><td><code>Brs_PreMainStartup</code></td><td><code>0x0800065C</code></td><td><code>EcuM_AL_DriverInitOne</code></td><td><code>0x08021160</code></td></tr>
+</tbody></table>
+<div class="note"><strong>如果能进 main，却到不了 StartOS</strong>　检查参考 <code>Source/EcuM_Callout_Stubs.c:291</code>。该处忽略 <code>Mcu_InitClock()</code> 返回值，并持续等待 PLL 锁定，没有超时。主 PLL、外设 PLL 和系统分频参数与参考一致。若断点停在此处，应记录初始化返回值和时钟状态，再判断原因。当前没有 PLL 失锁的实测证据。</div>
+<h3>验证范围与文件位置</h3>
+<p>参考工程抽取的 14 个源文件在相同 Clang 语法检查条件下通过。按参考构建依赖重建头文件搜索路径后，分别换入生成配置进行对照，并用 <code>readelf</code>、<code>objdump</code>、<code>nm</code> 核查参考二进制。尚未完成新配置的 HighTec 全量链接和实机启动测试。</p>
+<dl class="paths">
+<dt>参考工程 · 本文 Appl 的位置</dt><dd class="path">/Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl</dd>
+<dt>生成工程 · 同级 config 和 templates 用于追溯输入</dt><dd class="path">/Users/qlwang/Desktop/test3/StartApplication1/gen</dd>
+<dt>配置工具 · EB 模板引擎</dt><dd class="path">/Users/qlwang/Desktop/bsw图形配置工具/autosar_configurator/generator/eb/builtins.py</dd>
+</dl>
+</section>
+<footer><span>StartApplication1 · THA6206　/　2026.12.19</span><a href="#top">返回顶部 ↑</a></footer>
+</main>
+</div>
+<script>
+const items = [...document.querySelectorAll('nav a')];
+const targets = items.map(a => document.querySelector(a.hash));
+function markSection(){
+  let i=0;
+  targets.forEach((el,n)=>{if(el.getBoundingClientRect().top<=80)i=n});
+  if(window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-3)i=items.length-1;
+  items.forEach((a,n)=>{if(n===i)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')});
+}
+window.addEventListener('scroll',markSection,{passive:true});
+window.addEventListener('resize',markSection);
+markSection();
+</script>
+</body>
+</html>

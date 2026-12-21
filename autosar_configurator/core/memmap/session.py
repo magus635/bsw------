@@ -14,6 +14,7 @@ from . import rules as rl
 from .check import CheckResult, SectionRow
 from .config import ConfigError, MemoryMapConfig, config_path, load_config, save_config
 from .factory import Prepared, prepare
+from .regions import CoreSelection, available_core_ids
 
 
 def project_dir(project) -> Optional[Path]:
@@ -24,15 +25,22 @@ def project_dir(project) -> Optional[Path]:
     return path.parent if path.suffix == ".dpa" else path
 
 
-def chip_cores(project) -> Optional[int]:
-    """The core count of the project's chip (``metadata.cores.count``); None when unknown."""
+def chip_cores(project) -> CoreSelection:
+    """Physical IDs if known, otherwise the legacy count or None."""
     from ..hardware.ecu_resource_resolver import chip_for_project
     try:
-        chip = chip_for_project(project, getattr(project, "chip_database", None))[1]
+        chip = getattr(project, "chip_definition", None) or chip_for_project(project, strict=True)[1]
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
     except Exception:  # noqa: BLE001 - without chip data nothing is trimmed
         return None
     cores = ((getattr(chip, "metadata", None) or {}).get("cores") or {}) if chip is not None else {}
-    count = cores.get("count") if isinstance(cores, dict) else None
+    if not isinstance(cores, dict):
+        raise ConfigError("无效的 metadata.cores")
+    available = available_core_ids(cores)
+    if available is not None:
+        return available
+    count = cores.get("count")
     return int(count) if isinstance(count, int) else None
 
 
@@ -60,6 +68,15 @@ class LayoutSession:
 
     # --- bringing it up to date ---------------------------------------------------
 
+    def validate_chip(self) -> None:
+        """Only a confirmed chip migration may rebind a saved layout."""
+        selected = getattr(self.project, "selected_chip", None)
+        if self.config.chip and self.config.chip != selected:
+            raise ConfigError(
+                f"memorymap.json 属于 {self.config.chip}，当前芯片为 {selected or '未选择'}。"
+                "请在工程属性中确认芯片切换并重新打开内存布局。"
+            )
+
     def update(self, result: CheckResult) -> Prepared:
         """Bring the configuration up to date with a scan result and the project's chip.
 
@@ -67,9 +84,22 @@ class LayoutSession:
         the session as changed only when it did.
         """
         from .config import config_dict
+        self.validate_chip()
         before = config_dict(self.config)
         chip = getattr(self.project, "selected_chip", None) or ""
-        self.prepared = prepare(self.config, chip, result.needs, chip_cores(self.project))
+        cores = chip_cores(self.project)
+        mapping = None
+        if (self.config.options.get("generate_init_tables")
+                and "vBRS" in (getattr(self.project, "module_managers", None) or {})):
+            from ...generator.platform_gen import startup_core_mapping
+
+            try:
+                mapping = startup_core_mapping(self.project, self.config)
+            except ValueError as exc:
+                raise ConfigError(str(exc)) from exc
+            if mapping and isinstance(cores, int) and len(mapping) == cores:
+                cores = mapping.keys()
+        self.prepared = prepare(self.config, chip, result.needs, cores, physical_to_logical=mapping)
         if config_dict(self.config) != before:
             self.dirty = True
         return self.prepared
@@ -114,6 +144,7 @@ class LayoutSession:
         """
         if self.path is None:
             raise ConfigError("工程还没有保存位置，无法保存内存布局配置")
+        self.validate_chip()
         save_config(self.config, self.path)
         self.dirty = False
         self.load_error = ""

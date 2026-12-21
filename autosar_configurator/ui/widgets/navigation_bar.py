@@ -17,6 +17,10 @@ from PySide6.QtWidgets import (
 
 from ..theme import get_theme_tokens, normalize_theme_name
 
+# Width of the rail's content (buttons) in px.  A scroll area hosting the rail
+# adds the theme's SCROLLBAR_THICKNESS on top of this; never hard-code the sum.
+NAV_RAIL_CONTENT_WIDTH = 84
+
 
 def _separator() -> QFrame:
     line = QFrame()
@@ -49,7 +53,7 @@ class NavRailButton(QToolButton):
 
         self.setObjectName(f"NavRailButton_{item_id}")
         self.setCheckable(checkable)
-        self.setFixedSize(84, 46)
+        self.setFixedSize(NAV_RAIL_CONTENT_WIDTH, 46)
         self.setCursor(Qt.PointingHandCursor)
         if tooltip:
             self.setToolTip(tooltip)
@@ -194,8 +198,11 @@ class LeftNavigationBar(QFrame):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setObjectName("LeftNavigationBar")
-        self.setFixedWidth(92)
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        # Width is a minimum, not a fixed value: the rail is hosted in a
+        # scroll area whose vertical scrollbar takes SCROLLBAR_THICKNESS on
+        # short windows.  The scroll area reserves content + scrollbar.
+        self.setMinimumWidth(NAV_RAIL_CONTENT_WIDTH)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
         self.setStyleSheet(
             "QFrame#LeftNavigationBar { "
             "background-color: #f0f2f5; border: none; border-right: 1px solid #d0d7de; }"
@@ -210,7 +217,10 @@ class LeftNavigationBar(QFrame):
         self._page_group.setExclusive(True)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 8, 4, 8)
+        # No side inset: buttons are centred, and the rail must fit the
+        # NAV_RAIL_CONTENT_WIDTH viewport that remains when the scroll area
+        # shows a scrollbar.
+        layout.setContentsMargins(0, 8, 0, 8)
         layout.setSpacing(4)
 
         for item_id, icon_text, label_text, tooltip in self.PAGE_ITEMS:

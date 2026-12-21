@@ -93,9 +93,10 @@ def test_rules_place_the_sections_and_the_table_shows_status_and_target(qtbot, t
     assert _status(tab, BSS0) == (rl.BY_RULE, "PRIVATE_BSS_CORE0")
     assert _status(tab, TEXT) == (rl.BY_RULE, "EX_CODE")
     assert _table_row(tab, DATA1) == [DATA1, "DATA", "1", "SPI", "规则", "PRIVATE_DATA_CORE1"]
-    assert "诊断、布局页签描述的是磁盘上的链接文件" in tab.disk_note.text()
-    assert "出厂初始规则" in tab.notes_label.text()          # session.prepared.notes()
     assert "默认布局" in tab.notes_label.text()              # no needs scanned
+    assert "出厂初始规则" not in tab.notes_label.text()      # routine boilerplate removed
+    assert "必需区域来自扫描到的代码引用" not in tab.notes_label.text()
+    assert not hasattr(tab, "disk_note")
 
 
 def test_the_tree_shows_memory_window_region_required_and_counts(qtbot, tmp_path, chip_regions, no_question):
@@ -200,6 +201,27 @@ def test_a_required_region_cannot_be_removed_or_renamed(qtbot, tmp_path, chip_re
     assert "不能改名" in tab.rename_region("PRIVATE_BSS_CORE0", "X")
 
 
+def test_a_no_longer_needed_region_shows_single_mark_and_can_be_removed(qtbot, tmp_path, chip_regions, no_question):
+    tab = _open(qtbot, tmp_path, chip_regions).config_tab
+    # When a no-longer-needed region still holds sections (段数 > 0), hide the misleading badge
+    region = tab.session.config.region("PRIVATE_BSS_CORE0")
+    region.origin = tab_module.NO_LONGER_NEEDED
+    tab.refresh()
+    assert tab.region_item("PRIVATE_BSS_CORE0").text(3) != "0"
+    assert tab.region_item("PRIVATE_BSS_CORE0").text(2) == ""
+    tab.select_region("PRIVATE_BSS_CORE0")
+    assert "输出段" in tab.selection_hint_label.text()
+
+    # Once its section count drops to 0, show "不再需要" (and allow removing)
+    tab.session.config.rules = []
+    tab.session.config.manual = {}
+    tab.refresh()
+    assert tab.region_item("PRIVATE_BSS_CORE0").text(3) == "0"
+    assert tab.region_item("PRIVATE_BSS_CORE0").text(2) == "不再需要"
+    assert tab.remove_region("PRIVATE_BSS_CORE0") == ""
+    assert tab.region_item("PRIVATE_BSS_CORE0") is None
+
+
 def test_user_region_added_filled_renamed_and_removed(qtbot, tmp_path, chip_regions, no_question):
     tab = _open(qtbot, tmp_path, chip_regions).config_tab
     tab.select_region("UNDEFINE_RAM_DATA")                      # on GMU_NORMAL
@@ -236,6 +258,48 @@ def test_choosing_a_window_clears_to_be_placed_again(qtbot, tmp_path, chip_regio
     assert rl.AGAIN_KEY not in tab.session.config.options
     assert _status(tab, BSS0) == (rl.BY_RULE, "PRIVATE_BSS_CORE0")
     assert tab.region_item("PRIVATE_BSS_CORE0").parent().text(0).startswith("CPU0ATCM")
+
+
+def test_window_combo_syncs_and_apply_moves_region(qtbot, tmp_path, chip_regions, no_question):
+    tab = _open(qtbot, tmp_path, chip_regions).config_tab
+    tab.select_region("PRIVATE_BSS_CORE0")
+    assert tab.window_combo.currentData() == ("CPU0BTCM", "CPU0BTCM")
+
+    idx = next(
+        i for i in range(tab.window_combo.count())
+        if tab.window_combo.itemData(i) == ("CPU0ATCM", "CPU0ATCM")
+    )
+    tab.window_combo.setCurrentIndex(idx)
+    tab.prop_apply.click()
+    assert tab.session.config.region("PRIVATE_BSS_CORE0").window == "CPU0ATCM"
+
+    tab.select_region("EX_CODE")
+    assert tab.window_combo.currentData() == ("PFLASH0", "CPUXPFLASH0")
+
+
+def test_clicking_left_row_follows_target_region_on_right(qtbot, tmp_path, chip_regions, no_question):
+    tab = _open(qtbot, tmp_path, chip_regions).config_tab
+    tab.select_region("EX_CODE")
+    # Collapse target window to verify clicking left row expands and selects it
+    bss_item = tab.region_item("PRIVATE_BSS_CORE0")
+    bss_item.parent().setExpanded(False)
+    row_idx = next(i for i in range(tab.table.rowCount()) if tab.table.item(i, 0).text() == BSS0)
+    tab.select_sections([BSS0])
+    tab._on_section_clicked(row_idx, 0)
+    assert tab.selected_region() == "PRIVATE_BSS_CORE0"
+    assert bss_item.parent().isExpanded()
+    assert tab.prop_name.text().startswith("PRIVATE_BSS_CORE0")
+    assert tab.window_combo.currentData() == ("CPU0BTCM", "CPU0BTCM")
+
+    # Clicking an unplaced row leaves the right tree selection unchanged
+    tab.session.config.rules = []
+    tab.session.config.manual = {}
+    tab.refresh()
+    tab.select_region("EX_CODE")
+    row_idx = next(i for i in range(tab.table.rowCount()) if tab.table.item(i, 0).text() == BSS0)
+    tab.select_sections([BSS0])
+    tab._on_section_clicked(row_idx, 0)
+    assert tab.selected_region() == "EX_CODE"
 
 
 # --- the rule editor ------------------------------------------------------------------------------------
@@ -412,3 +476,56 @@ def test_a_damaged_file_is_named_on_the_tab(qtbot, tmp_path, chip_regions, no_qu
     path.write_text("{bad", encoding="utf-8")
     tab = _open(qtbot, tmp_path, chip_regions).config_tab
     assert "无法读取" in tab.notes_label.text() and "memorymap.json" in tab.notes_label.text()
+    assert not tab.notes_panel.isHidden()
+
+
+def test_guidance_notes_collapse_and_expand(qtbot, tmp_path, chip_regions):
+    workbench = _open(qtbot, tmp_path, chip_regions)
+    tab = workbench.config_tab
+    assert tab.notes_panel.isHidden()
+    assert not tab.notes_toggle_button.isHidden()
+    tab.notes_toggle_button.click()
+    assert not tab.notes_panel.isHidden()
+    assert "▴" in tab.notes_toggle_button.text()
+    tab.notes_toggle_button.click()
+    assert tab.notes_panel.isHidden()
+    assert "▾" in tab.notes_toggle_button.text()
+    # Bulky no_longer_needed lists are no longer dumped into the top notes bar
+    tab.session.prepared.no_longer_needed = ["EX_CODE", "UNDEFINE_RAM_BSS"]
+    tab.refresh()
+    assert "不再需要" not in tab.notes_label.text()
+    assert "不再需要" not in tab.notes_toggle_button.text()
+
+
+def test_workflow_label_removed_and_selection_hints_work(qtbot, tmp_path, chip_regions):
+    workbench = MemoryMapWorkbench(_project(tmp_path))
+    qtbot.addWidget(workbench)
+    tab = workbench.config_tab
+    assert not hasattr(tab, "workflow_label")
+
+    workbench.show_result(_result(chip_regions))
+    # Clear manual/rule match for a section so selection hint guides the user
+    tab.session.config.rules = []
+    tab.session.config.manual = {}
+    tab.refresh()
+    tab.select_sections([".mcal_bss_asil_d_unspecified"])
+    assert "尚未放置" in tab.selection_hint_label.text() and "「→」" in tab.selection_hint_label.text()
+
+    # Place manually and verify hint explains how to revert
+    tab.select_region("UNDEFINE_RAM_BSS")
+    tab.place_button.click()
+    tab.select_sections([".mcal_bss_asil_d_unspecified"])
+    assert "手动放置" in tab.selection_hint_label.text() and "「←」" in tab.selection_hint_label.text()
+
+
+def test_help_dialog_is_non_modal_and_reused(qtbot, tmp_path, chip_regions):
+    workbench = _open(qtbot, tmp_path, chip_regions)
+    workbench.help_button.click()
+    dlg = workbench.config_tab.help_dialog
+    assert dlg is not None and not dlg.isModal()
+    assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())] == [
+        "底层原理", "配置实战", "规则与属性", "启动与多核", "排错与验证"]
+    assert not hasattr(workbench.config_tab, "help_button")
+    workbench.help_button.click()
+    assert workbench.config_tab.help_dialog is dlg
+    dlg.close()

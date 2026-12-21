@@ -448,3 +448,88 @@ def test_unchecked_layout_in_the_window(qtbot, tmp_path):
     tab.tree.setCurrentItem(unchecked)
     text = "\n".join(tab.detail.topLevelItem(i).text(0) for i in range(tab.detail.topLevelItemCount()))
     assert "放置：未检查放置（没有链接文件）" in text
+
+
+def test_linker_generated_autofills_and_persists_setting(qtbot, tmp_path):
+    project = _project(tmp_path)
+    workbench = MemoryMapWorkbench(project)
+    qtbot.addWidget(workbench)
+    workbench.show_result(_check_result())
+    workbench._scanned_settings = workbench._settings()
+
+    # Non-ADS linker file is ignored
+    workbench.config_tab.linker_generated.emit(str(tmp_path / "IntegrationProject/linkedFile/Ghs/link.ld"))
+    assert workbench.linker_edit.text() == ""
+    assert project.memmap_linker_file is None
+
+    generated = tmp_path / "IntegrationProject/linkedFile/Ads/scatter.scat"
+    with qtbot.waitSignal(workbench.settings_changed):
+        workbench.config_tab.linker_generated.emit(str(generated))
+    expected = "IntegrationProject/linkedFile/Ads/scatter.scat"
+    assert workbench.linker_edit.text() == expected
+    assert project.memmap_linker_file == expected
+    assert not workbench.stale_label.isHidden()
+
+    # Re-emitting the same path does not emit settings_changed again
+    emitted = []
+    workbench.settings_changed.connect(lambda: emitted.append(True))
+    workbench.config_tab.linker_generated.emit(str(generated))
+    assert emitted == []
+
+
+def test_import_build_updates_defines_and_marks_stale(qtbot, tmp_path, monkeypatch):
+    makefile = tmp_path / "Makefile"
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    makefile.write_text("CFLAGS += -DFOO=1 -DBAR\nINCLUDE_DIRS += src\n", encoding="utf-8")
+
+    project = _project(tmp_path)
+    workbench = MemoryMapWorkbench(project)
+    qtbot.addWidget(workbench)
+    workbench.show_result(_check_result())
+    workbench._scanned_settings = workbench._settings()
+
+    monkeypatch.setattr(module.QFileDialog, "getOpenFileName", lambda *a, **kw: (str(makefile), ""))
+    monkeypatch.setattr(module.QMessageBox, "information", lambda *a, **kw: None)
+    with qtbot.waitSignal(workbench.settings_changed):
+        workbench._import_build_clicked()
+    assert project.memmap_defines["FOO"] == "1"
+    assert project.memmap_defines["BAR"] == "1"
+    assert not workbench.stale_label.isHidden()
+
+
+def test_panels_collapse_to_prevent_crushing_and_dir_colors_follow_theme(qtbot, tmp_path):
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    project = _project(tmp_path)
+    project.memmap_source_dirs = [str(src_dir)]
+    workbench = MemoryMapWorkbench(project)
+    qtbot.addWidget(workbench)
+    workbench.resize(1280, 720)
+    workbench.show()
+    qtbot.waitExposed(workbench)
+
+    # Configured directories start collapsed; normal item lets theme stylesheet supply color
+    assert workbench.dirs_panel.isHidden()
+    assert "目录 (1/0)" in workbench.dirs_toggle_button.text()
+    assert workbench.source_dirs.list.item(0).data(Qt.ForegroundRole) is None
+
+    # Many scan notes stay collapsed in a scrollable panel instead of crushing tabs
+    result = _check_result()
+    result.notes = [f"提示 {i}：发现同名头文件或地址估算说明" for i in range(15)]
+    workbench.show_result(result)
+    assert workbench.notes_panel.isHidden()
+    assert "扫描提示（15）" in workbench.notes_toggle_button.text()
+    workbench.notes_toggle_button.click()
+    assert not workbench.notes_panel.isHidden()
+    workbench.notes_toggle_button.click()
+    assert workbench.notes_panel.isHidden()
+
+    # Inside the embedded-height ConfigTab, controls remain readable (never crushed flat)
+    workbench.tabs.setCurrentIndex(2)
+    qtbot.wait(20)
+    tab = workbench.config_tab
+    for widget in (tab.module_combo, tab.summary_label, tab.place_button,
+                   tab.rules_button, tab.save_button, tab.generate_button, tab.prop_apply):
+        assert widget.height() >= 18, (widget, widget.height())
+    assert workbench.tabs.height() >= 400, workbench.tabs.height()

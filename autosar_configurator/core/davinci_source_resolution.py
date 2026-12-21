@@ -1,12 +1,53 @@
 """Evidence-based EB commits and definition-level SIP filtering for DPA import."""
 from dataclasses import dataclass
 from pathlib import Path
+import shutil
+import tempfile
 from typing import Dict, Optional, Set
 
 from lxml import etree
 
 from . import eb_import, project_paths
 from .config_manager import EpcFileScanner
+
+
+class SipPackageChanges:
+    """Keep the on-disk definitions of existing modules until replacement succeeds.
+
+    Ingestion can rewrite a directory, prune a stale one, or introduce several
+    variant directories for the same module. Track all three as one change.
+    """
+
+    def __init__(self, project):
+        self.existing = set(project.module_entries) | set(project.module_managers)
+        self.owners = {pkg.root.resolve(): name for name, pkg in project.packages.items()}
+        self.pending = {}
+        self.committed = set()
+
+    def protect(self, directory: Path, module: str):
+        owner = self.owners.get(directory.resolve(), module)
+        if owner not in self.existing or directory in self.pending:
+            return
+        # Same filesystem for restoration by rename. Keep backups outside
+        # the library scan and never edit the original files in the backup.
+        backup = Path(tempfile.mkdtemp(prefix=".sip-backup-", dir=directory.parent.parent))
+        try:
+            if directory.exists():
+                shutil.copytree(directory, backup / "original", symlinks=True)
+        except BaseException:
+            shutil.rmtree(backup)
+            raise
+        self.pending[directory] = (owner, backup)
+
+    def finish(self):
+        for directory in list(self.pending):
+            owner, backup = self.pending.pop(directory)
+            if owner not in self.committed:
+                if directory.exists():
+                    directory.rename(backup / "incoming")
+                if (backup / "original").exists():
+                    (backup / "original").rename(directory)
+            shutil.rmtree(backup)
 
 
 @dataclass(frozen=True)
@@ -87,31 +128,41 @@ def retained_eb_sources(project, policy, merging):
     return decisions
 
 
-def choose_eb_provider(name, providers, value):
+def choose_eb_provider(name, providers, value, variant_hint: Optional[str] = None):
     choices = providers
+    norm_hint = (variant_hint or '').rstrip('/')
     if value is not None:
         exact = [p for p in providers if value.definition_ref and p.manifest.definition.rstrip('/') == value.definition_ref.rstrip('/')]
         choices = exact or [p for p in providers if eb_import.epc_names_definition(value.definition_ref, p.manifest.definition)]
+    if len(choices) > 1 and norm_hint:
+        hinted = [p for p in choices if p.manifest.definition.rstrip('/') == norm_hint]
+        if len(hinted) == 1:
+            choices = hinted
     if len(choices) != 1:
         definitions = ', '.join(f'{p.manifest.definition} ({p.root.name})' for p in providers)
         raise ValueError(f'Ambiguous EB MCAL variant or EPC definition mismatch for {name}: EPC={value.definition_ref if value else None}; {definitions}')
     return choices[0]
 
 
-def preflight_eb_sources(project, report, survey, source_dir):
+def preflight_eb_sources(project, report, survey, source_dir,
+                         selected_eb_modules: Optional[Set[str]] = None,
+                         variant_hints: Optional[Dict[str, str]] = None):
     """Select and validate source definitions read-only, before copying providers."""
-    candidates = EpcFileScanner.discover_value_candidates(source_dir, project.selected_chip, report.warnings)
+    candidates = EpcFileScanner.discover_value_candidates(source_dir, project.selected_chip, report.warnings) if source_dir is not None else []
     values, errors = eb_import.resolve_value_candidates(candidates)
     groups = {}
     selected = []
     for pkg in survey.packages:
         if pkg.root.name not in survey.exclude:
+            if selected_eb_modules is not None and pkg.manifest.module not in selected_eb_modules:
+                continue
             groups.setdefault(pkg.manifest.module, []).append(pkg)
     for name, providers in sorted(groups.items()):
         if name in errors:
             continue
         try:
-            pkg = choose_eb_provider(name, providers, values.get(name))
+            hint = (variant_hints or {}).get(name)
+            pkg = choose_eb_provider(name, providers, values.get(name), variant_hint=hint)
             pkg.definition_file(project.selected_chip)
             selected.append(pkg)
         except Exception as exc:
@@ -142,20 +193,17 @@ def incoming_eb_directory(project, survey, merging, source_root=None):
 
 def collect_davinci_configured_definitions(dv) -> Dict[str, Set[str]]:
     """Return {module_name: {definition_ref, ...}} for modules with actual DaVinci ECUC values."""
-    declared = set(dv.active_modules or dv.ecuc_split_map or dv.module_definitions)
     configured: Dict[str, Set[str]] = {}
-    parsed_cache: Dict[Path, list] = {}
-    for mod_name in sorted(declared):
+    for mod_name in sorted(dv.active_modules):
         ecuc_file = dv.resolve_ecuc_file(mod_name)
         if ecuc_file is None:
             continue
-        if ecuc_file not in parsed_cache:
-            try:
-                parsed_cache[ecuc_file] = eb_import.parse_value_configurations(ecuc_file)
-            except (OSError, ValueError, etree.XMLSyntaxError):
-                parsed_cache[ecuc_file] = []
+        try:
+            configs = dv.read_configurations(ecuc_file, mod_name)
+        except (OSError, ValueError, etree.XMLSyntaxError):
+            continue
         mapped_def = (dv.module_definitions.get(mod_name) or '').rstrip('/')
-        for cfg in parsed_cache[ecuc_file]:
+        for cfg in configs:
             has_values = bool(
                 getattr(cfg, 'containers', None)
                 or getattr(cfg, 'parameter_values', None)
@@ -176,7 +224,9 @@ def collect_davinci_configured_definitions(dv) -> Dict[str, Set[str]]:
 
 
 def commit_eb_sources(project, report, survey, library_index, source_dir, *, policy, merging, confirm,
-                      davinci_configured_defs: Optional[Dict[str, Set[str]]] = None):
+                      davinci_configured_defs: Optional[Dict[str, Set[str]]] = None,
+                      selected_eb_modules: Optional[Set[str]] = None,
+                      variant_hints: Optional[Dict[str, str]] = None):
     """Commit before suppression; failures/rejections never become winning owners."""
     from .davinci_importer import DaVinciProjectImporter, compare_module_values
     from .baseline.merge import MergeKind
@@ -188,6 +238,8 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
     excluded = set(survey.exclude)
     for pkg in survey.packages:
         if pkg.root.name not in excluded:
+            if selected_eb_modules is not None and pkg.manifest.module not in selected_eb_modules:
+                continue
             packages.setdefault(pkg.manifest.module, []).append(pkg)
     for skipped in survey.skipped:
         report.warnings.append(f'EB plugin skipped: {skipped.name} ({skipped.reason})')
@@ -200,7 +252,8 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
         pkg = None
         if reason is None:
             try:
-                pkg = choose_eb_provider(name, providers, value)
+                hint = (variant_hints or {}).get(name)
+                pkg = choose_eb_provider(name, providers, value, variant_hint=hint)
             except ValueError as exc:
                 reason = str(exc)
         if reason:
@@ -295,6 +348,8 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
                 report.failed_modules.append((name, str(exc)))
             decisions[name] = SourceDecision(status, reason=str(exc))
     for name, reason in sorted(errors.items()):
+        if selected_eb_modules is not None and name not in selected_eb_modules:
+            continue
         if name not in decisions:
             report.failed_modules.append((name, reason))
             decisions[name] = SourceDecision('failed', reason=reason)

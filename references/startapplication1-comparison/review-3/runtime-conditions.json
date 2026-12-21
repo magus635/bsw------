@@ -1,0 +1,34 @@
+{
+  "resource_master_core": [
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceMasterCore",
+      "VALUE": "CORE0"
+    }
+  ],
+  "resource_core_enabled": [
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet/ResourceCoreConfig_0",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceCoreConfig/ResourceCoreEnable",
+      "VALUE": "true"
+    },
+    {
+      "container": "/Resource/Resource/ResourceCoreConfigSet/ResourceCoreConfig_1",
+      "DEFINITION-REF": "/THA6_AS440_FuSa/Resource/ResourceCoreConfigSet/ResourceCoreConfig/ResourceCoreEnable",
+      "VALUE": "true"
+    }
+  ],
+  "resource_lin_allocations": [],
+  "ecum_lin_init_records": [],
+  "integration_files": [],
+  "lin_source_symbol": "Lin_ConfigSet",
+  "lin_declared_header_symbol": "Lin_ConfigSet_Default",
+  "hashes": {
+    "MemMap/include/Dsadc_MemMap.h": "8198e0e75edf32db686a93370c3fea37a8a50ff74803e6b0f6116cb705ffa1ff",
+    "Dsadc/src/Dsadc_PBcfg.c": "1f9f46129b58a3518981503a1fc5482accc4d9ff81058f2c77167e1a76b8d7cf",
+    "MemMap/include/Mcu_MemMap.h": "20c53831b3c2fc7a8608b1a423892c2045bd46d4e0003991a007f4dbd3993aa1",
+    "MemMap/include/Rte_MemMap.h": "f692d327152a6c0ad1160c7353caced9f095987edca9dbab084b4bebb9b4fc67",
+    "Resource/include/Mcall_Cfg.h": "9ecfd19c38f38fca542794cb4388c300ed104591db3d131a9b0d58f06fc760c2",
+    "EcuM/src/EcuM_Cfg.c": "75e83f8125f24aa17bf4f3ea71b5bd1989348906258d288d9dd3368a1b8ee94e"
+  }
+}

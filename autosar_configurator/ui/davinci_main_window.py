@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QSplitter, QMenuBar, QMenu, QToolBar, QStatusBar,
     QFileDialog, QMessageBox, QStyle, QLabel, QInputDialog, QLineEdit,
     QPushButton, QToolButton, QDialog, QStackedWidget,
-    QTabWidget, QTabBar, QFrame, QComboBox, QPlainTextEdit
+    QTabWidget, QTabBar, QFrame, QComboBox, QPlainTextEdit, QScrollArea
 )
 from PySide6.QtCore import Qt, Signal, QSettings, QRunnable, QThreadPool, QObject, Slot, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QUndoStack, QIcon, QFont
@@ -33,8 +33,11 @@ from .widgets.davinci_tree_view import DaVinciTreeView
 from .widgets.davinci_config_panel import DaVinciConfigPanel
 from .widgets.smart_search import SmartSearchWidget
 from .widgets.dependency_graph import DependencyGraphWidget
-from .theme import apply_theme, normalize_theme_name
-from .widgets.navigation_bar import LeftNavigationBar
+from .theme import SCROLLBAR_THICKNESS, apply_theme, normalize_theme_name
+from .widgets.navigation_bar import (
+    NAV_RAIL_CONTENT_WIDTH,
+    LeftNavigationBar,
+)
 from .widgets.home_dashboard import HomeDashboardWidget
 from .widgets.input_files_view import InputFilesView
 from .widgets.domain_navigator import AUTOSAR_DOMAINS, DomainNavigatorWidget
@@ -209,7 +212,31 @@ class DaVinciMainWindow(QMainWindow):
         self.nav_bar = LeftNavigationBar(self)
         self.nav_bar.page_selected.connect(self._on_nav_page_selected)
         self.nav_bar.action_triggered.connect(self._on_nav_action_triggered)
-        central_layout.addWidget(self.nav_bar)
+        # Host the rail in a scroll area.  The rail is a column of twelve
+        # fixed-height buttons, so its own minimum height is ~640px.  As a
+        # direct child of the central widget that minimum becomes the central
+        # widget's minimum, and QMainWindow clamps every docked area against
+        # it: the Problems dock could only be dragged within a narrow band.
+        # A floating dock is exempt, which is why resizing worked when
+        # floated.  Scrolling the rail keeps the central minimum small.
+        self.nav_scroll = QScrollArea(self)
+        self.nav_scroll.setObjectName("NavRailScroll")
+        self.nav_scroll.setFrameShape(QFrame.NoFrame)
+        self.nav_scroll.setWidgetResizable(True)
+        self.nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.nav_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        # Reserve content + scrollbar so the rail's buttons are never clipped
+        # when the vertical scrollbar appears; the two terms come from shared
+        # constants instead of a magic sum.
+        self.nav_scroll.setFixedWidth(NAV_RAIL_CONTENT_WIDTH + SCROLLBAR_THICKNESS)
+        self.nav_scroll.setFocusPolicy(Qt.NoFocus)
+        self.nav_scroll.setStyleSheet(
+            "QScrollArea#NavRailScroll { background: transparent; border: none; }"
+        )
+        self.nav_scroll.viewport().setStyleSheet("background: transparent;")
+        self.nav_scroll.viewport().setAutoFillBackground(False)
+        self.nav_scroll.setWidget(self.nav_bar)
+        central_layout.addWidget(self.nav_scroll)
 
         self.workspace_stack = QStackedWidget(self)
         central_layout.addWidget(self.workspace_stack, 1)
@@ -590,7 +617,7 @@ class DaVinciMainWindow(QMainWindow):
         self.toggle_nav_bar_action.setCheckable(True)
         self.toggle_nav_bar_action.setChecked(True)
         self.toggle_nav_bar_action.setStatusTip("Show/hide left functional navigation bar")
-        self.toggle_nav_bar_action.toggled.connect(lambda visible: self.nav_bar.setVisible(visible))
+        self.toggle_nav_bar_action.toggled.connect(lambda visible: self.nav_scroll.setVisible(visible))
 
         self.open_input_files_action = QAction("Input Files...", self)
         self.open_input_files_action.setStatusTip("Open Input Files view for the current project")
@@ -1216,6 +1243,10 @@ class DaVinciMainWindow(QMainWindow):
         else:
             self.statusbar.showMessage(f"Instance '{instance.short_name}' variant updated, tree refreshed", 3000)
 
+        edit_ctrl = getattr(self, "edit_controller", None)
+        if edit_ctrl is not None:
+            edit_ctrl._maybe_revalidate_after_edit()
+
     def _on_tree_module_config_variant_requested(self, module_name: str, new_variant: str):
         """Handle change of a module's IMPLEMENTATION-CONFIG-VARIANT from the tree context menu."""
         from .commands import SetModuleConfigVariantCommand
@@ -1251,6 +1282,9 @@ class DaVinciMainWindow(QMainWindow):
             f"Module '{module_name}' IMPLEMENTATION-CONFIG-VARIANT → {new_icv}",
             3000,
         )
+        edit_ctrl = getattr(self, "edit_controller", None)
+        if edit_ctrl is not None:
+            edit_ctrl._maybe_revalidate_after_edit()
     
     def _show_user_manual(self):
         """Show user manual dialog"""
@@ -2242,6 +2276,9 @@ class DaVinciMainWindow(QMainWindow):
             callback()
         finally:
             self._syncing_embedded_source = None
+        edit_ctrl = getattr(self, "edit_controller", None)
+        if edit_ctrl is not None:
+            edit_ctrl._maybe_revalidate_after_edit()
 
     def _push_live_multi_module_edit(self, source_widget, before_snaps, after_snaps, desc: str, callback) -> None:
         from .commands import ReplaceMultipleModulesCommand
@@ -2261,9 +2298,21 @@ class DaVinciMainWindow(QMainWindow):
             callback()
         finally:
             self._syncing_embedded_source = None
+        edit_ctrl = getattr(self, "edit_controller", None)
+        if edit_ctrl is not None:
+            edit_ctrl._maybe_revalidate_after_edit()
 
     def _on_undo_stack_index_changed(self, _index: int = -1) -> None:
         self._sync_embedded_workbenches_after_undo()
+        undo_stack = getattr(self, "undo_stack", None)
+        if (
+            undo_stack is not None
+            and undo_stack.count() > 0
+            and getattr(self, "_syncing_embedded_source", None) is None
+        ):
+            edit_ctrl = getattr(self, "edit_controller", None)
+            if edit_ctrl is not None:
+                edit_ctrl._maybe_revalidate_after_edit()
 
     def refresh_analysis_docks(self) -> None:
         """Synchronize Difference Details, Variance Details, and Find / Usage docks."""

@@ -378,6 +378,49 @@ class CodeGenerator:
             self.last_status = 'skipped'
             return False
 
+        self._startup_variables = {}
+        if module_name in ("vBRS", "MemMap", "vLinkGen"):
+            # A long-lived generator may be reused after saving the platform layout.
+            self._memmap_cfg_cache_key = self._chip_def_cache_key = _UNSET
+            from ..core.memmap.init_tables import GENERATE_INIT_TABLES_OPTION
+            from .startup_inputs import memmap_compiler, validate_layout_chip, vbrs_template_variables
+            try:
+                layout = self._resolve_memory_map_config(strict=True)
+                if module_name == "vLinkGen":
+                    if layout is not None and layout.options.get(GENERATE_INIT_TABLES_OPTION, False):
+                        from .startup_inputs import _BUILTIN_VLINKGEN_OUTPUTS, _template_minor_version
+
+                        out_names = [t.get("output_name") or f"{module_name}_{t['type']}" for t in template_types]
+                        collisions = [n for n in out_names if n.lower() in _BUILTIN_VLINKGEN_OUTPUTS]
+                        if collisions:
+                            ver = _template_minor_version(
+                                [Path(t["original_path"]) for t in template_types if t.get("original_path")]
+                            )
+                            ver_note = (
+                                f"（模板版本 {ver[0]}.{ver[1]} 与内置 2.19 不一致）"
+                                if ver and ver != (2, 19)
+                                else ""
+                            )
+                            raise ValueError(
+                                "启动契约冲突：memorymap.json 已开启 generate_init_tables，"
+                                f"与工程 vLinkGen 模板同时生成 {', '.join(sorted(collisions))}{ver_note}。"
+                                "请关闭 generate_init_tables 或移除冲突模板"
+                            )
+                else:
+                    self._startup_variables["Compiler"] = memmap_compiler(layout)
+                    if module_name == "vBRS" and any(t.get("startup_inputs") == "vBRS" for t in template_types):
+                        self._startup_variables.update(vbrs_template_variables(self))
+                    elif module_name == "vBRS" and any(t.get("template_name") == "vBRS_Cfg.h" for t in template_types):
+                        vbrs_template_variables(self, header_only=True)
+                    else:
+                        validate_layout_chip(layout, self.selected_chip, self._resolve_chip_definition(strict=True))
+            except ValueError as exc:
+                self.last_error = str(exc)
+                self.last_errors.append(self.last_error)
+                self.last_status = "failed"
+                logger.error("Generation refused for %s: %s", module_name, exc)
+                return False
+
         # Render all templates in memory first so a refusal/error leaves zero partial files on disk.
         pending_writes: List[Tuple[Path, str, str]] = []
         failed_files: List[str] = []
@@ -435,6 +478,7 @@ class CodeGenerator:
                 headers = render_headers(
                     memmap_pack, self.project_root or memmap_pack.parent.parent,
                     configs, self.variant_name, self._effective_variant_overrides(self.variant_name),
+                    compiler=self._startup_variables["Compiler"],
                 )
                 claimed = {rel.casefold() for _, _, rel in pending_writes}
                 for name, content in headers.items():
@@ -621,6 +665,7 @@ class CodeGenerator:
                         'explicit_rel_dir': True,
                         'split_files': item.get('split_files') is True,
                         'skip_empty': item.get('skip_empty') is True,
+                        'startup_inputs': raw.get('startup_inputs'),
                         'template_name': tpl_path.name,
                         'output_name': out_name,
                         'original_path': str(tpl_path),
@@ -831,45 +876,52 @@ class CodeGenerator:
             merged.update(self.variant_overrides)
         return merged
 
-    def _resolve_chip_definition(self) -> Optional[Any]:
+    def _resolve_chip_definition(self, *, strict: bool = False) -> Optional[Any]:
         """Return explicit chip_definition or lazily look up selected_chip (never inventing values)."""
         if self.chip_definition is not None:
             return self.chip_definition
         if not self.selected_chip:
             return None
         cache_key = (self.project_root, self.selected_chip)
-        if self._chip_def_cache_key == cache_key:
+        # Strict generation must re-read the project copy so an earlier permissive
+        # lookup cannot hide a corrupt local definition behind a cached fallback.
+        if not strict and self._chip_def_cache_key == cache_key:
             return self._chip_def_cache_val
         try:
             chip = None
             if self.project_root is not None:
                 from ..core.hardware.project_chip_store import ProjectChipStore
-                chip = ProjectChipStore(self.project_root).load(self.selected_chip)
+                chip = ProjectChipStore(self.project_root).load(self.selected_chip, strict=strict)
             if chip is None:
                 from ..core.hardware.chip_database import ChipDatabase
                 builtin_dir = Path(__file__).resolve().parent.parent / "data" / "chips"
                 chip = ChipDatabase(builtin_dir).get_chip(self.selected_chip)
         except Exception as e:
+            if strict:
+                raise ValueError(f"无法解析所选芯片 {self.selected_chip!r}：{e}") from e
             logger.warning(f"Failed to resolve chip definition '{self.selected_chip}': {e}")
             chip = None
         self._chip_def_cache_key = cache_key
         self._chip_def_cache_val = chip
         return chip
 
-    def _resolve_memory_map_config(self) -> Optional[Any]:
+    def _resolve_memory_map_config(self, *, strict: bool = False) -> Optional[Any]:
         """Return explicit memory_map_config or lazily load project memorymap.json."""
         if self.memory_map_config is not None:
             return self.memory_map_config
         if self.project_root is None:
             return None
         cache_key = self.project_root
-        if self._memmap_cfg_cache_key == cache_key:
+        if self._memmap_cfg_cache_key == cache_key and (
+                self._memmap_cfg_cache_val is not None or not strict):
             return self._memmap_cfg_cache_val
         try:
             from ..core.memmap.config import config_path, load_config
             cfg_path = config_path(self.project_root)
             cfg = load_config(cfg_path) if cfg_path.is_file() else None
         except Exception as e:
+            if strict:
+                raise ValueError(f"Invalid memorymap.json: {e}") from e
             logger.warning(f"Failed to load memory map config from '{self.project_root}': {e}")
             cfg = None
         self._memmap_cfg_cache_key = cache_key
@@ -900,7 +952,10 @@ class CodeGenerator:
             'all_modules': self.all_configurations,  # Corrected: Include for cross-module access
             'template_module_names': self._get_template_module_names(),  # Modules with templates (MODULE-DEF)
             'chip_definition': self._resolve_chip_definition(),
-            'memory_map_config': self._resolve_memory_map_config(),
+            # A malformed project memorymap.json must stop generation.  A missing
+            # file remains a valid absent configuration because strict resolution
+            # only raises when the file exists and cannot be loaded.
+            'memory_map_config': self._resolve_memory_map_config(strict=True),
         }
         
         import datetime
@@ -1092,6 +1147,7 @@ class CodeGenerator:
 
         # Prepare context
         context = self._prepare_context()
+        context.update(getattr(self, "_startup_variables", {}))
         context['header_guard'] = f"{module_name.upper()}_{template_type.replace('.', '_').upper()}"
 
         template_name = t_info['template_name']

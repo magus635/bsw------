@@ -1,0 +1,45 @@
+15  type name requires a specifier or qualifier
+12  type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int [-Wimplicit-int]
+12  expected ';' at end of declaration list
+9  duplicate member 'VAR'
+9  unknown type name 'NetworkHandleType'
+6  use of undeclared identifier 'VX1000_STIM_EVENT_COUNT'
+6  unknown type name 'uint8'
+4  'Dsadc_Cfg.h' file not found
+3  use of undeclared identifier 'VX1000_OLDA_MEMORY_SIZE'
+3  'Pwm_Cfg.h' file not found
+3  expected function body after function declarator
+3  too many errors emitted, stopping now [-ferror-limit=]
+2  'Appl_Cbk.h' file not found
+2  call to undeclared function 'SchM_Exit_CanNm_CANNM_EXCLUSIVE_AREA_6'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+2  'Adc_Cfg.h' file not found
+2  call to undeclared function 'SchM_Enter_Can_TxProcessing'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+2  call to undeclared function 'SchM_Exit_Can_TxProcessing'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+2  call to undeclared function 'SchM_Exit_Can_DisableControllerInterrupts'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+2  'Fls_Cfg.h' file not found
+2  'Gpt_Cfg.h' file not found
+2  'SchM_Port.h' file not found
+2  'Wdg_Cfg.h' file not found
+1  unknown type name 'VX1000_EMPTYFILE_DUMMYDECL'
+1  expected identifier or '('
+1  use of undeclared identifier 'DioConf_DioChannel_DioChannel_LED01'
+1  use of undeclared identifier 'DioConf_DioChannel_DioChannel_LED02'
+1  call to undeclared function 'SchM_Enter_CanNm_CANNM_EXCLUSIVE_AREA_6'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+1  call to undeclared function 'SchM_Enter_CanNm_CANNM_EXCLUSIVE_AREA_1'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+1  call to undeclared function 'SchM_Exit_CanNm_CANNM_EXCLUSIVE_AREA_1'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+1  call to undeclared function 'Nm_PrepareBusSleepMode'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+1  'SchM_Nm.h' file not found
+1  "Can.c : Mismatch in Software Minor Version"
+1  call to undeclared function 'SchM_Enter_Can_WriteMsgObj'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+1  call to undeclared function 'SchM_Exit_Can_WriteMsgObj'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+1  call to undeclared function 'SchM_Enter_Can_DisableControllerInterrupts'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+1  call to undeclared function 'SchM_Enter_Can_EnableControllerInterrupts'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+1  call to undeclared function 'SchM_Exit_Can_EnableControllerInterrupts'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+1  "Mcal.c : Mismatch in Software Minor Version"
+1  'SchM_Mcu.h' file not found
+1  'SchM_Spi.h' file not found
+1  incompatible pointer to integer conversion initializing 'uint8' (aka 'unsigned char') with an expression of type 'const Can_ControllerBaudrateType *' [-Wint-conversion]
+1  incompatible integer to pointer conversion initializing 'const Can_ControllerBaudrateType *' with an expression of type 'uint8' (aka 'unsigned char') [-Wint-conversion]
+1  incompatible pointer to integer conversion initializing 'uint8' (aka 'unsigned char') with an expression of type 'const Can_ControllerMsgRAMConfigType *' [-Wint-conversion]
+1  initializer element is not a compile-time constant
+1  'LinSM.h' file not found

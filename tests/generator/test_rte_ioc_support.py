@@ -584,9 +584,9 @@ def test_ioc_clang_compile_and_runtime_execution(tmp_path):
     src = out / "Rte/src"
     os_inc = out / "Os/include"
     stubs = tmp_path / "stubs"
-    rte_mm_gcc = render_module_memmap_h("Rte", compiler="GCC", extra_sections=_rte_partition_sections(proj))
-    _write_autosar_stubs(stubs, com_signals=("TrqMeas_Tx", "VcuCmd_Rx"), rte_memmap_text=rte_mm_gcc)
-    (stubs / "ComM_MemMap.h").write_text(render_module_memmap_h("ComM", compiler="GCC"), encoding="utf-8")
+    rte_mm_host = render_module_memmap_h("Rte", compiler="host", extra_sections=_rte_partition_sections(proj))
+    _write_autosar_stubs(stubs, com_signals=("TrqMeas_Tx", "VcuCmd_Rx"), rte_memmap_text=rte_mm_host)
+    (stubs / "ComM_MemMap.h").write_text(render_module_memmap_h("ComM", compiler="host"), encoding="utf-8")
 
     # Extend Os.h stub with OsTask_QCmd_Core1
     os_h = stubs / "Os.h"

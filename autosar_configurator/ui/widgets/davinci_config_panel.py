@@ -7,7 +7,8 @@ from PySide6.QtWidgets import (
     QComboBox, QSpinBox, QDoubleSpinBox, QCheckBox, QTextEdit, QPlainTextEdit,
     QGroupBox, QTableWidget, QTableWidgetItem, QScrollArea,
     QHeaderView, QPushButton, QListWidget, QListWidgetItem,
-    QToolButton, QMessageBox, QAbstractItemView
+    QToolButton, QMessageBox, QAbstractItemView,
+    QStyledItemDelegate, QStyleOptionViewItem
 )
 from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtGui import QColor
@@ -64,6 +65,31 @@ def _accepts_origins(fn) -> bool:
     return "origins" in parameters
 
 
+class _ValidationHighlightDelegate(QStyledItemDelegate):
+    """Paint validation error/warning cell fills above QSS selection-background-color."""
+
+    def paint(self, painter, option, index):
+        bg = index.data(DaVinciConfigPanel.VALIDATION_HIGHLIGHT_ROLE)
+        if isinstance(bg, QColor) and bg.isValid():
+            opt = QStyleOptionViewItem(option)
+            self.initStyleOption(opt, index)
+            painter.save()
+            painter.fillRect(opt.rect, bg)
+            painter.setFont(opt.font)
+            painter.setPen(QColor("white"))
+            text_rect = opt.rect.adjusted(6, 0, -6, 0)
+            elided = opt.fontMetrics.elidedText(opt.text, opt.textElideMode, text_rect.width())
+            alignment = (
+                int(opt.displayAlignment)
+                if opt.displayAlignment
+                else int(Qt.AlignVCenter | Qt.AlignLeft)
+            )
+            painter.drawText(text_rect, alignment, elided)
+            painter.restore()
+            return
+        super().paint(painter, option, index)
+
+
 class DaVinciConfigPanel(QWidget):
     """Config panel for editing container instance parameters"""
     
@@ -75,6 +101,9 @@ class DaVinciConfigPanel(QWidget):
     instance_variant_changed = Signal(EcucContainerValue)  # instance - its assigned variant was changed, needs tree refresh
 
     UNRESOLVED_REF_ROLE = Qt.UserRole + 1
+    VALIDATION_HIGHLIGHT_ROLE = Qt.UserRole + 2
+    _ERROR_HIGHLIGHT_COLOR = QColor(200, 40, 40)
+    _WARNING_HIGHLIGHT_COLOR = QColor(200, 120, 0)
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -88,6 +117,9 @@ class DaVinciConfigPanel(QWidget):
         self.reference_variant: Optional[str] = None  # Reference variant for comparison (None = Base)
         self._origins = None      # {ValueKey: Origin} for the whole module, one per populate
         self._radix_mode: str = "AUTO"  # AUTO | HEX | DEC
+        self._highlighted_param_originals: dict = {}
+        self._last_validation_messages: list = []
+        self._last_validation_project = None
         
         self._setup_ui()
     
@@ -220,6 +252,8 @@ class DaVinciConfigPanel(QWidget):
         
         # Parameters table
         self.params_table = QTableWidget()
+        self._validation_highlight_delegate = _ValidationHighlightDelegate(self.params_table)
+        self.params_table.setItemDelegateForColumn(0, self._validation_highlight_delegate)
         self.params_table.setColumnCount(6)
         self.params_table.setHorizontalHeaderLabels([
             "Parameter", "Value", "Chip", "Constraint", "Type", "Required"
@@ -324,6 +358,10 @@ class DaVinciConfigPanel(QWidget):
     def show_instance(self, instance: EcucContainerValue, container_def: EcucContainerDef, config_manager: ConfigurationManager, project=None):
         """Show container instance for editing"""
         try:
+            if self._last_validation_project is not None and project is not self._last_validation_project:
+                self._last_validation_messages = []
+            if project is not None:
+                self._last_validation_project = project
             self.current_instance = instance
             self.current_def = container_def
             self.config_manager = config_manager
@@ -360,6 +398,8 @@ class DaVinciConfigPanel(QWidget):
 
             # Populate parameters table
             self._populate_parameters(instance, container_def)
+            if self._last_validation_messages:
+                self._apply_validation_highlights(self._last_validation_messages)
             self.parameters_group.setTitle(f"⚙️ Parameters ({len(container_def.parameters)})")
             self.parameters_group.show()
 
@@ -760,6 +800,7 @@ class DaVinciConfigPanel(QWidget):
         """Populate parameters table with editable widgets"""
         self.params_table.setRowCount(len(container_def.parameters))
         self._override_rows = set()  # Track rows with variant overrides
+        self._highlighted_param_originals = {}
         selector_params = self._chip_selector_params()
 
         for row, (param_name, param_def) in enumerate(container_def.parameters.items()):
@@ -1281,6 +1322,199 @@ class DaVinciConfigPanel(QWidget):
         """Check if parameter is boolean type"""
         return param_def.param_type == EcucParameterType.BOOLEAN
     
+    def _find_parameter_name_item(self, param_name: str) -> Optional[Tuple[int, QTableWidgetItem]]:
+        """Locate a parameter row's name item by its logical name (safe across sorting)."""
+        if not param_name or not hasattr(self, "params_table"):
+            return None
+        for row in range(self.params_table.rowCount()):
+            name_item = self.params_table.item(row, 0)
+            if name_item is not None and name_item.data(Qt.UserRole) == param_name:
+                return row, name_item
+        return None
+
+    def _normalize_validation_path(self, path: Optional[str]) -> str:
+        """Normalize container paths so /ActiveEcuC/..., /Config/... and /<Mod>/... compare equal."""
+        if not path:
+            return ""
+        known = None
+        managers = getattr(self.project, "module_managers", None) if self.project is not None else None
+        if isinstance(managers, dict) and managers:
+            known = set(managers.keys())
+        else:
+            mod_name = getattr(getattr(self.config_manager, "module_def", None), "short_name", None)
+            if mod_name:
+                known = {mod_name}
+        stripped = strip_ecuc_prefixes(path, known_modules=known)
+        return stripped if stripped else ("/" + path.strip("/"))
+
+    def _collect_container_findings(self, messages) -> dict:
+        """Collect active ERROR/WARNING findings targeting the currently displayed container."""
+        from ...core.validation_engine import ValidationSeverity
+
+        raw_current = self.current_instance.get_path() if self.current_instance is not None else None
+        norm_current = self._normalize_validation_path(raw_current) if raw_current else None
+        active_findings: dict = {}
+
+        def _record_finding(
+            container_path: Optional[str],
+            param_name: Optional[str],
+            severity,
+            text: str,
+        ) -> None:
+            if not param_name:
+                return
+            if norm_current is None or (
+                container_path
+                and (
+                    container_path == raw_current
+                    or self._normalize_validation_path(container_path) == norm_current
+                )
+            ):
+                entry = active_findings.setdefault(
+                    param_name, {"severity": severity, "messages": []}
+                )
+                # ERROR takes visual precedence over WARNING on the same parameter.
+                if severity == ValidationSeverity.ERROR:
+                    entry["severity"] = ValidationSeverity.ERROR
+                if text:
+                    entry["messages"].append(text)
+
+        for msg in (messages or ()):
+            severity = getattr(msg, "severity", None)
+            if severity not in (ValidationSeverity.ERROR, ValidationSeverity.WARNING):
+                continue
+
+            msg_text = getattr(msg, "message", "") or ""
+            _record_finding(
+                getattr(msg, "container_path", None),
+                getattr(msg, "parameter_name", None),
+                severity,
+                msg_text,
+            )
+
+            culprit = getattr(msg, "culprit_path", None)
+            if culprit and "." in culprit:
+                c_container, _, c_param = culprit.rpartition(".")
+                _record_finding(c_container, c_param, severity, msg_text)
+
+        return active_findings
+
+    def _decorate_parameter_item(
+        self,
+        param_name: str,
+        *,
+        severity=None,
+        detail: str = "",
+    ) -> Optional[Tuple[int, QTableWidgetItem]]:
+        """Apply severity highlight to a parameter row without altering selection or scroll."""
+        found = self._find_parameter_name_item(param_name)
+        if found is None:
+            return None
+        row, name_item = found
+        if param_name not in self._highlighted_param_originals:
+            self._highlighted_param_originals[param_name] = {
+                "background": name_item.data(Qt.BackgroundRole),
+                "foreground": name_item.data(Qt.ForegroundRole),
+                "font": name_item.data(Qt.FontRole),
+                "tooltip": name_item.toolTip(),
+            }
+        from ...core.validation_engine import ValidationSeverity
+
+        bg_color = (
+            self._WARNING_HIGHLIGHT_COLOR
+            if severity == ValidationSeverity.WARNING
+            else self._ERROR_HIGHLIGHT_COLOR
+        )
+        name_item.setData(self.VALIDATION_HIGHLIGHT_ROLE, bg_color)
+        name_item.setBackground(bg_color)
+        name_item.setForeground(QColor("white"))
+        font = name_item.font()
+        font.setBold(True)
+        name_item.setFont(font)
+
+        orig_tip = self._highlighted_param_originals[param_name]["tooltip"]
+        header = f"校验问题定位：{param_name}\n{detail}" if detail else f"校验问题定位：{param_name}"
+        name_item.setToolTip(f"{header}\n\n{orig_tip}" if orig_tip else header)
+        return row, name_item
+
+    def highlight_parameter(self, param_name: str, severity=None) -> bool:
+        """Mark a parameter row by severity (default red) and scroll to it; return True if found.
+
+        Original item roles are saved before decorating so validation re-runs can cleanly
+        restore default theme or special (deprecated / Pre-lock / comparison) styling once
+        the finding clears.
+        """
+        detail = ""
+        if severity is None and self._last_validation_messages:
+            finding = self._collect_container_findings(self._last_validation_messages).get(param_name)
+            if finding is not None:
+                severity = finding["severity"]
+                detail = "\n".join(dict.fromkeys(finding["messages"]))
+
+        found = self._decorate_parameter_item(param_name, severity=severity, detail=detail)
+        if found is None:
+            return False
+        row, name_item = found
+        self.params_table.setRowHidden(row, False)
+        self.params_table.selectRow(row)
+        self.params_table.scrollToItem(name_item, QAbstractItemView.PositionAtCenter)
+        return True
+
+    def has_highlighted_parameters(self) -> bool:
+        """Return True when at least one parameter row currently carries a problem highlight."""
+        return bool(self._highlighted_param_originals)
+
+    def clear_parameter_highlight(self, param_name: Optional[str] = None) -> None:
+        """Remove problem highlight from one parameter (or all highlighted parameters)."""
+        if not self._highlighted_param_originals or not hasattr(self, "params_table"):
+            return
+        targets = [param_name] if param_name is not None else list(self._highlighted_param_originals.keys())
+        cleared_any = False
+        for pname in targets:
+            orig = self._highlighted_param_originals.pop(pname, None)
+            if orig is None:
+                continue
+            found = self._find_parameter_name_item(pname)
+            if found is None:
+                continue
+            _, name_item = found
+            name_item.setData(self.VALIDATION_HIGHLIGHT_ROLE, None)
+            name_item.setData(Qt.BackgroundRole, orig["background"])
+            name_item.setData(Qt.ForegroundRole, orig["foreground"])
+            name_item.setData(Qt.FontRole, orig["font"])
+            name_item.setToolTip(orig["tooltip"])
+            cleared_any = True
+        if cleared_any and self.params_table.viewport() is not None:
+            self.params_table.viewport().update()
+
+    def _apply_validation_highlights(self, messages) -> None:
+        """Bidirectionally sync parameter row highlights with active validation messages."""
+        if not hasattr(self, "params_table"):
+            return
+
+        active_findings = self._collect_container_findings(messages)
+        for pname in list(self._highlighted_param_originals.keys()):
+            if pname not in active_findings:
+                self.clear_parameter_highlight(pname)
+
+        updated_any = False
+        for pname, info in active_findings.items():
+            detail = "\n".join(dict.fromkeys(info["messages"]))
+            if self._decorate_parameter_item(
+                pname, severity=info["severity"], detail=detail
+            ) is not None:
+                updated_any = True
+
+        if updated_any and self.params_table.viewport() is not None:
+            self.params_table.viewport().update()
+
+    def sync_validation_highlights(self, messages) -> None:
+        """Cache latest validation results and sync highlights (add, update, and clear)."""
+        self._last_validation_messages = list(messages or ())
+        if self.project is not None:
+            self._last_validation_project = self.project
+        self._apply_validation_highlights(self._last_validation_messages)
+
     def _filter_parameters(self):
         """Filter parameters based on search text and type filter"""
         if not hasattr(self, 'params_table'):
@@ -1684,6 +1918,7 @@ class DaVinciConfigPanel(QWidget):
     def clear(self):
         """Clear panel"""
         self._origins = None
+        self._highlighted_param_originals = {}
         self.current_instance = None
         self.current_def = None
         self.general_group.hide()

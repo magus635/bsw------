@@ -2804,7 +2804,7 @@ class RteModelExtractor:
             for r in prov_swc.runnables:
                 if r.short_name == op_name or r.symbol == op_name or r.short_name.endswith(f"_{op_name}"):
                     return r.symbol or r.short_name
-            return f"{prov_swc.short_name}_{op_name}"
+            return ""
 
         # Precompute runnable accessed (port, element/op) sets per SWC instance
         inst_access_sets: Dict[str, Tuple[Set[Tuple[str, str]], Set[Tuple[str, str]], Set[Tuple[str, str]]]] = {}

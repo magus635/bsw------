@@ -1,0 +1,12 @@
+/Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/logs/bsw-combined-PduR_PartitionSpecific_Lcfg.o: \
+  /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/frozen-input/gen/PduR/src/PduR_PartitionSpecific_Lcfg.c \
+  /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/frozen-input/gen/PduR/include/PduR_Cfg.h \
+  /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/frozen-input/gen/PduR/include/PduR_Types.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/ComStack_Types.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Std_Types.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Platform_Types.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Components/_Common/Implementation/Compiler.h \
+  /Users/qlwang/Desktop/bsw图形配置工具/THA6206_Integration/integration/include/Compiler_Cfg.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Rte_Compiler_Cfg.h \
+  /Users/qlwang/Desktop/未命名文件夹/mcuapp/Applications/SipAddon/StartApplication/Appl/GenData/Os_Compiler_Cfg.h \
+  /Users/qlwang/Desktop/bsw图形配置工具/references/startapplication1-comparison/review-5/frozen-input/gen/EcuC/include/ComStack_Cfg.h

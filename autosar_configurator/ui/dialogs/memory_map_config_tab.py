@@ -17,20 +17,25 @@ tabs describe the linker file on disk and do not follow the configuration until 
 is generated; the tab says so.
 """
 import logging
+from copy import copy
 from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel, QMimeData, Qt, QUrl, Signal
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QMimeData, QSignalBlocker, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices
+from .memory_map_help_dialog import MemoryMapHelpDialog
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -41,6 +46,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QSpinBox,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -52,6 +59,7 @@ from PySide6.QtWidgets import (
 
 from ...core.hardware.memory_regions import group_memories
 from ...core.memmap import rules as rl
+from ...core.memmap import symbols as memmap_symbols
 from ...core.memmap.check import CheckResult, SectionRow
 from ...core.memmap.config import (
     DEFAULT_LIMIT_ALIGN,
@@ -69,15 +77,21 @@ from ...core.memmap.config import (
     LoadRegion,
     MemoryMapConfig,
     Rule,
+    MODE_STACK_COUNT_KEY,
+    STARTUP_CORE_KEY,
+    mode_stack_count,
+    startup_core,
     region_doubts,
 )
 from ...core.memmap import linkfile as lf
 from ...core.memmap.factory import load_factory
-from ...core.memmap.generators import NOT_YET, UnsupportedCompiler, compilers
+from ...core.memmap.generators import ADS, NOT_YET, compilers
 from ...core.memmap.import_scatter import ImportPreview, apply_import, preview_import
 from ...core.memmap.plan import LOAD_REGION_NAME, reserve_missing_cores, set_reserve_missing_cores
 from ...core.memmap.regions import NO_LONGER_NEEDED
 from ...core.memmap.session import project_dir
+from ...core.memmap.symbols import startup_needs
+from .memory_map_startup_dialog import StartupSettingsDialog
 from .memory_region_editor import parse_hex
 
 logger = logging.getLogger(__name__)
@@ -92,6 +106,18 @@ ORPHAN_GROUP = "未落在芯片窗口上的区域"
 NO_CORE = "no-core"
 STATUS_COLORS = {rl.MANUAL: QColor("#1f5fbf"), rl.NOT_PLACED: QColor("#a65e00"),
                  rl.AGAIN: QColor("#b00020")}
+STATUS_TIPS = {
+    rl.BY_RULE: "由规则列表自上而下匹配决定（手动放置优先于规则）",
+    rl.MANUAL: "手动指定目标区域，优先于规则；点「←」可恢复由规则决定",
+    rl.NOT_PLACED: "未命中任何兼容规则；请在右侧选区域点「→」，或点「规则…」补充规则",
+    rl.AGAIN: "目标区域已缺失、窗口不在当前芯片上，或种类不再匹配，请重新放置或修正区域",
+}
+MARK_TIPS = {
+    "必需": "代码直接引用了该区域的链接符号，不能删除或改名",
+    "自定义": "用户手动新增的执行区域，可自由编辑或删除",
+    "不再需要": "没有代码符号引用、且当前没有输出段放入；确认无用后可手动删除",
+    "待重新放置": "所在窗口与当前芯片不匹配，请在「窗口」下拉框重新选择",
+}
 ERROR_COLOR = "#b00020"
 REGION, WINDOW = "region", "window"
 UNCONFIRMED_MARK = "种类待确认"
@@ -155,6 +181,11 @@ def generation_preview_lines(generation, shown) -> List[str]:
     lines = [f"写入：{shown.path}", f"{what}；{shown.size} 字节", "",
              f"加载区域 {len(plan.load_regions)} 个，执行区域 {len(plan.regions)} 个，"
              f"保留区域 {len(plan.reserved)} 个，界限区域 {len(plan.limit_regions())} 个", ""]
+    for companion in generation.companion_files:
+        preview = lf.preview(shown.path.parent / companion.file_name, companion.text)
+        action = "内容未变" if preview.unchanged else (
+            f"替换并备份为 {preview.backup.name}" if preview.replaces else "新建")
+        lines.append(f"{companion.file_name}（{action}，{preview.size} 字节）")
     if generation.warnings:
         lines.append(f"警告（{len(generation.warnings)}，不阻止生成）")
         lines.extend(f"  {w}" for w in generation.warnings)
@@ -219,7 +250,7 @@ class SectionTable(QTableWidget):
         self.setDragDropMode(QAbstractItemView.DragOnly)
         header = self.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.Interactive)
-        for column, width in enumerate((300, 60, 50, 110, 80, 200)):
+        for column, width in enumerate((200, 48, 42, 85, 72, 130)):
             self.setColumnWidth(column, width)
 
     def mimeTypes(self):
@@ -290,6 +321,7 @@ class ConfigTab(QWidget):
     """The configuration page of the memory map window."""
 
     config_changed = Signal()
+    linker_generated = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -297,6 +329,7 @@ class ConfigTab(QWidget):
         self.result: Optional[CheckResult] = None
         self.rule_editor: Optional["RuleEditorDialog"] = None
         self.load_dialog: Optional["LoadRegionDialog"] = None
+        self.help_dialog: Optional[MemoryMapHelpDialog] = None
         self.generated_path: Optional[Path] = None          # the linker file written last
         self.last_self_check: Optional[lf.SelfCheck] = None
         self._placements: Dict[str, rl.Placement] = {}
@@ -305,14 +338,27 @@ class ConfigTab(QWidget):
     # --- layout ----------------------------------------------------------------------
 
     def _build(self):
-        outer = QVBoxLayout(self)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+        # Scroll area ensures controls never crush into slivers in short embedded windows
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        body = QWidget()
+        outer = QVBoxLayout(body)
+        outer.setContentsMargins(4, 4, 4, 4)
+        outer.setSpacing(4)
+        scroll.setWidget(body)
+        root_layout.addWidget(scroll)
+
+        self.notes_panel = QWidget()
+        notes_layout = QVBoxLayout(self.notes_panel)
+        notes_layout.setContentsMargins(8, 6, 8, 6)
         self.notes_label = QLabel("")
         self.notes_label.setWordWrap(True)
-        outer.addWidget(self.notes_label)
-        self.disk_note = QLabel(DISK_NOTE)
-        self.disk_note.setWordWrap(True)
-        self.disk_note.setStyleSheet("color: gray;")
-        outer.addWidget(self.disk_note)
+        notes_layout.addWidget(self.notes_label)
+        self.notes_panel.setVisible(False)
 
         row = QHBoxLayout()
         self.module_combo, self.core_combo = QComboBox(), QComboBox()
@@ -332,21 +378,37 @@ class ConfigTab(QWidget):
         row.addStretch()
         self.summary_label = QLabel("")
         row.addWidget(self.summary_label)
+        self.notes_toggle_button = QPushButton("详情 ▾")
+        self.notes_toggle_button.setCheckable(True)
+        self.notes_toggle_button.setToolTip("展开或收起需关注的提示（配置读取失败、重名、待重选窗口、待确认种类等）")
+        self.notes_toggle_button.toggled.connect(self._toggle_notes_panel)
+        self.notes_toggle_button.setVisible(False)
+        row.addWidget(self.notes_toggle_button)
         outer.addLayout(row)
+        outer.addWidget(self.notes_panel)
 
         splitter = QSplitter(Qt.Horizontal)
+        left = QWidget()
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(3)
+        left_header = QLabel("<b>① 输出段</b>（只读清单，选要放置的段）")
+        left_header.setToolTip("来自 MemMap 头文件且被源码实际使用的段；选中后点「→」或拖拽到右侧执行区域")
+        left_layout.addWidget(left_header)
         self.table = SectionTable()
-        splitter.addWidget(self.table)
+        self.table.setMinimumHeight(160)
+        left_layout.addWidget(self.table, 1)
+        splitter.addWidget(left)
 
         middle = QWidget()
         buttons = QVBoxLayout(middle)
         buttons.setContentsMargins(0, 0, 0, 0)
         buttons.addStretch()
-        self.place_button = QPushButton("+")
-        self.place_button.setToolTip("把选中的段放到右边选中的执行区域（手动放置）")
+        self.place_button = QPushButton("→")
+        self.place_button.setToolTip("放置：把左侧选中的输出段手动放到右侧选中的执行区域（也支持直接拖拽；手动优先于规则）")
         self.place_button.clicked.connect(self.place_selected)
-        self.unplace_button = QPushButton("−")
-        self.unplace_button.setToolTip("移除选中段的手动放置，回到规则的结果")
+        self.unplace_button = QPushButton("←")
+        self.unplace_button.setToolTip("退回：移除左侧选中段的手动放置，恢复由规则决定")
         self.unplace_button.clicked.connect(self.unplace_selected)
         for button in (self.place_button, self.unplace_button):
             button.setFixedWidth(36)
@@ -357,23 +419,22 @@ class ConfigTab(QWidget):
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(3)
+        right_header = QLabel("<b>② 物理窗口与执行区域</b>（选区域后可放置段或改属性）")
+        right_header.setToolTip("芯片定义 YAML 中的物理存储与窗口（只读），以及挂在窗口下的执行区域（可编辑）")
+        right_layout.addWidget(right_header)
         self.tree = RegionTree(self)
-        right_layout.addWidget(self.tree, 1)
-        window_row = QHBoxLayout()
-        window_row.addWidget(QLabel("窗口："))
-        self.window_combo = QComboBox()
-        window_row.addWidget(self.window_combo, 1)
-        self.window_button = QPushButton("放到此窗口")
-        self.window_button.setToolTip("把选中的执行区域放到这个窗口（也清除“待重新放置”）")
-        self.window_button.clicked.connect(self._set_window_clicked)
-        window_row.addWidget(self.window_button)
-        right_layout.addLayout(window_row)
+        self.tree.setMinimumHeight(140)
+        right_layout.addWidget(self.tree, 3)
         region_row = QHBoxLayout()
-        self.add_region_button = QPushButton("新增区域…")
+        self.add_region_button = QPushButton("新增执行区域…")
+        self.add_region_button.setToolTip("在当前选中的物理窗口上新增一个自定义执行区域（加载区域请在左下角「加载区域…」管理）")
         self.add_region_button.clicked.connect(self._add_region_clicked)
         self.rename_region_button = QPushButton("改名…")
+        self.rename_region_button.setToolTip("重命名选中的执行区域（代码引用的必需区域不可改名）")
         self.rename_region_button.clicked.connect(self._rename_region_clicked)
-        self.remove_region_button = QPushButton("删除区域")
+        self.remove_region_button = QPushButton("删除执行区域")
+        self.remove_region_button.setToolTip("删除选中的执行区域（必需区域不可删除；加载区域请在左下角「加载区域…」管理）")
         self.remove_region_button.clicked.connect(self._remove_region_clicked)
         for button in (self.add_region_button, self.rename_region_button, self.remove_region_button):
             region_row.addWidget(button)
@@ -381,9 +442,17 @@ class ConfigTab(QWidget):
         right_layout.addLayout(region_row)
         right_layout.addWidget(self._build_properties())
         splitter.addWidget(right)
-        splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(2, 2)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(2, 1)
         outer.addWidget(splitter, 1)
+
+        self.selection_hint_label = QLabel("")
+        self.selection_hint_label.setWordWrap(True)
+        self.selection_hint_label.setStyleSheet("color: gray;")
+        outer.addWidget(self.selection_hint_label)
+        self.table.itemSelectionChanged.connect(self._update_selection_hint)
+        self.table.cellClicked.connect(self._on_section_clicked)
+        self.tree.currentItemChanged.connect(self._update_selection_hint)
 
         self.message_label = QLabel("")
         self.message_label.setWordWrap(True)
@@ -393,12 +462,15 @@ class ConfigTab(QWidget):
         self.message_list.setVisible(False)
         outer.addWidget(self.message_list)
         outer.addLayout(self._build_generation())
+        outer.addLayout(self._build_startup_options())
 
         row = QHBoxLayout()
         self.rules_button = QPushButton("规则…")
+        self.rules_button.setToolTip("管理自动放置规则：按列表顺序自上而下匹配，手动放置优先于规则")
         self.rules_button.clicked.connect(self.open_rule_editor)
         row.addWidget(self.rules_button)
         self.loads_button = QPushButton("加载区域…")
+        self.loads_button.setToolTip("管理 ROM/Flash 加载区域（存放代码与已初始化数据的掉电初值）")
         self.loads_button.clicked.connect(self.open_load_regions)
         row.addWidget(self.loads_button)
         self.import_button = QPushButton("从链接文件导入…")
@@ -410,6 +482,7 @@ class ConfigTab(QWidget):
         self.dirty_label.setStyleSheet("color: #a65e00;")
         row.addWidget(self.dirty_label)
         self.save_button = QPushButton("保存配置")
+        self.save_button.setToolTip("保存配置到 IntegrationProject/linkedFile/memorymap.json（更新 .scat 需另点「生成链接文件…」）")
         self.save_button.clicked.connect(self.save)
         row.addWidget(self.save_button)
         outer.addLayout(row)
@@ -419,35 +492,69 @@ class ConfigTab(QWidget):
         """The properties of the selected execution region: kind, start, size, load region and
         limit alignment, applied together with "应用"."""
         self.props = QGroupBox("执行区域属性")
-        form = QFormLayout(self.props)
+        grid = QGridLayout(self.props)
+        grid.setContentsMargins(8, 6, 8, 6)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(4)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
         self.prop_name = QLabel("")
+        self.window_combo = QComboBox()
+        self.window_combo.setToolTip("该执行区域所属的芯片物理窗口（随选中区域自动同步；切换后可点「移动到此窗口」或「应用」）")
+        self.window_button = QPushButton("移动到此窗口")
+        self.window_button.setToolTip("仅将选中的执行区域移动到该窗口，并清除「待重新放置」标记")
+        self.window_button.clicked.connect(self._set_window_clicked)
         self.prop_kind = QComboBox()
+        self.prop_kind.setToolTip("决定该执行区域允许接收哪类输出段（code←TEXT，const←RODATA，data←DATA，bss/noinit←BSS；stack/reserved 不放段）")
         for kind in KINDS:
             self.prop_kind.addItem(f"{KIND_LABELS[kind]}（{kind}）", kind)
         self.prop_start = QComboBox()
+        self.prop_start.setToolTip("定义区域起址方式：接在上一个区域之后（顺序串联）、窗口起点加偏移、或绝对固定地址")
         for mode in START_MODES:
             self.prop_start.addItem(START_LABELS[mode], mode)
         self.prop_start.currentIndexChanged.connect(self._start_mode_changed)
         self.prop_offset = QLineEdit()
         self.prop_offset.setPlaceholderText("十六进制，如 20000")
+        self.prop_offset.setToolTip("相对所在物理窗口基址的偏移量（十六进制，如 20000 或 0x20000）")
         self.prop_address = QLineEdit()
         self.prop_address.setPlaceholderText("十六进制，如 30129000")
+        self.prop_address.setToolTip("执行区域的绝对起始地址（十六进制，如 30129000 或 0x30129000）")
         self.prop_size = QLineEdit()
-        self.prop_size.setPlaceholderText("十六进制；留空：窗口大小（栈 0x1000，保留区域 0）")
+        self.prop_size.setPlaceholderText("留空：窗口大小（栈 0x1000）")
+        self.prop_size.setToolTip("区域容量上限（十六进制）。留空时按窗口大小或栈默认 0x1000 估算后续区域起址")
         self.prop_load = QComboBox()
+        self.prop_load.setToolTip("所属 ROM/Flash 加载区域（用于掉电保存代码与已初始化数据初值；BSS/NOINIT 不占 ROM）")
         self.prop_limit = QLineEdit()
         self.prop_limit.setPlaceholderText(f"2 的幂，缺省 {DEFAULT_LIMIT_ALIGN}")
+        self.prop_limit.setToolTip("生成的 *_LIMIT 结束边界对齐字节数，必须是 2 的幂")
         self.prop_apply = QPushButton("应用")
+        self.prop_apply.setToolTip("将上方修改应用到当前选中的执行区域（之后别忘了点「保存配置」）")
         self.prop_apply.clicked.connect(self._apply_properties_clicked)
-        form.addRow("区域：", self.prop_name)
-        form.addRow("种类：", self.prop_kind)
-        form.addRow("起点：", self.prop_start)
-        form.addRow("偏移：", self.prop_offset)
-        form.addRow("固定地址：", self.prop_address)
-        form.addRow("大小：", self.prop_size)
-        form.addRow("加载区域：", self.prop_load)
-        form.addRow("界限对齐：", self.prop_limit)
-        form.addRow("", self.prop_apply)
+
+        grid.addWidget(QLabel("区域："), 0, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_name, 0, 1, 1, 3)
+        win_row = QHBoxLayout()
+        win_row.setContentsMargins(0, 0, 0, 0)
+        win_row.setSpacing(6)
+        win_row.addWidget(self.window_combo, 1)
+        win_row.addWidget(self.window_button)
+        grid.addWidget(QLabel("所属窗口："), 1, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addLayout(win_row, 1, 1, 1, 3)
+        grid.addWidget(QLabel("种类："), 2, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_kind, 2, 1)
+        grid.addWidget(QLabel("起点："), 2, 2, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_start, 2, 3)
+        grid.addWidget(QLabel("偏移："), 3, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_offset, 3, 1)
+        grid.addWidget(QLabel("固定地址："), 3, 2, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_address, 3, 3)
+        grid.addWidget(QLabel("大小："), 4, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_size, 4, 1)
+        grid.addWidget(QLabel("界限对齐："), 4, 2, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_limit, 4, 3)
+        grid.addWidget(QLabel("加载区域："), 5, 0, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.prop_load, 5, 1)
+        grid.addWidget(self.prop_apply, 5, 3, Qt.AlignRight | Qt.AlignVCenter)
         self.tree.currentItemChanged.connect(self._load_properties)
         self._load_properties()
         return self.props
@@ -457,14 +564,17 @@ class ConfigTab(QWidget):
         row = QHBoxLayout()
         row.addWidget(QLabel("编译器："))
         self.compiler_combo = QComboBox()
+        self.compiler_combo.setToolTip("选择目标链接脚本格式：支持 ADS scatter (Ads/scatter.scat，含启动初始化表) 和 GHS (Ghs/link.ld)")
         for entry in compilers():
             self.compiler_combo.addItem(entry.label if entry.supported else f"{entry.label}（{NOT_YET}）", entry.key)
             index = self.compiler_combo.count() - 1
             if not entry.supported:
                 self.compiler_combo.model().item(index).setEnabled(False)
                 self.compiler_combo.setItemData(index, entry.reason, Qt.ToolTipRole)
+        self.compiler_combo.currentIndexChanged.connect(self._compiler_changed)
         row.addWidget(self.compiler_combo)
         self.reserve_check = QCheckBox("为芯片没有的核写保留区域")
+        self.reserve_check.setToolTip("当芯片物理核少于代码模板时，仍为缺失核生成空保留区域，防止启动代码引用未定义符号")
         self.reserve_check.setChecked(True)
         self.reserve_check.toggled.connect(self.set_reserve)
         row.addWidget(self.reserve_check)
@@ -478,6 +588,42 @@ class ConfigTab(QWidget):
         self.open_dir_button.clicked.connect(self.open_generated_dir)
         row.addWidget(self.open_dir_button)
         return row
+
+    def _build_startup_options(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        self.init_tables_check = QCheckBox("同时生成启动初始化表")
+        self.init_tables_check.setToolTip("同时生成启动阶段用于清零 BSS 和拷贝 DATA 的初始化表伴随文件")
+        self.init_tables_check.toggled.connect(
+            lambda on: self._set_generation_option(lf.GENERATE_INIT_TABLES_OPTION, on))
+        row.addWidget(self.init_tables_check)
+        self.startup_core_spin = QSpinBox()
+        self.mode_stack_count_spin = QSpinBox()
+        self.startup_core_spin.setToolTip("未指定归属核的共享区域由该核初始化")
+        self.mode_stack_count_spin.setToolTip("无模式栈时设为 0，最小栈大小仅保留配置的余量")
+        for label, spin, key in (("启动核", self.startup_core_spin, STARTUP_CORE_KEY),
+                                 ("模式栈数量", self.mode_stack_count_spin, MODE_STACK_COUNT_KEY)):
+            spin.setRange(0, 2147483647)
+            spin.valueChanged.connect(lambda value, k=key: self._set_generation_option(k, value))
+            row.addWidget(QLabel(label))
+            row.addWidget(spin)
+        self.startup_button = QPushButton("启动设置…")
+        self.startup_button.setToolTip("设置各核的栈与向量、区域初始化及 ADS 预处理参数")
+        self.startup_button.clicked.connect(self.open_startup_settings)
+        row.addWidget(self.startup_button)
+        row.addStretch()
+        return row
+
+    def open_startup_settings(self):
+        if self.session is None:
+            return
+        try:
+            dialog = StartupSettingsDialog(self.session.config, self.chip_windows(), self)
+        except ConfigError as exc:
+            self._error(str(exc))
+            return
+        if dialog.exec() == QDialog.Accepted and dialog.changed:
+            self._done("启动设置已更新，请保存配置")
+        dialog.deleteLater()
 
     def _reset_filters(self):
         for combo in (self.module_combo, self.core_combo):
@@ -537,29 +683,138 @@ class ConfigTab(QWidget):
         self._load_properties()
         self._fill_generation()
         self._update_buttons()
+        self._update_selection_hint()
+
+    def open_help(self, tab_index: int = 0) -> MemoryMapHelpDialog:
+        if self.help_dialog is None:
+            self.help_dialog = MemoryMapHelpDialog(self)
+        self.help_dialog.show_tab(tab_index)
+        return self.help_dialog
+
+    def _toggle_notes_panel(self, expanded: bool):
+        self.notes_panel.setVisible(expanded)
+        self._refresh_notes_toggle_text()
+
+    def _refresh_notes_toggle_text(self):
+        label = getattr(self, "_notes_summary_text", "详情")
+        arrow = "▴" if self.notes_toggle_button.isChecked() else "▾"
+        self.notes_toggle_button.setText(f"{label} {arrow}")
+
+    def _on_section_clicked(self, row: int, _column: int):
+        """Follow a single left-table click to its target region and properties on the right."""
+        if self.session is None:
+            return
+        if QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
+            return
+        if len(self.selected_rows()) != 1:
+            return
+        cell = self.table.item(row, 0)
+        sec = cell.data(Qt.UserRole) if cell is not None else None
+        if sec is None:
+            return
+        placed = self._placements.get(sec.output)
+        if placed is None or not placed.target:
+            return
+        tree_item = self.region_item(placed.target)
+        if tree_item is None:
+            return
+        parent = tree_item.parent()
+        while parent is not None:
+            parent.setExpanded(True)
+            parent = parent.parent()
+        self.tree.setCurrentItem(tree_item)
+        self.tree.scrollToItem(tree_item)
+
+    def _update_selection_hint(self, *_):
+        if self.session is None:
+            self.selection_hint_label.setText("")
+            return
+        rows = self.selected_rows()
+        region_name = self.selected_region()
+        region = self.session.config.region(region_name) if region_name else None
+        if len(rows) == 1:
+            row = rows[0]
+            placed = self._placements.get(row.output)
+            status = placed.status if placed is not None else rl.NOT_PLACED
+            if status == rl.NOT_PLACED:
+                hint = f"提示：{row.output} 尚未放置——在右侧选同类执行区域后点「→」，或点「规则…」新增匹配规则。"
+            elif status == rl.AGAIN:
+                hint = f"提示：{row.output} 需重新放置——重新选择兼容区域点「→」，或在右侧修正目标区域。"
+            elif status == rl.MANUAL:
+                hint = f"提示：{row.output} 为手动放置（优先于规则）——点「←」可恢复由规则决定。"
+            else:
+                rule_name = f"「{placed.rule}」" if placed and placed.rule else ""
+                hint = f"提示：{row.output} 由规则{rule_name}自动放置——如需单独覆盖，在右侧选区域后点「→」。"
+        elif len(rows) > 1:
+            hint = f"提示：已选 {len(rows)} 个段——在右侧选中执行区域后点「→」可批量手动放置，点「←」恢复规则。"
+        elif region is not None and region.origin == NO_LONGER_NEEDED:
+            sec_count = sum(
+                1 for p in self._placements.values()
+                if p.status in (rl.BY_RULE, rl.MANUAL) and p.target == region.name
+            )
+            if sec_count == 0:
+                hint = f"提示：区域 {region.name} 没有代码符号引用且当前无段放入；确认无用后可点「删除执行区域」。"
+            else:
+                hint = f"提示：区域 {region.name} 当前接收 {sec_count} 个输出段（无代码符号强绑定，可编辑/改名或删除）。"
+        elif region is not None and region.required:
+            hint = f"提示：区域 {region.name} 为代码必需区域，可调整窗口/顺序/属性，但不能删除或改名。"
+        else:
+            has_pending = any(p.status in (rl.NOT_PLACED, rl.AGAIN) for p in self._placements.values())
+            if self.result is None:
+                hint = "提示：请先在顶部添加源码/头目录（或「从构建文件导入…」）并点「开始扫描」。"
+            elif has_pending:
+                hint = "提示：存在未放置或待重新放置的段——可选中段与目标区域点「→」（或拖拽），批量映射请点「规则…」。"
+            else:
+                hint = "提示：修改配置后先点「保存配置」，再点「生成链接文件…」才会更新「诊断」与「布局」页签。"
+        self.selection_hint_label.setText(hint)
 
     def _fill_notes(self):
         notes = []
+        alerts = []
+        critical = False
         if self.session is not None:
             if self.session.load_error:
                 notes.append(f"内存布局配置无法读取，当前是空配置：{self.session.load_error}")
+                alerts.append("配置读取失败")
+                critical = True
             if self.session.prepared is not None:
-                notes += self.session.prepared.notes()
+                # Keep only actionable preparation warnings; drop routine boilerplate and
+                # bulky no-longer-needed lists (those regions already show a badge in the tree).
+                for line in self.session.prepared.notes():
+                    if any(k in line for k in ("没有出厂规则", "未经代码核对", "芯片没有这些核")):
+                        notes.append(line)
+                        if "没有出厂规则" in line:
+                            alerts.append("无出厂规则")
+                        elif "未经代码核对" in line:
+                            alerts.append("默认布局待核对")
+                        elif "芯片没有这些核" in line:
+                            alerts.append("已裁剪缺失核")
                 clashed = self.session.prepared.required.clashed(self.session.config)
                 if clashed:
                     notes.append("这些必需区域与你自己的区域重名：" + "、".join(clashed))
-                if self.session.prepared.no_longer_needed:
-                    notes.append("代码不再引用这些必需区域，它们保留在配置里，标为“不再需要”："
-                                 + "、".join(self.session.prepared.no_longer_needed))
+                    alerts.append(f"重名 {len(clashed)}")
             again = _again(self.session.config)
             if again:
                 notes.append("这些区域所在的窗口与当前芯片对不上，请重新选择窗口：" + "、".join(again))
+                alerts.append(f"待重选窗口 {len(again)}")
             unconfirmed = self.session.config.kind_unconfirmed()
             if unconfirmed:
                 notes.append("这些区域的种类是导入时猜的，请选中后在属性里确认：" + "、".join(unconfirmed))
+                alerts.append(f"待确认种类 {len(unconfirmed)}")
         if self.result is None:
             notes.append(NO_RESULT_NOTE)
         self.notes_label.setText("\n".join(notes))
+
+        self.notes_toggle_button.setVisible(bool(notes))
+        if alerts:
+            self._notes_summary_text = f"需关注（{'，'.join(alerts)}）"
+            self.notes_toggle_button.setStyleSheet("color: #c97a10;")
+        else:
+            self._notes_summary_text = f"提示（{len(notes)}）"
+            self.notes_toggle_button.setStyleSheet("")
+        if critical and not self.notes_toggle_button.isChecked():
+            self.notes_toggle_button.setChecked(True)
+        self._refresh_notes_toggle_text()
 
     def placement(self, section: str) -> Optional[rl.Placement]:
         return self._placements.get(section)
@@ -600,8 +855,10 @@ class ConfigTab(QWidget):
                 item = QTableWidgetItem(text)
                 if column == 0:
                     item.setData(Qt.UserRole, row)
-                if column == 4 and status in STATUS_COLORS:
-                    item.setForeground(STATUS_COLORS[status])
+                if column == 4:
+                    if status in STATUS_COLORS:
+                        item.setForeground(STATUS_COLORS[status])
+                    item.setToolTip(STATUS_TIPS.get(status, ""))
                 if column == 5 and target_tip:
                     item.setToolTip(target_tip)
                 self.table.setItem(index, column, item)
@@ -615,9 +872,9 @@ class ConfigTab(QWidget):
 
     def _region_item(self, region, again: set, counts: Dict[str, int], orphan_reason: str = "") -> QTreeWidgetItem:
         marks = []
-        if region.required:
+        if region.required and region.origin != NO_LONGER_NEEDED:
             marks.append("必需")
-        if region.origin == NO_LONGER_NEEDED:
+        if region.origin == NO_LONGER_NEEDED and counts.get(region.name, 0) == 0:
             marks.append("不再需要")
         if region.origin == USER:
             marks.append("自定义")
@@ -634,6 +891,10 @@ class ConfigTab(QWidget):
         item.setToolTip(0, f"{region.name}：{KIND_LABELS.get(region.kind, region.kind)}，"
                            f"窗口 {region.window or '（未选）'}，对齐 {region.align}，"
                            f"{START_LABELS.get(region.start_mode, region.start_mode)}，界限对齐 {region.limit_align}")
+        if marks:
+            tip_lines = [f"{m}：{MARK_TIPS[m]}" for m in marks if m in MARK_TIPS]
+            if tip_lines:
+                item.setToolTip(2, "\n".join(tip_lines))
         if region.name in again or orphan_reason or UNCONFIRMED_MARK in marks:
             item.setForeground(2, QColor(ERROR_COLOR))
         return item
@@ -687,7 +948,8 @@ class ConfigTab(QWidget):
         for button in (self.place_button, self.unplace_button, self.window_button, self.add_region_button,
                        self.rename_region_button, self.remove_region_button, self.rules_button, self.save_button,
                        self.loads_button, self.import_button, self.generate_button, self.compiler_combo,
-                       self.reserve_check):
+                       self.reserve_check, self.init_tables_check, self.startup_core_spin,
+                       self.mode_stack_count_spin, self.startup_button):
             button.setEnabled(has)
         self.dirty_label.setText("有未保存的改动" if has and self.session.dirty else "")
 
@@ -852,14 +1114,24 @@ class ConfigTab(QWidget):
         self.select_region(region.name)
         return ""
 
+    def _region_contract_warning(self, old: str, new: Optional[str] = None) -> str:
+        if self.result is None or not self.result.needs:
+            return ""
+        impacts = memmap_symbols.region_change_impacts(old, self.result.needs, new_name=new)
+        return "；".join(i.message for i in impacts)
+
     def remove_region(self, name: str) -> str:
         if self.session is None:
             return self._error("没有打开内存布局配置")
+        contract_note = self._region_contract_warning(name, new=None)
         try:
             self.session.config.remove_region(name)
         except ConfigError as e:
             return self._error(str(e))
-        return self._done(f"已删除区域 {name}；放在它里面的段保留，显示为待重新放置")
+        msg = f"已删除区域 {name}；放在它里面的段保留，显示为待重新放置"
+        if contract_note:
+            msg += f"（警告：{contract_note}）"
+        return self._done(msg)
 
     def rename_region(self, old: str, new: str) -> str:
         """Rename a user region; manual placements and rules naming it follow the new name."""
@@ -867,6 +1139,7 @@ class ConfigTab(QWidget):
             return self._error("没有打开内存布局配置")
         config = self.session.config
         new = new.strip()
+        contract_note = self._region_contract_warning(old, new=new) if new != old else ""
         try:
             config.rename_region(old, new)
         except ConfigError as e:
@@ -881,7 +1154,10 @@ class ConfigTab(QWidget):
             again = _again(config)
             if old in again:
                 config.options[rl.AGAIN_KEY] = sorted(new if n == old else n for n in again)
-        return self._done(f"已把区域 {old} 改名为 {new}")
+        msg = f"已把区域 {old} 改名为 {new}"
+        if contract_note:
+            msg += f"（警告：{contract_note}）"
+        return self._done(msg)
 
     def set_window(self, region: str, memory: str, window: str) -> str:
         if self.session is None:
@@ -904,11 +1180,11 @@ class ConfigTab(QWidget):
             self.set_window(region, *data)
 
     def _add_region_clicked(self):
-        name, ok = QInputDialog.getText(self, "新增区域", "区域名称（字母、数字、下划线）：")
+        name, ok = QInputDialog.getText(self, "新增执行区域", "执行区域名称（字母、数字、下划线）：")
         if not ok or not name.strip():
             return
         labels = [f"{KIND_LABELS[k]}（{k}）" for k in KINDS]
-        label, ok = QInputDialog.getItem(self, "新增区域", "种类：", labels, 2, False)
+        label, ok = QInputDialog.getItem(self, "新增执行区域", "种类：", labels, 2, False)
         if ok:
             self.add_region(name, KINDS[labels.index(label)])
 
@@ -918,14 +1194,34 @@ class ConfigTab(QWidget):
             self.show_messages("请先在右边选择一个执行区域")
             return
         name, ok = QInputDialog.getText(self, "区域改名", "新名称：", text=region)
-        if ok and name.strip():
-            self.rename_region(region, name)
+        if not ok or not name.strip():
+            return
+        new_name = name.strip()
+        warning = self._region_contract_warning(region, new=new_name) if new_name != region else ""
+        if warning:
+            answer = QMessageBox.warning(
+                self, "链接符号契约警告",
+                f"{warning}\n\n确定仍要重命名吗？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
+        self.rename_region(region, new_name)
 
     def _remove_region_clicked(self):
         region = self.selected_region()
         if not region:
             self.show_messages("请先在右边选择一个执行区域")
             return
+        warning = self._region_contract_warning(region, new=None)
+        if warning:
+            answer = QMessageBox.warning(
+                self, "链接符号契约警告",
+                f"{warning}\n\n确定仍要删除吗？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
         self.remove_region(region)
 
     # --- region properties (update-linker-generator-authority 5.1) ----------------------------------
@@ -945,14 +1241,28 @@ class ConfigTab(QWidget):
         self.props.setEnabled(region is not None)
         if region is None:
             self.prop_name.setText("（在上面的树里选择一个执行区域）")
+            self.window_combo.setCurrentIndex(-1)
             for edit in (self.prop_offset, self.prop_address, self.prop_size, self.prop_limit):
                 edit.clear()
             return
         unconfirmed = region.name in config.kind_unconfirmed()
         self.prop_name.setText(region.name + (f"（{UNCONFIRMED_MARK}：应用即确认）" if unconfirmed else ""))
+        # Sync window combo with the selected region (-1 when its window is missing on this chip)
+        win_idx = self.window_combo.findData((region.memory, region.window))
+        if win_idx < 0 and region.window:
+            win_idx = next(
+                (i for i in range(self.window_combo.count())
+                 if isinstance(self.window_combo.itemData(i), tuple)
+                 and self.window_combo.itemData(i)[1] == region.window),
+                -1,
+            )
+        self.window_combo.setCurrentIndex(win_idx)
         self.prop_kind.setCurrentIndex(max(self.prop_kind.findData(region.kind), 0))
         self.prop_kind.setEnabled(not region.required)
-        self.prop_kind.setToolTip("必需区域的种类由代码的用法决定，不能改" if region.required else "")
+        self.prop_kind.setToolTip(
+            "必需区域的种类由代码的用法决定，不能改" if region.required
+            else "决定该执行区域允许接收哪类输出段（code←TEXT，const←RODATA，data←DATA，bss/noinit←BSS；stack/reserved 不放段）"
+        )
         self.prop_start.setCurrentIndex(max(self.prop_start.findData(region.start_mode), 0))
         self.prop_offset.setText(f"{region.offset:#x}" if region.start_mode == OFFSET else "")
         self.prop_address.setText(f"{region.address:#x}" if region.address is not None else "")
@@ -970,7 +1280,8 @@ class ConfigTab(QWidget):
 
     def update_region(self, name: str, kind: str, start_mode: str, offset: int = 0,
                       address: Optional[int] = None, size: Optional[int] = None, load_region: str = "",
-                      limit_align: int = DEFAULT_LIMIT_ALIGN) -> str:
+                      limit_align: int = DEFAULT_LIMIT_ALIGN,
+                      target_window: Optional[tuple] = None) -> str:
         """Set every property of region ``name`` at once: all or nothing.  Applying confirms a
         guessed kind.  Returns the error, or ''; doubts (an address outside the window...) are
         shown but do not stop anything."""
@@ -981,7 +1292,10 @@ class ConfigTab(QWidget):
         if region is None:
             return self._error(f"没有区域 {name}")
         before, marked = replace(region), config.kind_unconfirmed()
+        again_before = list(config.options.get(rl.AGAIN_KEY, [])) if rl.AGAIN_KEY in config.options else None
         try:
+            if target_window is not None and (region.memory, region.window) != tuple(target_window):
+                rl.set_window(config, name, *target_window)
             if kind != region.kind or name in marked:
                 config.set_kind(name, kind)
             config.set_start(name, start_mode, offset=offset, address=address)
@@ -993,8 +1307,13 @@ class ConfigTab(QWidget):
                 setattr(region, key, value)
             if marked:
                 config.options[KIND_UNCONFIRMED_KEY] = marked
+            if again_before is None:
+                config.options.pop(rl.AGAIN_KEY, None)
+            else:
+                config.options[rl.AGAIN_KEY] = again_before
             return self._error(str(e))
-        if replace(region) == before and config.kind_unconfirmed() == marked:
+        if (replace(region) == before and config.kind_unconfirmed() == marked
+                and (list(config.options.get(rl.AGAIN_KEY, [])) if rl.AGAIN_KEY in config.options else None) == again_before):
             self.show_messages(f"区域 {name} 没有改动", error=False)
             return ""
         self._done()
@@ -1024,8 +1343,10 @@ class ConfigTab(QWidget):
                 raise ValueError(f"界限对齐不是数字：{limit_text}")
         except ValueError as e:
             return self._error(str(e))
+        win_data = self.window_combo.currentData()
+        target_window = tuple(win_data) if isinstance(win_data, (list, tuple)) and len(win_data) == 2 else None
         return self.update_region(name, self.prop_kind.currentData(), mode, offset, address, size,
-                                  self.prop_load.currentData() or "", limit)
+                                  self.prop_load.currentData() or "", limit, target_window=target_window)
 
     def _apply_properties_clicked(self):
         self.apply_properties()
@@ -1100,6 +1421,17 @@ class ConfigTab(QWidget):
     def _fill_generation(self):
         if self.session is None:
             return
+        config = self.session.config
+        with QSignalBlocker(self.compiler_combo):
+            key = str(config.options.get("compiler", ADS)).lower()
+            index = self.compiler_combo.findData(key)
+            self.compiler_combo.setPlaceholderText(f"不支持：{key}" if index < 0 else "")
+            self.compiler_combo.setCurrentIndex(index)
+        with QSignalBlocker(self.init_tables_check):
+            self.init_tables_check.setChecked(bool(config.options.get(lf.GENERATE_INIT_TABLES_OPTION, False)))
+        with QSignalBlocker(self.startup_core_spin), QSignalBlocker(self.mode_stack_count_spin):
+            self.startup_core_spin.setValue(startup_core(config))
+            self.mode_stack_count_spin.setValue(mode_stack_count(config))
         self.reserve_check.blockSignals(True)
         self.reserve_check.setChecked(reserve_missing_cores(self.session.config))
         self.reserve_check.blockSignals(False)
@@ -1116,7 +1448,21 @@ class ConfigTab(QWidget):
         self._update_buttons()
         self.config_changed.emit()
 
+    def _set_generation_option(self, key, value):
+        if self.session is None or self.session.config.options.get(key) == value:
+            return
+        self.session.config.options[key] = value
+        self.session.changed()
+        self._update_buttons()
+        self.config_changed.emit()
+
+    def _compiler_changed(self, index):
+        if index >= 0:
+            self._set_generation_option("compiler", self.compiler_combo.itemData(index))
+
     def compiler_key(self) -> str:
+        if self.compiler_combo.currentIndex() < 0 and self.session is not None:
+            return str(self.session.config.options.get("compiler", ""))
         return self.compiler_combo.currentData() or ""
 
     def confirm_generation(self, generation: lf.Generation, shown: lf.Preview) -> bool:
@@ -1132,16 +1478,55 @@ class ConfigTab(QWidget):
         if self.result is None:
             self._error("还没有扫描结果：先在上方开始扫描，生成要用到段和链接符号需求")
             return None
+        if self.session.load_error:
+            self._error(f"内存布局读取失败，请修复后重新打开或保存有效布局再生成。{self.session.load_error}")
+            return None
         base = project_dir(self.session.project)
         if base is None:
             self._error("工程还没有保存位置，无法确定集成工程目录")
             return None
         factory = self.factory()
+        physical_to_logical = None
         try:
+            from ...core.hardware.ecu_resource_resolver import chip_for_project
+
+            self.session.validate_chip()
+            project = self.session.project
+            _, chip = chip_for_project(project, strict=True)
+            if chip is None and getattr(project, "selected_chip", None):
+                raise ConfigError(f"无法读取所选芯片 {project.selected_chip} 的内存窗口，请检查芯片定义")
+            if chip is not None and list(chip.memory_regions) != self.chip_windows():
+                raise ConfigError("芯片内存窗口与扫描结果不一致，请重新扫描后再生成")
+            memory_mode_64bit = False
+            if self.session.config.options.get(lf.GENERATE_INIT_TABLES_OPTION):
+                from ...generator.startup_inputs import validate_vlinkgen_startup_contract, vlinkgen_64bit_mode
+
+                contract_errors = validate_vlinkgen_startup_contract(project, generate_init_tables=True)
+                if contract_errors:
+                    self.show_messages(
+                        f"无法生成：{len(contract_errors)} 个启动契约冲突，请先解决",
+                        contract_errors,
+                    )
+                    return None
+                memory_mode_64bit = vlinkgen_64bit_mode(project)
+                if "vBRS" in (getattr(project, "module_managers", None) or {}):
+                    from ...generator.platform_gen import resolve_vbrs_inputs
+
+                    working = copy(project)
+                    working.memory_map_config = self.session.config
+                    ctx = resolve_vbrs_inputs(working)
+                    if not ctx or not ctx["cores"]:
+                        raise ValueError("vBRS 未提供有效的启动核映射")
+                    physical_to_logical = {physical: logical for logical, physical, _, _ in ctx["cores"]}
+                    if len(physical_to_logical) != len(ctx["cores"]):
+                        raise ValueError("vBRS 物理核编号重复")
             generation = lf.prepare_generation(self.compiler_key(), self.session.config, self.rows(),
                                                self.chip_windows(), self.result.needs,
-                                               factory.layout if factory else None)
-        except UnsupportedCompiler as e:
+                                               factory.layout if factory else None,
+                                               cores=list(physical_to_logical) if physical_to_logical else None,
+                                               physical_to_logical=physical_to_logical,
+                                               memory_mode_64bit=memory_mode_64bit)
+        except ValueError as e:
             self._error(str(e))
             return None
         if generation.refused:
@@ -1154,13 +1539,23 @@ class ConfigTab(QWidget):
             self.show_messages("已取消生成，没有写任何文件", error=False)
             return None
         try:
-            lf.write_linker_file(path, generation.file.text)
+            lf.write_generation_files(base, generation)
         except lf.LinkFileError as e:
-            self._error(f"生成失败，原来的文件没有改动：{e}")
+            self._error(f"生成失败，请检查已写入的文件和备份：{e}")
             return None
         self.generated_path = path
         self.open_dir_button.setEnabled(True)
-        check = lf.self_check_result(generation.file.text, self.result, path.name)
+        self.linker_generated.emit(str(path))
+        scan = self.result
+        if generation.companion_files:
+            scan = replace(scan, needs=startup_needs(scan.needs, self.session.config, physical_to_logical))
+        check = lf.self_check_result(
+            generation.file.text,
+            scan,
+            path.name,
+            compiler_key=generation.compiler,
+            plan=generation.plan,
+        )
         self.last_self_check = check
         self.show_messages(*self_check_lines(path, shown, check, generation.warnings), error=not check.clean)
         return path

@@ -60,7 +60,7 @@ def _has_project_overlay_templates(
     return has_project_overlay_templates(overlay_root, module_name, package_dir_name)
 
 
-def _supplement_memmap_headers(project: Any, output_dir: Path, *, flat: bool = False, compiler: str = "LlvmHighTec"):
+def _supplement_memmap_headers(project: Any, output_dir: Path, *, flat: bool = False, compiler: Optional[str] = None):
     """Synthesize ``Rte_MemMap.h`` and batch ``<Mod>_MemMap.h`` alongside MemMap templates."""
     from ...generator.platform_gen import generate_platform_artifacts
 
@@ -283,12 +283,12 @@ class GenerationController:
             variant_to_use = variant_name if variant_name else "Default"
             ok = generator.generate_all(Path(output_dir), variant=variant_to_use)
 
+            if not ok and generator.last_status != 'skipped':
+                raise ValueError(generator.last_error or f"{mod_name} generation failed")
+
             if (ok and win.current_project is not None and mod_name == "MemMap"
                     and not getattr(generator, "memmap_batch_generated", False)):
-                try:
-                    _supplement_memmap_headers(win.current_project, Path(output_dir), flat=False)
-                except Exception:  # noqa: BLE001 - platform MemMap supplement must not abort module generation
-                    logger.exception("Platform MemMap header supplement failed")
+                _supplement_memmap_headers(win.current_project, Path(output_dir), flat=False)
 
             if not ok and generator.last_status == 'skipped':
                 if win.current_project is not None and mod_name in ("EcuC", "vBRS", "MemMap"):
@@ -464,10 +464,7 @@ class GenerationController:
                     if generated:
                         if (self.project is not None and self.name == "MemMap"
                                 and not getattr(generator, "memmap_batch_generated", False)):
-                            try:
-                                _supplement_memmap_headers(self.project, self.out_path, flat=self.flat)
-                            except Exception:  # noqa: BLE001 - platform MemMap supplement must not abort MemMap module
-                                logger.exception("Platform MemMap header supplement failed")
+                            _supplement_memmap_headers(self.project, self.out_path, flat=self.flat)
                         status, detail = "GEN", ""
                     elif generator.last_status == 'skipped':
                         # Fall back to model-driven platform generators only when no EB templates exist.
@@ -490,7 +487,7 @@ class GenerationController:
                         else:
                             status, detail = "SKIP", "no templates found"
                     else:
-                        status, detail = "FAIL", "generation failed (see log)"
+                        status, detail = "FAIL", generator.last_error or "generation failed (see log)"
                     self.signals.finished.emit(self.name, status, detail)
                 except Exception as e:
                     import traceback
@@ -665,6 +662,24 @@ class GenerationController:
         ecu_resources = self._project_ecu_resources()
         is_flat = project_paths.dirs(win.current_project).gen_layout == project_paths.GEN_LAYOUT_FLAT
 
+        # Emit batch <Mod>_MemMap.h once when MemMap is not already handled by a dedicated worker.
+        if win.current_project is not None and "MemMap" not in win.current_project.module_managers:
+            try:
+                from ...generator.platform_gen import generate_platform_artifacts
+
+                generate_platform_artifacts(
+                    win.current_project,
+                    output_path,
+                    flat=is_flat,
+                    include_memmap=True,
+                    include_comstack=False,
+                    include_vbrs=False,
+                    force=False,
+                )
+            except Exception as exc:
+                logger.exception("Platform MemMap generation failed")
+                self._gen_stats["failed"].append(("MemMap", str(exc)))
+
         for name, manager in modules:
             if not manager.configuration:
                 # Should not happen if strictly managed, but handle safe
@@ -702,20 +717,3 @@ class GenerationController:
             worker.signals.finished.connect(on_module_done, QtCore_Qt.QueuedConnection)
             self._gen_workers.append(worker)  # Keep reference
             win.thread_pool.start(worker)
-
-        # Emit batch <Mod>_MemMap.h once when MemMap is not already handled by a dedicated worker.
-        if win.current_project is not None and "MemMap" not in win.current_project.module_managers:
-            try:
-                from ...generator.platform_gen import generate_platform_artifacts
-
-                generate_platform_artifacts(
-                    win.current_project,
-                    output_path,
-                    flat=is_flat,
-                    include_memmap=True,
-                    include_comstack=False,
-                    include_vbrs=False,
-                    force=False,
-                )
-            except Exception:  # noqa: BLE001 - platform MemMap supplement must not abort module workers
-                logger.exception("Platform MemMap generation failed")

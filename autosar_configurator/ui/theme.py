@@ -2,6 +2,10 @@
 
 from typing import Dict
 
+# Scrollbar thickness in px, shared by the stylesheet and by layout code that
+# must reserve room for a scrollbar (e.g. the left navigation rail's host).
+SCROLLBAR_THICKNESS = 8
+
 LIGHT_THEME: Dict[str, str] = {
     "name": "light",
     "chrome_bg": "#f0f2f5",
@@ -136,6 +140,14 @@ QDockWidget::title {{
     border-bottom: 1px solid {t['border']};
     font-weight: 600;
 }}
+QMainWindow::separator {{
+    background-color: {t['border']};
+    width: 6px;
+    height: 8px;
+}}
+QMainWindow::separator:hover {{
+    background-color: {t['accent']};
+}}
 QTreeWidget, QListWidget, QTableWidget {{
     background-color: {t['cell_bg']};
     alternate-background-color: {t['alt_row']};
@@ -239,7 +251,7 @@ QPushButton#PhaseBadgeButton:hover {{
 }}
 QScrollBar:vertical {{
     background: transparent;
-    width: 8px;
+    width: {SCROLLBAR_THICKNESS}px;
     margin: 0px;
 }}
 QScrollBar::handle:vertical {{
@@ -249,7 +261,7 @@ QScrollBar::handle:vertical {{
 }}
 QScrollBar:horizontal {{
     background: transparent;
-    height: 8px;
+    height: {SCROLLBAR_THICKNESS}px;
     margin: 0px;
 }}
 QScrollBar::handle:horizontal {{

@@ -1,0 +1,1 @@
+/* No memory sections configured for this integration. */

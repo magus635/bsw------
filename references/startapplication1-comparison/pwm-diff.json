@@ -1,0 +1,103 @@
+[
+  {
+    "module": "Pwm",
+    "new": "Pwm/include/Pwm_Cfg.h",
+    "old": "include/Pwm_Cfg.h",
+    "mtime": "2026-12-19T13:23:25.209131",
+    "status": "different_tokens",
+    "token_changes": 2,
+    "sample": [
+      {
+        "old": "0U",
+        "new": "8U"
+      },
+      {
+        "old": "8U",
+        "new": "0U"
+      }
+    ]
+  },
+  {
+    "module": "Pwm",
+    "new": "Pwm/include/Pwm_PBcfg.h",
+    "old": "include/Pwm_PBcfg.h",
+    "mtime": "2026-12-19T13:23:25.504096",
+    "status": "same_tokens",
+    "token_changes": 0,
+    "sample": []
+  },
+  {
+    "module": "Pwm",
+    "new": "Pwm/src/Pwm_PBcfg.c",
+    "old": "src/Pwm_PBcfg.c",
+    "mtime": "2026-12-19T13:23:25.424643",
+    "status": "different_tokens",
+    "token_changes": 16,
+    "sample": [
+      {
+        "old": "PWM_START_SEC_CONFIG_DATA_ASIL_D_CORE1_UNSPECIFIED",
+        "new": "PWM_START_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED"
+      },
+      {
+        "old": "Pwm_Core1ChannelConfig",
+        "new": "Pwm_Core0ChannelConfig"
+      },
+      {
+        "old": "PWM_MAX_CHANNEL_TO_CORE1",
+        "new": "PWM_MAX_CHANNEL_TO_CORE0"
+      },
+      {
+        "old": "Pwm_CoreConfigCore1",
+        "new": "Pwm_CoreConfigCore0"
+      },
+      {
+        "old": "Pwm_Core1ChannelConfig",
+        "new": "Pwm_Core0ChannelConfig"
+      },
+      {
+        "old": "PWM_STOP_SEC_CONFIG_DATA_ASIL_D_CORE1_UNSPECIFIED",
+        "new": "PWM_STOP_SEC_CONFIG_DATA_ASIL_D_CORE0_UNSPECIFIED"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "MCAL_CORE1",
+        "new": "MCAL_CORE0"
+      },
+      {
+        "old": "",
+        "new": "& Pwm_CoreConfigCore0 ,"
+      },
+      {
+        "old": ", & Pwm_CoreConfigCore1",
+        "new": ""
+      }
+    ]
+  }
+]

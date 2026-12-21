@@ -2,9 +2,11 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from autosar_configurator.core.memmap import rules as rl
 from autosar_configurator.core.memmap.check import CheckResult, SectionRow
-from autosar_configurator.core.memmap.config import config_path, load_config
+from autosar_configurator.core.memmap.config import ConfigError, config_path, load_config
 from autosar_configurator.core.memmap.session import LayoutSession, project_dir
 from autosar_configurator.core.memmap.symbols import COPY, RegionNeed, Reference
 
@@ -99,8 +101,6 @@ def test_save_and_open_again(tmp_path):
 
 
 def test_saving_without_a_project_location_is_an_error(tmp_path):
-    import pytest
-    from autosar_configurator.core.memmap.config import ConfigError
     session = LayoutSession.open(SimpleNamespace(path=None, selected_chip="X"))
     with pytest.raises(ConfigError, match="保存位置"):
         session.save()
@@ -113,6 +113,37 @@ def test_saving_clears_a_load_error(tmp_path):
     session = LayoutSession.open(_project(tmp_path))
     session.save()
     assert session.load_error == "" and load_config(path).regions == []
+
+
+@pytest.mark.parametrize("selected", ["OtherChip", None])
+def test_scan_and_save_cannot_rebind_an_existing_layout(tmp_path, selected):
+    project = _project(tmp_path)
+    session = LayoutSession.open(project)
+    session.update(_result())
+    path = session.save()
+    before = path.read_bytes()
+    project.selected_chip = selected
+    with pytest.raises(ConfigError, match="THA6206"):
+        session.update(_result())
+    assert session.config.chip == "THA6206_LFBGA292" and not session.dirty
+    with pytest.raises(ConfigError, match="THA6206"):
+        session.save()
+    assert path.read_bytes() == before
+
+
+def test_corrupt_chip_does_not_install_library_windows_or_trim_layout(tmp_path):
+    from autosar_configurator.core.memmap.check import project_regions
+
+    project = _project(tmp_path)
+    path = tmp_path / "chips" / f"{project.selected_chip}.yaml"
+    path.parent.mkdir()
+    path.write_text("family: THA6")
+    regions, _, note = project_regions(project)
+    assert not regions and str(path) in note
+    session = LayoutSession.open(project)
+    with pytest.raises(ConfigError, match="THA6206"):
+        session.update(_result([_need("PRIVATE_DATA_CORE2")]))
+    assert not session.config.trimmed and not session.config.regions and not session.dirty
 
 
 def test_the_cores_of_the_chip_trim_the_regions(tmp_path):

@@ -31,11 +31,15 @@ from .config import (
     STACK,
     MemoryMapConfig,
     canonical_init_stage,
+    ConfigError,
+    mode_stack_count,
+    startup_core as configured_startup_core,
+    startup_stack_regions,
     startup_stack_min_size,
     vector_region_for,
 )
 from .generators import ADS, GeneratedFile, compiler as compiler_entry
-from .plan import FLASH, Plan, PlanRegion
+from .plan import FLASH, Plan, PlanRegion, stack_errors
 from .symbols import (
     brs_excvec_label,
     brs_startup_stack_label,
@@ -269,7 +273,7 @@ def _header_banner(filename: str, description: str) -> List[str]:
     ]
 
 
-def _render_vlinkgen_cfg_h(result: InitTableResult) -> str:
+def _render_vlinkgen_cfg_h(result: InitTableResult, *, brs_cfg_header: str = "vBrsCfg.h") -> str:
     counts = {
         "VLINKGEN_CFG_NUM_ZERO_INIT_EARLY_BLOCKS": len(result.early_blocks) + 1,
         "VLINKGEN_CFG_NUM_ZERO_INIT_ONE_BLOCKS": 1,
@@ -297,7 +301,7 @@ def _render_vlinkgen_cfg_h(result: InitTableResult) -> str:
         " *  INCLUDES",
         " *********************************************************************************************************************/",
         "",
-        '# include "vBrsCfg.h"',
+        f'# include "{brs_cfg_header}"',
         "",
         "/**********************************************************************************************************************",
         " *  GLOBAL CONSTANT MACROS",
@@ -307,6 +311,8 @@ def _render_vlinkgen_cfg_h(result: InitTableResult) -> str:
         f"# define VLINKGEN_CFG_MAJOR_VERSION                   {VLINKGEN_MAJOR_VERSION}u",
         "/*! Configuration minor version identification. */",
         f"# define VLINKGEN_CFG_MINOR_VERSION                   {VLINKGEN_MINOR_VERSION}u",
+        "",
+        "/* 64bit support is disabled (#define VLINKGEN_CFG_64BIT_MODE_ENABLED) */",
         "",
         "/* Number of entries for different initialization tables (including terminating empty entry) */",
     ])
@@ -630,7 +636,10 @@ def build_init_tables(
     compiler_key: str = ADS,
     *,
     cores: Optional[Sequence[int]] = None,
-    startup_core: int = 0,
+    startup_core: Optional[int] = None,
+    physical_to_logical: Optional[Dict[int, int]] = None,
+    brs_cfg_header: str = "vBrsCfg.h",
+    memory_mode_64bit: bool = False,
 ) -> InitTableResult:
     """Derive, validate, and render vLinkGen 2.19 init tables from ``plan``.
 
@@ -638,7 +647,52 @@ def build_init_tables(
     ``result.files`` is empty.
     """
     entry = compiler_entry(compiler_key)
-    resolved_cores = _resolve_cores(plan, chip_regions, cores, startup_core)
+    compiler_key = entry.key
+    if not entry.supports_init_tables:
+        return InitTableResult(compiler_key, (), refusals=[f"{entry.label} 尚未支持生成 vLinkGen 初始化表"])
+    if not isinstance(brs_cfg_header, str) or not brs_cfg_header.strip() or any(
+        ch in brs_cfg_header for ch in '/\\"\n\r'
+    ):
+        return InitTableResult(
+            compiler_key, (), refusals=[f"无效的 vBRS 头文件名称：{brs_cfg_header!r}"]
+        )
+    brs_header = brs_cfg_header.strip()
+    if memory_mode_64bit:
+        return InitTableResult(
+            compiler_key,
+            (),
+            refusals=[
+                "vLinkGenGeneral/vLinkGen64BitMemoryMode=true，但内置 vLinkGen 2.19 初始化表当前仅支持 32 位地址模式（uint32）"
+            ],
+        )
+    errors = stack_errors(plan)
+    # vLinkGen 2.19 uses uint32 for both the start and the exclusive end.
+    used = {w.name for w in plan.windows}
+    for win in chip_regions:
+        if (win.name in used or win.block_init_core is not None) and (
+                win.start < 0 or win.end > 0xFFFFFFFF):
+            errors.append(f"窗口 {win.name} 的地址范围 [{win.start:#x}, {win.end:#x}) 超出 vLinkGen 的 uint32")
+    for region in plan.regions:
+        if region.address is not None and not 0 <= region.address <= 0xFFFFFFFF:
+            errors.append(f"区域 {region.name} 的固定地址超出 vLinkGen 的 uint32")
+    if errors:
+        return InitTableResult(compiler_key, (), refusals=errors)
+    try:
+        if startup_core is None:
+            startup_core = configured_startup_core(config)
+        resolved_cores = _resolve_cores(plan, chip_regions, cores, startup_core)
+        if startup_core not in resolved_cores or startup_core < 0:
+            raise ConfigError(f"启动核 {startup_core} 不在有效核心列表 {resolved_cores} 中")
+        min_stack = startup_stack_min_size(config)
+        stack_names = startup_stack_regions(config, resolved_cores)
+        if physical_to_logical is None:
+            physical_to_logical = {cid: cid for cid in resolved_cores}
+        if (set(physical_to_logical) != set(resolved_cores)
+                or len(set(physical_to_logical.values())) != len(resolved_cores)
+                or any(cid < 0 for cid in physical_to_logical.values())):
+            raise ConfigError("物理核与逻辑核必须一一对应")
+    except ConfigError as exc:
+        return InitTableResult(compiler_key, (), refusals=[str(exc)])
     zero_groups: Dict[str, List[ZeroInitEntry]] = {k: [] for k, *_ in ZERO_GROUP_STAGES}
     init_groups: Dict[str, List[CopyInitEntry]] = {k: [] for k, *_ in INIT_GROUP_STAGES}
     early_blocks: List[BlockInitEntry] = []
@@ -654,6 +708,9 @@ def build_init_tables(
     # 1. Early zero-init blocks from chip windows marked with block_init_core
     for win in sorted(chip_regions, key=lambda w: w.name):
         if win.block_init_core is None:
+            continue
+        if win.block_init_core not in resolved_cores:
+            refusals.append(f"窗口 {win.name} 的块初始化核 {win.block_init_core} 不在有效核心列表 {resolved_cores} 中")
             continue
         if win.ecc_granularity not in VALID_ECC_GRANULARITIES:
             refusals.append(
@@ -698,6 +755,9 @@ def build_init_tables(
             continue
 
         owners = _owners_for_region(region, win, resolved_cores, startup_core)
+        if any(cid not in resolved_cores for cid in owners):
+            refusals.append(f"区域 {region.name} 的初始化核 {owners} 不在有效核心列表 {resolved_cores} 中")
+            continue
         emitted_any = False
         if needs_copy:
             start_s, end_s, rom_start_s, rom_end_s = init_copy_symbols(compiler_key, region.name)
@@ -732,9 +792,7 @@ def build_init_tables(
         init_groups[stage_key].sort(key=lambda e: (e.region_name, e.core))
 
     # 3. Per-core start-up stack (STACK_C<n>) & exception vector region checks
-    min_stack = startup_stack_min_size(config)
-    for cid in resolved_cores:
-        stack_name = f"STACK_C{cid}"
+    for cid, stack_name in stack_names.items():
         stack_reg = plan.region(stack_name)
         if stack_reg is None:
             refusals.append(f"核心 {cid} 缺少启动栈区域 {stack_name}")
@@ -747,11 +805,11 @@ def build_init_tables(
                     refusals.append(f"启动栈区域 {stack_name} 不能放在 Flash 窗口 {swin.name}")
                 elif isinstance(swin.core, int) and swin.core != cid:
                     refusals.append(
-                        f"启动栈区域 {stack_name} 位于核心 {swin.core} 的窗口 {swin.name}，应位于核心 {cid} 的 TCM"
+                        f"启动栈区域 {stack_name} 位于核心 {swin.core} 的窗口 {swin.name}，核心 {cid} 无法作为其所有者"
                     )
             if stack_reg.size < min_stack:
                 refusals.append(
-                    f"启动栈区域 {stack_name} 大小 0x{stack_reg.size:X} 小于 6 个模式栈加余量的最小要求 0x{min_stack:X}"
+                    f"启动栈区域 {stack_name} 大小 0x{stack_reg.size:X} 小于 {mode_stack_count(config)} 个模式栈加余量的最小要求 0x{min_stack:X}"
                 )
             else:
                 symbol_mappings.append((brs_startup_stack_label(cid), stack_limit_symbol(compiler_key, stack_name)))
@@ -761,7 +819,7 @@ def build_init_tables(
         if vec_reg is None:
             refusals.append(f"核心 {cid} 指定的异常向量表区域 {vec_name} 不存在")
         else:
-            symbol_mappings.append((brs_excvec_label(cid), region_base_symbol(compiler_key, vec_name)))
+            symbol_mappings.append((brs_excvec_label(physical_to_logical[cid]), region_base_symbol(compiler_key, vec_name)))
 
     symbol_mappings.sort(key=lambda pair: pair[0])
 
@@ -777,7 +835,12 @@ def build_init_tables(
     )
     if not refusals:
         result.files = [
-            GeneratedFile(compiler_key, "vLinkGen_Cfg.h", entry.directory, _render_vlinkgen_cfg_h(result)),
+            GeneratedFile(
+                compiler_key,
+                "vLinkGen_Cfg.h",
+                entry.directory,
+                _render_vlinkgen_cfg_h(result, brs_cfg_header=brs_header),
+            ),
             GeneratedFile(compiler_key, "vLinkGen_Lcfg.h", entry.directory, _render_vlinkgen_lcfg_h(result)),
             GeneratedFile(compiler_key, "vLinkGen_Lcfg.c", entry.directory, _render_vlinkgen_lcfg_c(result)),
         ]

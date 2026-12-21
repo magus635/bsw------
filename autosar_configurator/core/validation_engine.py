@@ -42,6 +42,9 @@ class ValidationMessage:
     # Preserve supplier diagnostic identity independently of the UI severity.
     diagnostic_code: Optional[str] = None
     diagnostic_category: Optional[str] = None
+    # Exact object that caused the finding (e.g. the Pdu holding the maximum
+    # PduLength), so the UI can point at it instead of only at the parent container.
+    culprit_path: Optional[str] = None
     
     def __str__(self) -> str:
         """String representation for display"""

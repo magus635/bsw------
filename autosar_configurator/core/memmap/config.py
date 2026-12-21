@@ -24,7 +24,7 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 INTEGRATION_DIR = "IntegrationProject"       # the integration project directory
 LINKED_FILE_DIR = "linkedFile"               # where the linker files and this configuration live
@@ -41,6 +41,7 @@ _ACCEPTS = {CODE: "TEXT", CONST: "RODATA", DATA: "DATA", BSS: "BSS", NOINIT: "BS
 
 FACTORY, USER = "factory", "user"
 REQUIRED_ORIGIN, DEFAULT_ORIGIN = "required", "default"
+NO_LONGER_NEEDED_ORIGIN = "no-longer-needed"
 
 AFTER, OFFSET, FIXED = "after", "offset", "fixed"
 START_MODES = (AFTER, OFFSET, FIXED)
@@ -72,10 +73,16 @@ GROUP_INIT_ALIGNMENTS = (0, 4)
 
 VECTOR_REGIONS_KEY = "vector_regions"              # options: {str(core): region_name}
 MODE_STACK_SIZE_KEY = "mode_stack_size"            # options: size of one ARM mode stack
-STARTUP_STACK_MARGIN_KEY = "startup_stack_margin"  # options: extra margin beyond 6 mode stacks
+STARTUP_STACK_MARGIN_KEY = "startup_stack_margin"  # options: extra margin beyond mode stacks
 DEFAULT_MODE_STACK_SIZE = 0x80
 DEFAULT_STARTUP_STACK_MARGIN = 0x100
 MODE_STACK_COUNT = 6
+DEFAULT_STACK_SIZE = 0x1000
+DEFAULT_ADS_TARGET = "arm-arm-none-eabi"
+DEFAULT_ADS_MARCH = "armv8-a"
+STARTUP_CORE_KEY = "startup_core"
+MODE_STACK_COUNT_KEY = "mode_stack_count"
+STARTUP_STACK_REGIONS_KEY = "startup_stack_regions"
 
 LIMIT_SUFFIX = "_LIMIT"
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -121,13 +128,61 @@ def set_vector_region(config: "MemoryMapConfig", core: int, region_name: Optiona
         config.options.pop(VECTOR_REGIONS_KEY, None)
 
 
+def _startup_number(config: "MemoryMapConfig", key: str, default: int) -> int:
+    value = _number(config.options.get(key, default), "options", key)
+    if value < 0:
+        raise ConfigError(f"options 的 {key} 不能为负数")
+    return value
+
+
+def startup_core(config: "MemoryMapConfig") -> int:
+    """Owner of shared initialization entries without an explicit owner."""
+    return _startup_number(config, STARTUP_CORE_KEY, 0)
+
+
+def mode_stack_count(config: "MemoryMapConfig") -> int:
+    return _startup_number(config, MODE_STACK_COUNT_KEY, MODE_STACK_COUNT)
+
+
+def startup_stack_region(config: "MemoryMapConfig", core: int) -> str:
+    mapping = config.options.get(STARTUP_STACK_REGIONS_KEY, {})
+    if not isinstance(mapping, dict):
+        raise ConfigError("startup_stack_regions 必须是核号到区域名的映射")
+    name = mapping.get(str(core), f"STACK_C{core}")
+    if not isinstance(name, str):
+        raise ConfigError(f"核心 {core} 的启动栈区域名必须是字符串")
+    check_region_name(name)
+    return name
+
+
+def startup_stack_regions(config: "MemoryMapConfig", cores: Iterable[int]) -> Dict[int, str]:
+    """Startup stacks must be disjoint, even when placed in shared RAM."""
+    names = {}
+    owners = {}
+    for core in cores:
+        name = startup_stack_region(config, core)
+        if name in owners:
+            raise ConfigError(f"核心 {owners[name]} 和 {core} 不能共用启动栈区域 {name}")
+        owners[name] = core
+        names[core] = name
+    return names
+
+
+def ads_preprocessor(config: "MemoryMapConfig") -> tuple[str, str]:
+    """Accept individual target and architecture tokens, never a command line."""
+    target = config.options.get("ads_target", DEFAULT_ADS_TARGET)
+    march = config.options.get("ads_march", DEFAULT_ADS_MARCH)
+    for key, value in (("ads_target", target), ("ads_march", march)):
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", value):
+            raise ConfigError(f"{key} 必须是单个非空的目标参数，不能包含空格或命令行选项")
+    return target, march
+
+
 def startup_stack_min_size(config: "MemoryMapConfig") -> int:
-    """Minimum required ``STACK_C<n>`` size: six mode stacks plus configured margin."""
-    mode_sz = _number(config.options.get(MODE_STACK_SIZE_KEY, DEFAULT_MODE_STACK_SIZE),
-                      "options", MODE_STACK_SIZE_KEY)
-    margin = _number(config.options.get(STARTUP_STACK_MARGIN_KEY, DEFAULT_STARTUP_STACK_MARGIN),
-                     "options", STARTUP_STACK_MARGIN_KEY)
-    return MODE_STACK_COUNT * mode_sz + margin
+    """Zero mode stacks leaves only the configured margin."""
+    mode_sz = _startup_number(config, MODE_STACK_SIZE_KEY, DEFAULT_MODE_STACK_SIZE)
+    margin = _startup_number(config, STARTUP_STACK_MARGIN_KEY, DEFAULT_STARTUP_STACK_MARGIN)
+    return mode_stack_count(config) * mode_sz + margin
 
 
 class ConfigError(ValueError):
@@ -366,22 +421,30 @@ class MemoryMapConfig:
         self.regions.append(region)
 
     def remove_region(self, name: str) -> None:
-        """Remove a user region.  The placements that pointed at it stay in the configuration."""
+        """Remove a user region or a required region marked no-longer-needed.
+        The placements that pointed at it stay in the configuration."""
         region = self._existing(name)
-        if region.required:
+        if region.required and region.origin != NO_LONGER_NEEDED_ORIGIN:
             raise ConfigError(f"区域 {name} 是必需区域（代码按名字引用它），不能删除")
         self.regions.remove(region)
         self.confirm_kind(name)
 
     def rename_region(self, old: str, new: str) -> None:
         region = self._existing(old)
-        if region.required:
+        if region.required and region.origin != NO_LONGER_NEEDED_ORIGIN:
             raise ConfigError(f"区域 {old} 是必需区域（代码按名字引用它），不能改名")
         check_region_name(new)
         if new != old and self.region(new) is not None:
             raise ConfigError(f"区域 {new} 已存在")
+        if new != old and region.required and region.origin == NO_LONGER_NEEDED_ORIGIN:
+            region.required = False
+            region.origin = USER
         region.name = new
         self._rename_unconfirmed(old, new)
+        for key in (STARTUP_STACK_REGIONS_KEY, VECTOR_REGIONS_KEY):
+            mapping = self.options.get(key)
+            if isinstance(mapping, dict):
+                self.options[key] = {cid: new if name == old else name for cid, name in mapping.items()}
 
     def _existing(self, name: str) -> ExecRegion:
         region = self.region(name)
@@ -632,10 +695,16 @@ def _parse(data: Any) -> MemoryMapConfig:
         rules.append(Rule(
             rule_name, dict(_need(entry, "match", where, dict)), target, str(entry.get("origin", USER)),
             str(entry.get("note", "")), entry.get("original")))
-    return MemoryMapConfig(
+    if not isinstance(data.get("options", {}), dict):
+        raise ConfigError("options 必须是对象")
+    config = MemoryMapConfig(
         chip=str(data.get("chip", "")), regions=regions, rules=rules,
         manual={str(k): str(v) for k, v in manual.items()}, trimmed=[str(t) for t in data.get("trimmed", [])],
         options=dict(data.get("options", {})), load_regions=load_regions)
+    startup_core(config)
+    startup_stack_min_size(config)
+    ads_preprocessor(config)
+    return config
 
 
 def _number(value: Any, where: str, key: str) -> int:

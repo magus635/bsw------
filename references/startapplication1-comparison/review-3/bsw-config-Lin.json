@@ -1,0 +1,115 @@
+[
+  {
+    "name": "LinClockSet",
+    "definition": "/THA6_AS440_FuSa/Lin/LinClockSet",
+    "values": [
+      [
+        "LinSysClockRef",
+        "/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/LIN_CLK"
+      ]
+    ]
+  },
+  {
+    "name": "LinGeneral",
+    "definition": "/THA6_AS440_FuSa/Lin/LinGeneral",
+    "values": [
+      [
+        "LinIndex",
+        "0"
+      ],
+      [
+        "LinTimeoutDuration",
+        "1000"
+      ],
+      [
+        "LinDevErrorDetect",
+        "false"
+      ],
+      [
+        "LinVersionInfoApi",
+        "false"
+      ],
+      [
+        "LinInterruptEnable",
+        "true"
+      ]
+    ]
+  },
+  {
+    "name": "LinGlobalConfig",
+    "definition": "/THA6_AS440_FuSa/Lin/LinGlobalConfig",
+    "values": []
+  },
+  {
+    "name": "LinChannel_0",
+    "definition": "/THA6_AS440_FuSa/Lin/LinGlobalConfig/LinChannel",
+    "values": [
+      [
+        "LinChannelId",
+        "0"
+      ],
+      [
+        "LinHwUnit",
+        "ASI0"
+      ],
+      [
+        "LinChannelBaudRate",
+        "19200"
+      ],
+      [
+        "LinFrameBreakFieldLength",
+        "LIN_BREAKLEN_13BIT"
+      ],
+      [
+        "LinChannelWakeupSupport",
+        "false"
+      ],
+      [
+        "LinNodeType",
+        "MASTER"
+      ],
+      [
+        "LinClockRef",
+        "/Mcu/McuModuleConfiguration/McuClockSettingConfig_0/LIN_CLK"
+      ]
+    ]
+  },
+  {
+    "name": "CommonPublishedInformation",
+    "definition": "/THA6_AS440_FuSa/Lin/CommonPublishedInformation",
+    "values": [
+      [
+        "ArReleaseMajorVersion",
+        "4"
+      ],
+      [
+        "ArReleaseMinorVersion",
+        "4"
+      ],
+      [
+        "ArReleaseRevisionVersion",
+        "0"
+      ],
+      [
+        "ModuleId",
+        "82"
+      ],
+      [
+        "SwMajorVersion",
+        "1"
+      ],
+      [
+        "SwMinorVersion",
+        "2"
+      ],
+      [
+        "SwPatchVersion",
+        "0"
+      ],
+      [
+        "VendorId",
+        "175"
+      ]
+    ]
+  }
+]

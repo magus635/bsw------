@@ -18,16 +18,20 @@ from typing import Dict, List, Optional
 from .config import (
     AFTER,
     DEFAULT_LIMIT_ALIGN,
+    DEFAULT_ORIGIN,
     FACTORY,
     REQUIRED_ORIGIN,
+    STARTUP_STACK_REGIONS_KEY,
+    VECTOR_REGIONS_KEY,
     ConfigError,
     ExecRegion,
     LoadRegion,
     MemoryMapConfig,
     Rule,
 )
-from .regions import FROM_CODE, RequiredRegions, merge_required, required_regions
+from .regions import CoreSelection, FROM_CODE, RequiredRegions, core_of, merge_required, required_regions
 from .rules import install_factory
+from .symbols import startup_needs
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "memmap"
 FILE_SUFFIX = "_default.json"
@@ -104,19 +108,49 @@ def factory_load_regions(factory: FactoryData) -> List[LoadRegion]:
     return [LoadRegion(e["name"], e["window"], int(str(e["size"]), 0)) for e in factory.load_regions]
 
 
-def prepare(config: MemoryMapConfig, chip: str, needs, cores: Optional[int],
-            directory: Optional[Path] = None) -> "Prepared":
+def layout_sizes(layout: Optional[List[dict]]) -> Dict[str, int]:
+    """Factory sizes shared by the linker plan and BrsHw core records."""
+    return {e["name"]: int(str(e["size"]), 0) for e in (layout or []) if e.get("size") is not None}
+
+
+def prepare(config: MemoryMapConfig, chip: str, needs, cores: CoreSelection,
+            directory: Optional[Path] = None, *,
+            physical_to_logical: Optional[Dict[int, int]] = None) -> "Prepared":
     """Bring ``config`` up for ``chip``: the required regions from the code (or the factory
     layout), the factory rules if the project never had any.  Changes ``config`` in place.
     """
     factory = load_factory(chip, directory)
     layout = factory.layout if factory else None
-    result = required_regions(needs, cores, layout)
+    startup_targets = set()
+    available = range(cores) if isinstance(cores, int) else cores
+    if config.options.get("generate_init_tables"):
+        needs = startup_needs(needs, config, physical_to_logical)
+        # Explicit bindings take precedence over a target's legacy numeric suffix.
+        for key in (STARTUP_STACK_REGIONS_KEY, VECTOR_REGIONS_KEY):
+            mapping = config.options.get(key, {})
+            if not isinstance(mapping, dict):
+                raise ConfigError(f"{key} 必须是核号到区域名的映射")
+            for core, name in mapping.items():
+                if (str(core).isdecimal() and isinstance(name, str)
+                        and (available is None or int(core) in available)):
+                    startup_targets.add(name)
+    result = required_regions(needs, cores, layout, startup_targets=startup_targets)
     gone = merge_required(config, result)
     config.chip = chip
     installed = False
     if factory:
         installed = install_factory(config, factory.rules, factory.version)
+        if installed and layout:
+            # First copy of the factory rules also brings the layout regions they target so
+            # rules do not start dangling when code only reported a few symbol needs.
+            layout_map = {e["name"]: e for e in layout}
+            for name in sorted({r.target for r in factory.rules if r.target in layout_map}):
+                if config.region(name) is not None:
+                    continue
+                core = core_of(name)
+                if available is not None and core is not None and core not in available and name not in startup_targets:
+                    continue
+                config.regions.append(layout_region(layout_map[name], origin=DEFAULT_ORIGIN, required=False))
         if not config.load_regions:
             # the factory load regions come with the project's first copy, like the rules;
             # afterwards they are the project's own

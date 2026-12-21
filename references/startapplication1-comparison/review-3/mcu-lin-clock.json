@@ -1,0 +1,7 @@
+{
+  "checked_at": "2026-12-19T18:18:38.080055+08:00",
+  "mcu_file_sha256": "4307487301fc88193921e4978dacc2aba77c2bc911bb55e2ab34e2dd82e53151",
+  "LIN_CLK_matches": [
+    "<ns0:ECUC-CONTAINER-VALUE xmlns:ns0=\"http://autosar.org/schema/r4.0\" UUID=\"ef496ecf-b60a-4ec3-8247-35cc7c03eb9a\">\n                      <ns0:SHORT-NAME>LIN_CLK</ns0:SHORT-NAME>\n                      <ns0:DEFINITION-REF DEST=\"ECUC-PARAM-CONF-CONTAINER-DEF\">/THA6_AS440_FuSa/Mcu/McuModuleConfiguration/McuClockSettingConfig/McuClockReferencePoint</ns0:DEFINITION-REF>\n                      <ns0:PARAMETER-VALUES>\n                        <ns0:ECUC-NUMERICAL-PARAM-VALUE>\n                          <ns0:DEFINITION-REF DEST=\"ECUC-FLOAT-PARAM-DEF\">/THA6_AS440_FuSa/Mcu/McuModuleConfiguration/McuClockSettingConfig/McuClockReferencePoint/McuClockReferencePointFrequency</ns0:DEFINITION-REF>\n                          <ns0:VALUE>200000000.0</ns0:VALUE>\n                        </ns0:ECUC-NUMERICAL-PARAM-VALUE>\n                        <ns0:ECUC-TEXTUAL-PARAM-VALUE>\n                          <ns0:DEFINITION-REF DEST=\"ECUC-ENUMERATION-PARAM-DEF\">/THA6_AS440_FuSa/Mcu/McuModuleConfiguration/McuClockSettingConfig/McuClockReferencePoint/McuClockReferenceSelect</ns0:DEFINITION-REF>\n                          <ns0:VALUE>ASI_CLK</ns0:VALUE>\n                        </ns0:ECUC-TEXTUAL-PARAM-VALUE>\n                      </ns0:PARAMETER-VALUES>\n                    </ns0:ECUC-CONTAINER-VALUE>\n                    "
+  ]
+}

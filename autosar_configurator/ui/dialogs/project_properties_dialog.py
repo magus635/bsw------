@@ -506,7 +506,7 @@ class ProjectPropertiesDialog(QDialog):
             if total > len(lines):
                 detail += f"\n... and {total - len(lines)} more"
         else:
-            detail = "No difference in ECU resources."
+            detail = "No difference in metadata, memory regions, or ECU resources (other fields such as ports/peripherals may differ)."
         reply = QMessageBox.question(
             self, "Update from Library",
             f"Replace the project's copy of {self.project.selected_chip} with the "

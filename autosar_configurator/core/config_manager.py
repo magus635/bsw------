@@ -577,6 +577,7 @@ class ConfigurationManager:
         self.module_def = module_def
         self.project_context = project_context
         self.def_missing = def_missing
+        self.loaded_config_path: Optional[Path] = None
         
         # Create empty configuration
         cfg_kwargs = {}
@@ -1579,6 +1580,7 @@ class ConfigurationManager:
 
                 # Mark as saved (just loaded, no modifications)
                 self.configuration.mark_saved()
+                self.loaded_config_path = Path(file_path)
                     
         except Exception as e:
             raise ValueError(f"Failed to load configuration: {e}")

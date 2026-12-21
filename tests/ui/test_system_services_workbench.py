@@ -3,7 +3,7 @@
 from unittest.mock import patch
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QLineEdit, QMessageBox
 
 from autosar_configurator.core.services import SystemServicesWorkbenchService
 from autosar_configurator.core.validation_engine import ValidationMessage, ValidationSeverity
@@ -80,8 +80,30 @@ def test_system_services_workbench_five_tabs_edits_and_revert(qtbot, tmp_path):
         if wb.det_cdd_tab.cdd_table.item(r, 0).text() == "CddMotor"
     )
     wb.det_cdd_tab.cdd_table.selectRow(cdd_row)
+    QTimer.singleShot(0, lambda: QApplication.activeModalWidget().reject())
     wb.det_cdd_tab.btn_reg_ecum.click()
-    assert any(x.module_id == "CddMotor" for x in wb.service.list_ecum_init_items())
+    assert not any(x.module_id == "CddMotor" for x in wb.service.list_ecum_init_items())
+
+    def configure_init():
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, QDialog)
+        stage = dialog.findChild(QComboBox)
+        assert stage.currentText() == "EcuMDriverInitListOne"
+        name, module, function, header = dialog.findChildren(QLineEdit)
+        assert module.isReadOnly() and module.text() == "CddMotor"
+        assert name.text() == function.text() == "CddMotor_Init"
+        assert header.text() == "CddMotor.h"
+        stage.setCurrentText("EcuMDriverInitListTwo")
+        name.setText("MotorStart")
+        function.setText("Motor_Boot")
+        header.setText("Motor.h")
+        dialog.accept()
+
+    QTimer.singleShot(0, configure_init)
+    wb.det_cdd_tab.btn_reg_ecum.click()
+    item = next(x for x in wb.service.list_ecum_init_items() if x.module_id == "CddMotor")
+    assert item.list_name == "EcuMDriverInitListTwo"
+    assert (item.short_name, item.service_name, item.header_file) == ("MotorStart", "Motor_Boot", "Motor.h")
 
     # Revert restores initial snapshot cleanly
     wb.revert_btn.click()
@@ -241,7 +263,7 @@ def test_system_services_guide_dialog_adapts_to_active_tab(qtbot, tmp_path, monk
         (1, "tab1", "BswMActionList", "ModeRequestPort"),
         (2, "tab2", "StackMonitoring", "ScheduleTable"),
         (3, "tab3", "DcmDslBufferSize", "DcmDsdService"),
-        (4, "tab4", "DetEnableDet", "注册选中模块到 EcuM InitListOne"),
+        (4, "tab4", "DetEnableDet", "注册选中模块到 EcuM…"),
     ]
 
     for tab_idx, expected_key, tok1, tok2 in cases:
@@ -294,3 +316,88 @@ def test_system_services_guide_dialog_adapts_to_active_tab(qtbot, tmp_path, monk
     assert dlg.current_guide_key == "tab0"
     assert "EcuMWakeupSource" in dlg.browser.toPlainText()
 
+
+
+def test_add_ecum_init_item_supports_additional_code(qtbot, tmp_path):
+    from PySide6.QtWidgets import QPlainTextEdit
+
+    project, _ = build_synthetic_services_project(tmp_path)
+    wb = SystemServicesWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    def fill_dialog():
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, QDialog)
+        name, module, function, header = dialog.findChildren(QLineEdit)
+        add_code = dialog.findChild(QPlainTextEdit, "additionalCodeEdit")
+        assert add_code is not None
+        module.setText("")
+        name.setText("ClockLockSequence")
+        function.setText("")
+        header.setText("Mcu.h")
+        add_code.setPlainText("Mcu_InitClock(0);\nwhile (MCU_PLL_LOCKED != Mcu_GetPllStatus());")
+        dialog.accept()
+
+    QTimer.singleShot(0, fill_dialog)
+    wb.ecum_tab.btn_add_init.click()
+
+    item = next(x for x in wb.service.list_ecum_init_items() if x.short_name == "ClockLockSequence")
+    assert item.module_id == "Code"
+    assert item.header_file == "Mcu.h"
+    assert "Mcu_InitClock(0);" in item.additional_code
+    assert "while (MCU_PLL_LOCKED != Mcu_GetPllStatus());" in item.additional_code
+
+    rows = [
+        wb.ecum_tab.init_table.item(r, 4).text()
+        for r in range(wb.ecum_tab.init_table.rowCount())
+        if wb.ecum_tab.init_table.item(r, 2).text() == "ClockLockSequence"
+    ]
+    assert rows and "Mcu_InitClock(0);" in rows[0]
+
+
+def test_ecum_sync_callout_stubs_button_and_drift_diagnostic(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox as _QMsgBox
+
+    project, _ = build_synthetic_services_project(tmp_path)
+    wb = SystemServicesWorkbench(project)
+    qtbot.addWidget(wb)
+    wb.show()
+
+    info_calls = []
+    monkeypatch.setattr(_QMsgBox, "information", lambda _p, title, text: info_calls.append((title, text)))
+
+    # 1. Sync writes <project>/integration/EcuM_Callout_Stubs.c
+    wb.ecum_tab.btn_sync_callouts.click()
+    stubs_path = project.path.parent / "integration" / "EcuM_Callout_Stubs.c"
+    assert stubs_path.is_file()
+    assert info_calls and "EcuM_Callout_Stubs.c" in info_calls[-1][0]
+    assert not any(d.code == "ECUM_CALLOUT_STUBS_OUT_OF_SYNC" for d in wb.service.collect_diagnostics())
+
+    # Preserve custom user code inside <USERBLOCK EcuM_StartOS>
+    txt = stubs_path.read_text(encoding="utf-8").replace(
+        "  StartOS(appMode);",
+        "  /* KEEP_USER_OS */\n  StartOS(appMode);",
+    )
+    stubs_path.write_text(txt, encoding="utf-8")
+
+    # 2. Mutating EcuMDriverInitList triggers ECUM_CALLOUT_STUBS_OUT_OF_SYNC diagnostic & health badge
+    wb.service.add_ecum_init_item(
+        "EcuMDriverInitListOne",
+        "UserPostInit",
+        "Code",
+        header="UserPost.h",
+        additional_code="UserPost_Init();",
+    )
+    wb.ecum_tab.reload()
+    wb._update_header_summary()
+    diags = wb.service.collect_diagnostics()
+    assert any(d.code == "ECUM_CALLOUT_STUBS_OUT_OF_SYNC" for d in diags)
+    assert wb.btn_fix_ecum.isVisible() is True
+
+    # 3. Re-syncing clears the drift warning and keeps USERBLOCK contents verbatim
+    wb.ecum_tab.btn_sync_callouts.click()
+    assert not any(d.code == "ECUM_CALLOUT_STUBS_OUT_OF_SYNC" for d in wb.service.collect_diagnostics())
+    synced = stubs_path.read_text(encoding="utf-8")
+    assert "UserPost_Init();" in synced
+    assert "/* KEEP_USER_OS */" in synced

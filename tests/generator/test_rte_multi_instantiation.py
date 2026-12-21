@@ -733,15 +733,15 @@ def test_multi_inst_clang_c99_compile_and_runtime_execution(tmp_path):
     comp_inc = inc / "Components"
     src = out / "Rte/src"
     stubs = tmp_path / "stubs"
-    rte_mm_gcc = render_module_memmap_h("Rte", compiler="GCC", extra_sections=_rte_partition_sections(proj))
-    _write_autosar_stubs(stubs, com_signals=("TrqMeas_Tx", "VcuCmd_Rx"), rte_memmap_text=rte_mm_gcc)
+    rte_mm_host = render_module_memmap_h("Rte", compiler="host", extra_sections=_rte_partition_sections(proj))
+    _write_autosar_stubs(stubs, com_signals=("TrqMeas_Tx", "VcuCmd_Rx"), rte_memmap_text=rte_mm_host)
     os_h = (stubs / "Os.h").read_text(encoding="utf-8")
     os_h = os_h.replace(
         "#endif",
         "#define Res_Core0 ((uint8)1U)\n#define Res_Core1 ((uint8)2U)\n#endif",
     )
     (stubs / "Os.h").write_text(os_h, encoding="utf-8")
-    (stubs / "ComM_MemMap.h").write_text(render_module_memmap_h("ComM", compiler="GCC"), encoding="utf-8")
+    (stubs / "ComM_MemMap.h").write_text(render_module_memmap_h("ComM", compiler="host"), encoding="utf-8")
 
     ioc_text = render_ioc_h(proj)
     assert ioc_text, "Expected Ioc.h to be synthesized for cross-partition Window_FR -> Monitor link"

@@ -55,9 +55,9 @@ def test_only_ads_can_be_chosen(qtbot, tmp_path, chip_regions, no_question):
     assert keys == ["ads", "ghs", "hightec", "iar", "tasking"]
     assert tab.compiler_key() == "ads"
     enabled = [combo.model().item(i).isEnabled() for i in range(combo.count())]
-    assert enabled == [True, False, False, False, False]
-    assert "尚未支持" in combo.itemText(1)
-    assert "尚未支持" in combo.itemData(1, Qt.ToolTipRole)       # the reason
+    assert enabled == [True, True, False, False, False]
+    assert "尚未支持" in combo.itemText(2)
+    assert "尚未支持" in combo.itemData(2, Qt.ToolTipRole)       # the reason
 
 
 def test_the_reserve_option_is_on_and_saved_when_switched_off(qtbot, tmp_path, chip_regions, no_question):
@@ -122,6 +122,52 @@ def test_refused_generation_writes_nothing(qtbot, tmp_path, chip_regions, no_que
     assert any(BSS0 in line and "待重新放置" in line for line in tab.messages())
 
 
+def test_invalid_layout_cannot_default_to_ads(qtbot, tmp_path, chip_regions, no_question, confirm):
+    from autosar_configurator.core.memmap.config import config_path
+
+    path = config_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("{broken")
+    shown = confirm(True)
+    tab = _tab(qtbot, tmp_path, chip_regions)
+    assert tab.generate_linker_file() is None
+    assert "memorymap.json" in tab.message_label.text()
+    assert not shown and not _target(tmp_path).exists()
+    assert path.read_text() == "{broken"
+
+
+def test_chip_switch_after_scan_blocks_linker_preview(qtbot, tmp_path, chip_regions, no_question, confirm):
+    shown = confirm(True)
+    tab = _tab(qtbot, tmp_path, chip_regions)
+    tab.session.project.selected_chip = "AnotherChip"
+    assert tab.generate_linker_file() is None
+    assert "AnotherChip" in tab.message_label.text()
+    assert not shown and not _target(tmp_path).exists()
+
+
+def test_changed_windows_after_scan_require_new_scan(qtbot, tmp_path, chip_regions, no_question, confirm):
+    from dataclasses import replace
+
+    shown = confirm(True)
+    tab = _tab(qtbot, tmp_path, chip_regions)
+    first = tab.result.regions[0]
+    tab.result.regions[0] = replace(first, start=first.start + 0x100)
+    assert tab.generate_linker_file() is None
+    assert "重新扫描" in tab.message_label.text()
+    assert not shown and not _target(tmp_path).exists()
+
+
+def test_invalid_chip_after_scan_blocks_linker_preview(qtbot, tmp_path, chip_regions, no_question, confirm):
+    shown = confirm(True)
+    tab = _tab(qtbot, tmp_path, chip_regions)
+    path = tmp_path / "chips" / f"{tab.session.project.selected_chip}.yaml"
+    path.parent.mkdir()
+    path.write_text("name: [broken")
+    assert tab.generate_linker_file() is None
+    assert str(path) in tab.message_label.text()
+    assert not shown and not _target(tmp_path).exists()
+
+
 def test_cancel_at_the_preview_writes_nothing(qtbot, tmp_path, chip_regions, no_question, confirm):
     shown = confirm(False)
     tab = _tab(qtbot, tmp_path, chip_regions)
@@ -176,3 +222,82 @@ def test_the_preview_dialog(qtbot, tmp_path, chip_regions, no_question, confirm)
     dialog = GenerationPreviewDialog(generation, preview)
     qtbot.addWidget(dialog)
     assert dialog.text.toPlainText() == generation.file.text and dialog.text.isReadOnly()
+
+
+def test_startup_options_and_compiler_persistence(qtbot, tmp_path, chip_regions, no_question):
+    project = _project(tmp_path)
+    tab = _tab(qtbot, tmp_path, chip_regions, project)
+    assert tab.startup_core_spin.value() == 0
+    assert tab.mode_stack_count_spin.value() == 6
+    tab.startup_core_spin.setValue(1)
+    tab.mode_stack_count_spin.setValue(0)
+    tab.init_tables_check.setChecked(True)
+    assert tab.save()
+    loaded = LayoutSession.open(project)
+    assert loaded.config.options["startup_core"] == 1
+    assert loaded.config.options["mode_stack_count"] == 0
+    assert loaded.config.options["generate_init_tables"] is True
+    for key in ("hightec", "other_toolchain"):
+        loaded.config.options["compiler"] = key
+        tab.session = loaded
+        tab._fill_generation()
+        assert tab.compiler_key() == key
+        assert not loaded.dirty
+        assert tab.generate_linker_file() is None
+    tab.compiler_combo.setCurrentIndex(0)
+    assert loaded.config.options["compiler"] == "ads"
+    assert loaded.dirty
+
+
+def test_vbrs_mapping_uses_current_layout_and_writes_steering(
+        qtbot, tmp_path, no_question, confirm, monkeypatch):
+    from dataclasses import replace
+    from autosar_configurator.core.hardware.chip_database import ChipDatabase, ChipDefinition
+    from autosar_configurator.generator import platform_gen
+    from tests.core.test_vlinkgen_init_tables import _tha6206_chip_windows, _tha6206_config
+
+    windows = _tha6206_chip_windows()
+    windows[0] = replace(windows[0], block_init_core=0)
+    project = _project(tmp_path)
+    project.chip_database = ChipDatabase()
+    project.chip_database.register_chip(ChipDefinition(name=project.selected_chip, memory_regions=windows))
+    project.module_managers = {"vBRS": object()}
+    tab = _tab(qtbot, tmp_path, windows, project)
+    tab.session.config = _tha6206_config()
+    tab.init_tables_check.setChecked(True)
+    tab.result.rows = []
+    confirm(True)
+
+    def resolve(working):
+        assert working is not project and working.memory_map_config is tab.session.config
+        return {"cores": [(3, 0, True, 1024), (2, 1, True, 1024)]}
+
+    monkeypatch.setattr(platform_gen, "resolve_vbrs_inputs", lambda working: None)
+    assert tab.generate_linker_file() is None and not _target(tmp_path).exists()
+    monkeypatch.setattr(platform_gen, "resolve_vbrs_inputs", resolve)
+    assert tab.generate_linker_file() == _target(tmp_path)
+    assert not hasattr(project, "memory_map_config")
+    steer = (_target(tmp_path).parent / "vLinkGen_ads.steer").read_text()
+    assert "RESOLVE _OS_EXCVEC_CORE3_CODE_START AS Image$$OS_EXCVEC_CORE0_CODE$$Base" in steer
+
+
+def test_ghs_generation_writes_link_ld_and_runs_ghs_self_check(qtbot, tmp_path, chip_regions, no_question, confirm):
+    from autosar_configurator.core.memmap import linkfile
+
+    shown = confirm(True)
+    tab = _tab(qtbot, tmp_path, chip_regions)
+    ghs_idx = tab.compiler_combo.findData("ghs")
+    assert ghs_idx >= 0
+    tab.compiler_combo.setCurrentIndex(ghs_idx)
+    assert tab.compiler_key() == "ghs"
+
+    path = tab.generate_linker_file()
+    expected = linkfile.target_path(tmp_path, "ghs")
+    assert path == expected and path.name == "link.ld" and path.is_file()
+    assert len(shown) == 1
+    assert "MEMORY" in path.read_text(encoding="utf-8")
+    assert tab.last_self_check is not None and tab.last_self_check.clean
+    assert "自检通过" in tab.message_label.text()
+
+    tab.init_tables_check.setChecked(True)
+    assert tab.generate_linker_file() is None
