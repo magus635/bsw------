@@ -3585,7 +3585,8 @@ class WorkspaceManager:
                 # not written here, and no merge happens here either: the entry-driven
                 # reconcile below is the one that sees the saved Base and the confirm.
                 manager = project.add_module_from_package(pkg, index, persist=False,
-                                                          reconcile=False)
+                                                          reconcile=False,
+                                                          instance_name=entry.name)
             except Exception as exc:  # noqa: BLE001 - package, definition and configuration errors: one module must not abort the project
                 fail(entry.name, f"Failed to load: {exc}")
                 continue
@@ -4064,7 +4065,8 @@ class WorkspaceManager:
                 # A new entry; the value file just written is Active. The merge below is
                 # the import's own — reconcile=False keeps it from running twice.
                 manager = project.add_module_from_package(pkg, index, persist=False,
-                                                          reconcile=False)
+                                                          reconcile=False,
+                                                          instance_name=module)
             except Exception as exc:  # noqa: BLE001 - one module must not abort the import
                 record.error = str(exc)
                 failed_modules.append((module, f"Failed to load: {exc}"))

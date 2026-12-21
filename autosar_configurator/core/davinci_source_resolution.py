@@ -314,7 +314,7 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
             and pkg_def not in dv_defs
             and not any(d == std_ref for d in dv_defs)
         )
-        if dv_has_vendor_mismatch and selected_eb_modules is None:
+        if dv_has_vendor_mismatch:
             report.warnings.append(
                 f'跳过 EB 插件 {name}（{pkg_def}），保留厂商不同的 DaVinci 配置（{", ".join(sorted(dv_defs))}）'
             )
@@ -352,7 +352,7 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
         dv_mod_name = None
         dv_extracted_cfg = None
         dv_ecuc_file = None
-        if selected_eb_modules is None and dv is not None and dv_defs and pkg_def in dv_defs:
+        if dv is not None and dv_defs and pkg_def in dv_defs:
             dv_mod_name = _find_matching_davinci_module(dv, pkg_def, name)
             if dv_mod_name is not None:
                 try:

@@ -2282,8 +2282,10 @@ def test_davinci_fee_not_taken_over_by_different_vendor_eb_fee(tmp_path):
     _write_simple_eb_plugin(plugins_dir, "Fee_THA6206", "THA6_AS440_FuSa", "Fee", "FeeGeneral", epc_container="FeeGeneral")
 
     project, report = WorkspaceManager().import_davinci_project(
-        dpa, target_dir=tmp_path / "out", eb_plugins_dir=plugins_dir, eb_values_dir=plugins_dir.parent / "epc_values"
+        dpa, target_dir=tmp_path / "out", eb_plugins_dir=plugins_dir, eb_values_dir=plugins_dir.parent / "epc_values",
+        selected_eb_modules={"Dio", "Fee"},
     )
+    assert report.failed_modules == []
     assert project.module_entries["Fee"].definition == "/MICROSAR/Fee_30_FlexNor/Fee"
     assert report.module_stats["Fee"]["config_source"] == "davinci_ecuc"
     assert any(c.short_name == "FeeTestBlock_NvMBlock1" for c in project.module_managers["Fee"].configuration.containers)
@@ -2399,14 +2401,99 @@ def test_dual_vendor_wdg_preserves_dpa_instance_names(tmp_path):
     dpa.write_text(dpa_text, encoding="utf-8")
 
     project, report = WorkspaceManager().import_davinci_project(
-        dpa, target_dir=tmp_path / "out", eb_plugins_dir=plugins_dir, eb_values_dir=plugins_dir.parent / "epc_values"
+        dpa, target_dir=tmp_path / "out", eb_plugins_dir=plugins_dir, eb_values_dir=plugins_dir.parent / "epc_values",
+        selected_eb_modules={"Dio", "Wdg"},
     )
+    assert report.failed_modules == []
     assert "Wdg" in project.module_managers
     assert "Wdg_001" in project.module_managers
     assert project.module_entries["Wdg"].definition == "/MICROSAR/Wdg_30_Sbc/Wdg"
     assert project.module_entries["Wdg_001"].definition == "/THA6_AS440_FuSa/Wdg"
     assert any(c.short_name == "WdgGeneral_Core0" for c in project.module_managers["Wdg"].configuration.containers)
     assert any(c.short_name == "WdgGeneral_Core1" for c in project.module_managers["Wdg_001"].configuration.containers)
+
+    # Reloading the saved .dpa project must keep both instances without colliding on "Wdg"
+    reloaded, reload_failed = WorkspaceManager().load_project(project.path)
+    assert reload_failed == []
+    assert "Wdg" in reloaded.module_managers
+    assert "Wdg_001" in reloaded.module_managers
+    assert reloaded.module_entries["Wdg"].definition == "/MICROSAR/Wdg_30_Sbc/Wdg"
+    assert reloaded.module_entries["Wdg_001"].definition == "/THA6_AS440_FuSa/Wdg"
+
+
+def test_extract_value_collections_classifies_skipped_warnings(tmp_path):
+    """Skipped value collections distinguish templates, extra Pre/Rec alongside authoritative
+    baselines, and truly unclassifiable collections."""
+    from autosar_configurator.core.davinci_importer import SipFile, SipMerger
+
+    arxml = """<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES>
+    <AR-PACKAGE><SHORT-NAME>MICROSAR</SHORT-NAME><ELEMENTS>
+      <BSW-IMPLEMENTATION>
+        <SHORT-NAME>Dem_Impl</SHORT-NAME>
+        <PRECONFIGURED-CONFIGURATION-REF DEST="ECUC-MODULE-CONFIGURATION-VALUES">/MICROSAR/Dem_Pre</PRECONFIGURED-CONFIGURATION-REF>
+      </BSW-IMPLEMENTATION>
+      <ECUC-MODULE-CONFIGURATION-VALUES>
+        <SHORT-NAME>Dem_Pre</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Dem</DEFINITION-REF>
+      </ECUC-MODULE-CONFIGURATION-VALUES>
+      <ECUC-MODULE-CONFIGURATION-VALUES>
+        <SHORT-NAME>Dem_Pre_Class1</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Dem</DEFINITION-REF>
+      </ECUC-MODULE-CONFIGURATION-VALUES>
+      <ECUC-MODULE-CONFIGURATION-VALUES>
+        <SHORT-NAME>Dem_Template_Extra</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Dem</DEFINITION-REF>
+      </ECUC-MODULE-CONFIGURATION-VALUES>
+      <ECUC-MODULE-CONFIGURATION-VALUES>
+        <SHORT-NAME>Dem_CustomStuff</SHORT-NAME>
+        <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Dem</DEFINITION-REF>
+      </ECUC-MODULE-CONFIGURATION-VALUES>
+    </ELEMENTS></AR-PACKAGE>
+    <AR-PACKAGE><SHORT-NAME>Templates</SHORT-NAME><AR-PACKAGES>
+      <AR-PACKAGE><SHORT-NAME>Vendor</SHORT-NAME><ELEMENTS>
+        <ECUC-MODULE-CONFIGURATION-VALUES>
+          <SHORT-NAME>Dem_Rec_OtherChip</SHORT-NAME>
+          <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Dem</DEFINITION-REF>
+        </ECUC-MODULE-CONFIGURATION-VALUES>
+      </ELEMENTS></AR-PACKAGE>
+    </AR-PACKAGES></AR-PACKAGE>
+  </AR-PACKAGES>
+</AUTOSAR>""".encode("utf-8")
+
+    warnings = []
+    docs = SipMerger.extract_value_collections(
+        [SipFile(tmp_path / "Dem_bswmd.arxml", "Dem", arxml)],
+        "Dem",
+        warnings=warnings,
+    )
+    assert "pre" in docs
+    assert any("Dem_Pre_Class1" in w and "已存在明确关联的 Pre 基线" in w for w in warnings)
+    assert any("Dem_Template_Extra" in w and "独立配置模板" in w for w in warnings)
+    assert any("Dem_Rec_OtherChip" in w and "独立配置模板" in w for w in warnings)
+    assert any("Dem_CustomStuff" in w and "无法归类为 Pre/Rec" in w for w in warnings)
+
+
+def test_impl_only_memmap_bswmd_skipped_without_warning(tmp_path):
+    """Implementation-only *_MemMap.arxml (BSW-IMPLEMENTATION with no ECUC-MODULE-DEF or
+    VENDOR-SPECIFIC-MODULE-DEF-REF) must be skipped cleanly without identity warnings."""
+    dpa, _eb_root = _create_sample_sip_and_davinci(tmp_path)
+    sip = dpa.parents[2]
+    memmap_file = sip / "Components" / "Mcal_Tha62x" / "BSWMD" / "Asi_MemMap.arxml"
+    memmap_file.parent.mkdir(parents=True, exist_ok=True)
+    memmap_file.write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>THA6_AS440_FuSa</SHORT-NAME><ELEMENTS>
+    <BSW-IMPLEMENTATION>
+      <SHORT-NAME>Asi_Impl</SHORT-NAME>
+    </BSW-IMPLEMENTATION>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>""", encoding="utf-8")
+
+    project, report = WorkspaceManager().import_davinci_project(dpa, target_dir=tmp_path / "out")
+    assert not (project.path.parent / "modules" / "davinci" / "Asi").exists()
+    assert not any("Asi" in w and "定义身份无法确定" in w for w in report.warnings)
 
 
 def test_import_project_ecuc_definition_overrides_stale_dpa_mapping(tmp_path):

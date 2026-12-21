@@ -1892,6 +1892,7 @@ class SipMerger:
         for ar_path in sorted(raw_collections):
             fragments = raw_collections[ar_path]
             pkg_path, merged_elem, _, short_name = fragments[0]
+            inferred: Optional[str] = None
             if ar_path in pre_paths:
                 role = "pre"
                 is_auth = True
@@ -1900,8 +1901,11 @@ class SipMerger:
                 is_auth = True
             else:
                 is_auth = False
+                is_template = ar_path.startswith("/Templates/") or "_Template_" in short_name
                 inferred = SipMerger._infer_value_collection_role(short_name)
-                if inferred == "pre" and not has_auth_pre:
+                if is_template:
+                    role = "values"
+                elif inferred == "pre" and not has_auth_pre:
                     role = "pre"
                 elif inferred == "rec" and not has_auth_rec:
                     role = "rec"
@@ -1923,9 +1927,20 @@ class SipMerger:
 
             if role == "values" and warnings is not None:
                 src_names = ", ".join(sorted({frag[2].name for frag in fragments}))
-                warnings.append(
-                    f"SIP 模块 {module_name} 发现未关联且无法归类为 Pre/Rec 的值集合 {ar_path}（来源：{src_names}），已跳过基线导入"
-                )
+                if ar_path.startswith("/Templates/") or "_Template_" in short_name:
+                    warnings.append(
+                        f"SIP 模块 {module_name} 跳过独立配置模板 {ar_path}（来源：{src_names}）"
+                    )
+                elif (inferred == "pre" and has_auth_pre) or (inferred == "rec" and has_auth_rec):
+                    role_label = "Pre" if inferred == "pre" else "Rec"
+                    warnings.append(
+                        f"SIP 模块 {module_name} 跳过未关联的 {role_label} 值集合 {ar_path}（来源：{src_names}）："
+                        f"已存在明确关联的 {role_label} 基线"
+                    )
+                else:
+                    warnings.append(
+                        f"SIP 模块 {module_name} 发现未关联且无法归类为 Pre/Rec 的值集合 {ar_path}（来源：{src_names}），已跳过基线导入"
+                    )
             buckets[role].setdefault(pkg_path, []).append(merged_elem)
 
         result: Dict[str, bytes] = {}
@@ -2206,6 +2221,28 @@ class SipMerger:
 
 class SipPackageWriter:
     """Write module package with correct schema."""
+
+    @staticmethod
+    def is_impl_only_without_def_ref(content: Optional[bytes]) -> bool:
+        """Return True for implementation-only documents (e.g. *_MemMap.arxml) lacking any
+        ECUC-MODULE-DEF or VENDOR-SPECIFIC-MODULE-DEF-REF."""
+        if not content:
+            return False
+        try:
+            parser = etree.XMLParser(resolve_entities=False, no_network=True)
+            root = etree.fromstring(content, parser)
+        except (etree.XMLSyntaxError, ValueError):
+            return False
+        has_impl = False
+        for elem in root.iter():
+            tag = SipMerger._local(elem.tag)
+            if tag == "ECUC-MODULE-DEF":
+                return False
+            if tag == "VENDOR-SPECIFIC-MODULE-DEF-REF" and (elem.text or "").strip():
+                return False
+            if tag == "BSW-IMPLEMENTATION":
+                has_impl = True
+        return has_impl
 
     @staticmethod
     def write_package(
@@ -3633,6 +3670,12 @@ class DaVinciProjectImporter:
                     try:
                         def_content = SipMerger.merge_definition(group_files, pkg_mod_name)
                         if not def_content and not def_files:
+                            continue
+                        if SipPackageWriter.is_impl_only_without_def_ref(def_content):
+                            logger.debug(
+                                "Skipping implementation-only SIP file(s) without ECUC-MODULE-DEF or def ref: %s",
+                                pkg_dir_name,
+                            )
                             continue
                         val_warnings: List[str] = []
                         value_docs = SipMerger.extract_value_collections(
