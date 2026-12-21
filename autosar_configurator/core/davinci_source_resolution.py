@@ -288,8 +288,10 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
     for skipped in survey.skipped:
         report.warnings.append(f'EB plugin skipped: {skipped.name} ({skipped.reason})')
     for name, providers in sorted(packages.items()):
-        existing = name in project.module_managers or name in project.module_entries
-        if name in decisions or (merging and policy == 'keep' and existing):
+        name_existing = name in project.module_managers or name in project.module_entries
+        if name in decisions or (
+            merging and policy == 'keep' and name_existing and (dv is None or selected_eb_modules is not None)
+        ):
             continue
         value = values.get(name)
         reason = errors.get(name)
@@ -320,9 +322,17 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
             )
             continue
 
+        dv_mod_name = None
+        if selected_eb_modules is None and dv is not None and dv_defs and pkg_def in dv_defs:
+            dv_mod_name = _find_matching_davinci_module(dv, pkg_def, name)
+        target_name = dv_mod_name or name
+        existing = target_name in project.module_managers or target_name in project.module_entries
+        if target_name in decisions or (merging and policy == 'keep' and existing):
+            continue
+
         is_empty_eb_stub = value is None and not pkg.manifest.pre and not pkg.manifest.rec
         if existing and is_empty_eb_stub:
-            existing_mgr = project.module_managers.get(name)
+            existing_mgr = project.module_managers.get(target_name)
             existing_has_config = (
                 existing_mgr is None
                 or bool(
@@ -331,7 +341,7 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
                 )
             )
             if existing_has_config:
-                report.warnings.append(f'跳过空 EB 插件 {name}（无 EPC 且无 Pre/Rec），保留已有配置')
+                report.warnings.append(f'跳过空 EB 插件 {target_name}（无 EPC 且无 Pre/Rec），保留已有配置')
                 continue
         elif is_empty_eb_stub and dv_defs and pkg_def not in dv_defs:
             report.warnings.append(
@@ -342,28 +352,24 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
             # A manifest and a chip condition are not proof of a loadable definition.
             pkg.definition_file(project.selected_chip)
         except Exception as exc:
-            reason = f'EB definition preflight failed for {name}: {exc}'
-            report.failed_modules.append((name, reason))
-            decisions[name] = SourceDecision('failed', reason=reason)
+            reason = f'EB definition preflight failed for {target_name}: {exc}'
+            report.failed_modules.append((target_name, reason))
+            decisions[target_name] = SourceDecision('failed', reason=reason)
             continue
 
         # Prefer DaVinci ECUC values over EB .xdm values when importing a .dpa project
         # whose active module uses the same definition (keeping the EB plugin for defs/templates).
-        dv_mod_name = None
         dv_extracted_cfg = None
         dv_ecuc_file = None
-        if selected_eb_modules is None and dv is not None and dv_defs and pkg_def in dv_defs:
-            dv_mod_name = _find_matching_davinci_module(dv, pkg_def, name)
-            if dv_mod_name is not None:
-                try:
-                    dv_extracted_cfg, dv_ecuc_file = _extract_davinci_values_for_eb(dv, dv_mod_name, pkg_def)
-                except (OSError, ValueError, etree.XMLSyntaxError) as exc:
-                    report.warnings.append(f'{dv_mod_name}: 无法读取 DaVinci ECUC ({exc})，回退使用 EB 值')
-                    dv_extracted_cfg = None
-                    dv_ecuc_file = None
+        if dv_mod_name is not None:
+            try:
+                dv_extracted_cfg, dv_ecuc_file = _extract_davinci_values_for_eb(dv, dv_mod_name, pkg_def)
+            except (OSError, ValueError, etree.XMLSyntaxError) as exc:
+                report.warnings.append(f'{dv_mod_name}: 无法读取 DaVinci ECUC ({exc})，回退使用 EB 值')
+                dv_extracted_cfg = None
+                dv_ecuc_file = None
 
-        target_name = dv_mod_name or name
-        backup = project._capture_module_replace_backup(target_name) if existing else None
+        backup = project._capture_module_replace_backup(target_name)
         path = project_paths.config_file(project, target_name)
         previous = path.read_bytes() if path.is_file() else None
         rejected = [False]
@@ -432,8 +438,8 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
             reason = 'source-takeover EB committed (DaVinci values)' if use_davinci_values else 'source-takeover EB committed'
             decisions[actual] = SourceDecision('committed', pkg.manifest.definition, reason)
         except Exception as exc:
-            if name in project.module_managers or name in project.module_entries:
-                project.remove_module(name, archive=False)
+            if target_name in project.module_managers or target_name in project.module_entries:
+                project.remove_module(target_name, archive=False)
             if previous is not None:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(previous)
@@ -442,10 +448,10 @@ def commit_eb_sources(project, report, survey, library_index, source_dir, *, pol
             project._restore_module_replace_backup(backup)
             status = 'rejected' if rejected[0] else 'failed'
             if rejected[0]:
-                report.rejected_modules.append(name)
+                report.rejected_modules.append(target_name)
             else:
-                report.failed_modules.append((name, str(exc)))
-            decisions[name] = SourceDecision(status, reason=str(exc))
+                report.failed_modules.append((target_name, str(exc)))
+            decisions[target_name] = SourceDecision(status, reason=str(exc))
     for name, reason in sorted(errors.items()):
         if selected_eb_modules is not None and name not in selected_eb_modules:
             continue
