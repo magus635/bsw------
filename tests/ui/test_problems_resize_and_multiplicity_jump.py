@@ -62,3 +62,37 @@ def test_multiplicity_problem_activation_jumps_to_def_node(qapp):
     assert ("show_basic_editor",) in calls
     assert ("select", "/CanNm", "CanNmGlobalConfig") in calls
 
+
+def test_problems_view_fix_all_tooltip_and_preserves_resized_columns(qapp):
+    view = ProblemsView()
+    header = view.tree.header()
+    header.resizeSection(1, 210)
+    header.resizeSection(2, 330)
+
+    auto_msg = ValidationMessage(
+        severity=ValidationSeverity.WARNING,
+        message="Wdg.Init missing EA",
+        rule_name="RteSchmRule",
+        container_path="/Rte/Wdg",
+        solving_action_id="sync_missing_ea",
+        solving_action_label="⚡ 同步缺失临界区",
+    )
+    manual_msg = ValidationMessage(
+        severity=ValidationSeverity.WARNING,
+        message="BSW event unmapped",
+        rule_name="RteSchmRule",
+        container_path="/Rte/Fee",
+        solving_action_id="goto_tab",
+        solving_action_label="前往 Task 调度映射",
+    )
+    view.set_messages([auto_msg, manual_msg])
+
+    assert header.sectionSize(1) == 210
+    assert header.sectionSize(2) == 330
+    assert "⚡ 同步缺失临界区：1 项" in view.fix_all_btn.toolTip()
+    assert "前往 Task 调度映射" not in view.fix_all_btn.toolTip()
+    auto_btn = view.tree.itemWidget(view.tree.topLevelItem(0), 4)
+    manual_btn = view.tree.itemWidget(view.tree.topLevelItem(1), 4)
+    assert "将纳入全部自动修复" in auto_btn.toolTip()
+    assert "需手动处理，不会自动执行" in manual_btn.toolTip()
+
