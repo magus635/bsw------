@@ -12,7 +12,7 @@ from typing import Dict, List
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QDockWidget, QMessageBox
+from PySide6.QtWidgets import QApplication, QDockWidget, QMessageBox
 
 logger = logging.getLogger(__name__)
 
@@ -504,14 +504,26 @@ class ImpactProblemsController:
 
     def _solve_messages(self, messages, *, batch):
         """Run each action once, restricting port actions to the selected diagnostics."""
-        from ..commands import ReplaceModuleContainersCommand, ReplaceMultipleModulesCommand
-
         win = self.win
         project = getattr(win, "current_project", None)
         if project is None:
             self._solve_feedback("请先打开工程", batch=batch)
             return
 
+        cursor_active = isinstance(QApplication.instance(), QApplication)
+        if cursor_active:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            summary, level = self._apply_repairs(project, messages, batch=batch)
+        finally:
+            if cursor_active:
+                QApplication.restoreOverrideCursor()
+        self._solve_feedback(summary, batch=batch, level=level)
+
+    def _apply_repairs(self, project, messages, *, batch):
+        from ..commands import ReplaceModuleContainersCommand, ReplaceMultipleModulesCommand
+
+        win = self.win
         comm_ids = []
         rte_groups = {}
         for msg in messages:
@@ -524,37 +536,36 @@ class ImpactProblemsController:
                 rte_groups.setdefault(action, []).append(msg)
 
         stack = getattr(win, "undo_stack", None)
-        macro_started = False
-
-        def push(command):
-            # An empty QUndoStack macro would discard the user's redo history.
-            nonlocal macro_started
-            if batch and not macro_started:
-                stack.beginMacro("执行全部可用修复")
-                macro_started = True
-            stack.push(command)
-
+        commands = []
         details = []
-        changed = False
-        failed = False
+        errors = []
+        comm_changed = rte_changed = False
+        rte_service = None
+        rte_before = None
+        rte_rollback = False
+        rte_details = []
+
+        def report_error(stage, exc):
+            logger.exception("Problems %s", stage)
+            errors.append(f"{stage}，{str(exc) or type(exc).__name__}")
+
         try:
             if comm_ids:
                 from ...core.communication.service import CommunicationWorkbenchService
 
                 comm = CommunicationWorkbenchService(project)
-                before = comm.capture_snapshots()
+                before = comm.capture_snapshots() if stack is not None else None
                 result = comm.apply_comm_solving(selected_action_ids=comm_ids)
                 if result.applied_count:
-                    changed = True
+                    comm_changed = True
                     details.append(f"已应用 {result.applied_count} 项通信修复")
                     if stack is not None:
-                        push(ReplaceMultipleModulesCommand(
+                        commands.append(ReplaceMultipleModulesCommand(
                             project, before, comm.capture_snapshots(),
                             text="批量修复通信问题" if batch else messages[0].solving_action_label or "修复通信问题",
                             on_applied=win._on_communication_workbench_changed,
                             skip_first_redo=True,
                         ))
-                    win._on_communication_workbench_changed()
                 else:
                     details.append("未应用通信修复，请检查当前通信配置")
 
@@ -566,46 +577,114 @@ class ImpactProblemsController:
                 if rte_cfg is None:
                     details.append("未加载 Rte 配置，请先加载模块")
                 else:
-                    svc = RteWorkbenchService(project)
+                    rte_service = RteWorkbenchService(project)
+                    first_label = None
                     for action, group in rte_groups.items():
                         payload = group[0].solving_payload
-                        keys = {m.solving_payload.target_key for m in group if getattr(m.solving_payload, "target_key", None)}
+                        keys = {
+                            m.solving_payload.target_key for m in group
+                            if getattr(m.solving_payload, "target_key", None)
+                        }
                         if action in ("auto_match_data_mapping", "auto_connect_services") and not keys:
-                            details.append("缺少目标端口，请重新验证配置")
+                            rte_details.append("缺少目标端口，请重新验证配置")
                             continue
-                        before = svc.capture_snapshot()
+                        if rte_before is None:
+                            # Rollback also needs this snapshot when there is no undo stack.
+                            rte_before = rte_service.capture_snapshot()
+                            if rte_before is None:
+                                raise RuntimeError("无法创建修复前的 RTE 快照")
                         if batch and keys:
-                            mutated, detail = svc.apply_solving_action(action, target_keys=keys)
+                            mutated, detail = rte_service.apply_solving_action(action, target_keys=keys)
                         else:
-                            mutated, detail = svc.apply_solving_action(action, payload)
-                        details.append(detail)
-                        if not mutated:
-                            continue
-                        changed = True
-                        if stack is not None and before is not None:
-                            push(ReplaceModuleContainersCommand(
-                                project, rte_cfg, before, svc.capture_snapshot(),
-                                text=group[0].solving_action_label or "修复 RTE 问题",
-                                on_applied=win._on_rte_workbench_changed,
-                                skip_first_redo=True,
-                            ))
-                        win._on_rte_workbench_changed()
+                            mutated, detail = rte_service.apply_solving_action(action, payload)
+                        rte_details.append(detail)
+                        if mutated:
+                            rte_changed = True
+                            if first_label is None:
+                                first_label = group[0].solving_action_label
+                    if rte_changed and stack is not None:
+                        rte_after = rte_service.capture_snapshot()
+                        if rte_after is None:
+                            raise RuntimeError("无法创建修复后的 RTE 快照")
+                        commands.append(ReplaceModuleContainersCommand(
+                            project, rte_cfg, rte_before, rte_after,
+                            text="批量修复 RTE 问题" if batch else (first_label or "修复 RTE 问题"),
+                            on_applied=win._on_rte_workbench_changed,
+                            skip_first_redo=True,
+                        ))
         except Exception as exc:
-            logger.exception("Problems 修复操作失败")
-            failed = True
-            details.insert(0, f"修复失败，{exc}")
-        finally:
-            if macro_started:
-                stack.endMacro()
+            report_error("修复失败", exc)
+            # Even the first action can write data before raising.
+            rte_rollback = rte_before is not None
 
-        if changed:
-            sync = getattr(win, "_sync_embedded_workbenches_after_undo", None)
-            if callable(sync):
-                sync()
-        validation = getattr(win, "validation_controller", None)
-        if hasattr(validation, "validate_configuration"):
-            validation.validate_configuration()
-        summary = "，".join(details) or "未找到可执行的修复动作"
+        # Leave the exception handler first so a failed snapshot's traceback
+        # can release its partial copies before restore clones the saved trees.
+        if rte_rollback:
+            try:
+                rte_service.restore_snapshot(rte_before)
+                rte_changed = False
+                details.append("已回滚本次 RTE 修复")
+            except Exception as exc:
+                rte_changed = True
+                report_error("RTE 回滚失败，请检查配置", exc)
+        else:
+            details.extend(rte_details)
+        # Only a committed undo command needs to retain the snapshot from here.
+        rte_before = None
+
+        changed = comm_changed or rte_changed
+        try:
+            self._refresh_repair_views(comm_changed, rte_changed, rte_rollback)
+        except Exception as exc:
+            report_error("配置视图刷新失败", exc)
+
+        # Keep undo available even when the view refresh failed. indexChanged
+        # synchronizes embedded editors once per non-empty macro.
+        try:
+            if commands:
+                self._push_repair_commands(stack, commands, batch=batch)
+            elif changed or rte_rollback:
+                sync = getattr(win, "_sync_embedded_workbenches_after_undo", None)
+                if callable(sync):
+                    sync()
+        except Exception as exc:
+            report_error("记录撤销操作失败" if commands else "工作台同步失败", exc)
+
+        try:
+            validation = getattr(win, "validation_controller", None)
+            if hasattr(validation, "validate_configuration"):
+                validation.validate_configuration()
+        except Exception as exc:
+            report_error("配置验证失败", exc)
+
+        summary = "，".join(errors + details) or "未找到可执行的修复动作"
         if batch:
             summary = ("批量修复结果 " if changed else "批量修复未更改配置 ") + summary
-        self._solve_feedback(summary, batch=batch, level="ERROR" if failed else "SUCCESS" if changed else "INFO")
+        return summary, "ERROR" if errors else "SUCCESS" if changed else "INFO"
+
+    @staticmethod
+    def _push_repair_commands(stack, commands, *, batch):
+        # The caller skips empty batches, since an empty macro discards redo.
+        if batch:
+            stack.beginMacro("执行全部可用修复")
+        try:
+            for command in commands:
+                stack.push(command)
+        finally:
+            if batch:
+                stack.endMacro()
+
+    def _refresh_repair_views(self, comm_changed, rte_changed, rte_rollback):
+        win = self.win
+        panel = getattr(win, "config_panel", None)
+        module = getattr(getattr(panel, "current_instance", None), "module_name", None)
+        # Restoring replaces all three container trees. Drop detached instances
+        # without marking a fully rolled-back project as modified.
+        if rte_rollback and module in ("Rte", "Os", "Com") and hasattr(panel, "clear"):
+            panel.clear()
+        if rte_changed and (not comm_changed or module == "Rte"):
+            win._on_rte_workbench_changed()
+        elif comm_changed:
+            win._on_communication_workbench_changed()
+        elif rte_rollback and hasattr(win, "_refresh_config_views"):
+            win._refresh_config_views()
