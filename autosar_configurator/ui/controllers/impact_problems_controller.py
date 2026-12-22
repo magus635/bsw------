@@ -714,7 +714,7 @@ class ImpactProblemsController:
             report_error("配置视图刷新失败", exc)
 
         synced_rte = None
-        if validated and rte_after is not None:
+        if validated and commands and not rte_rollback:
             try:
                 # Retain the source even if its reload fails. Otherwise indexChanged
                 # immediately retries the same failing call outside this handler.
@@ -760,11 +760,29 @@ class ImpactProblemsController:
 
     @staticmethod
     def _reload_embedded_rte(wb, snapshot):
-        """Match sync_after_external_change, reusing the isolated undo snapshot."""
-        wb._last_committed_snapshot = snapshot
+        """Refresh the selected page and header, deferring hidden pages until selected."""
         wb._reloading_from_external = True
         try:
-            wb.reload_all(rescan_ib=False)
+            # A communication-only repair also changes Com in the RTE undo baseline.
+            wb._last_committed_snapshot = snapshot if snapshot is not None else wb.service.capture_snapshot()
+            current = wb.tabs.currentWidget()
+            wb._dirty_tabs.update((wb.swc_tab, wb.bsw_tab, wb.task_tab, wb.assistants_tab, wb.generate_tab))
+
+            # The header reads BSW and exclusive-area rows directly. With no
+            # selection, defer the expensive all-module entity table alone.
+            if current is not wb.bsw_tab:
+                if wb.modules_tab._selected_row() is None:
+                    wb.modules_tab.reload()
+                    wb.ea_tab.reload()
+                else:
+                    wb.bsw_tab.reload()
+                    wb._dirty_tabs.discard(wb.bsw_tab)
+            if current is not wb.generate_tab:
+                # The workbench refreshes only the preview on tab activation.
+                wb.generate_tab._load_settings()
+            current.reload()
+            wb._dirty_tabs.discard(current)
+            wb._update_header_summary()
         finally:
             wb._reloading_from_external = False
 
