@@ -153,6 +153,28 @@ class ExternalModelIndex:
         self.elements[item.ar_path] = item
         self._by_tag.setdefault(item.tag, []).append(item)
 
+    def register_bsw_implementation(
+        self,
+        ar_path: str,
+        source_file: str,
+        attributes: Optional[Dict[str, str]] = None,
+    ) -> bool:
+        """Register a module package's BSW-IMPLEMENTATION AR path if not already indexed."""
+        normalized = (ar_path or "").strip().rstrip("/")
+        if not normalized or normalized in self.elements:
+            return False
+        short_name = normalized.rsplit("/", 1)[-1]
+        self._register(
+            ExternalModelElement(
+                ar_path=normalized,
+                short_name=short_name,
+                tag="BSW-IMPLEMENTATION",
+                source_file=source_file,
+                attributes=dict(attributes or {}),
+            )
+        )
+        return True
+
     def index_file(self, arxml_path: Path, rel_source: Optional[str] = None) -> int:
         """Parse and index one ARXML file. Returns number of elements added/updated."""
         source_label = rel_source or Path(arxml_path).as_posix()

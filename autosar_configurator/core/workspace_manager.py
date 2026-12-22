@@ -2577,6 +2577,33 @@ class WorkspaceProject:
         
         return total_resolved, total_errors
 
+    def index_package_implementations(self) -> int:
+        """Register BSW-IMPLEMENTATION paths from loaded module packages into external_models."""
+        added = 0
+        for mod_name, pkg in sorted((self.packages or {}).items()):
+            manifest_file = Path(pkg.root) / "module.json"
+            if not manifest_file.is_file():
+                continue
+            try:
+                data = json.loads(manifest_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            origin = data.get("origin") or {}
+            impl = origin.get("implementation") if isinstance(origin, dict) else None
+            ar_path = (data.get("implementation_path") or (impl.get("ar_path") if isinstance(impl, dict) else "") or "").strip()
+            if not ar_path:
+                continue
+            attrs: Dict[str, str] = {}
+            if isinstance(impl, dict):
+                for key in ("sw_version", "ar_release_version", "vendor_id"):
+                    val = impl.get(key)
+                    if val is not None and str(val).strip():
+                        attrs[key] = str(val).strip()
+            source_label = f"packages/{pkg.root.name}/module.json"
+            if self.external_models.register_bsw_implementation(ar_path, source_label, attrs):
+                added += 1
+        return added
+
     def load_external_models(self) -> ExternalModelIndex:
         """Load non-ECUC AUTOSAR ARXML models archived under ``system/`` (read-only)."""
         if self.path is None:
@@ -2587,6 +2614,7 @@ class WorkspaceProject:
             self.external_models = ExternalModelIndex.load_directory(system_dir)
         else:
             self.external_models = ExternalModelIndex()
+        self.index_package_implementations()
         return self.external_models
 
     def get_external_element(self, path: str) -> Optional[ExternalModelElement]:

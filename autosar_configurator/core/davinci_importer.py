@@ -4169,6 +4169,10 @@ class DaVinciProjectImporter:
             except Exception as exc:
                 report.warnings.append(f"刷新 ECU 资源表达式失败：{exc}")
 
+        # Include BSW-IMPLEMENTATION paths from loaded module packages before resolving foreign refs.
+        new_project.index_package_implementations()
+        report.external_model_elements = new_project.external_models.count
+
         # 6. Resolve cross-module references & record unresolved ones
         if new_project.module_managers:
             try:

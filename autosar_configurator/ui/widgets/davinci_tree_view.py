@@ -117,7 +117,7 @@ class DaVinciTreeView(QTreeWidget):
             self.setHeaderLabel(f"Project: {self.project.name}")
             # Render all modules in project
             for module_name, manager in self.project.module_managers.items():
-                self._create_module_node(manager.module_def, manager)
+                self._create_module_node(manager.module_def, manager, module_key=module_name)
         elif self.module_def and self.config_manager:
             self.setHeaderLabel("Module Configuration")
             # Render single module
@@ -128,11 +128,18 @@ class DaVinciTreeView(QTreeWidget):
         if self._filter_keyword or (self._filter_domain and self._filter_domain != "All"):
             self.apply_filter(self._filter_keyword, self._filter_domain)
             
-    def _create_module_node(self, module_def: EcucModuleDef, config_manager: ConfigurationManager):
+    def _create_module_node(
+        self,
+        module_def: EcucModuleDef,
+        config_manager: ConfigurationManager,
+        module_key: Optional[str] = None,
+    ):
         """Create a top-level module node"""
         # Silent fail-safe: hide modules with missing definitions from UI
         if getattr(config_manager, 'def_missing', False):
             return
+
+        key = module_key or module_def.short_name
 
         # Detect template engine for this module
         from ...generator.generator import CodeGenerator
@@ -147,12 +154,12 @@ class DaVinciTreeView(QTreeWidget):
         if self.project and self.project.path:
             project_root = project_paths.project_root(self.project)
             overlay_root, package_template_dir = project_paths.template_sources(
-                self.project, module_def.short_name)
+                self.project, key)
             package_dir_name = project_paths.package_dir_name(
-                self.project, module_def.short_name)
+                self.project, key)
         elif self.project:
             package_dir_name = project_paths.package_dir_name(
-                self.project, module_def.short_name)
+                self.project, key)
 
         generator = CodeGenerator(
             module_def,
@@ -182,7 +189,7 @@ class DaVinciTreeView(QTreeWidget):
             engine_desc = "Standard Jinja2"
 
         entry = (
-            (getattr(self.project, "module_entries", None) or {}).get(module_def.short_name)
+            (getattr(self.project, "module_entries", None) or {}).get(key)
             if self.project is not None
             else None
         )
@@ -197,10 +204,10 @@ class DaVinciTreeView(QTreeWidget):
         variant_tag = ""
         if len(def_segs) >= 3 and def_segs[:2] != ["AUTOSAR", "EcucDefs"]:
             variant_tag = f" ({def_segs[-2]})"
-        elif package_dir_name and package_dir_name != module_def.short_name:
+        elif package_dir_name and package_dir_name != key:
             variant_tag = f" ({package_dir_name})"
 
-        display_name = f"📦 {module_def.short_name}{variant_tag}{badge}"
+        display_name = f"📦 {key}{variant_tag}{badge}"
         
         # Create module root
         root_item = QTreeWidgetItem([display_name])
@@ -208,7 +215,7 @@ class DaVinciTreeView(QTreeWidget):
         root_item.setForeground(0, QBrush(QColor(color)))
         
         # Build detailed tooltip
-        tooltip_lines = [f"Module: {module_def.short_name}"]
+        tooltip_lines = [f"Module: {key}"]
         if active_def:
             tooltip_lines.append(f"Definition: {active_def}")
         if package_dir_name:
