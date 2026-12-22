@@ -475,3 +475,291 @@ def test_mcal_sync_metadata_archives_without_mcal_prefix_or_bsw_segment(tmp_path
     assert 'McalSettings/Settings_VendorDriver.xml' in report.external_model_files
     assert 'McalSettings/Settings_DemoDriver.xml' in report.external_model_files
     assert 'McalSchM/SchM_Port.h' in report.external_model_files
+
+
+def _setup_dual_vendor_wdg_case(tmp_path: Path, *, with_pre: bool = False, with_epc: bool = True, include_wdg_core0: bool = True, with_fusa_bswmd: bool = False):
+    from tests.core.test_davinci_project_import_e2e import _write_simple_bswmd, _write_simple_eb_plugin
+
+    dpa, eb_root = _create_sample_sip_and_davinci(tmp_path)
+    sip = dpa.parents[2]
+    _write_simple_bswmd(
+        sip / 'Components' / 'Wdg_30_Sbc' / 'BSWMD' / 'Wdg_bswmd.arxml',
+        ('MICROSAR', 'Wdg_30_Sbc'),
+        'Wdg',
+        'WdgGeneral',
+    )
+    if with_fusa_bswmd:
+        _write_simple_bswmd(
+            sip / 'Components' / 'Wdg_FuSa' / 'BSWMD' / 'Wdg_bswmd.arxml',
+            ('THA6_AS440_FuSa',),
+            'Wdg',
+            'WdgGeneral',
+        )
+    plugins_dir = next(eb_root.rglob('plugin.xml')).parent.parent
+    _write_simple_eb_plugin(
+        plugins_dir,
+        'Wdg_THA6206',
+        'THA6_AS440_FuSa',
+        'Wdg',
+        'WdgGeneral',
+        epc_container='WdgGeneral' if with_epc else None,
+    )
+    if with_pre:
+        plugin = plugins_dir / 'Wdg_THA6206'
+        pre = plugin / 'config' / 'Wdg_Pre.arxml'
+        pre.write_text('''<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>Pre</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>Wdg_Pre</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/THA6_AS440_FuSa/Wdg</DEFINITION-REF>
+      <CONTAINERS>
+        <ECUC-CONTAINER-VALUE>
+          <SHORT-NAME>WdgGeneral</SHORT-NAME>
+          <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/THA6_AS440_FuSa/Wdg/WdgGeneral</DEFINITION-REF>
+        </ECUC-CONTAINER-VALUE>
+      </CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>''', encoding='utf-8')
+        xml = plugin / 'plugin.xml'
+        xml.write_text(
+            xml.read_text(encoding='utf-8').replace(
+                '</schema>',
+                '<resource id="Pre" type="xdm" value="config/Wdg_Pre.arxml"/>'
+                '<preconfig resourceId="Pre" path="ASPath:/Pre/Wdg_Pre"/></schema>',
+            ),
+            encoding='utf-8',
+        )
+    ecuc_dir = dpa.parent / 'Config' / 'ECUC'
+    mappings = []
+    splitters = []
+    if include_wdg_core0:
+        (ecuc_dir / 'MyApp_Wdg_ecuc.arxml').write_text('''<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>ActiveEcuC</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>Wdg</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/MICROSAR/Wdg_30_Sbc/Wdg</DEFINITION-REF>
+      <CONTAINERS>
+        <ECUC-CONTAINER-VALUE>
+          <SHORT-NAME>WdgGeneral_Core0</SHORT-NAME>
+          <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/MICROSAR/Wdg_30_Sbc/Wdg/WdgGeneral</DEFINITION-REF>
+        </ECUC-CONTAINER-VALUE>
+      </CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>''', encoding='utf-8')
+        mappings.append('  <ModuleDefinitionMapping ModuleConfigName="Wdg" ModuleDefinitionRef="/MICROSAR/Wdg_30_Sbc/Wdg"/>')
+        splitters.append('  <Splitter File=".\\Config\\ECUC\\MyApp_Wdg_ecuc.arxml"><Module Name="Wdg"/></Splitter>')
+    (ecuc_dir / 'MyApp_Wdg_001_ecuc.arxml').write_text('''<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES><AR-PACKAGE><SHORT-NAME>ActiveEcuC</SHORT-NAME><ELEMENTS>
+    <ECUC-MODULE-CONFIGURATION-VALUES>
+      <SHORT-NAME>Wdg_001</SHORT-NAME>
+      <DEFINITION-REF DEST="ECUC-MODULE-DEF">/THA6_AS440_FuSa/Wdg</DEFINITION-REF>
+      <CONTAINERS>
+        <ECUC-CONTAINER-VALUE>
+          <SHORT-NAME>WdgGeneral_Core1</SHORT-NAME>
+          <DEFINITION-REF DEST="ECUC-PARAM-CONF-CONTAINER-DEF">/THA6_AS440_FuSa/Wdg/WdgGeneral</DEFINITION-REF>
+        </ECUC-CONTAINER-VALUE>
+      </CONTAINERS>
+    </ECUC-MODULE-CONFIGURATION-VALUES>
+  </ELEMENTS></AR-PACKAGE></AR-PACKAGES>
+</AUTOSAR>''', encoding='utf-8')
+    mappings.append('  <ModuleDefinitionMapping ModuleConfigName="Wdg_001" ModuleDefinitionRef="/THA6_AS440_FuSa/Wdg"/>')
+    splitters.append('  <Splitter File=".\\Config\\ECUC\\MyApp_Wdg_001_ecuc.arxml"><Module Name="Wdg_001"/></Splitter>')
+    dpa_text = dpa.read_text(encoding='utf-8')
+    dpa_text = dpa_text.replace(
+        '</ModuleDefinitionMappings>',
+        '\n'.join(mappings) + '\n    </ModuleDefinitionMappings>',
+    ).replace(
+        '</EcucSplitter>',
+        '\n'.join(splitters) + '\n  </EcucSplitter>',
+    )
+    dpa.write_text(dpa_text, encoding='utf-8')
+    values_dir = plugins_dir.parent / 'epc_values' if with_epc else None
+    return dpa, plugins_dir, values_dir
+
+
+def test_failed_eb_replacement_of_davinci_instance_removes_half_import_and_restores_backup(tmp_path, monkeypatch):
+    from autosar_configurator.core import project_paths
+    from autosar_configurator.core.baseline import session as baseline_session
+
+    dpa, plugins_dir, values_dir = _setup_dual_vendor_wdg_case(
+        tmp_path, with_pre=True, with_fusa_bswmd=True
+    )
+    manager = WorkspaceManager()
+    project, _ = manager.import_davinci_project(dpa, target_dir=tmp_path / 'existing')
+    assert 'Wdg' in project.module_managers and 'Wdg_001' in project.module_managers
+    prev_wdg_def = project.module_entries['Wdg'].definition
+    prev_wdg_containers = [c.short_name for c in project.module_managers['Wdg'].configuration.containers]
+    prev_wdg_001_entry = project.module_entries['Wdg_001']
+    prev_wdg_001_containers = [c.short_name for c in project.module_managers['Wdg_001'].configuration.containers]
+    prev_wdg_001_prov = dict(project.module_provenance['Wdg_001'])
+    cfg_path = project_paths.config_file(project, 'Wdg_001')
+    base_snap = baseline_session.base_snapshot_path(project, 'Wdg_001')
+    base_layers = baseline_session.base_layers_path(project, 'Wdg_001')
+    prev_cfg = cfg_path.read_bytes()
+    base_snap.parent.mkdir(parents=True, exist_ok=True)
+    base_snap.write_text('<!-- original-baseline -->', encoding='utf-8')
+    prev_base = base_snap.read_bytes()
+    prev_layers = base_layers.read_bytes() if base_layers.is_file() else None
+
+    original = WorkspaceProject.add_module_from_package
+
+    def fail_after_register(self, pkg, *args, **kwargs):
+        mgr = original(self, pkg, *args, **kwargs)
+        if kwargs.get('instance_name') == 'Wdg_001':
+            raise ValueError('simulated Wdg_001 failure after registration')
+        return mgr
+
+    monkeypatch.setattr(WorkspaceProject, 'add_module_from_package', fail_after_register)
+    project, report = manager.import_davinci_project(
+        dpa,
+        into_project=project,
+        eb_plugins_dir=plugins_dir,
+        eb_values_dir=values_dir,
+        on_conflict='replace',
+        confirm=lambda *_: True,
+    )
+    assert project.module_entries['Wdg'].definition == prev_wdg_def
+    assert [c.short_name for c in project.module_managers['Wdg'].configuration.containers] == prev_wdg_containers
+    assert project.module_entries['Wdg_001'] == prev_wdg_001_entry
+    assert [c.short_name for c in project.module_managers['Wdg_001'].configuration.containers] == prev_wdg_001_containers
+    assert project.module_libraries[project.module_entries['Wdg_001'].library].kind == 'package'
+    assert project.module_provenance['Wdg_001'] == prev_wdg_001_prov
+    assert cfg_path.read_bytes() == prev_cfg
+    assert base_snap.read_bytes() == prev_base
+    assert (base_layers.read_bytes() if base_layers.is_file() else None) == prev_layers
+    assert any(name == 'Wdg_001' and 'simulated Wdg_001 failure' in err for name, err in report.failed_modules)
+    assert not any(name == 'Wdg' for name, _err in report.failed_modules)
+    assert report.source_decisions['Wdg_001']['status'] == 'failed'
+
+
+def test_rejected_eb_merge_on_existing_davinci_instance_restores_target(tmp_path):
+    from autosar_configurator.core import project_paths
+
+    dpa, plugins_dir, values_dir = _setup_dual_vendor_wdg_case(
+        tmp_path, with_pre=True, with_fusa_bswmd=True
+    )
+    manager = WorkspaceManager()
+    project, _ = manager.import_davinci_project(dpa, target_dir=tmp_path / 'existing')
+    prev_wdg_def = project.module_entries['Wdg'].definition
+    prev_wdg_containers = [c.short_name for c in project.module_managers['Wdg'].configuration.containers]
+    prev_wdg_001_entry = project.module_entries['Wdg_001']
+    prev_wdg_001_containers = [c.short_name for c in project.module_managers['Wdg_001'].configuration.containers]
+    prev_wdg_001_prov = dict(project.module_provenance['Wdg_001'])
+    cfg_path = project_paths.config_file(project, 'Wdg_001')
+    prev_cfg = cfg_path.read_bytes()
+
+    project, report = manager.import_davinci_project(
+        dpa,
+        into_project=project,
+        eb_plugins_dir=plugins_dir,
+        eb_values_dir=values_dir,
+        on_conflict='replace',
+        confirm=lambda *_: False,
+    )
+    assert project.module_entries['Wdg'].definition == prev_wdg_def
+    assert [c.short_name for c in project.module_managers['Wdg'].configuration.containers] == prev_wdg_containers
+    assert project.module_entries['Wdg_001'] == prev_wdg_001_entry
+    assert [c.short_name for c in project.module_managers['Wdg_001'].configuration.containers] == prev_wdg_001_containers
+    assert project.module_libraries[project.module_entries['Wdg_001'].library].kind == 'package'
+    assert project.module_provenance['Wdg_001'] == prev_wdg_001_prov
+    assert cfg_path.read_bytes() == prev_cfg
+    assert 'Wdg_001' in report.rejected_modules
+    assert 'Wdg' not in report.rejected_modules
+    assert report.source_decisions['Wdg_001']['status'] == 'rejected'
+
+
+def test_rejected_eb_merge_on_new_davinci_instance_cleans_up_target_and_files(tmp_path):
+    from autosar_configurator.core import project_paths
+    from autosar_configurator.core.baseline import session as baseline_session
+
+    dpa, plugins_dir, values_dir = _setup_dual_vendor_wdg_case(tmp_path, with_pre=True)
+    manager = WorkspaceManager()
+    project, report = manager.import_davinci_project(
+        dpa,
+        target_dir=tmp_path / 'out',
+        eb_plugins_dir=plugins_dir,
+        eb_values_dir=values_dir,
+        confirm=lambda *_: False,
+    )
+    assert 'Wdg' in project.module_managers
+    assert 'Wdg_001' not in project.module_managers
+    assert 'Wdg_001' not in project.module_entries
+    assert not project_paths.config_file(project, 'Wdg_001').exists()
+    assert not baseline_session.base_snapshot_path(project, 'Wdg_001').exists()
+    assert not baseline_session.base_layers_path(project, 'Wdg_001').exists()
+    assert 'Wdg_001' in report.rejected_modules
+    assert 'Wdg' not in report.rejected_modules
+    assert report.source_decisions['Wdg_001']['status'] == 'rejected'
+
+
+def test_keep_policy_and_empty_stub_check_davinci_target_name(tmp_path):
+    # Case 1: only Wdg_001 exists (no Wdg) -> policy='keep' must preserve Wdg_001.
+    dpa1, plugins1, values1 = _setup_dual_vendor_wdg_case(
+        tmp_path / 'only_001', include_wdg_core0=True, with_fusa_bswmd=True
+    )
+    manager = WorkspaceManager()
+    proj1, _ = manager.import_davinci_project(dpa1, target_dir=tmp_path / 'proj1')
+    proj1.remove_module('Wdg', archive=False)
+    prev_001_entry = proj1.module_entries['Wdg_001']
+    proj1, report1 = manager.import_davinci_project(
+        dpa1,
+        into_project=proj1,
+        eb_plugins_dir=plugins1,
+        eb_values_dir=values1,
+        on_conflict='keep',
+    )
+    assert proj1.module_entries['Wdg_001'] == prev_001_entry
+    assert proj1.module_libraries[proj1.module_entries['Wdg_001'].library].kind == 'package'
+    assert 'Wdg_001' not in report1.source_decisions or report1.source_decisions['Wdg_001']['status'] != 'committed'
+
+    # Case 2: only Wdg_001 exists (no Wdg) -> empty EB stub must warn and preserve Wdg_001.
+    dpa2, plugins2, _values2 = _setup_dual_vendor_wdg_case(
+        tmp_path / 'stub_001', with_pre=False, with_epc=False, include_wdg_core0=True, with_fusa_bswmd=True
+    )
+    proj2, _ = manager.import_davinci_project(dpa2, target_dir=tmp_path / 'proj2')
+    proj2.remove_module('Wdg', archive=False)
+    prev_stub_entry = proj2.module_entries['Wdg_001']
+    proj2, report2 = manager.import_davinci_project(
+        dpa2,
+        into_project=proj2,
+        eb_plugins_dir=plugins2,
+        on_conflict='replace',
+    )
+    assert proj2.module_entries['Wdg_001'] == prev_stub_entry
+    assert any('跳过空 EB 插件 Wdg_001' in w for w in report2.warnings)
+
+    # Case 3: only Wdg (/MICROSAR/Wdg_30_Sbc/Wdg) exists (no Wdg_001) -> policy='keep' must still import Wdg_001.
+    dpa3, plugins3, values3 = _setup_dual_vendor_wdg_case(
+        tmp_path / 'only_core0', include_wdg_core0=True, with_fusa_bswmd=True
+    )
+    proj3, _ = manager.import_davinci_project(dpa3, target_dir=tmp_path / 'proj3')
+    proj3.remove_module('Wdg_001', archive=False)
+    prev_wdg_entry = proj3.module_entries['Wdg']
+    proj3, report3 = manager.import_davinci_project(
+        dpa3,
+        into_project=proj3,
+        eb_plugins_dir=plugins3,
+        eb_values_dir=values3,
+        on_conflict='keep',
+    )
+    assert proj3.module_entries['Wdg'] == prev_wdg_entry
+    assert 'Wdg_001' in proj3.module_managers
+    assert proj3.module_libraries[proj3.module_entries['Wdg_001'].library].kind == 'eb-plugins'
+    assert report3.source_decisions['Wdg_001']['status'] == 'committed'
+
+    # Case 4: existing EB-backed Wdg_001 with policy='auto' -> retained via target_name in decisions.
+    proj3_eb_entry = proj3.module_entries['Wdg_001']
+    proj3, report4 = manager.import_davinci_project(
+        dpa3,
+        into_project=proj3,
+        eb_plugins_dir=plugins3,
+        eb_values_dir=values3,
+        on_conflict='auto',
+    )
+    assert proj3.module_entries['Wdg_001'] == proj3_eb_entry
+    assert report4.source_decisions['Wdg_001']['status'] == 'retained'
