@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Dict, List
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QKeySequence, QUndoStack
 from PySide6.QtWidgets import QApplication, QDockWidget, QMessageBox
 
 from .validation_controller import ValidationController
@@ -23,11 +23,33 @@ logger = logging.getLogger(__name__)
 _RTE_SNAPSHOT_MODULES = ("Rte", "Os", "Com")
 
 
+class _RepairProject:
+    """Write through to the live project, leaving reference rebuilds to validation.
+
+    The communication and IOC services look for these optional hooks on their
+    project. Only the services created for this batch see the restricted view.
+    Validation, undo and all other workbenches use the original project.
+    """
+
+    resolve_all_references = None
+    build_reverse_reference_index = None
+
+    def __init__(self, project):
+        object.__setattr__(self, "_project", project)
+
+    def __getattr__(self, name):
+        return getattr(self._project, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._project, name, value)
+
+
 class ImpactProblemsController:
     """Impact-analysis and Problems dock behaviour for the main window."""
 
     def __init__(self, win):
         self.win = win
+        self._restore_refresh_pending = False
 
     # ----- Impact Analysis dock ---------------------------------------------
     def _setup_impact_view(self):
@@ -542,27 +564,28 @@ class ImpactProblemsController:
         from ..commands import ReplaceModuleContainersCommand, ReplaceMultipleModulesCommand
 
         win = self.win
-        comm_ids = []
+        comm_ids = {}
         rte_groups = {}
         for msg in messages:
             action = msg.solving_action_id or ""
             if action.startswith("comm:") or msg.rule_name == "CommunicationRule":
                 cid = action.split(":", 1)[-1]
-                if cid and cid not in comm_ids:
-                    comm_ids.append(cid)
+                if cid:
+                    comm_ids[cid] = None
             elif action:
                 rte_groups.setdefault(action, []).append(msg)
 
         stack = getattr(win, "undo_stack", None)
         validation = getattr(win, "validation_controller", None)
         project_validator = isinstance(validation, ValidationController)
+        repair_project = _RepairProject(project) if project_validator else project
         commands = []
         affected_modules = set()
         details = []
         errors = []
         comm_changed = rte_changed = False
-        rte_service = None
         rte_before = None
+        rte_after = None
         rte_rollback = False
         rte_details = []
 
@@ -574,18 +597,9 @@ class ImpactProblemsController:
             if comm_ids:
                 from ...core.communication.service import COMM_MODULES, CommunicationWorkbenchService
 
-                if project_validator:
-                    class BatchCommunicationService(CommunicationWorkbenchService):
-                        def _refresh_project_references(self):
-                            # Project validation owns the refresh for this batch.
-                            # Standalone workbench services keep their usual behavior.
-                            pass
-
-                    comm = BatchCommunicationService(project)
-                else:
-                    comm = CommunicationWorkbenchService(project)
+                comm = CommunicationWorkbenchService(repair_project)
                 before = comm.capture_snapshots() if stack is not None else None
-                result = comm.apply_comm_solving(selected_action_ids=comm_ids)
+                result = comm.apply_comm_solving(selected_action_ids=list(comm_ids))
                 if result.applied_count:
                     comm_changed = True
                     affected_modules.update(COMM_MODULES)
@@ -608,7 +622,10 @@ class ImpactProblemsController:
                 if rte_cfg is None:
                     details.append("未加载 Rte 配置，请先加载模块")
                 else:
-                    rte_service = RteWorkbenchService(project)
+                    # Only IOC synchronization requests an immediate rebuild.
+                    rte_service = RteWorkbenchService(
+                        repair_project if "sync_ioc_to_os" in rte_groups else project
+                    )
                     first_label = None
                     for action, group in rte_groups.items():
                         payload = group[0].solving_payload
@@ -656,9 +673,11 @@ class ImpactProblemsController:
         # Leave the exception handler first so a failed snapshot's traceback
         # can release its partial copies before restore clones the saved trees.
         if rte_rollback:
+            rte_after = None
             affected_modules.update(_RTE_SNAPSHOT_MODULES)
             try:
-                rte_service.restore_snapshot(rte_before)
+                # Rollback must restore references even if validation later fails.
+                RteWorkbenchService(project).restore_snapshot(rte_before)
                 rte_changed = False
                 details.append("已回滚本次 RTE 修复")
             except Exception as exc:
@@ -688,17 +707,28 @@ class ImpactProblemsController:
 
         try:
             if validated and (changed or rte_rollback):
-                self._refresh_validated_editors()
+                self._refresh_repair_tree()
             elif not validated:
                 self._refresh_repair_views(comm_changed, rte_changed, rte_rollback)
         except Exception as exc:
             report_error("配置视图刷新失败", exc)
 
+        synced_rte = None
+        if validated and rte_after is not None:
+            try:
+                # Retain the source even if its reload fails. Otherwise indexChanged
+                # immediately retries the same failing call outside this handler.
+                synced_rte = self._embedded_rte_for_repair(project)
+                if synced_rte is not None:
+                    self._reload_embedded_rte(synced_rte, rte_after)
+            except Exception as exc:
+                report_error("RTE 工作台刷新失败", exc)
+
         # Keep undo available even when the view refresh failed. indexChanged
         # synchronizes embedded editors once per non-empty macro.
         try:
             if commands:
-                self._push_repair_commands(stack, commands, batch=batch)
+                self._push_repair_commands(stack, commands, batch=batch, synced_rte=synced_rte)
                 # indexChanged queued validation for the edits just checked.
                 # A failed validation was already reported and must not escape
                 # as an unhandled exception on the next event-loop tick.
@@ -717,17 +747,43 @@ class ImpactProblemsController:
             summary = ("批量修复结果 " if changed else "批量修复未更改配置 ") + summary
         return summary, "ERROR" if errors else "SUCCESS" if changed else "INFO"
 
+    def _embedded_rte_for_repair(self, project):
+        win = self.win
+        wb = getattr(win, "_open_editor_tabs", {}).get("wb_rte")
+        if wb is None or getattr(win, "_syncing_embedded_source", None) is not None:
+            return None
+        from ..dialogs.rte_schm_workbench import RteSchmWorkbench
+
+        if not isinstance(wb, RteSchmWorkbench) or wb.service.project is not project:
+            return None
+        return None if wb._reloading_from_external else wb
+
     @staticmethod
-    def _push_repair_commands(stack, commands, *, batch):
-        # The caller skips empty batches, since an empty macro discards redo.
-        if batch:
-            stack.beginMacro("执行全部可用修复")
+    def _reload_embedded_rte(wb, snapshot):
+        """Match sync_after_external_change, reusing the isolated undo snapshot."""
+        wb._last_committed_snapshot = snapshot
+        wb._reloading_from_external = True
         try:
-            for command in commands:
-                stack.push(command)
+            wb.reload_all(rescan_ib=False)
         finally:
+            wb._reloading_from_external = False
+
+    def _push_repair_commands(self, stack, commands, *, batch, synced_rte):
+        # indexChanged must still update the other workbenches and undo actions.
+        if synced_rte is not None:
+            self.win._syncing_embedded_source = synced_rte
+        try:
             if batch:
-                stack.endMacro()
+                stack.beginMacro("执行全部可用修复")
+            try:
+                for command in commands:
+                    stack.push(command)
+            finally:
+                if batch:
+                    stack.endMacro()
+        finally:
+            if synced_rte is not None:
+                self.win._syncing_embedded_source = None
 
     def _prepare_repair_editors(self, affected_modules, *, changed):
         win = self.win
@@ -741,8 +797,8 @@ class ImpactProblemsController:
         if module in affected_modules and hasattr(panel, "clear"):
             panel.clear()
 
-    def _refresh_validated_editors(self):
-        """Validation already refreshed the home, analysis and unresolved views."""
+    def _refresh_repair_tree(self):
+        """Refresh the editors not covered by validation and workbench sync."""
         win = self.win
         win._update_window_title()
         win.tree_view.refresh()
@@ -756,10 +812,27 @@ class ImpactProblemsController:
         # Both replacement commands rebuild references before calling us.
         win = self.win
         self._prepare_repair_editors(affected_modules, changed=True)
+        stack = getattr(win, "undo_stack", None)
+        validator = getattr(win, "validation_controller", None)
+        if isinstance(stack, QUndoStack) and isinstance(validator, ValidationController):
+            # A mixed macro restores two module snapshots in opposite orders on
+            # undo and redo. Wait for the complete state, not the first child.
+            if not self._restore_refresh_pending:
+                stack.indexChanged.connect(self._finish_repair_restore, Qt.SingleShotConnection)
+                self._restore_refresh_pending = True
+            return
         if hasattr(win, "_update_window_title"):
             win._update_window_title()
         if hasattr(win, "_refresh_config_views"):
             win._refresh_config_views()
+
+    def _finish_repair_restore(self, _index):
+        self._restore_refresh_pending = False
+        try:
+            self._refresh_repair_tree()
+        except Exception as exc:
+            logger.exception("Problems 撤销或重做后配置视图刷新失败")
+            self._solve_feedback(f"撤销或重做后配置视图刷新失败，{exc}", level="ERROR")
 
     def _refresh_repair_views(self, comm_changed, rte_changed, rte_rollback):
         """Fallback when project validation is unavailable or failed."""

@@ -5,7 +5,7 @@ These rules implement basic validation logic for parameters,
 migrating and extending existing validation from ConfigurationManager.
 """
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, Optional, Tuple
 
 from ..validation_engine import ValidationRule, ValidationResult
 from ..model.definition_model import (
@@ -64,6 +64,25 @@ def _resolve_container_def(definition_ref: str, module_def: EcucModuleDef) -> Op
     return None
 
 
+def _containers_with_definitions(
+    module_def: EcucModuleDef, configuration: EcucModuleConfiguration,
+) -> Iterator[Tuple[EcucContainerValue, Optional[EcucContainerDef]]]:
+    """Visit instances in tree order and resolve each distinct definition once per rule."""
+    definitions = {}
+    pending = list(reversed(configuration.containers))
+    while pending:
+        container = pending.pop()
+        ref = container.definition_ref
+        if ref not in definitions:
+            # Cache misses too, but only for this traversal of this module.
+            definitions[ref] = _resolve_container_def(ref, module_def)
+        definition = definitions[ref]
+        yield container, definition
+        # As in the recursive rules, an unknown parent suppresses its subtree.
+        if definition and container.sub_containers:
+            pending.extend(reversed(container.sub_containers))
+
+
 class TypeValidationRule(ValidationRule):
     """Validate parameter types match their definitions"""
     
@@ -76,15 +95,20 @@ class TypeValidationRule(ValidationRule):
     def validate(self, module_def: EcucModuleDef, configuration: EcucModuleConfiguration, project_context=None) -> ValidationResult:
         result = ValidationResult()
         
-        for container in configuration.containers:
-            self._validate_container(container, module_def, result)
+        locations = {}
+        for container, container_def in _containers_with_definitions(module_def, configuration):
+            self._validate_container(container, container_def, module_def, locations, result)
         
         return result
     
-    def _validate_container(self, container: EcucContainerValue, module_def: EcucModuleDef, result: ValidationResult):
-        """Recursively validate container and its sub-containers"""
-        # Get container definition
-        container_def = self._get_container_def(container.definition_ref, module_def)
+    def _validate_container(
+        self,
+        container: EcucContainerValue,
+        container_def: Optional[EcucContainerDef],
+        module_def: EcucModuleDef,
+        locations: Dict[str, Optional[str]],
+        result: ValidationResult,
+    ):
         if not container_def:
             result.add_message(self._create_error(
                 f"Container definition not found: {container.definition_ref}",
@@ -99,7 +123,9 @@ class TypeValidationRule(ValidationRule):
                 if container_def.vendor_reference(param_name):
                     continue        # a reference's target written as text (RegionSelect), kept for EB
                 # Try to find where this parameter should be defined
-                correct_location = self._find_parameter_location(param_name, module_def)
+                if param_name not in locations:
+                    locations[param_name] = self._find_parameter_location(param_name, module_def)
+                correct_location = locations[param_name]
                 if correct_location:
                     result.add_message(self._create_warning(
                         f"Parameter '{param_name}' is in wrong container. "
@@ -117,7 +143,7 @@ class TypeValidationRule(ValidationRule):
                 continue
 
             # Type-specific validation
-            self._validate_type(param_def, param_value, container.get_path(), result)
+            self._validate_type(param_def, param_value, container, result)
 
         # Validate multi-valued parameters
         for param_name, param_list in container.multi_parameter_values.items():
@@ -125,14 +151,10 @@ class TypeValidationRule(ValidationRule):
             if not param_def:
                 continue
             for param_value in param_list:
-                self._validate_type(param_def, param_value, container.get_path(), result)
-
-        # Recursively validate sub-containers
-        for sub_container in container.sub_containers:
-            self._validate_container(sub_container, module_def, result)
+                self._validate_type(param_def, param_value, container, result)
 
     def _validate_type(self, param_def: EcucParameterDef, param_value: EcucParameterValue,
-                      container_path: str, result: ValidationResult):
+                      container: EcucContainerValue, result: ValidationResult):
         """Validate parameter value against its type"""
         value = param_value.value
         if value is None:
@@ -151,7 +173,7 @@ class TypeValidationRule(ValidationRule):
             if not is_valid:
                 result.add_message(self._create_error(
                     f"Expected INTEGER, got {type(value).__name__}",
-                    container_path=container_path,
+                    container_path=container.get_path(),
                     parameter_name=param_def.short_name
                 ))
         
@@ -167,7 +189,7 @@ class TypeValidationRule(ValidationRule):
             if not is_valid:
                 result.add_message(self._create_error(
                     f"Expected FLOAT, got {type(value).__name__}",
-                    container_path=container_path,
+                    container_path=container.get_path(),
                     parameter_name=param_def.short_name
                 ))
         
@@ -181,7 +203,7 @@ class TypeValidationRule(ValidationRule):
             if not (is_valid_bool or is_valid_int_bool or is_valid_str_bool):
                 result.add_message(self._create_error(
                     f"Expected BOOLEAN, got {type(value).__name__} (value: {value})",
-                    container_path=container_path,
+                    container_path=container.get_path(),
                     parameter_name=param_def.short_name
                 ))
         
@@ -198,14 +220,10 @@ class TypeValidationRule(ValidationRule):
             if not isinstance(value, (str, int, float, bool)):
                 result.add_message(self._create_error(
                     f"Expected STRING, got {type(value).__name__}",
-                    container_path=container_path,
+                    container_path=container.get_path(),
                     parameter_name=param_def.short_name
                 ))
     
-    def _get_container_def(self, definition_ref: str, module_def: EcucModuleDef) -> Optional[EcucContainerDef]:
-        """Get container definition from reference path"""
-        return _resolve_container_def(definition_ref, module_def)
-
     def _find_parameter_location(self, param_name: str, module_def: EcucModuleDef) -> Optional[str]:
         """Search all containers to find where a parameter should be defined
 
@@ -250,17 +268,15 @@ class RangeValidationRule(ValidationRule):
     def validate(self, module_def: EcucModuleDef, configuration: EcucModuleConfiguration, project_context=None) -> ValidationResult:
         result = ValidationResult()
         
-        for container in configuration.containers:
-            self._validate_container(container, module_def, result)
+        for container, container_def in _containers_with_definitions(module_def, configuration):
+            if container_def:
+                self._validate_container(container, container_def, result)
         
         return result
     
-    def _validate_container(self, container: EcucContainerValue, module_def: EcucModuleDef, result: ValidationResult):
-        """Recursively validate container parameters"""
-        container_def = self._get_container_def(container.definition_ref, module_def)
-        if not container_def:
-            return
-        
+    def _validate_container(
+        self, container: EcucContainerValue, container_def: EcucContainerDef, result: ValidationResult,
+    ):
         for param_name, param_value in container.parameter_values.items():
             param_def = container_def.parameters.get(param_name)
             if not param_def:
@@ -274,10 +290,6 @@ class RangeValidationRule(ValidationRule):
                 continue
             for param_value in param_list:
                 self._validate_range(param_def, param_value, param_name, container, result)
-
-        # Recursively validate sub-containers
-        for sub_container in container.sub_containers:
-            self._validate_container(sub_container, module_def, result)
 
     def _validate_range(self, param_def, param_value, param_name, container, result):
         """Validate a single numeric parameter against min/max bounds"""
@@ -317,10 +329,6 @@ class RangeValidationRule(ValidationRule):
                     parameter_name=param_name,
                     suggested_fix=f"Set value to at most {param_def.max_value}"
                 ))
-
-    def _get_container_def(self, definition_ref: str, module_def: EcucModuleDef) -> Optional[EcucContainerDef]:
-        """Get container definition from reference path"""
-        return _resolve_container_def(definition_ref, module_def)
 
 
 _PLAIN_ECU_LIST = re.compile(r"""^\s*ecu:list\s*\(\s*['"]([^'"]+)['"]\s*\)\s*$""")
@@ -374,17 +382,15 @@ class EnumerationValidationRule(ValidationRule):
         self._resources_ci = {k.lower(): v for k, v in self._resources.items() if isinstance(k, str)}
         self._chip = getattr(project_context, "selected_chip", None)
 
-        for container in configuration.containers:
-            self._validate_container(container, module_def, result)
+        for container, container_def in _containers_with_definitions(module_def, configuration):
+            if container_def:
+                self._validate_container(container, container_def, result)
 
         return result
     
-    def _validate_container(self, container: EcucContainerValue, module_def: EcucModuleDef, result: ValidationResult):
-        """Recursively validate container parameters"""
-        container_def = self._get_container_def(container.definition_ref, module_def)
-        if not container_def:
-            return
-        
+    def _validate_container(
+        self, container: EcucContainerValue, container_def: EcucContainerDef, result: ValidationResult,
+    ):
         for param_name, param_value in container.parameter_values.items():
             param_def = container_def.parameters.get(param_name)
             if not param_def:
@@ -398,10 +404,6 @@ class EnumerationValidationRule(ValidationRule):
                 continue
             for param_value in param_list:
                 self._validate_enum(param_def, param_value, param_name, container, result)
-
-        # Recursively validate sub-containers
-        for sub_container in container.sub_containers:
-            self._validate_container(sub_container, module_def, result)
 
     def _validate_enum(self, param_def, param_value, param_name, container, result):
         """Validate a single enumeration parameter against allowed literals"""
@@ -434,10 +436,6 @@ class EnumerationValidationRule(ValidationRule):
                     suggested_fix=f"Choose from: {', '.join(param_def.literals)}"
                 ))
 
-    def _get_container_def(self, definition_ref: str, module_def: EcucModuleDef) -> Optional[EcucContainerDef]:
-        """Get container definition from reference path"""
-        return _resolve_container_def(definition_ref, module_def)
-
 
 class RequiredParameterRule(ValidationRule):
     """Validate that required parameters are present"""
@@ -454,23 +452,19 @@ class RequiredParameterRule(ValidationRule):
         result = ValidationResult()
         evaluator = EnableConditionEvaluator(module_def, configuration, project_context)
 
-        for container in configuration.containers:
-            self._validate_container(container, module_def, result, evaluator)
+        for container, container_def in _containers_with_definitions(module_def, configuration):
+            if container_def:
+                self._validate_container(container, container_def, result, evaluator)
 
         return result
 
     def _validate_container(
         self,
         container: EcucContainerValue,
-        module_def: EcucModuleDef,
+        container_def: EcucContainerDef,
         result: ValidationResult,
         evaluator=None,
     ):
-        """Recursively validate container parameters"""
-        container_def = self._get_container_def(container.definition_ref, module_def)
-        if not container_def:
-            return
-
         # Check for required parameters
         for param_name, param_def in container_def.parameters.items():
             if param_def.is_required:
@@ -494,11 +488,3 @@ class RequiredParameterRule(ValidationRule):
                         parameter_name=param_name,
                         suggested_fix=suggested_fix
                     ))
-
-        # Recursively validate sub-containers
-        for sub_container in container.sub_containers:
-            self._validate_container(sub_container, module_def, result, evaluator)
-
-    def _get_container_def(self, definition_ref: str, module_def: EcucModuleDef) -> Optional[EcucContainerDef]:
-        """Get container definition from reference path"""
-        return _resolve_container_def(definition_ref, module_def)
