@@ -2581,7 +2581,8 @@ class WorkspaceProject:
         """Register BSW-IMPLEMENTATION paths from loaded module packages into external_models."""
         added = 0
         for mod_name, pkg in sorted((self.packages or {}).items()):
-            manifest_file = Path(pkg.root) / "module.json"
+            pkg_root = Path(pkg.root)
+            manifest_file = pkg_root / "module.json"
             if not manifest_file.is_file():
                 continue
             try:
@@ -2591,17 +2592,56 @@ class WorkspaceProject:
             origin = data.get("origin") or {}
             impl = origin.get("implementation") if isinstance(origin, dict) else None
             ar_path = (data.get("implementation_path") or (impl.get("ar_path") if isinstance(impl, dict) else "") or "").strip()
-            if not ar_path:
-                continue
-            attrs: Dict[str, str] = {}
-            if isinstance(impl, dict):
-                for key in ("sw_version", "ar_release_version", "vendor_id"):
-                    val = impl.get(key)
-                    if val is not None and str(val).strip():
-                        attrs[key] = str(val).strip()
-            source_label = f"packages/{pkg.root.name}/module.json"
-            if self.external_models.register_bsw_implementation(ar_path, source_label, attrs):
-                added += 1
+            source_label = f"packages/{pkg_root.name}/module.json"
+            if ar_path:
+                attrs: Dict[str, str] = {}
+                if isinstance(impl, dict):
+                    for key in ("sw_version", "ar_release_version", "vendor_id"):
+                        val = impl.get(key)
+                        if val is not None and str(val).strip():
+                            attrs[key] = str(val).strip()
+                if self.external_models.register_bsw_implementation(ar_path, source_label, attrs):
+                    added += 1
+
+            # A merged definition ARXML (e.g. Wdg.arxml) may carry multiple vendor
+            # BSW-IMPLEMENTATION elements while module.json records only one path.
+            pkg_module = data.get("module") or mod_name
+            def_arxml = pkg_root / "config" / f"{pkg_module}.arxml"
+            if def_arxml.is_file():
+                try:
+                    from lxml import etree as _etree
+                    parser = _etree.XMLParser(resolve_entities=False, no_network=True)
+                    root = _etree.parse(str(def_arxml), parser).getroot()
+                    for elem in root.iter():
+                        if not isinstance(elem.tag, str):
+                            continue
+                        if _etree.QName(elem).localname != "BSW-IMPLEMENTATION":
+                            continue
+                        parts = []
+                        cur = elem
+                        while cur is not None:
+                            if isinstance(cur.tag, str):
+                                local = _etree.QName(cur).localname
+                                if local in ("BSW-IMPLEMENTATION", "AR-PACKAGE"):
+                                    sn = next(
+                                        (
+                                            (ch.text or "").strip()
+                                            for ch in cur
+                                            if isinstance(ch.tag, str) and _etree.QName(ch).localname == "SHORT-NAME"
+                                        ),
+                                        "",
+                                    )
+                                    if sn:
+                                        parts.append(sn)
+                            cur = cur.getparent()
+                        if parts:
+                            full_path = "/" + "/".join(reversed(parts))
+                            if self.external_models.register_bsw_implementation(
+                                full_path, f"packages/{pkg_root.name}/config/{def_arxml.name}"
+                            ):
+                                added += 1
+                except (OSError, ValueError):
+                    continue
         return added
 
     def load_external_models(self) -> ExternalModelIndex:

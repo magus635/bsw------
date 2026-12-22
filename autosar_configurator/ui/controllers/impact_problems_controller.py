@@ -432,8 +432,19 @@ class ImpactProblemsController:
         self._on_problems_item_requested(container_path, parameter_name)
 
     def _on_problem_activated(self, msg):
-        """Route workbench validation findings straight into the matching workbench tab."""
+        """Route workbench validation findings or missing-container multiplicity errors."""
         rule_name = getattr(msg, "rule_name", None)
+        if rule_name == "MultiplicityValidation":
+            import re
+            container_path = getattr(msg, "container_path", None) or ""
+            text = getattr(msg, "message", "") or ""
+            m_def = re.search(r"(?:Sub-c|C)ontainer '([^']+)' requires at least", text)
+            if container_path and m_def:
+                show_editor = getattr(self.win, "show_basic_editor", None)
+                if callable(show_editor):
+                    show_editor()
+                self.win.tree_view.select_item_by_path(container_path, def_name=m_def.group(1))
+            return
         if rule_name not in ("RteSchmRule", "CommunicationRule", "SystemServicesRule"):
             return
         import re

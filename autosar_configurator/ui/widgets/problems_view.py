@@ -76,10 +76,12 @@ class ProblemsView(QWidget):
         # Tree Table
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Description", "Resource", "Path", "Rule", "Action"])
-        self.tree.header().setSectionResizeMode(QHeaderView.Interactive)
-        self.tree.header().setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        self.tree.header().setStretchLastSection(False)
-        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        header = self.tree.header()
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        header.setStretchLastSection(False)
+        header.setMinimumSectionSize(60)
+        for col, width in enumerate((420, 160, 260, 140, 190)):
+            self.tree.setColumnWidth(col, width)
         self.tree.setAlternatingRowColors(True)
         self.tree.setRootIsDecorated(False)
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)

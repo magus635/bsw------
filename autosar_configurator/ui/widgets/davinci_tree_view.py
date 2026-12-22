@@ -704,10 +704,12 @@ class DaVinciTreeView(QTreeWidget):
         for i in range(self.topLevelItemCount()):
             traverse(self.topLevelItem(i))
     
-    def select_item_by_path(self, path: str) -> Optional[str]:
+    def select_item_by_path(self, path: str, def_name: Optional[str] = None) -> Optional[str]:
         """
         Select tree item by ARXML path.
         Returns the parameter name if the path points to a parameter, else None.
+        When ``def_name`` is given (e.g. for missing required container definitions),
+        selects the matching DEF node under ``path``.
         """
         if not path:
             return None
@@ -729,14 +731,8 @@ class DaVinciTreeView(QTreeWidget):
         # Traverse tree to find best match
         best_match_item = None
         best_match_length = 0
-        
-        # Breadth-first search or recursive traversal
-        # Since we need to expand as we go, let's try to match level by level if possible,
-        # or just search all instances. Searching all might be slow for huge trees,
-        # but robust. Let's try a smart traversal.
-        
-        # Actually, since we have the full path, we can check if any instance path
-        # is a prefix of the target path.
+        module_match_item = None
+        def_match_item = None
         
         known_modules = (
             set(self.project.module_managers.keys())
@@ -745,6 +741,7 @@ class DaVinciTreeView(QTreeWidget):
         )
         stripped_path = strip_ecuc_prefixes(path, known_modules=known_modules)
         target_path = stripped_path if stripped_path else ("/" + path.strip('/'))
+        target_module = target_path.strip('/').split('/')[0] if target_path.strip('/') else ""
         
         # We'll use a stack for traversal
         stack = []
@@ -769,40 +766,74 @@ class DaVinciTreeView(QTreeWidget):
                 if instance_path == target_path:
                     best_match_item = item
                     best_match_length = len(instance_path)
-                    break # Found exact container match
+                    if not def_name:
+                        break # Found exact container match
                 
                 # Check if it's a parent of target (prefix match)
                 # e.g. Instance: /Config/Module/Container
                 # Target: /Config/Module/Container/Parameter
-                if target_path.startswith(instance_path + "/"):
+                elif target_path.startswith(instance_path + "/"):
                     if len(instance_path) > best_match_length:
                         best_match_item = item
                         best_match_length = len(instance_path)
+            elif item_type == "MODULE":
+                mod_def = data.get("def")
+                mgr = data.get("manager")
+                mod_key = None
+                if getattr(self, "project", None) is not None:
+                    for k, m in self.project.module_managers.items():
+                        if m is mgr:
+                            mod_key = k
+                            break
+                mod_names = {n for n in (mod_key, mod_def.short_name if mod_def else None) if n}
+                if target_module in mod_names and target_path.strip("/") in mod_names:
+                    module_match_item = item
+            elif item_type == "DEF" and def_name:
+                c_def = data.get("def")
+                if c_def is not None and c_def.short_name == def_name:
+                    parent_inst = data.get("parent_instance")
+                    if parent_inst is not None:
+                        if parent_inst.get_path() == target_path:
+                            def_match_item = item
+                            break
+                    elif target_path.strip("/") == target_module:
+                        mgr = data.get("manager")
+                        mod_def = getattr(mgr, "module_def", None)
+                        mod_key = None
+                        if getattr(self, "project", None) is not None:
+                            for k, m in self.project.module_managers.items():
+                                if m is mgr:
+                                    mod_key = k
+                                    break
+                        if target_module in {n for n in (mod_key, mod_def.short_name if mod_def else None) if n}:
+                            def_match_item = item
+                            break
             
             # Add children to stack
             for i in range(item.childCount()):
                 stack.append(item.child(i))
         
-        if best_match_item:
+        chosen = def_match_item or best_match_item or module_match_item
+        if chosen:
             # Expand path to this item
-            parent = best_match_item.parent()
+            parent = chosen.parent()
             while parent:
                 parent.setExpanded(True)
                 parent = parent.parent()
                 
             # Select and scroll
-            self.setCurrentItem(best_match_item)
-            self.scrollToItem(best_match_item)
-            best_match_item.setExpanded(True)
+            self.setCurrentItem(chosen)
+            self.scrollToItem(chosen)
+            chosen.setExpanded(True)
             
             # Manually trigger click handler to update UI (right panel)
-            self._on_item_clicked(best_match_item, 0)
+            self._on_item_clicked(chosen, 0)
             
             # Determine if there is a parameter part remaining
             # instance_path: /Config/Module/Container
             # target_path: /Config/Module/Container/Parameter
-            match_path = get_instance_path(best_match_item)
-            if len(target_path) > len(match_path):
+            match_path = get_instance_path(chosen)
+            if match_path and len(target_path) > len(match_path):
                 # Return the remainder as parameter name
                 remainder = target_path[len(match_path):].strip('/')
                 return remainder
