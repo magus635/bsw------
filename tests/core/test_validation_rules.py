@@ -36,6 +36,76 @@ from autosar_configurator.core.rules.reference_rules import (
 from autosar_configurator.core.rules.dependency_rules import CircularDependencyRule
 
 
+@pytest.mark.parametrize("rule_type", [
+    TypeValidationRule, RangeValidationRule, EnumerationValidationRule, RequiredParameterRule,
+])
+def test_definition_lookups_are_local_to_one_validation_pass(rule_type, monkeypatch):
+    from autosar_configurator.core.rules import base_rules
+
+    module = EcucModuleDef(short_name="Rte", definition_ref="/Vendor/Variant/Rte")
+    root = EcucContainerDef(short_name="Root", definition_ref="/Vendor/Variant/Rte/Root")
+    module.add_container(root)
+    cfg = EcucModuleConfiguration(short_name="Rte", definition_ref=module.definition_ref)
+    child_ref = root.definition_ref + "/Child"
+    for i in range(3):
+        parent = EcucContainerValue(short_name=f"Root_{i}", definition_ref=root.definition_ref)
+        parent.add_sub_container(EcucContainerValue(short_name="C", definition_ref=child_ref))
+        cfg.add_container(parent)
+
+    lookups = []
+    resolve = base_rules._resolve_container_def
+
+    def record(ref, definition):
+        lookups.append(ref)
+        return resolve(ref, definition)
+
+    monkeypatch.setattr(base_rules, "_resolve_container_def", record)
+    rule = rule_type()
+    result = rule.validate(module, cfg)
+    assert lookups == [root.definition_ref, child_ref]
+    if rule_type is TypeValidationRule:
+        assert [m.container_path for m in result.messages] == [f"/Rte/Root_{i}/C" for i in range(3)]
+
+    # A missing definition may become available between runs of the same rule.
+    root.add_sub_container(EcucContainerDef(short_name="Child", definition_ref=child_ref))
+    lookups.clear()
+    assert rule.validate(module, cfg).messages == []
+    assert lookups == [root.definition_ref, child_ref]
+
+
+def test_type_validation_reuses_parameter_locations_and_keeps_instance_order(monkeypatch):
+    module = EcucModuleDef(short_name="M", definition_ref="/Vendor/M")
+    module.add_container(EcucContainerDef(short_name="A", definition_ref="/Vendor/M/A"))
+    other = EcucContainerDef(short_name="B", definition_ref="/Vendor/M/B")
+    other.add_parameter(EcucParameterDef(
+        short_name="Moved", param_type=EcucParameterType.INTEGER, definition_ref="/Vendor/M/B/Moved",
+    ))
+    module.add_container(other)
+    cfg = EcucModuleConfiguration(short_name="M", definition_ref=module.definition_ref)
+    for name in ("First", "Second"):
+        container = EcucContainerValue(short_name=name, definition_ref="A")
+        for key in ("Moved", "Unknown"):
+            container.set_parameter_value(key, 1, f"/Vendor/M/A/{key}")
+        cfg.add_container(container)
+
+    rule = TypeValidationRule()
+    searched = []
+    find = rule._find_parameter_location
+
+    def record(name, definition):
+        searched.append(name)
+        return find(name, definition)
+
+    monkeypatch.setattr(rule, "_find_parameter_location", record)
+    messages = rule.validate(module, cfg).messages
+    assert searched == ["Moved", "Unknown"]
+    assert [(m.container_path, m.parameter_name, m.suggested_fix) for m in messages] == [
+        (f"/M/{name}", key, fix)
+        for name in ("First", "Second")
+        for key, fix in (("Moved", "Move parameter to B"), ("Unknown", None))
+    ]
+
+
 class TestTypeValidationRule:
     """Test type validation rule"""
     

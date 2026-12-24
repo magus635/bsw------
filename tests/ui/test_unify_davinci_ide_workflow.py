@@ -1,6 +1,7 @@
 """Regression & integration UI tests for unify-davinci-ide-workbench-workflow (4 IDE gaps)."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QFrame, QMessageBox, QPushButton
@@ -123,6 +124,13 @@ def test_gap1_embedded_workbenches_live_undo_and_tab_close_persists(qtbot, tmp_p
     assert modal_wb.service._find_bsw_instance("CanNm") is not None
 
 
+def _click_fix_all(view, reply):
+    with patch.object(QMessageBox, "question", return_value=reply) as confirm:
+        view.fix_all_btn.click()
+    confirm.assert_called_once()
+    assert confirm.call_args.args[3] == (QMessageBox.Ok | QMessageBox.Cancel)
+
+
 def test_gap2_problems_inline_and_batch_solving_actions_undoable(qtbot, tmp_path, monkeypatch):
     project, _, _ = _build_synthetic_project(tmp_path)
     win = _make_isolated_window(qtbot, tmp_path, monkeypatch)
@@ -158,8 +166,16 @@ def test_gap2_problems_inline_and_batch_solving_actions_undoable(qtbot, tmp_path
     win.validation_controller.validate_configuration()
     assert pview.fix_all_btn.isEnabled() is True
 
-    pview.fix_all_btn.click()
+    with patch.object(win.validation_controller, "validate_configuration",
+                      wraps=win.validation_controller.validate_configuration) as validate:
+        _click_fix_all(pview, QMessageBox.Cancel)
+        validate.assert_not_called()
+        assert svc._find_bsw_instance("CanNm") is not None
+        assert win.undo_stack.canRedo()
+        _click_fix_all(pview, QMessageBox.Ok)
+        validate.assert_called_once()
     assert svc._find_bsw_instance("CanNm") is None
+    assert not any(m.solving_action_id == "clean_unloaded_bsw" for m in pview.messages)
     assert any("Solving Actions" in str(e) for e in win.console_view.entries)
 
 
@@ -208,7 +224,7 @@ def test_problems_stale_action_explains_no_change_and_preserves_redo(qtbot, tmp_
     view = win.problems_view
     msg = next(m for m in view.messages if m.solving_action_id == "auto_match_data_mapping")
     view.set_messages([msg])
-    view.fix_all_btn.click()
+    _click_fix_all(view, QMessageBox.Ok)
     assert win.undo_stack.canUndo()
     win.undo_stack.undo()
     assert win.undo_stack.canRedo()
@@ -217,7 +233,7 @@ def test_problems_stale_action_explains_no_change_and_preserves_redo(qtbot, tmp_
     view.tree.itemWidget(view.tree.topLevelItem(0), 4).click()
     assert "ComSignal" in view.solve_feedback.text()
     view.set_messages([msg])
-    view.fix_all_btn.click()
+    _click_fix_all(view, QMessageBox.Ok)
     assert "未" in view.solve_feedback.text()
     assert win.undo_stack.canRedo()
 

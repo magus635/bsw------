@@ -106,17 +106,38 @@ class ProblemsView(QWidget):
         self.solve_feedback.setText(text)
         self.solve_feedback.setToolTip(text)
 
+    @classmethod
+    def format_fixable_summary(cls, messages: List[ValidationMessage]) -> str:
+        """Group automated solving messages by action label for tooltips and confirmations."""
+        groups: dict[str, int] = {}
+        for m in messages:
+            if not cls.is_automated_solving_message(m):
+                continue
+            label = (getattr(m, "solving_action_label", None) or getattr(m, "solving_action_id", "") or "自动修复").strip()
+            groups[label] = groups.get(label, 0) + 1
+        if not groups:
+            return ""
+        return "\n".join(f"- {label}：{count} 项" for label, count in groups.items())
+
     def _update_counts(self):
         errors = sum(1 for m in self.messages if m.severity == ValidationSeverity.ERROR)
         warnings = sum(1 for m in self.messages if m.severity == ValidationSeverity.WARNING)
         infos = sum(1 for m in self.messages if m.severity == ValidationSeverity.INFO)
-        fixable = sum(1 for m in self.messages if self.is_automated_solving_message(m))
+        fixable_msgs = [m for m in self.messages if self.is_automated_solving_message(m)]
+        fixable = len(fixable_msgs)
 
         self.error_btn.setText(f"{errors} Errors")
         self.warning_btn.setText(f"{warnings} Warnings")
         self.info_btn.setText(f"{infos} Info")
         self.fix_all_btn.setText(f"⚡ 执行全部可用修复 ({fixable})")
         self.fix_all_btn.setEnabled(fixable > 0)
+        summary = self.format_fixable_summary(fixable_msgs)
+        if summary:
+            self.fix_all_btn.setToolTip(
+                "将执行以下自动修复动作（可通过撤销回退）：\n" + summary
+            )
+        else:
+            self.fix_all_btn.setToolTip("当前列表中没有可自动修复的问题")
         manual = sum(1 for m in self.messages if getattr(m, "solving_action_id", None) == "goto_tab")
         self.show_solve_feedback(f"{manual} 项需手动处理，点击对应行的 Action 前往配置" if manual else "")
         
@@ -175,17 +196,16 @@ class ProblemsView(QWidget):
             self.tree.addTopLevelItem(item)
             action_id = getattr(msg, "solving_action_id", None)
             if action_id:
-                btn_label = getattr(msg, "solving_action_label", None) or "⚡ 修复"
+                is_auto = self.is_automated_solving_message(msg)
+                btn_label = getattr(msg, "solving_action_label", None) or ("⚡ 修复" if is_auto else "前往处理")
                 btn = QPushButton(btn_label)
                 btn.setProperty("solvingButton", True)
                 btn.setCursor(Qt.PointingHandCursor)
-                if msg.suggested_fix:
-                    btn.setToolTip(msg.suggested_fix)
+                prefix = "【将纳入全部自动修复】" if is_auto else "【需手动处理，不会自动执行】"
+                tip = f"{prefix}\n{msg.suggested_fix}" if msg.suggested_fix else prefix
+                btn.setToolTip(tip)
                 btn.clicked.connect(lambda _chk=False, m=msg: self.solve_requested.emit(m))
                 self.tree.setItemWidget(item, 4, btn)
-            
-        self.tree.resizeColumnToContents(1)
-        self.tree.resizeColumnToContents(2)
 
     def _show_context_menu(self, pos):
         """Show context menu for rule-specific jump actions."""
