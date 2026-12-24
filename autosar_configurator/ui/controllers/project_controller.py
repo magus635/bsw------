@@ -1056,7 +1056,16 @@ class ProjectController:
                     # Update window title
                     self.win._update_window_title()
 
+            # Ensure workspace_manager points at the active window project
+            if self.win.workspace_manager.current_project is not self.win.current_project:
+                self.win.workspace_manager.current_project = self.win.current_project
+
+            if not self.win.current_project.path:
+                QMessageBox.warning(self.win, "Save Error", "Project has no file path to save to.")
+                return
+
             # Count modified modules for status message
+            had_unsaved = bool(getattr(self.win, "_has_unsaved_changes", False))
             modified_count = sum(
                 1 for manager in self.win.current_project.module_managers.values()
                 if manager.configuration.is_modified
@@ -1065,6 +1074,11 @@ class ProjectController:
             # Save project metadata file (.dpa) and all module configurations
             # workspace_manager.save_project() handles saving to ConfigValue/ directory
             self.win.workspace_manager.save_project()
+            self.win._has_unsaved_changes = False
+            if hasattr(self.win, "_update_window_title"):
+                self.win._update_window_title()
+            if hasattr(self.win, "refresh_home_dashboard"):
+                self.win.refresh_home_dashboard()
 
             if moved_from is not None:
                 # The project now lives at the new .dpa: the recent list and the
@@ -1077,6 +1091,8 @@ class ProjectController:
             # Show result
             if modified_count > 0:
                 self.win.statusbar.showMessage(f"Project saved: {modified_count} module(s) updated", 3000)
+            elif had_unsaved:
+                self.win.statusbar.showMessage("Project saved", 3000)
             else:
                 self.win.statusbar.showMessage(f"Project saved (no changes)", 3000)
             log_fn = getattr(self.win, "log_workflow", None)
@@ -1328,10 +1344,23 @@ class ProjectController:
             QMessageBox.warning(win, "Import Value File", "Please select a module first.")
             return
 
-        module_name = win.config_manager.module_def.short_name
+        target_manager = win.config_manager
+        def_short_name = target_manager.module_def.short_name
+        module_key = def_short_name
+        if win.current_project:
+            found_key = None
+            for k, mgr in win.current_project.module_managers.items():
+                if mgr is target_manager:
+                    found_key = k
+                    break
+            if found_key is not None:
+                module_key = found_key
+            elif def_short_name in win.current_project.module_managers:
+                target_manager = win.current_project.module_managers[def_short_name]
+                win.config_manager = target_manager
 
         file_path, _ = QFileDialog.getOpenFileName(
-            win, f"Import Value File for {module_name}",
+            win, f"Import Value File for {module_key}",
             str(win.current_project.path.parent) if win.current_project and win.current_project.path else str(Path.home()),
             "Value Files (*.epc *.arxml *.xdm);;EPC Files (*.epc);;ARXML Files (*.arxml);;All Files (*)"
         )
@@ -1343,17 +1372,17 @@ class ProjectController:
         # XDM configs are checked by the parser during load instead)
         from ...core.config_manager import EpcFileScanner
         contained = EpcFileScanner.list_module_names(file_path)
-        if contained and module_name not in contained:
+        if contained and def_short_name not in contained:
             QMessageBox.critical(
                 win, "Import Value File",
-                f"The file contains no configuration for module '{module_name}'.\n\n"
+                f"The file contains no configuration for module '{module_key}'.\n\n"
                 f"Modules found: {', '.join(contained)}"
             )
             return
 
         reply = QMessageBox.question(
             win, "Import Value File",
-            f"This will REPLACE the current configuration of '{module_name}' "
+            f"This will REPLACE the current configuration of '{module_key}' "
             f"with the contents of:\n{file_path.name}\n\n"
             "Unsaved changes to this module and the undo history will be lost. Continue?",
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No
@@ -1362,11 +1391,18 @@ class ProjectController:
             return
 
         try:
-            win.config_manager.load_configuration(file_path)
+            target_manager.load_configuration(file_path)
         except Exception as e:
             logger.error("Value file import failed: %s", e, exc_info=True)
             QMessageBox.critical(win, "Import Value File", f"Import failed:\n{e}")
             return
+
+        # load_configuration() calls mark_saved(); replacing a module's config
+        # is an unsaved change that must be persisted on the next save.
+        target_manager.configuration.is_modified = True
+        win._has_unsaved_changes = True
+        if hasattr(win, "save_project_action"):
+            win.save_project_action.setEnabled(True)
 
         # The old configuration object is gone — stale undo entries would
         # reference dangling containers.
@@ -1381,7 +1417,7 @@ class ProjectController:
                     source_epc = file_path.relative_to(eb_root).as_posix()
                 except ValueError:
                     pass
-            win.current_project.module_provenance[module_name] = {
+            win.current_project.module_provenance[module_key] = {
                 "origin": "eb-import",
                 "source_epc": source_epc,
                 "imported_at": datetime.now().isoformat(),
@@ -1392,6 +1428,13 @@ class ProjectController:
             except Exception as e:
                 logger.warning("Reference resolution after value import failed: %s", e)
             win.tree_view.set_project(win.current_project)
+            win.config_manager = target_manager
+            if hasattr(win, "_update_window_title"):
+                win._update_window_title()
+            if hasattr(win, "refresh_home_dashboard"):
+                win.refresh_home_dashboard()
+            if hasattr(win, "refresh_unresolved_references"):
+                win.refresh_unresolved_references()
 
         win.config_panel.clear()
 
@@ -1402,14 +1445,14 @@ class ProjectController:
             for c in containers:
                 unknown_count += len(getattr(c, 'unknown_parameters', None) or {})
                 _count_unknown(c.sub_containers)
-        _count_unknown(win.config_manager.configuration.containers)
+        _count_unknown(target_manager.configuration.containers)
 
-        summary = f"Imported {file_path.name} into module '{module_name}'."
+        summary = f"Imported {file_path.name} into module '{module_key}'."
         if unknown_count:
             summary += (f"\n\n{unknown_count} parameter(s) are not in the loaded definition; "
                         "they are preserved and marked with ⚠️ in the tree.")
         QMessageBox.information(win, "Import Value File", summary)
-        win.statusbar.showMessage(f"Imported value file for {module_name}", 3000)
+        win.statusbar.showMessage(f"Imported value file for {module_key}", 3000)
 
     @staticmethod
     def _disabled_items(project) -> set:

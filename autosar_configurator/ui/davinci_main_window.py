@@ -444,7 +444,7 @@ class DaVinciMainWindow(QMainWindow):
         self.open_project_action.triggered.connect(self.project_controller.open_project)
         
         self.save_project_action = QAction("Save Project", self)
-        self.save_project_action.setShortcut(QKeySequence("Ctrl+Shift+S"))
+        self.save_project_action.setShortcuts([QKeySequence("Ctrl+Shift+S"), QKeySequence.Save])
         self.save_project_action.setEnabled(False)
         self.save_project_action.triggered.connect(self.project_controller.save_project)
         
@@ -2577,6 +2577,8 @@ class DaVinciMainWindow(QMainWindow):
             for module_name, manager in self.current_project.module_managers.items():
                 if manager.configuration.is_modified:
                     unsaved_items.append(f"Module: {module_name}")
+            if not unsaved_items and getattr(self, "_has_unsaved_changes", False):
+                unsaved_items.append(f"Project: {self.current_project.name}")
         elif self.config_manager and getattr(
                 self.config_manager.configuration, 'is_modified', False):
             # Single-module mode: the lone config manager may have pending edits
@@ -2604,7 +2606,7 @@ class DaVinciMainWindow(QMainWindow):
                         name for name, mgr in self.current_project.module_managers.items()
                         if mgr.configuration.is_modified
                     ]
-                    if still_unsaved:
+                    if still_unsaved or getattr(self, "_has_unsaved_changes", False):
                         event.ignore()
                         return
                 elif single_module_unsaved:

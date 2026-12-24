@@ -15,7 +15,35 @@ EB evaluates template expressions with JXPath (XPath 1.0) and its own function l
 See openspec/changes/align-eb-value-semantics/design.md.
 """
 import math
+import re
 from typing import Any, List
+
+NUMBER_LITERAL_RE = re.compile(r'^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$')
+_SCI_MANTISSA_END_RE = re.compile(r'(?:^|[^A-Za-z0-9_$])(?:\d+(?:\.\d*)?|\.\d+)$')
+_UNARY_SIGN_PREV_WORD_RE = re.compile(r'(?:^|[^A-Za-z0-9_])(?:div|mod|and|or)$', re.IGNORECASE)
+
+
+def is_scientific_exponent_sign(expr: str, index: int) -> bool:
+    """True when expr[index] is '+' or '-' inside a scientific-notation literal (e.g. 5.001e-05, 1.0E+8)."""
+    if index <= 0 or index >= len(expr) - 1:
+        return False
+    if expr[index] not in ('+', '-'):
+        return False
+    if expr[index - 1] not in ('e', 'E'):
+        return False
+    if not expr[index + 1].isdigit():
+        return False
+    return bool(_SCI_MANTISSA_END_RE.search(expr[:index - 1]))
+
+
+def is_unary_sign_after_operator(expr: str, index: int) -> bool:
+    """True when expr[index] ('+' or '-') immediately follows another operator (e.g. '1.0E8 * -5.001e-05')."""
+    prefix = expr[:index].rstrip()
+    if not prefix:
+        return False
+    if prefix[-1] in ('*', '+', '-', '=', '<', '>', '!', ','):
+        return True
+    return bool(_UNARY_SIGN_PREV_WORD_RE.search(prefix))
 
 
 def is_node(value: Any) -> bool:

@@ -1212,7 +1212,7 @@ class Renderer:
             return inner
 
         # Numeric literals are XPath numbers (Java Double): "5" is 5.0
-        if re.match(r'^-?\d+(\.\d+)?$', expr):
+        if ebv.NUMBER_LITERAL_RE.match(expr):
             return float(expr)
 
         # Handle @index and @count - loop iteration variables (must be before XPath fallback)
@@ -1314,6 +1314,13 @@ class Renderer:
                                         last_found = (op, s[:i], s[i+len(op):])
                             else:
                                 # For symbol operators like + - * /
+                                # Skip exponent signs inside scientific notation (e.g. 5.001e-05, 1.0E+8)
+                                # and unary signs immediately following another operator (e.g. 1e8 * -5e-5).
+                                if op in ('+', '-'):
+                                    if ebv.is_scientific_exponent_sign(s, i):
+                                        continue
+                                    if ebv.is_unary_sign_after_operator(s, i):
+                                        continue
                                 # SPECIAL CASE: '-' could be part of a function name like 'substring-after'
                                 # Check if both sides are alphanumeric (part of identifier)
                                 if op == '-':

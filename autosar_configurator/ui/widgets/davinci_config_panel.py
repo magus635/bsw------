@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyleOptionViewItem
 )
 from PySide6.QtCore import Qt, Signal, Slot
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QValidator
 from typing import Optional, List, Any, Tuple
 
 from ...core.model.definition_model import EcucContainerDef, EcucParameterDef, EcucParameterType
@@ -22,10 +22,73 @@ from ...core.baseline.display import module_note, origin_text, pre_file_names
 from ...core.baseline.origin import Origin
 import inspect
 import logging
+import math
 import re
 from PySide6.QtCore import QSettings
 
 _log = logging.getLogger(__name__)
+
+_PARTIAL_FLOAT_RE = re.compile(
+    r'^[+-]?(?:(?:\d+\.?|\.\d+|\d+\.\d+)(?:[eE][+-]?\d*)?|\.)?$'
+)
+
+
+class ScientificDoubleSpinBox(QDoubleSpinBox):
+    """QDoubleSpinBox supporting full double precision and scientific notation."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setDecimals(323)
+
+    def textFromValue(self, value: float) -> str:
+        if value == 0.0:
+            value = 0.0
+        return f"{value:.15g}"
+
+    def valueFromText(self, text: str) -> float:
+        s = text.strip()
+        if self.specialValueText() and s == self.specialValueText():
+            return self.minimum()
+        try:
+            v = float(s)
+            if math.isnan(v) or math.isinf(v):
+                return self.value()
+            return v
+        except ValueError:
+            return self.value()
+
+    def validate(self, text: str, pos: int):
+        s = text.strip()
+        if self.specialValueText() and s == self.specialValueText():
+            return (QValidator.Acceptable, text, pos)
+        if not s:
+            return (QValidator.Intermediate, text, pos)
+        if s.startswith("-") and self.minimum() >= 0:
+            return (QValidator.Invalid, text, pos)
+        if not _PARTIAL_FLOAT_RE.match(s):
+            return (QValidator.Invalid, text, pos)
+        try:
+            val = float(s)
+        except ValueError:
+            return (QValidator.Intermediate, text, pos)
+        if math.isnan(val) or math.isinf(val):
+            return (QValidator.Invalid, text, pos)
+        if self.minimum() <= val <= self.maximum():
+            return (QValidator.Acceptable, text, pos)
+        return (QValidator.Intermediate, text, pos)
+
+    def fixup(self, text: str) -> str:
+        s = text.strip()
+        if self.specialValueText() and s == self.specialValueText():
+            return text
+        try:
+            val = float(s)
+            if not (math.isnan(val) or math.isinf(val)):
+                clamped = max(self.minimum(), min(self.maximum(), val))
+                return self.textFromValue(clamped)
+        except ValueError:
+            pass
+        return self.textFromValue(self.value())
 
 _CAN_BAUD_CALC_TOOLTIP = (
     "自动计算 CAN 位时序参数（PRESDIV / PropSeg / Seg1 / Seg2 / SJW）\n"
@@ -1205,12 +1268,11 @@ class DaVinciConfigPanel(QWidget):
 
         elif param_def.param_type == EcucParameterType.FLOAT:
             # DoubleSpinBox for floats; without a value, one step below the range reads "(未配置)"
-            spinbox = QDoubleSpinBox()
+            spinbox = ScientificDoubleSpinBox()
             unset = current_value is None
             f_min = param_def.min_value if param_def.min_value is not None else -1e308
             f_max = param_def.max_value if param_def.max_value is not None else 1e308
             spinbox.setRange(f_min - 1 if unset and f_min > -1e308 else f_min, f_max)
-            spinbox.setDecimals(4)
 
             if unset:
                 spinbox.setSpecialValueText("(未配置)")

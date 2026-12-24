@@ -320,7 +320,7 @@ class XPathEngine:
 
         # 6. Handle numeric and boolean literals before falling to path navigation.
         # Numeric literals are XPath numbers (Java Double): "5" is 5.0
-        if re.match(r'^-?\d+(\.\d+)?$', xpath):
+        if ebv.NUMBER_LITERAL_RE.match(xpath):
             return float(xpath)
         if xpath.lower() == 'true':
             return True
@@ -376,7 +376,7 @@ class XPathEngine:
             return expr[1:-1]
 
         # Handle numeric literals (XPath numbers are Doubles)
-        if re.match(r'^-?\d+(\.\d+)?$', expr):
+        if ebv.NUMBER_LITERAL_RE.match(expr):
             return float(expr)
         
         # Handle function calls
@@ -1940,6 +1940,16 @@ class XPathEngine:
                                 if s[max(0,i-4):i+1] == ' mod ':
                                     return i-4, 5, py_op
                             elif c == op:
+                                if op in ('+', '-'):
+                                    if ebv.is_scientific_exponent_sign(s, i):
+                                        continue
+                                    if ebv.is_unary_sign_after_operator(s, i):
+                                        continue
+                                if op == '-':
+                                    before = s[i-1] if i > 0 else ' '
+                                    after = s[i+1] if i+1 < len(s) else ' '
+                                    if (before.isalpha() or before == '_') and (after.isalpha() or after == '_'):
+                                        continue
                                 return i, 1, py_op
             return -1, 0, None
 
@@ -1983,7 +1993,7 @@ class XPathEngine:
                     pass
 
         # Handle pure numbers (XPath numbers are Doubles)
-        if re.match(r'^-?\d+(\.\d+)?$', expr):
+        if ebv.NUMBER_LITERAL_RE.match(expr):
             return float(expr)
 
         # Handle @attribute expressions (XPath node attributes like @index)
