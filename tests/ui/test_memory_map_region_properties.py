@@ -109,7 +109,7 @@ def test_offset_size_and_limit_applied_and_shown_in_the_tree(qtbot, tmp_path, ch
     assert (region.start_mode, region.offset, region.address, region.size, region.limit_align) == (
         OFFSET, 0x30000, None, 0x8000, 0x100)
     item = tab.region_item("UNDEFINE_RAM_BSS")
-    assert (item.text(4), item.text(5)) == ("窗口+0x30000", "0x8000")
+    assert item.text(4).startswith("窗口+0x30000（0x") and item.text(5) == "0x8000"
     assert tab.session.dirty and "已更新" in tab.message_label.text()
     assert tab.selected_region() == "UNDEFINE_RAM_BSS"
 
@@ -131,7 +131,8 @@ def test_back_to_after_clears_offset_and_address(qtbot, tmp_path, chip_regions, 
     assert tab.apply_properties() == ""
     region = tab.session.config.region("CORE0_USER_STACK")
     assert (region.start_mode, region.offset, region.address) == (AFTER, 0, None)
-    assert tab.region_item("CORE0_USER_STACK").text(4) == "接上一个"
+    text = tab.region_item("CORE0_USER_STACK").text(4)
+    assert text.startswith("窗口起始（0x") or (text.startswith("接 ") and text.endswith(" 之后"))
 
 
 def test_clearing_the_size_goes_back_to_the_default(qtbot, tmp_path, chip_regions, no_question):
