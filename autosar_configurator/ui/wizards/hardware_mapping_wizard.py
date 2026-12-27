@@ -33,6 +33,7 @@ from ...core.config_manager import ConfigurationManager, PreLockedError
 from ...core.hardware import (
     # Legacy types (for backward compatibility with properties files)
     ChipDatabase,
+    default_chips_dir,
     GenericChipDefinition,
     GenericMappingAction,
     GenericMappingActionType,
@@ -938,13 +939,9 @@ class HardwareMappingWizard(ConfigWizard):
         self.project = project
         self.undo_stack = undo_stack
 
-        # Create chip database (legacy format for backward compatibility)
-        self.chip_database = ChipDatabase.create_default_database()
-
-        # Also load from data directory if available
-        data_dir = Path(__file__).parent.parent.parent / "data" / "chips"
-        if data_dir.exists():
-            self.chip_database._load_chips_from_directory(data_dir)
+        # The chips maintained by the chip designer (data/chips/*.yaml).  An own instance, not
+        # the shared cached one: chips extracted from the project are registered into it below.
+        self.chip_database = ChipDatabase(default_chips_dir())
 
         # Try to extract chip from project
         if project_path:

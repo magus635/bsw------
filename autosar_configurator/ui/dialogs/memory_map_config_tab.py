@@ -115,7 +115,10 @@ STATUS_TIPS = {
 MARK_TIPS = {
     "必需": "代码直接引用了该区域的链接符号，不能删除或改名",
     "自定义": "用户手动新增的执行区域，可自由编辑或删除",
-    "不再需要": "没有代码符号引用、且当前没有输出段放入；确认无用后可手动删除",
+    "不再需要": ("这个区域原本是「必需」区域（来自芯片默认布局，或之前扫描到的代码），"
+               "但最近一次扫描的源码里已经没有代码引用它的链接符号（Image$$区域名$$Base / Limit 等），"
+               "当前也没有输出段放进来——生成的链接文件里它只是一个空区域，白占地址。"
+               "工具不会自动删除；确认没有汇编/库用到后，可点「删除执行区域」，保留也不会出错。"),
     "待重新放置": "所在窗口与当前芯片不匹配，请在「窗口」下拉框重新选择",
 }
 ERROR_COLOR = "#b00020"
@@ -676,6 +679,15 @@ class ConfigTab(QWidget):
     def rows(self) -> List[SectionRow]:
         return list(self.result.rows) if self.result is not None else []
 
+    def _region_source(self, name: str) -> str:
+        """Where a required region came from, for the "不再需要" explanations."""
+        factory = self.factory()
+        entry = next((e for e in (factory.layout if factory else []) if e.get("name") == name), None)
+        if entry is None:
+            return "之前扫描到的代码引用过它"
+        note = entry.get("note")
+        return "芯片默认布局" + (f"，对应厂商链接脚本 {note}" if note else "")
+
     def factory(self):
         """The chip's factory data, or None."""
         if self.session is None:
@@ -769,7 +781,9 @@ class ConfigTab(QWidget):
                 if p.status in (rl.BY_RULE, rl.MANUAL) and p.target == region.name
             )
             if sec_count == 0:
-                hint = f"提示：区域 {region.name} 没有代码符号引用且当前无段放入；确认无用后可点「删除执行区域」。"
+                hint = (f"提示：区域 {region.name} 原本是必需区域（{self._region_source(region.name)}），"
+                        f"但本次扫描的源码里没有代码引用 Image$${region.name}$$… 等链接符号，也没有段放入，"
+                        f"链接文件里只是空区域；确认无用后可点「删除执行区域」。")
             else:
                 hint = f"提示：区域 {region.name} 当前接收 {sec_count} 个输出段（无代码符号强绑定，可编辑/改名或删除）。"
         elif region is not None and region.required:
@@ -919,6 +933,8 @@ class ConfigTab(QWidget):
                                + AFTER_TIP.format(align=region.align))
         if marks:
             tip_lines = [f"{m}：{MARK_TIPS[m]}" for m in marks if m in MARK_TIPS]
+            if "不再需要" in marks:
+                tip_lines.append(f"{region.name} 的来历：{self._region_source(region.name)}")
             if tip_lines:
                 item.setToolTip(2, "\n".join(tip_lines))
         if region.name in again or orphan_reason or UNCONFIRMED_MARK in marks:
