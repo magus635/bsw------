@@ -12,7 +12,11 @@ from pathlib import Path
 
 from .config_manager import ConfigurationManager
 from .model import definition_refs as defrefs
-from .model.configuration_model import DEFAULT_VARIANT
+from .model.configuration_model import (
+    DEFAULT_VARIANT,
+    add_reference_backlink,
+    remove_reference_backlink,
+)
 from .model.ecuc_paths import (
     ecuc_ref_targets_module,
     is_active_ecuc_path,
@@ -1791,8 +1795,7 @@ class WorkspaceProject:
                                   f"({container.get_path()}) targets removed module "
                                   f"'{module_name}' — clearing dangling pointer "
                                   f"('{ref_value.value_ref}')")
-                            if ref_value in ref_value.target.referenced_by:
-                                ref_value.target.referenced_by.remove(ref_value)
+                            remove_reference_backlink(ref_value.target, ref_value)
                             ref_value.target = None
                 for ref_value in container.reference_values.values():
                     handle(ref_value)
@@ -2713,17 +2716,15 @@ class WorkspaceProject:
             for ref_name, ref_value in container.reference_values.items():
                 # Only process resolved references with valid target
                 if ref_value.is_resolved and ref_value.target is not None:
-                    # Add this reference to the target's referenced_by list
-                    if ref_value not in ref_value.target.referenced_by:
-                        ref_value.target.referenced_by.append(ref_value)
+                    # Add this reference to the target's referenced_by list by identity
+                    if add_reference_backlink(ref_value.target, ref_value):
                         indexed_count += 1
 
             # Multi-valued references
             for ref_name, ref_list in container.multi_reference_values.items():
                 for ref_value in ref_list:
                     if ref_value.is_resolved and ref_value.target is not None:
-                        if ref_value not in ref_value.target.referenced_by:
-                            ref_value.target.referenced_by.append(ref_value)
+                        if add_reference_backlink(ref_value.target, ref_value):
                             indexed_count += 1
 
             # Recurse into sub-containers
@@ -2737,11 +2738,18 @@ class WorkspaceProject:
         
         return indexed_count
 
-    def find_global_references_to(self, target_container: 'EcucContainerValue') -> List[tuple]:
+    def find_global_references_to(
+        self,
+        target_container: 'EcucContainerValue',
+        *,
+        ignore_ref_values: Optional[set] = None,
+    ) -> List[tuple]:
         """Find all references pointing to a specific container across ALL modules
         
         Args:
             target_container: Container to search references for
+            ignore_ref_values: Optional set of ``id(EcucReferenceValue)`` entries
+                to exclude (used only for pre-existing dangling refs during undo).
             
         Returns:
             List of tuples (source_container, reference_name)
@@ -2751,7 +2759,11 @@ class WorkspaceProject:
         
         from .rules.reference_rules import ReferenceIntegrityRule
         for manager in self.module_managers.values():
-            refs = ReferenceIntegrityRule.find_references_to(target_container, manager.configuration)
+            refs = ReferenceIntegrityRule.find_references_to(
+                target_container,
+                manager.configuration,
+                ignore_ref_values=ignore_ref_values,
+            )
             references.extend(refs)
             
         return references
@@ -2762,14 +2774,12 @@ class WorkspaceProject:
         """Recursively register all references in a container tree to their targets' referenced_by list"""
         for ref_name, ref_value in container.reference_values.items():
             if ref_value.is_resolved and ref_value.target is not None:
-                if ref_value not in ref_value.target.referenced_by:
-                    ref_value.target.referenced_by.append(ref_value)
+                add_reference_backlink(ref_value.target, ref_value)
 
         for ref_name, ref_list in container.multi_reference_values.items():
             for ref_value in ref_list:
                 if ref_value.is_resolved and ref_value.target is not None:
-                    if ref_value not in ref_value.target.referenced_by:
-                        ref_value.target.referenced_by.append(ref_value)
+                    add_reference_backlink(ref_value.target, ref_value)
 
         for sub in container.sub_containers:
             self.register_container_references(sub)
@@ -2778,14 +2788,12 @@ class WorkspaceProject:
         """Recursively remove all references in a container tree from their targets' referenced_by list"""
         for ref_name, ref_value in container.reference_values.items():
             if ref_value.is_resolved and ref_value.target is not None:
-                if ref_value in ref_value.target.referenced_by:
-                    ref_value.target.referenced_by.remove(ref_value)
+                remove_reference_backlink(ref_value.target, ref_value)
 
         for ref_name, ref_list in container.multi_reference_values.items():
             for ref_value in ref_list:
                 if ref_value.is_resolved and ref_value.target is not None:
-                    if ref_value in ref_value.target.referenced_by:
-                        ref_value.target.referenced_by.remove(ref_value)
+                    remove_reference_backlink(ref_value.target, ref_value)
 
         for sub in container.sub_containers:
             self.unregister_container_references(sub)

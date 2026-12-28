@@ -1,12 +1,30 @@
 """
 Undo/Redo Commands for AUTOSAR Configurator
 """
-from PySide6.QtGui import QUndoCommand
+import copy
+import weakref
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QAction, QUndoCommand, QUndoStack
+try:
+    from shiboken6 import isValid as _is_qt_valid
+except ImportError:  # pragma: no cover
+    def _is_qt_valid(obj) -> bool:
+        return obj is not None
 from typing import Optional, Any
-from ..core.model.configuration_model import EcucContainerValue, EcucModuleConfiguration
+from ..core.model.configuration_model import (
+    EcucContainerValue,
+    EcucModuleConfiguration,
+    EcucParameterValue,
+    add_reference_backlink,
+    apply_reference_value_atomic,
+    remove_reference_backlink,
+    restore_reference_value_atomic,
+    snapshot_reference_fields,
+)
 from ..core.model.definition_model import EcucContainerDef
 from ..core.model import definition_refs as defrefs
-from ..core.config_manager import ConfigurationManager, PreLockedError
+from ..core.model.ecuc_paths import ecuc_ref_matches_container
+from ..core.config_manager import ConfigurationManager, PreLockedError, ValidationError
 
 # The Pre lock (design §6.5 D1) is checked in the constructors below, not in redo(), on
 # purpose: a command that raises there never reaches the undo stack, so a blocked edit leaves
@@ -22,7 +40,204 @@ def _check_editable(config_manager, instance, name=None) -> None:
         return
     config_manager.check_editable(instance, name)
 
-class SetParameterCommand(QUndoCommand):
+class _GuardedCommandMixin:
+    """Opt-in protocol enabling GuardedUndoStack to execute before Qt shifts index."""
+
+    _supports_pre_shift_guard = True
+
+    def _consume_skip_redo(self) -> bool:
+        if getattr(self, "_skip_next_redo", False):
+            self._skip_next_redo = False
+            return True
+        return False
+
+    def _consume_skip_undo(self) -> bool:
+        if getattr(self, "_skip_next_undo", False):
+            self._skip_next_undo = False
+            return True
+        return False
+
+
+class GuardedUndoStack(QUndoStack):
+    """QUndoStack that gates undo/redo/push/setIndex before Qt mutates index/clean.
+
+    Explicit QAction instances returned by ``createUndoAction`` / ``createRedoAction``
+    route menu, toolbar, and keyboard shortcut triggers through Python so a rejected
+    or failing command never advances ``index()`` or falsely marks ``isClean()``.
+    """
+
+    operationFailed = Signal(str, object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._in_transition = False
+        self.last_error: Optional[BaseException] = None
+
+    @staticmethod
+    def _format_action_text(prefix: str, text: str) -> str:
+        if prefix and text:
+            return f"{prefix} {text}"
+        return prefix or text
+
+    def createUndoAction(self, parent, prefix: str = "") -> QAction:
+        action = QAction(self._format_action_text(prefix, self.undoText()), parent)
+        action.setEnabled(self.canUndo())
+        action_ref = weakref.ref(action)
+
+        def _sync_enabled(enabled: bool) -> None:
+            act = action_ref()
+            if act is not None and _is_qt_valid(act):
+                act.setEnabled(enabled)
+
+        def _sync_text(text: str) -> None:
+            act = action_ref()
+            if act is not None and _is_qt_valid(act):
+                act.setText(self._format_action_text(prefix, text))
+
+        def _cleanup(*_args) -> None:
+            if not _is_qt_valid(self):
+                return
+            for sig, slot in ((self.canUndoChanged, _sync_enabled), (self.undoTextChanged, _sync_text)):
+                try:
+                    sig.disconnect(slot)
+                except (RuntimeError, TypeError):
+                    pass
+
+        self.canUndoChanged.connect(_sync_enabled)
+        self.undoTextChanged.connect(_sync_text)
+        action.destroyed.connect(_cleanup)
+        action.triggered.connect(self._on_undo_triggered)
+        return action
+
+    def createRedoAction(self, parent, prefix: str = "") -> QAction:
+        action = QAction(self._format_action_text(prefix, self.redoText()), parent)
+        action.setEnabled(self.canRedo())
+        action_ref = weakref.ref(action)
+
+        def _sync_enabled(enabled: bool) -> None:
+            act = action_ref()
+            if act is not None and _is_qt_valid(act):
+                act.setEnabled(enabled)
+
+        def _sync_text(text: str) -> None:
+            act = action_ref()
+            if act is not None and _is_qt_valid(act):
+                act.setText(self._format_action_text(prefix, text))
+
+        def _cleanup(*_args) -> None:
+            if not _is_qt_valid(self):
+                return
+            for sig, slot in ((self.canRedoChanged, _sync_enabled), (self.redoTextChanged, _sync_text)):
+                try:
+                    sig.disconnect(slot)
+                except (RuntimeError, TypeError):
+                    pass
+
+        self.canRedoChanged.connect(_sync_enabled)
+        self.redoTextChanged.connect(_sync_text)
+        action.destroyed.connect(_cleanup)
+        action.triggered.connect(self._on_redo_triggered)
+        return action
+
+    def _on_undo_triggered(self) -> None:
+        try:
+            self.undo()
+        except Exception:
+            # Already recorded in self.last_error and emitted via operationFailed.
+            pass
+
+    def _on_redo_triggered(self) -> None:
+        try:
+            self.redo()
+        except Exception:
+            # Already recorded in self.last_error and emitted via operationFailed.
+            pass
+
+    def push(self, cmd: QUndoCommand) -> None:
+        if getattr(cmd, "_supports_pre_shift_guard", False) and not getattr(cmd, "_skip_first_redo", False):
+            if self._in_transition:
+                return
+            self._in_transition = True
+            try:
+                try:
+                    cmd.redo()
+                except Exception as exc:
+                    self.last_error = exc
+                    self.operationFailed.emit("push", exc)
+                    raise
+                cmd._skip_next_redo = True
+                try:
+                    super().push(cmd)
+                finally:
+                    cmd._skip_next_redo = False
+            finally:
+                self._in_transition = False
+            return
+        super().push(cmd)
+
+    def undo(self) -> None:
+        if self._in_transition or not self.canUndo():
+            return
+        cmd = self.command(self.index() - 1)
+        if getattr(cmd, "_supports_pre_shift_guard", False):
+            self._in_transition = True
+            try:
+                try:
+                    cmd.undo()
+                except Exception as exc:
+                    self.last_error = exc
+                    self.operationFailed.emit("undo", exc)
+                    raise
+                cmd._skip_next_undo = True
+                try:
+                    super().undo()
+                finally:
+                    cmd._skip_next_undo = False
+            finally:
+                self._in_transition = False
+            return
+        super().undo()
+
+    def redo(self) -> None:
+        if self._in_transition or not self.canRedo():
+            return
+        cmd = self.command(self.index())
+        if getattr(cmd, "_supports_pre_shift_guard", False):
+            self._in_transition = True
+            try:
+                try:
+                    cmd.redo()
+                except Exception as exc:
+                    self.last_error = exc
+                    self.operationFailed.emit("redo", exc)
+                    raise
+                cmd._skip_next_redo = True
+                try:
+                    super().redo()
+                finally:
+                    cmd._skip_next_redo = False
+            finally:
+                self._in_transition = False
+            return
+        super().redo()
+
+    def setIndex(self, idx: int) -> None:
+        if self._in_transition:
+            return
+        target = max(0, min(int(idx), self.count()))
+        while self.index() > target:
+            before = self.index()
+            self.undo()
+            if self.index() == before:
+                break
+        while self.index() < target:
+            before = self.index()
+            self.redo()
+            if self.index() == before:
+                break
+
+
+class SetParameterCommand(_GuardedCommandMixin, QUndoCommand):
     """Command to set a parameter value; a new value of None unsets the parameter"""
 
     def __init__(self,
@@ -40,21 +255,28 @@ class SetParameterCommand(QUndoCommand):
         self.new_value = new_value
         self.old_value = None
         self.had_value = param_name in instance.parameter_values
+        self._old_param_snapshot: Optional[EcucParameterValue] = None
 
-        # Capture old value
+        # Capture exact old value snapshot so undo restores legacy/typed/None values verbatim.
         if self.had_value:
-            self.old_value = instance.parameter_values[param_name].value
-        else:
-            # If not set, try to get default from definition
-            param_def = config_manager._get_parameter_def(instance, param_name)
-            if param_def:
-                self.old_value = param_def.default_value
+            orig = instance.parameter_values[param_name]
+            self.old_value = copy.deepcopy(orig.value)
+            self._old_param_snapshot = EcucParameterValue(
+                definition_ref=orig.definition_ref,
+                value=copy.deepcopy(orig.value),
+                index=orig.index,
+                dest_type=orig.dest_type,
+                is_modified=orig.is_modified,
+                last_modified=orig.last_modified,
+            )
 
         self.setText(f"Set {param_name}")
 
     def redo(self):
         """Apply the new value. The lock gated the constructor, not the replay: a value the
         user edited while unlocked and then re-locked must still be undoable/redoable."""
+        if self._consume_skip_redo():
+            return
         if self.new_value is None:
             self.instance.remove_parameter_value(self.param_name)
         else:
@@ -62,15 +284,39 @@ class SetParameterCommand(QUndoCommand):
                 self.instance, self.param_name, self.new_value, enforce_lock=False)
 
     def undo(self):
-        if self.new_value is None and not self.had_value:
-            return      # unsetting an unset parameter changed nothing
-        if self.old_value is not None:
-            self.config_manager.set_parameter_value(
-                self.instance, self.param_name, self.old_value, enforce_lock=False)
+        if self._consume_skip_undo():
+            return
+        if not self.had_value:
+            self.instance.remove_parameter_value(self.param_name)
+            return
+        snap = self._old_param_snapshot
+        if snap is not None:
+            had_curr = self.param_name in self.instance.parameter_values
+            prev_curr = self.instance.parameter_values.get(self.param_name)
+            prev_dirty = (self.instance.is_modified, self.instance.last_modified)
+            try:
+                self.instance.parameter_values[self.param_name] = EcucParameterValue(
+                    definition_ref=snap.definition_ref,
+                    value=copy.deepcopy(snap.value),
+                    index=snap.index,
+                    dest_type=snap.dest_type,
+                    is_modified=snap.is_modified,
+                    last_modified=snap.last_modified,
+                )
+                self.instance.mark_modified()
+            except Exception:
+                if had_curr and prev_curr is not None:
+                    self.instance.parameter_values[self.param_name] = prev_curr
+                else:
+                    self.instance.parameter_values.pop(self.param_name, None)
+                self.instance.is_modified, self.instance.last_modified = prev_dirty
+                raise
+        else:
+            self.instance.remove_parameter_value(self.param_name)
 
-class SetReferenceCommand(QUndoCommand):
-    """Command to set a reference value"""
-    
+class SetReferenceCommand(_GuardedCommandMixin, QUndoCommand):
+    """Command to set, replace, or clear a single reference value."""
+
     def __init__(self,
                  config_manager: ConfigurationManager,
                  instance: EcucContainerValue,
@@ -78,128 +324,200 @@ class SetReferenceCommand(QUndoCommand):
                  new_target: str):
         super().__init__()
         # The lock gates the new edit; undo()/redo() replay it without asking again (the
-        # reference write goes through set_reference_value, which has no lock of its own,
-        # and a value that was editable when it was changed must stay undoable after the
-        # user re-locks it).
+        # reference write goes through apply_reference_value_atomic, which has no lock of
+        # its own, and a value that was editable when it was changed must stay undoable
+        # after the user re-locks it).
         _check_editable(config_manager, instance, ref_name)
         self.config_manager = config_manager
         self.instance = instance
         self.ref_name = ref_name
         self.new_target = new_target
         self.old_target = None
-        
-        # Capture old target
-        if ref_name in instance.reference_values:
-            self.old_target = instance.reference_values[ref_name].value_ref
-            
+        self._had_ref = ref_name in instance.reference_values
+        self._old_ref_obj = instance.reference_values.get(ref_name)
+        self._old_ref_snapshot = (
+            snapshot_reference_fields(self._old_ref_obj)
+            if self._old_ref_obj is not None
+            else None
+        )
+        self._old_orig_target = self._old_ref_obj.target if self._old_ref_obj is not None else None
+        self._old_orig_error = (
+            self._old_ref_obj.resolution_error if self._old_ref_obj is not None else None
+        )
+        self._new_ref_obj = None
+
+        if self._old_ref_obj is not None:
+            self.old_target = self._old_ref_obj.value_ref
+
         self.setText(f"Set Reference {ref_name}")
 
+    def _get_ref_def(self):
+        if self.config_manager is None:
+            return None
+        container_def = self.config_manager.get_container_def(self.instance.definition_ref)
+        if not container_def:
+            return None
+        return container_def.references.get(self.ref_name)
+
+    def _resolve_target(self, target_path: str):
+        target = None
+        project_context = getattr(self.config_manager, 'project_context', None)
+        if project_context is not None:
+            target = project_context.get_instance_by_path(target_path)
+        if target is None and self.config_manager is not None:
+            target = self.config_manager.configuration.get_instance_by_path(target_path)
+        return target
+
     def redo(self):
-        # Capture old target object for reverse reference cleanup
-        old_ref_value = self.instance.reference_values.get(self.ref_name)
-        old_target_obj = old_ref_value.target if old_ref_value else None
-        
+        if self._consume_skip_redo():
+            return
         if self.new_target:
-            # We need the definition ref for the reference
-            container_def = self.config_manager.get_container_def(self.instance.definition_ref)
-            if container_def and self.ref_name in container_def.references:
-                ref_def = container_def.references[self.ref_name]
-                is_container_target = getattr(ref_def, 'targets_container', True)
-                ref_kwargs = {}
-                if not is_container_target:
-                    ref_kwargs['dest_type'] = defrefs.reference_dest(ref_def)
-                    ref_kwargs['is_instance_reference'] = (getattr(ref_def, 'reference_kind', 'CONTAINER') == 'INSTANCE')
-                self.instance.set_reference_value(self.ref_name, self.new_target, ref_def.definition_ref, **ref_kwargs)
-                
-                # Immediately resolve the reference to update status to ✅ (only for container targets)
-                ref_value = self.instance.reference_values.get(self.ref_name)
-                if ref_value:
-                    if not is_container_target:
-                        ref_value.target = None
-                        ref_value.resolution_error = None
-                    else:
-                        # Try to resolve via project (cross-module) or config_manager (single module)
-                        target = None
-                        if hasattr(self.config_manager, 'project_context') and self.config_manager.project_context:
-                            target = self.config_manager.project_context.get_instance_by_path(self.new_target)
-                        
-                        if target is None:
-                            # Try single-module resolution
-                            target = self.config_manager.configuration.get_instance_by_path(self.new_target)
-                        
-                        if target:
-                            ref_value.target = target
-                            ref_value.resolution_error = None
-                            
-                            # UPDATE REVERSE REFERENCE
-                            if ref_value not in target.referenced_by:
-                                target.referenced_by.append(ref_value)
-                        else:
-                            # Set resolution error
-                            from ..core.model.configuration_model import ResolutionError
-                            ref_value.resolution_error = ResolutionError(
-                                ResolutionError.PATH_NOT_FOUND,
-                                self.new_target
-                            )
-                    
-                    # CLEANUP OLD REVERSE REFERENCE
-                    if old_target_obj and old_ref_value in old_target_obj.referenced_by:
-                        old_target_obj.referenced_by.remove(old_ref_value)
+            ref_def = self._get_ref_def()
+            if ref_def is None:
+                return
+            reuse = (
+                self._new_ref_obj
+                if self._new_ref_obj is not None and self._new_ref_obj is not self._old_ref_obj
+                else None
+            )
+            active = apply_reference_value_atomic(
+                self.instance,
+                self.ref_name,
+                self.new_target,
+                ref_def=ref_def,
+                resolve_target=self._resolve_target,
+                reuse_ref_obj=reuse,
+            )
+            if active is not None and active is not self._old_ref_obj:
+                self._new_ref_obj = active
         else:
-            # Clear reference
-            if self.ref_name in self.instance.reference_values:
-                # CLEANUP OLD REVERSE REFERENCE
-                if old_target_obj and old_ref_value in old_target_obj.referenced_by:
-                    old_target_obj.referenced_by.remove(old_ref_value)
-                    
-                del self.instance.reference_values[self.ref_name]
-                self.instance.mark_modified()
+            apply_reference_value_atomic(
+                self.instance,
+                self.ref_name,
+                "",
+            )
 
     def undo(self):
-        # Capture current (to-be-undone) target object for cleanup
-        current_ref_value = self.instance.reference_values.get(self.ref_name)
-        current_target_obj = current_ref_value.target if current_ref_value else None
-        
-        if self.old_target:
-            container_def = self.config_manager.get_container_def(self.instance.definition_ref)
-            if container_def and self.ref_name in container_def.references:
-                ref_def = container_def.references[self.ref_name]
-                is_container_target = getattr(ref_def, 'targets_container', True)
-                ref_kwargs = {}
-                if not is_container_target:
-                    ref_kwargs['dest_type'] = defrefs.reference_dest(ref_def)
-                    ref_kwargs['is_instance_reference'] = (getattr(ref_def, 'reference_kind', 'CONTAINER') == 'INSTANCE')
-                self.instance.set_reference_value(self.ref_name, self.old_target, ref_def.definition_ref, **ref_kwargs)
-                
-                # Re-resolve old target (skip for non-container foreign/instance references)
-                ref_value = self.instance.reference_values.get(self.ref_name)
-                if ref_value:
-                    if not is_container_target:
-                        ref_value.target = None
-                        ref_value.resolution_error = None
-                    else:
-                        target = None
-                        if hasattr(self.config_manager, 'project_context') and self.config_manager.project_context:
-                            target = self.config_manager.project_context.get_instance_by_path(self.old_target)
-                        if target is None:
-                            target = self.config_manager.configuration.get_instance_by_path(self.old_target)
-                        
-                        if target:
-                            ref_value.target = target
-                            # RESTORE REVERSE REFERENCE
-                            if ref_value not in target.referenced_by:
-                                target.referenced_by.append(ref_value)
-        else:
-            # Was originally empty
-            if self.ref_name in self.instance.reference_values:
-                del self.instance.reference_values[self.ref_name]
-                self.instance.mark_modified()
-        
-        # CLEANUP UNDONE REVERSE REFERENCE
-        if current_target_obj and current_ref_value in current_target_obj.referenced_by:
-            current_target_obj.referenced_by.remove(current_ref_value)
+        if self._consume_skip_undo():
+            return
+        restore_reference_value_atomic(
+            self.instance,
+            self.ref_name,
+            had_orig=self._had_ref,
+            orig_ref_obj=self._old_ref_obj,
+            orig_fields=self._old_ref_snapshot,
+            orig_target=self._old_orig_target,
+            orig_error=self._old_orig_error,
+            ref_def=self._get_ref_def(),
+            resolve_target=self._resolve_target,
+        )
 
-class CreateContainerCommand(QUndoCommand):
+class _PathProbe:
+    """Minimal container stand-in for matching pre-existing dangling references by path."""
+
+    def __init__(self, path: str, module_name: str, module_config):
+        self._path = path
+        self.module_name = module_name
+        self.module_config = module_config
+
+    def get_path(self) -> str:
+        return self._path
+
+
+def _preexisting_ref_semantics(ref_value) -> tuple:
+    """Immutable semantic identity tuple excluding transient target/error/dirty flags."""
+    return (
+        ref_value.value_ref,
+        ref_value.definition_ref,
+        ref_value.dest_type,
+        ref_value.value_ref_dest,
+        tuple(ref_value.context_element_refs or ()),
+        bool(ref_value.is_instance_reference),
+        ref_value.index,
+    )
+
+
+def _capture_preexisting_dangling_refs(
+    config_manager: Optional[ConfigurationManager],
+    parent_instance: Optional[EcucContainerValue],
+    instance_name: str,
+) -> list:
+    """Snapshot unresolved incoming refs matching the target path before creation."""
+    if config_manager is None:
+        return []
+    module_config = getattr(config_manager, "configuration", None)
+    if module_config is None:
+        return []
+    module_name = (
+        parent_instance.module_name
+        if parent_instance is not None and parent_instance.module_name
+        else (module_config.short_name or "")
+    )
+    if parent_instance is not None:
+        expected_path = f"{parent_instance.get_path()}/{instance_name}"
+    else:
+        root = f"/{module_name}" if module_name else "/Config"
+        expected_path = f"{root}/{instance_name}"
+    probe = _PathProbe(expected_path, module_name, module_config)
+
+    configs = []
+    seen_cfgs = set()
+    project_context = getattr(config_manager, "project_context", None)
+    if project_context is not None and hasattr(project_context, "module_managers"):
+        for mgr in project_context.module_managers.values():
+            cfg = getattr(mgr, "configuration", None)
+            if cfg is not None and id(cfg) not in seen_cfgs:
+                seen_cfgs.add(id(cfg))
+                configs.append(cfg)
+    if id(module_config) not in seen_cfgs:
+        configs.append(module_config)
+
+    captured = []
+
+    def _scan(container: EcucContainerValue):
+        for ref_name, ref_value in container.reference_values.items():
+            if not (ref_value.is_resolved and ref_value.target is not None):
+                if ecuc_ref_matches_container(ref_value, probe):
+                    captured.append((
+                        container, ref_name, ref_value,
+                        _preexisting_ref_semantics(ref_value),
+                        ref_value.resolution_error, False, None,
+                    ))
+        for ref_name, ref_list in container.multi_reference_values.items():
+            for slot_index, ref_value in enumerate(ref_list):
+                if not (ref_value.is_resolved and ref_value.target is not None):
+                    if ecuc_ref_matches_container(ref_value, probe):
+                        captured.append((
+                            container, ref_name, ref_value,
+                            _preexisting_ref_semantics(ref_value),
+                            ref_value.resolution_error, True, slot_index,
+                        ))
+        for sub in container.sub_containers:
+            _scan(sub)
+
+    for cfg in configs:
+        for top in cfg.containers:
+            _scan(top)
+    return captured
+
+
+def _is_preexisting_ref_live(entry, created_instance=None) -> bool:
+    src, ref_name, ref_val, orig_semantics, _orig_err, is_multi, slot_index = entry
+    if _preexisting_ref_semantics(ref_val) != orig_semantics:
+        return False
+    if ref_val.target is not None and ref_val.target is not created_instance:
+        return False
+    if is_multi:
+        ref_list = src.multi_reference_values.get(ref_name, ())
+        return (
+            slot_index is not None
+            and 0 <= slot_index < len(ref_list)
+            and ref_list[slot_index] is ref_val
+        )
+    return src.reference_values.get(ref_name) is ref_val
+
+
+class CreateContainerCommand(_GuardedCommandMixin, QUndoCommand):
     """Command to create a container instance"""
     
     def __init__(self,
@@ -213,29 +531,113 @@ class CreateContainerCommand(QUndoCommand):
         self.parent_instance = parent_instance
         self.instance_name = instance_name
         self.created_instance = None
+        self._preexisting_incoming = _capture_preexisting_dangling_refs(
+            config_manager, parent_instance, instance_name
+        )
+        self._resolved_before_undo = set()
         
         self.setText(f"Create {instance_name}")
 
+    def _siblings(self):
+        if self.parent_instance is not None:
+            return self.parent_instance.sub_containers
+        return self.config_manager.configuration.containers
+
+    def _live_preexisting(self) -> list:
+        return [
+            entry for entry in self._preexisting_incoming
+            if _is_preexisting_ref_live(entry, self.created_instance)
+        ]
+
+    def check_can_undo(self, extra_ignore_ref_values: Optional[set] = None) -> None:
+        """Raise PreLockedError/ValidationError before any mutation if deleting this container is blocked."""
+        if self.created_instance is None:
+            return
+        if not any(c is self.created_instance for c in self._siblings()):
+            return
+        if hasattr(self.config_manager, "check_editable"):
+            self.config_manager.check_editable(self.created_instance)
+        if not self.config_manager.get_container_def(self.created_instance.definition_ref):
+            raise ValidationError(
+                f"Container definition not found: {self.created_instance.definition_ref}"
+            )
+        live_preexisting = self._live_preexisting()
+        ignore_ids = {id(e[2]) for e in live_preexisting}
+        if extra_ignore_ref_values:
+            ignore_ids |= set(extra_ignore_ref_values)
+        blocking = self.config_manager._find_references_to(
+            self.created_instance, ignore_ref_values=ignore_ids
+        )
+        if blocking:
+            self.config_manager.delete_container_instance(
+                self.created_instance,
+                parent=self.parent_instance,
+                ignore_ref_values=ignore_ids,
+            )
+
     def redo(self):
-        # If we already created it (redo), we might need to restore it?
-        # Actually create_container_instance creates a new object.
-        # Ideally we should reuse the object if possible to keep references valid,
-        # but for now let's recreate it.
-        # Wait, if we recreate it, other commands on the stack referencing the old object will fail.
-        # So we MUST reuse the instance if it exists.
-        
-        if self.created_instance:
-            # Restore the previously created instance
-            if self.parent_instance:
-                self.parent_instance.add_sub_container(self.created_instance)
-            else:
-                self.config_manager.configuration.add_container(self.created_instance)
-                
-            # Update reverse references if in project context
-            if hasattr(self.config_manager, 'project_context') and self.config_manager.project_context:
-                self.config_manager.project_context.register_container_references(self.created_instance)
+        if self._consume_skip_redo():
+            return
+        # Reuse the exact created object so subsequent stacked commands stay valid,
+        # and guard against duplicate insertion if already mounted.
+        if self.created_instance is not None:
+            if any(c is self.created_instance for c in self._siblings()):
+                return
+            prev_parent = self.created_instance.parent
+            prev_mod_name = self.created_instance.module_name
+            prev_mod_cfg = self.created_instance.module_config
+            prev_parent_dirty = (
+                (self.parent_instance.is_modified, self.parent_instance.last_modified)
+                if self.parent_instance is not None
+                else None
+            )
+            prev_cfg_dirty = self.config_manager.configuration.is_modified
+            project_context = getattr(self.config_manager, 'project_context', None)
+            registered_outgoing = False
+            restored_incoming = []
+            self.config_manager.add_container_instance(
+                self.created_instance, self.parent_instance
+            )
+            try:
+                if project_context:
+                    project_context.register_container_references(self.created_instance)
+                    registered_outgoing = True
+                for entry in self._preexisting_incoming:
+                    ref_val = entry[2]
+                    if id(ref_val) in self._resolved_before_undo and _is_preexisting_ref_live(
+                        entry, self.created_instance
+                    ):
+                        prev_target = ref_val.target
+                        prev_err = ref_val.resolution_error
+                        added = add_reference_backlink(self.created_instance, ref_val)
+                        ref_val.target = self.created_instance
+                        ref_val.resolution_error = None
+                        restored_incoming.append((ref_val, prev_target, prev_err, added))
+            except Exception:
+                for ref_val, prev_target, prev_err, added in reversed(restored_incoming):
+                    ref_val.target = prev_target
+                    ref_val.resolution_error = prev_err
+                    if added:
+                        remove_reference_backlink(self.created_instance, ref_val)
+                if registered_outgoing and project_context:
+                    project_context.unregister_container_references(self.created_instance)
+                self.config_manager.configuration._unregister_instance(self.created_instance)
+                if self.parent_instance is not None:
+                    self.parent_instance.sub_containers[:] = [
+                        c for c in self.parent_instance.sub_containers if c is not self.created_instance
+                    ]
+                    self.parent_instance.is_modified, self.parent_instance.last_modified = prev_parent_dirty
+                else:
+                    self.config_manager.configuration.containers[:] = [
+                        c for c in self.config_manager.configuration.containers if c is not self.created_instance
+                    ]
+                self.config_manager.configuration.is_modified = prev_cfg_dirty
+                self.created_instance.parent = prev_parent
+                self.created_instance.module_name = prev_mod_name
+                self.created_instance.module_config = prev_mod_cfg
+                raise
         else:
-            # First time creation (initially empty, no references to register)
+            # First time creation (initially empty, no outgoing references to register)
             self.created_instance = self.config_manager.create_container_instance(
                 self.container_def,
                 parent=self.parent_instance,
@@ -243,17 +645,69 @@ class CreateContainerCommand(QUndoCommand):
             )
 
     def undo(self):
-        if self.created_instance:
-            # Update reverse references if in project context (unregister)
-            if hasattr(self.config_manager, 'project_context') and self.config_manager.project_context:
-                self.config_manager.project_context.unregister_container_references(self.created_instance)
-                
+        if self._consume_skip_undo():
+            return
+        if self.created_instance is None:
+            return
+        if not any(c is self.created_instance for c in self._siblings()):
+            return
+
+        live_preexisting = self._live_preexisting()
+        ignore_ids = {id(e[2]) for e in live_preexisting}
+
+        # Check for non-preexisting blocking references BEFORE reverting any pre-existing ref.
+        blocking = self.config_manager._find_references_to(
+            self.created_instance, ignore_ref_values=ignore_ids
+        )
+        if blocking:
+            # Delegate to standard deletion protection without mutating any reference.
             self.config_manager.delete_container_instance(
                 self.created_instance,
-                parent=self.parent_instance
+                parent=self.parent_instance,
+                ignore_ref_values=ignore_ids,
             )
+            return
 
-class DeleteContainerCommand(QUndoCommand):
+        prev_resolved_before_undo = set(self._resolved_before_undo)
+        self._resolved_before_undo = {
+            id(e[2]) for e in live_preexisting if e[2].target is self.created_instance
+        }
+        reverted_refs = []
+        unregistered_outgoing = False
+        project_context = getattr(self.config_manager, 'project_context', None)
+        try:
+            for _src, _ref_name, ref_val, _sem, orig_err, _is_multi, _slot in live_preexisting:
+                prev_target = ref_val.target
+                prev_err = ref_val.resolution_error
+                had_bl = any(r is ref_val for r in self.created_instance.referenced_by)
+                if ref_val.target is self.created_instance:
+                    ref_val.target = None
+                    ref_val.resolution_error = orig_err
+                remove_reference_backlink(self.created_instance, ref_val)
+                reverted_refs.append((ref_val, prev_target, prev_err, had_bl))
+
+            # Update reverse references if in project context (unregister outgoing refs)
+            if project_context:
+                project_context.unregister_container_references(self.created_instance)
+                unregistered_outgoing = True
+
+            self.config_manager.delete_container_instance(
+                self.created_instance,
+                parent=self.parent_instance,
+                ignore_ref_values=ignore_ids,
+            )
+        except Exception:
+            if unregistered_outgoing and project_context:
+                project_context.register_container_references(self.created_instance)
+            for ref_val, prev_target, prev_err, had_bl in reversed(reverted_refs):
+                ref_val.target = prev_target
+                ref_val.resolution_error = prev_err
+                if had_bl:
+                    add_reference_backlink(self.created_instance, ref_val)
+            self._resolved_before_undo = prev_resolved_before_undo
+            raise
+
+class DeleteContainerCommand(_GuardedCommandMixin, QUndoCommand):
     """Command to delete a container instance"""
     
     def __init__(self,
@@ -270,33 +724,50 @@ class DeleteContainerCommand(QUndoCommand):
         self.setText(f"Delete {instance.short_name}")
 
     def redo(self):
-        # Capture and remove variant overrides belonging to this container subtree
+        if self._consume_skip_redo():
+            return
+        # Capture and remove variant overrides belonging to this container subtree;
+        # roll back all side effects if delete_container_instance raises (e.g. ValidationError / PreLockedError).
         self._removed_overrides = {}
         cfg = getattr(self.config_manager, 'configuration', None) if self.config_manager else None
-        if cfg is not None and getattr(cfg, 'variant_overrides', None):
-            inst_path = self.instance.get_path()
-            dot_prefix = f"{inst_path}."
-            slash_prefix = f"{inst_path}/"
-            short_prefix = f"{self.instance.short_name}."
-            for var_name, ov_map in list(cfg.variant_overrides.items()):
-                if not isinstance(ov_map, dict):
-                    continue
-                for k in list(ov_map.keys()):
-                    if k.startswith(dot_prefix) or k.startswith(slash_prefix) or (
-                        self.parent_instance is None and k.startswith(short_prefix)
-                    ):
-                        self._removed_overrides.setdefault(var_name, {})[k] = ov_map.pop(k)
+        project_context = getattr(self.config_manager, 'project_context', None) if self.config_manager else None
+        unregistered_outgoing = False
+        try:
+            if cfg is not None and getattr(cfg, 'variant_overrides', None):
+                inst_path = self.instance.get_path()
+                dot_prefix = f"{inst_path}."
+                slash_prefix = f"{inst_path}/"
+                short_prefix = f"{self.instance.short_name}."
+                for var_name, ov_map in list(cfg.variant_overrides.items()):
+                    if not isinstance(ov_map, dict):
+                        continue
+                    for k in list(ov_map.keys()):
+                        if k.startswith(dot_prefix) or k.startswith(slash_prefix) or (
+                            self.parent_instance is None and k.startswith(short_prefix)
+                        ):
+                            self._removed_overrides.setdefault(var_name, {})[k] = ov_map.pop(k)
 
-        # Update reverse references if in project context (unregister)
-        if hasattr(self.config_manager, 'project_context') and self.config_manager.project_context:
-            self.config_manager.project_context.unregister_container_references(self.instance)
-            
-        self.config_manager.delete_container_instance(
-            self.instance,
-            parent=self.parent_instance
-        )
+            # Update reverse references if in project context (unregister)
+            if project_context:
+                project_context.unregister_container_references(self.instance)
+                unregistered_outgoing = True
+
+            self.config_manager.delete_container_instance(
+                self.instance,
+                parent=self.parent_instance
+            )
+        except Exception:
+            if unregistered_outgoing and project_context:
+                project_context.register_container_references(self.instance)
+            if cfg is not None and self._removed_overrides:
+                for var_name, items in self._removed_overrides.items():
+                    cfg.variant_overrides.setdefault(var_name, {}).update(items)
+            self._removed_overrides = {}
+            raise
 
     def undo(self):
+        if self._consume_skip_undo():
+            return
         # Restore the instance
         self.config_manager.add_container_instance(self.instance, self.parent_instance)
 

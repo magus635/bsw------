@@ -188,8 +188,12 @@ class ReferenceIntegrityRule(ValidationRule):
             self._validate_container_references(sub_container, all_paths, result, module_name)
     
     @staticmethod
-    def find_references_to(target_container: EcucContainerValue,
-                          configuration: EcucModuleConfiguration) -> List[tuple]:
+    def find_references_to(
+        target_container: EcucContainerValue,
+        configuration: EcucModuleConfiguration,
+        *,
+        ignore_ref_values: Optional[Set[int]] = None,
+    ) -> List[tuple]:
         """Find all references pointing to a specific container
         
         This is a utility method that can be used by ConfigurationManager
@@ -198,6 +202,8 @@ class ReferenceIntegrityRule(ValidationRule):
         Args:
             target_container: Container to search references for
             configuration: Configuration to search in
+            ignore_ref_values: Optional set of ``id(EcucReferenceValue)`` entries
+                to exclude (used only for pre-existing dangling refs during undo).
             
         Returns:
             List of tuples (source_container, reference_name) that reference the target
@@ -206,11 +212,15 @@ class ReferenceIntegrityRule(ValidationRule):
         
         def search_references(container: EcucContainerValue):
             for ref_name, ref_value in container.reference_values.items():
+                if ignore_ref_values and id(ref_value) in ignore_ref_values:
+                    continue
                 if ecuc_ref_matches_container(ref_value, target_container):
                     references.append((container, ref_name))
             
             for ref_name, ref_list in container.multi_reference_values.items():
                 for ref_value in ref_list:
+                    if ignore_ref_values and id(ref_value) in ignore_ref_values:
+                        continue
                     if ecuc_ref_matches_container(ref_value, target_container):
                         references.append((container, ref_name))
             
