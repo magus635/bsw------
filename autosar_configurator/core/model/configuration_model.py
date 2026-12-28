@@ -3,9 +3,11 @@ Configuration Model - ECUC Configuration (VALUE) layer
 Represents user-created instances and their configured values
 """
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Any, Set, Tuple
+from typing import Callable, Dict, List, Optional, Any, Set, Tuple
 from datetime import datetime
+import copy
 
+from . import definition_refs as defrefs
 from .definition_refs import same_definition
 from .ecuc_paths import (
     is_active_ecuc_path,
@@ -250,6 +252,281 @@ class EcucReferenceValue:
         )
 
 
+def add_reference_backlink(
+    target: Optional['EcucContainerValue'],
+    ref_value: Optional[EcucReferenceValue],
+) -> bool:
+    """Append ``ref_value`` to ``target.referenced_by`` using object identity (``is``)."""
+    if target is None or ref_value is None:
+        return False
+    if any(existing is ref_value for existing in target.referenced_by):
+        return False
+    target.referenced_by.append(ref_value)
+    return True
+
+
+def remove_reference_backlink(
+    target: Optional['EcucContainerValue'],
+    ref_value: Optional[EcucReferenceValue],
+) -> bool:
+    """Remove ``ref_value`` from ``target.referenced_by`` using object identity (``is``)."""
+    if target is None or ref_value is None:
+        return False
+    before = len(target.referenced_by)
+    target.referenced_by[:] = [existing for existing in target.referenced_by if existing is not ref_value]
+    return len(target.referenced_by) != before
+
+
+def snapshot_reference_fields(ref_value: EcucReferenceValue) -> Tuple[Any, ...]:
+    """Capture an immutable snapshot of all semantic/metadata fields of ``EcucReferenceValue``."""
+    return (
+        ref_value.definition_ref,
+        ref_value.value_ref,
+        ref_value.dest_type,
+        ref_value.value_ref_dest,
+        tuple(ref_value.context_element_refs or ()),
+        bool(ref_value.is_instance_reference),
+        ref_value.index,
+        bool(ref_value.is_modified),
+    )
+
+
+def restore_reference_fields(ref_value: EcucReferenceValue, snapshot: Tuple[Any, ...]) -> None:
+    """Restore fields previously captured by :func:`snapshot_reference_fields`."""
+    (
+        ref_value.definition_ref,
+        ref_value.value_ref,
+        ref_value.dest_type,
+        ref_value.value_ref_dest,
+        context_refs,
+        ref_value.is_instance_reference,
+        ref_value.index,
+        ref_value.is_modified,
+    ) = snapshot
+    ref_value.context_element_refs = list(context_refs)
+
+
+def apply_reference_value_atomic(
+    container: 'EcucContainerValue',
+    ref_name: str,
+    new_target: Optional[str],
+    *,
+    ref_def: Any = None,
+    resolve_target: Optional[Callable[[str], Optional['EcucContainerValue']]] = None,
+    reuse_ref_obj: Optional[EcucReferenceValue] = None,
+) -> Optional[EcucReferenceValue]:
+    """Atomically set/replace/clear a single reference value and identity-based backlinks.
+
+    Preserves the existing ``EcucReferenceValue`` object on same-target no-op writes,
+    and silently restores the exact pre-step model/backlink state if ``mark_modified()``
+    (or any attached observer) raises.
+    """
+    had_prev = ref_name in container.reference_values
+    prev_ref = container.reference_values.get(ref_name)
+    prev_fields = snapshot_reference_fields(prev_ref) if prev_ref is not None else None
+    prev_target = prev_ref.target if prev_ref is not None else None
+    prev_error = prev_ref.resolution_error if prev_ref is not None else None
+    prev_had_backlink = (
+        prev_ref is not None
+        and prev_target is not None
+        and any(r is prev_ref for r in prev_target.referenced_by)
+    )
+    prev_dirty = (container.is_modified, container.last_modified)
+
+    active_ref: Optional[EcucReferenceValue] = None
+    resolved: Optional['EcucContainerValue'] = None
+
+    try:
+        if not new_target:
+            if had_prev:
+                remove_reference_backlink(prev_target, prev_ref)
+                del container.reference_values[ref_name]
+                container.mark_modified()
+            return None
+
+        expected_def_ref = getattr(ref_def, 'definition_ref', '') if ref_def is not None else ''
+        is_container_target = getattr(ref_def, 'targets_container', True) if ref_def is not None else True
+        dest_type: Optional[str] = None
+        is_instance_ref: Optional[bool] = None
+        if ref_def is not None and not is_container_target:
+            dest_type = defrefs.reference_dest(ref_def)
+            is_instance_ref = getattr(ref_def, 'reference_kind', 'CONTAINER') == 'INSTANCE'
+
+        same_target = (
+            prev_ref is not None
+            and prev_ref.value_ref == new_target
+            and (not expected_def_ref or prev_ref.definition_ref == expected_def_ref)
+            and (
+                is_container_target
+                or (
+                    prev_ref.dest_type == dest_type
+                    and bool(prev_ref.is_instance_reference) == bool(is_instance_ref)
+                )
+            )
+        )
+        if same_target:
+            active_ref = prev_ref
+        else:
+            remove_reference_backlink(prev_target, prev_ref)
+            inherit = (
+                prev_ref is not None
+                and (
+                    not expected_def_ref
+                    or not prev_ref.definition_ref
+                    or prev_ref.definition_ref == expected_def_ref
+                )
+            )
+            resolved_def_ref = expected_def_ref or (prev_ref.definition_ref if inherit else "")
+            resolved_dest_type = dest_type if dest_type is not None else (prev_ref.dest_type if inherit else None)
+            resolved_value_ref_dest = prev_ref.value_ref_dest if inherit else None
+            resolved_context_refs = list(prev_ref.context_element_refs) if inherit else []
+            resolved_is_iref = (
+                is_instance_ref
+                if is_instance_ref is not None
+                else (prev_ref.is_instance_reference if inherit else False)
+            )
+            if reuse_ref_obj is not None:
+                reuse_ref_obj.definition_ref = resolved_def_ref
+                reuse_ref_obj.value_ref = new_target
+                reuse_ref_obj.dest_type = resolved_dest_type
+                reuse_ref_obj.value_ref_dest = resolved_value_ref_dest
+                reuse_ref_obj.context_element_refs = resolved_context_refs
+                reuse_ref_obj.is_instance_reference = resolved_is_iref
+                reuse_ref_obj.is_modified = True
+                reuse_ref_obj.target = None
+                reuse_ref_obj.resolution_error = None
+                active_ref = reuse_ref_obj
+            else:
+                active_ref = EcucReferenceValue(
+                    definition_ref=resolved_def_ref,
+                    value_ref=new_target,
+                    dest_type=resolved_dest_type,
+                    value_ref_dest=resolved_value_ref_dest,
+                    context_element_refs=resolved_context_refs,
+                    is_instance_reference=resolved_is_iref,
+                    is_modified=True,
+                )
+            container.reference_values[ref_name] = active_ref
+
+        if not is_container_target:
+            if active_ref is prev_ref and prev_target is not None:
+                remove_reference_backlink(prev_target, active_ref)
+            active_ref.target = None
+            active_ref.resolution_error = None
+        else:
+            resolved = resolve_target(new_target) if resolve_target is not None else None
+            if active_ref is prev_ref and prev_target is not None and prev_target is not resolved:
+                remove_reference_backlink(prev_target, active_ref)
+            if resolved is not None:
+                active_ref.target = resolved
+                active_ref.resolution_error = None
+                add_reference_backlink(resolved, active_ref)
+            else:
+                active_ref.target = None
+                active_ref.resolution_error = ResolutionError(
+                    ResolutionError.PATH_NOT_FOUND,
+                    new_target,
+                )
+
+        container.mark_modified()
+        return active_ref
+    except Exception:
+        if resolved is not None and active_ref is not None:
+            if not (prev_had_backlink and active_ref is prev_ref and resolved is prev_target):
+                remove_reference_backlink(resolved, active_ref)
+        if had_prev and prev_ref is not None:
+            if prev_fields is not None:
+                restore_reference_fields(prev_ref, prev_fields)
+            prev_ref.target = prev_target
+            prev_ref.resolution_error = prev_error
+            container.reference_values[ref_name] = prev_ref
+            if prev_had_backlink:
+                add_reference_backlink(prev_target, prev_ref)
+        else:
+            container.reference_values.pop(ref_name, None)
+        container.is_modified, container.last_modified = prev_dirty
+        raise
+
+
+def restore_reference_value_atomic(
+    container: 'EcucContainerValue',
+    ref_name: str,
+    *,
+    had_orig: bool,
+    orig_ref_obj: Optional[EcucReferenceValue],
+    orig_fields: Optional[Tuple[Any, ...]],
+    orig_target: Optional['EcucContainerValue'],
+    orig_error: Optional[ResolutionError],
+    ref_def: Any = None,
+    resolve_target: Optional[Callable[[str], Optional['EcucContainerValue']]] = None,
+) -> None:
+    """Atomically restore the exact original ``EcucReferenceValue`` object and metadata (or remove)."""
+    had_curr = ref_name in container.reference_values
+    curr_ref = container.reference_values.get(ref_name)
+    curr_fields = snapshot_reference_fields(curr_ref) if curr_ref is not None else None
+    curr_target = curr_ref.target if curr_ref is not None else None
+    curr_error = curr_ref.resolution_error if curr_ref is not None else None
+    curr_had_backlink = (
+        curr_ref is not None
+        and curr_target is not None
+        and any(r is curr_ref for r in curr_target.referenced_by)
+    )
+    prev_dirty = (container.is_modified, container.last_modified)
+
+    resolved: Optional['EcucContainerValue'] = None
+    try:
+        if had_orig and orig_ref_obj is not None:
+            if curr_ref is not None and curr_target is not None:
+                remove_reference_backlink(curr_target, curr_ref)
+            if orig_fields is not None:
+                restore_reference_fields(orig_ref_obj, orig_fields)
+            container.reference_values[ref_name] = orig_ref_obj
+
+            if ref_def is not None:
+                is_container_target = getattr(ref_def, 'targets_container', True)
+            else:
+                is_container_target = not orig_ref_obj.is_foreign_reference
+
+            if not is_container_target:
+                orig_ref_obj.target = None
+                orig_ref_obj.resolution_error = None
+            else:
+                if resolve_target is not None and orig_ref_obj.value_ref:
+                    resolved = resolve_target(orig_ref_obj.value_ref)
+                else:
+                    resolved = orig_target
+                if resolved is not None:
+                    orig_ref_obj.target = resolved
+                    orig_ref_obj.resolution_error = orig_error if (resolved is orig_target and orig_error is not None) else None
+                    add_reference_backlink(resolved, orig_ref_obj)
+                else:
+                    orig_ref_obj.target = None
+                    orig_ref_obj.resolution_error = orig_error
+
+            container.mark_modified()
+        else:
+            if had_curr:
+                remove_reference_backlink(curr_target, curr_ref)
+                del container.reference_values[ref_name]
+                container.mark_modified()
+    except Exception:
+        if resolved is not None and orig_ref_obj is not None:
+            if not (curr_had_backlink and orig_ref_obj is curr_ref and resolved is curr_target):
+                remove_reference_backlink(resolved, orig_ref_obj)
+        if had_curr and curr_ref is not None:
+            if curr_fields is not None:
+                restore_reference_fields(curr_ref, curr_fields)
+            curr_ref.target = curr_target
+            curr_ref.resolution_error = curr_error
+            container.reference_values[ref_name] = curr_ref
+            if curr_had_backlink:
+                add_reference_backlink(curr_target, curr_ref)
+        else:
+            container.reference_values.pop(ref_name, None)
+        container.is_modified, container.last_modified = prev_dirty
+        raise
+
+
 @dataclass
 class EcucContainerValue:
     """ECUC Container Value (ECUC-CONTAINER-VALUE)
@@ -334,19 +611,36 @@ class EcucContainerValue:
         return self.get_path()
     
     def set_parameter_value(self, param_name: str, value: Any, definition_ref: str):
-        """Set or update a parameter value"""
-        if param_name in self.parameter_values:
-            param_value = self.parameter_values[param_name]
-            param_value.value = value
-            param_value.mark_modified()
-        else:
-            self.parameter_values[param_name] = EcucParameterValue(
-                definition_ref=definition_ref,
-                value=value,
-                is_modified=True,
-                last_modified=datetime.now()
-            )
-        self.mark_modified()
+        """Set or update a parameter value (rolls back silently if observers raise)."""
+        had_param = param_name in self.parameter_values
+        prev_param = self.parameter_values.get(param_name)
+        prev_val = copy.deepcopy(prev_param.value) if prev_param is not None else None
+        prev_mod = prev_param.is_modified if prev_param is not None else None
+        prev_last_mod = prev_param.last_modified if prev_param is not None else None
+        prev_dirty = (self.is_modified, self.last_modified)
+        try:
+            if had_param:
+                param_value = self.parameter_values[param_name]
+                param_value.value = value
+                param_value.mark_modified()
+            else:
+                self.parameter_values[param_name] = EcucParameterValue(
+                    definition_ref=definition_ref,
+                    value=value,
+                    is_modified=True,
+                    last_modified=datetime.now()
+                )
+            self.mark_modified()
+        except Exception:
+            if had_param and prev_param is not None:
+                prev_param.value = prev_val
+                prev_param.is_modified = prev_mod
+                prev_param.last_modified = prev_last_mod
+                self.parameter_values[param_name] = prev_param
+            else:
+                self.parameter_values.pop(param_name, None)
+            self.is_modified, self.last_modified = prev_dirty
+            raise
 
     def add_multi_parameter_value(self, param_name: str, value: Any, definition_ref: str, index: int):
         """Add an indexed parameter value for multi-valued parameters"""
@@ -381,8 +675,15 @@ class EcucContainerValue:
             True if parameter was removed, False if it didn't exist
         """
         if param_name in self.parameter_values:
-            del self.parameter_values[param_name]
-            self.mark_modified()
+            prev_param = self.parameter_values[param_name]
+            prev_dirty = (self.is_modified, self.last_modified)
+            try:
+                del self.parameter_values[param_name]
+                self.mark_modified()
+            except Exception:
+                self.parameter_values[param_name] = prev_param
+                self.is_modified, self.last_modified = prev_dirty
+                raise
             return True
         return False
 
@@ -428,16 +729,26 @@ class EcucContainerValue:
             if is_instance_reference is not None
             else (existing.is_instance_reference if inherit else False)
         )
-        self.reference_values[ref_name] = EcucReferenceValue(
-            definition_ref=definition_ref or (existing.definition_ref if inherit else ""),
-            value_ref=value_ref,
-            dest_type=resolved_dest_type,
-            value_ref_dest=resolved_value_ref_dest,
-            context_element_refs=resolved_context_refs,
-            is_instance_reference=resolved_is_iref,
-            is_modified=True,
-        )
-        self.mark_modified()
+        had_prev = ref_name in self.reference_values
+        prev_dirty = (self.is_modified, self.last_modified)
+        try:
+            self.reference_values[ref_name] = EcucReferenceValue(
+                definition_ref=definition_ref or (existing.definition_ref if inherit else ""),
+                value_ref=value_ref,
+                dest_type=resolved_dest_type,
+                value_ref_dest=resolved_value_ref_dest,
+                context_element_refs=resolved_context_refs,
+                is_instance_reference=resolved_is_iref,
+                is_modified=True,
+            )
+            self.mark_modified()
+        except Exception:
+            if had_prev and existing is not None:
+                self.reference_values[ref_name] = existing
+            else:
+                self.reference_values.pop(ref_name, None)
+            self.is_modified, self.last_modified = prev_dirty
+            raise
 
     def add_multi_reference_value(
         self,
@@ -467,23 +778,47 @@ class EcucContainerValue:
         self.mark_modified()
 
     def add_sub_container(self, sub_container: 'EcucContainerValue'):
-        """Add a sub-container instance"""
-        sub_container.parent = self
-        sub_container.module_name = self.module_name
-        sub_container.module_config = self.module_config
-        
-        self.sub_containers.append(sub_container)
-        
-        # Register in module if possible
-        if self.module_config:
-            self.module_config._register_instance(sub_container)
-            
-        self.mark_modified()
-    
+        """Add a sub-container instance (rolls back silently if observers raise)."""
+        prev_parent = sub_container.parent
+        prev_mod_name = sub_container.module_name
+        prev_mod_cfg = sub_container.module_config
+        prev_dirty = (self.is_modified, self.last_modified)
+        registered = False
+        try:
+            sub_container.parent = self
+            sub_container.module_name = self.module_name
+            sub_container.module_config = self.module_config
+
+            self.sub_containers.append(sub_container)
+
+            # Register in module if possible
+            if self.module_config:
+                self.module_config._register_instance(sub_container)
+                registered = True
+
+            self.mark_modified()
+        except Exception:
+            if registered and self.module_config:
+                self.module_config._unregister_instance(sub_container)
+            self.sub_containers[:] = [c for c in self.sub_containers if c is not sub_container]
+            sub_container.parent = prev_parent
+            sub_container.module_name = prev_mod_name
+            sub_container.module_config = prev_mod_cfg
+            self.is_modified, self.last_modified = prev_dirty
+            raise
+
     def remove_sub_container(self, sub_container: 'EcucContainerValue'):
-        """Remove a sub-container instance"""
-        self.sub_containers.remove(sub_container)
-        self.mark_modified()
+        """Remove a sub-container instance (rolls back silently if observers raise)."""
+        idx = self.sub_containers.index(sub_container)
+        prev_dirty = (self.is_modified, self.last_modified)
+        try:
+            self.sub_containers.pop(idx)
+            self.mark_modified()
+        except Exception:
+            if not any(c is sub_container for c in self.sub_containers):
+                self.sub_containers.insert(idx, sub_container)
+            self.is_modified, self.last_modified = prev_dirty
+            raise
     
     def attach(self, observer):
         """Attach an observer to be notified of structural/modification changes"""
@@ -739,9 +1074,9 @@ class EcucModuleConfiguration:
             self._register_instance(sub_container)
     
     def _unregister_instance(self, container: EcucContainerValue):
-        """Unregister a container instance and all its sub-containers"""
+        """Unregister a container instance and all its sub-containers by identity"""
         path = container.get_path()
-        if path in self._instance_registry:
+        if self._instance_registry.get(path) is container:
             del self._instance_registry[path]
         
         # Recursively unregister sub-containers

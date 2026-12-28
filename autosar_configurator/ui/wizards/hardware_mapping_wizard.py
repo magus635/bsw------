@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
     QTextEdit,
     QVBoxLayout,
     QWidget,
+    QWizard,
 )
 
 from ...core.config_manager import ConfigurationManager, PreLockedError
@@ -63,6 +65,8 @@ class ChipSelectionPage(WizardPage):
         self.chip_info_text = QTextEdit()
         self.selected_chip: Optional[GenericChipDefinition] = None
         self._generic_chips: Dict[str, GenericChipDefinition] = {}
+        self._chip_sources: Dict[str, str] = {}
+        self._loaded_seq: int = 0
 
         super().__init__(
             "Select Chip",
@@ -119,51 +123,98 @@ class ChipSelectionPage(WizardPage):
         # Connect signals
         self.chip_combo.currentIndexChanged.connect(self._on_chip_changed)
 
-    def _populate_chips(self):
-        """Populate chip combo box with available chips"""
-        self.chip_combo.clear()
-        self._generic_chips.clear()
-        self._add_project_chips()
+    def _find_combo_index_by_chip_name(
+        self,
+        chip_name: Optional[str],
+        *,
+        include_loaded: bool = False,
+    ) -> int:
+        """Find combo index for a chip name, optionally excluding externally loaded entries."""
+        if not chip_name:
+            return -1
+        for i in range(self.chip_combo.count()):
+            entry_key = self.chip_combo.itemData(i)
+            if not entry_key:
+                continue
+            if not include_loaded and str(entry_key).startswith(("loaded:", "detected:")):
+                continue
+            chip = self._generic_chips.get(entry_key)
+            if chip and chip.name == chip_name:
+                return i
+        return -1
 
-        # Load chips from database and convert to generic format
+    def get_selected_chip(self) -> Optional[GenericChipDefinition]:
+        """Return the currently selected generic chip definition."""
+        return self.selected_chip
+
+    def get_selected_chip_name(self) -> Optional[str]:
+        """Return the currently selected chip's name."""
+        return self.selected_chip.name if self.selected_chip else None
+
+    def _collect_effective_chips(self) -> Dict[str, tuple]:
+        """Collect (source, chip) without mutating an externally shared ChipDatabase."""
+        effective: Dict[str, tuple] = {}
         for chip_name in self.chip_database.list_chips():
             legacy_chip = self.chip_database.get_chip(chip_name)
-            if legacy_chip:
+            if legacy_chip is not None:
+                effective[chip_name] = ("library", legacy_chip)
+
+        if self.project is not None:
+            from types import SimpleNamespace
+
+            from ...core.hardware.ecu_resource_resolver import (
+                SOURCE_PROJECT,
+                available_chip_names,
+                chip_for_project,
+            )
+
+            for name in available_chip_names(self.project):
+                probe = SimpleNamespace(
+                    path=self.project.path,
+                    selected_chip=name,
+                    chip_database=getattr(self.project, "chip_database", None),
+                )
+                source, chip = chip_for_project(probe, probe.chip_database)
+                if chip is not None:
+                    src_tag = "project" if source == SOURCE_PROJECT else "library"
+                    effective[chip.name] = (src_tag, chip)
+        return effective
+
+    def _populate_chips(self):
+        """Populate chip combo box with available chips"""
+        self.chip_combo.blockSignals(True)
+        try:
+            self.chip_combo.clear()
+            self._generic_chips.clear()
+            self._chip_sources.clear()
+
+            for chip_name, (source, legacy_chip) in self._collect_effective_chips().items():
                 generic_chip = convert_legacy_chip(legacy_chip)
-                self._generic_chips[chip_name] = generic_chip
+                self._chip_sources[chip_name] = source
+                entry_key = f"{source}:{chip_name}"
+                self._generic_chips[entry_key] = generic_chip
 
                 label = f"{generic_chip.name}"
                 if generic_chip.description:
                     label += f" - {generic_chip.description[:40]}"
-                self.chip_combo.addItem(label, chip_name)
+                self.chip_combo.addItem(label, entry_key)
 
-        # data/chips is already in the chip database (pins included)
+            # data/chips is already in the chip database (pins included)
 
-        selected = getattr(self.project, "selected_chip", None) if self.project else None
-        index = self.chip_combo.findData(selected) if selected else -1
-        if index >= 0:
-            self.chip_combo.setCurrentIndex(index)
-        if self.chip_combo.count() > 0:
-            self._on_chip_changed()
+            selected = getattr(self.project, "selected_chip", None) if self.project else None
+            index = self._find_combo_index_by_chip_name(selected)
+            if index >= 0:
+                self.chip_combo.setCurrentIndex(index)
+        finally:
+            self.chip_combo.blockSignals(False)
+
+        self._on_chip_changed()
 
     def _add_project_chips(self):
-        """Put the project's chips into the wizard's database: the project's own copy
-        (chips/<chip>.yaml) first, then the project's chip library."""
-        if self.project is None:
-            return
-        from types import SimpleNamespace
-
-        from ...core.hardware.ecu_resource_resolver import (
-            available_chip_names,
-            chip_for_project,
-        )
-
-        for name in available_chip_names(self.project):
-            probe = SimpleNamespace(path=self.project.path, selected_chip=name,
-                                    chip_database=getattr(self.project, "chip_database", None))
-            chip = chip_for_project(probe, probe.chip_database)[1]
-            if chip is not None:
-                self.chip_database.register_chip(chip)
+        """Retained for backward compatibility; records project chips without mutating shared DB."""
+        for chip_name, (source, _chip) in self._collect_effective_chips().items():
+            if source == "project":
+                self._chip_sources[chip_name] = "project"
 
     def _chip_library(self) -> ChipDatabase:
         from ...core.hardware.chip_database import get_default_chip_database
@@ -176,8 +227,10 @@ class ChipSelectionPage(WizardPage):
 
         from .chip_repair_wizard import ChipRepairWizard, project_copy_notice
 
-        name = self.chip_combo.currentData()
-        if not name:
+        entry_key = self.chip_combo.currentData()
+        chip = self._generic_chips.get(entry_key) if entry_key else None
+        name = chip.name if chip else None
+        if not name or str(entry_key).startswith(("loaded:", "detected:")):
             return
         library = self._chip_library()
         wizard = ChipRepairWizard(library, name, self.project, parent=self.wizard() or self)
@@ -187,7 +240,9 @@ class ChipSelectionPage(WizardPage):
         if not repaired:
             return
         self._populate_chips()
-        index = self.chip_combo.findData(name)
+        index = self.chip_combo.findData(entry_key)
+        if index < 0:
+            index = self._find_combo_index_by_chip_name(name)
         if index >= 0:
             self.chip_combo.setCurrentIndex(index)
         notice = project_copy_notice(self.project, library, name) if self.project is not None else ""
@@ -199,34 +254,46 @@ class ChipSelectionPage(WizardPage):
         if not self.project_path:
             return
 
-        # Try to detect and load from properties file
-        chip = self.chip_database.detect_and_load_from_project(self.project_path)
+        # Try to detect and load from properties file without mutating self.chip_database
+        chip = ChipDatabase().detect_and_load_from_project(self.project_path)
         if chip:
-            # Convert to generic and add
+            # Never overwrite an existing project copy or library entry
+            existing_idx = self._find_combo_index_by_chip_name(chip.name)
+            if existing_idx >= 0:
+                existing_key = self.chip_combo.itemData(existing_idx)
+                if str(existing_key).startswith("project:"):
+                    self.chip_combo.setCurrentIndex(existing_idx)
+                    return
+
             generic_chip = convert_legacy_chip(chip)
-            self._generic_chips[chip.name] = generic_chip
-
-            # Check if already in combo
-            found = False
+            # Reuse existing detected entry for the same chip instead of appending duplicates
             for i in range(self.chip_combo.count()):
-                if self.chip_combo.itemData(i) == chip.name:
-                    self.chip_combo.setCurrentIndex(i)
-                    found = True
-                    break
+                key = self.chip_combo.itemData(i)
+                if key and str(key).startswith("detected:"):
+                    existing_chip = self._generic_chips.get(key)
+                    if existing_chip and existing_chip.name == chip.name:
+                        self._generic_chips[key] = generic_chip
+                        if self.chip_combo.currentIndex() == i:
+                            self._on_chip_changed()
+                        else:
+                            self.chip_combo.setCurrentIndex(i)
+                        return
 
-            if not found:
-                label = f"{chip.name} (detected)"
-                self.chip_combo.addItem(label, chip.name)
-                self.chip_combo.setCurrentIndex(self.chip_combo.count() - 1)
+            self._loaded_seq += 1
+            entry_key = f"detected:{self._loaded_seq}:{chip.name}"
+            self._generic_chips[entry_key] = generic_chip
+
+            label = f"{chip.name} (detected)"
+            self.chip_combo.addItem(label, entry_key)
+            self.chip_combo.setCurrentIndex(self.chip_combo.count() - 1)
             return
 
         # Try legacy detection
         detected = self.chip_database.detect_chip_from_project(self.project_path)
         if detected:
-            for i in range(self.chip_combo.count()):
-                if self.chip_combo.itemData(i) == detected:
-                    self.chip_combo.setCurrentIndex(i)
-                    break
+            idx = self._find_combo_index_by_chip_name(detected)
+            if idx >= 0:
+                self.chip_combo.setCurrentIndex(idx)
 
     def _load_chip_from_file(self):
         """Load chip definition from a YAML file or properties file"""
@@ -257,10 +324,15 @@ class ChipSelectionPage(WizardPage):
                 generic_chip = convert_legacy_chip(legacy_chip) if legacy_chip else None
 
             if generic_chip:
-                self._generic_chips[generic_chip.name] = generic_chip
-                label = f"{generic_chip.name} (loaded)"
-                self.chip_combo.addItem(label, generic_chip.name)
-                self.chip_combo.setCurrentIndex(self.chip_combo.count() - 1)
+                self._loaded_seq += 1
+                resolved_path = path.resolve()
+                entry_key = f"loaded:{self._loaded_seq}:{resolved_path}"
+                self._generic_chips[entry_key] = generic_chip
+                label = f"{generic_chip.name} (loaded: {path.name})"
+                self.chip_combo.addItem(label, entry_key)
+                idx = self.chip_combo.count() - 1
+                self.chip_combo.setItemData(idx, str(resolved_path), Qt.ToolTipRole)
+                self.chip_combo.setCurrentIndex(idx)
         except Exception as e:
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.warning(parent_widget, "Load Error", f"Failed to load chip:\n{str(e)}")
@@ -278,17 +350,19 @@ class ChipSelectionPage(WizardPage):
             self._populate_chips()
             # If a new chip was saved, auto-select it
             if hasattr(dialog, '_last_saved_chip') and dialog._last_saved_chip:
-                new_chip_name = dialog._last_saved_chip
-                for i in range(self.chip_combo.count()):
-                    if self.chip_combo.itemData(i) == new_chip_name:
-                        self.chip_combo.setCurrentIndex(i)
-                        break
+                idx = self._find_combo_index_by_chip_name(dialog._last_saved_chip)
+                if idx >= 0:
+                    self.chip_combo.setCurrentIndex(idx)
 
     def _on_chip_changed(self):
         """Handle chip selection change"""
-        chip_name = self.chip_combo.currentData()
-        self.selected_chip = self._generic_chips.get(chip_name) if chip_name else None
-        self.repair_btn.setEnabled(bool(chip_name) and self._chip_library().get_chip(chip_name) is not None)
+        entry_key = self.chip_combo.currentData()
+        self.selected_chip = self._generic_chips.get(entry_key) if entry_key else None
+        chip_name = self.selected_chip.name if self.selected_chip else None
+        is_external = bool(entry_key) and str(entry_key).startswith(("loaded:", "detected:"))
+        self.repair_btn.setEnabled(
+            bool(chip_name) and not is_external and self._chip_library().get_chip(chip_name) is not None
+        )
 
         if self.selected_chip:
             info = f"<b>{self.selected_chip.name}</b><br><br>"
@@ -313,7 +387,8 @@ class ChipSelectionPage(WizardPage):
 
     def get_data(self) -> Dict[str, Any]:
         return {
-            "chip": self.selected_chip
+            "chip": self.selected_chip,
+            "chip_name": self.selected_chip.name if self.selected_chip else None,
         }
 
     def isComplete(self) -> bool:
@@ -471,7 +546,7 @@ class ResourceMappingPage(WizardPage):
             return tab
 
         ui_config = rule.ui_config
-        self._widgets[module] = {'resources': {}}
+        self._widgets[module] = {'resources': {}, 'options': {}}
 
         if ui_config and ui_config.layout == "table":
             widget = self._create_table_layout(module, resources, ui_config, rule)
@@ -584,7 +659,7 @@ class ResourceMappingPage(WizardPage):
                 widget = self._create_option_widget(opt)
                 if widget:
                     options_layout.addRow(f"{opt.label}:", widget)
-                    self._widgets[module][opt.name] = widget
+                    self._widgets[module]['options'][opt.name] = widget
 
             options_group.setLayout(options_layout)
             layout.addWidget(options_group)
@@ -762,11 +837,13 @@ class ResourceMappingPage(WizardPage):
         return True
 
     def get_data(self) -> Dict[str, Any]:
-        """Collect user configuration from all widgets"""
-        user_configs = {}
+        """Collect per-resource configuration separately from page-level options."""
+        user_configs: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        module_options: Dict[str, Dict[str, Any]] = {}
 
         for module, widgets in self._widgets.items():
             user_configs[module] = {}
+            module_options[module] = {}
 
             if 'resources' in widgets:
                 for resource_id, resource_widgets in widgets['resources'].items():
@@ -784,34 +861,30 @@ class ResourceMappingPage(WizardPage):
 
                     user_configs[module][resource_id] = config
 
-            # Handle list_with_options layout
+            # Handle list_with_options layout: explicitly record enable state for EVERY item
             if 'resource_list' in widgets:
                 resource_list = widgets['resource_list']
-                selected = []
                 for i in range(resource_list.count()):
                     item = resource_list.item(i)
-                    if item.isSelected():
-                        selected.append(item.data(Qt.UserRole))
-
-                # Mark selected resources as enabled
-                for res_id in selected:
+                    res_id = item.data(Qt.UserRole)
                     if res_id not in user_configs[module]:
                         user_configs[module][res_id] = {}
-                    user_configs[module][res_id]['enable'] = True
+                    user_configs[module][res_id]['enable'] = item.isSelected()
 
-                # Additional options
-                for key, widget in widgets.items():
-                    if key in ('resource_list', 'resources', 'table'):
-                        continue
-                    if isinstance(widget, QComboBox):
-                        user_configs[module][f'_option_{key}'] = widget.currentText()
-                    elif isinstance(widget, QCheckBox):
-                        user_configs[module][f'_option_{key}'] = widget.isChecked()
-                    elif isinstance(widget, QSpinBox):
-                        user_configs[module][f'_option_{key}'] = widget.value()
+            # Page-level options kept separate from resource IDs
+            for opt_name, widget in widgets.get('options', {}).items():
+                if isinstance(widget, QComboBox):
+                    module_options[module][opt_name] = widget.currentText()
+                elif isinstance(widget, QCheckBox):
+                    module_options[module][opt_name] = widget.isChecked()
+                elif isinstance(widget, QSpinBox):
+                    module_options[module][opt_name] = widget.value()
+                elif isinstance(widget, QLineEdit):
+                    module_options[module][opt_name] = widget.text()
 
         return {
-            "user_configs": user_configs
+            "user_configs": user_configs,
+            "module_options": module_options,
         }
 
 
@@ -836,10 +909,12 @@ class HardwareMappingPreviewPage(WizardPage):
     def initializePage(self):
         """Generate preview of mapping actions using GenericResourceMapper"""
         wizard = self.wizard()
+        self.actions = []
 
         chip = None
         selected_modules = []
         user_configs = {}
+        has_separate_options = False
 
         if hasattr(wizard, 'chip_page'):
             data = wizard.chip_page.get_data()
@@ -852,6 +927,7 @@ class HardwareMappingPreviewPage(WizardPage):
         if hasattr(wizard, 'resource_page'):
             data = wizard.resource_page.get_data()
             user_configs = data.get("user_configs", {})
+            has_separate_options = "module_options" in data
 
         if not chip:
             self.preview_text.setPlainText("No chip selected")
@@ -859,7 +935,6 @@ class HardwareMappingPreviewPage(WizardPage):
 
         # Create generic mapper
         mapper = GenericResourceMapper(chip=chip, rule_loader=self.rule_loader)
-        self.actions = []
 
         preview = "Hardware Mapping Preview\n"
         preview += "=" * 60 + "\n\n"
@@ -877,11 +952,16 @@ class HardwareMappingPreviewPage(WizardPage):
             # Get user config for this module
             module_config = user_configs.get(module, {})
 
-            # Convert to mapper's expected format: {resource_id: {param: value}}
-            mapper_config = {}
-            for key, value in module_config.items():
-                if not key.startswith('_option_'):
-                    mapper_config[key] = value
+            # Separate options never use _option_ key prefix; for legacy callers,
+            # only drop scalar _option_* entries so resource dicts stay intact.
+            if has_separate_options:
+                mapper_config = dict(module_config)
+            else:
+                mapper_config = {
+                    key: value
+                    for key, value in module_config.items()
+                    if isinstance(value, dict) or not str(key).startswith('_option_')
+                }
 
             # Generate mapping actions
             actions = mapper.generate_mapping(module, mapper_config)
@@ -940,6 +1020,7 @@ class HardwareMappingWizard(ConfigWizard):
         self.project_path = project_path
         self.project = project
         self.undo_stack = undo_stack
+        self.last_mapping_result: Optional[MappingResult] = None
 
         # The chips maintained by the chip designer (data/chips/*.yaml).  An own instance, not
         # the shared cached one: chips extracted from the project are registered into it below.
@@ -956,12 +1037,15 @@ class HardwareMappingWizard(ConfigWizard):
         self.setMinimumSize(900, 700)
 
     def _try_extract_chip_from_project(self, project_path: Path):
-        """Try to extract chip definition from project"""
+        """Try to extract chip definition from project without overwriting library YAML chips."""
         try:
-            # First, try to load from properties files
-            chip = self.chip_database.detect_and_load_from_project(project_path)
+            # First, try to load from properties files into an isolated DB so existing
+            # library YAML chips (with full pinout & peripheral resources) are never clobbered.
+            chip = ChipDatabase().detect_and_load_from_project(project_path)
             if chip:
-                print(f"Loaded chip from properties: {chip.name}")
+                if self.chip_database.get_chip(chip.name) is None:
+                    self.chip_database.register_chip(chip)
+                    print(f"Loaded chip from properties: {chip.name}")
                 return
 
             # Fall back to XDM extraction
@@ -969,7 +1053,8 @@ class HardwareMappingWizard(ConfigWizard):
 
             extracted = extract_chip_from_project(project_path)
             if extracted:
-                self.chip_database.register_chip(extracted)
+                if self.chip_database.get_chip(extracted.name) is None:
+                    self.chip_database.register_chip(extracted)
                 return
 
             # Try eb_test_templates if it exists
@@ -981,7 +1066,8 @@ class HardwareMappingWizard(ConfigWizard):
                     chip_name=f"XDM_{project_path.name}"
                 )
                 if extracted and (extracted.can_resources or extracted.ports):
-                    self.chip_database.register_chip(extracted)
+                    if self.chip_database.get_chip(extracted.name) is None:
+                        self.chip_database.register_chip(extracted)
 
         except Exception as e:
             print(f"Warning: Failed to extract chip from project: {e}")
@@ -1031,6 +1117,7 @@ class HardwareMappingWizard(ConfigWizard):
                     mapping_result = self._apply_actions_via_undo_stack(mapper, actions)
                 else:
                     mapping_result = mapper.apply_actions(actions, self.config_manager)
+            self.last_mapping_result = mapping_result
 
             if getattr(mapping_result, "locked", None):
                 from PySide6.QtWidgets import QMessageBox
@@ -1040,14 +1127,19 @@ class HardwareMappingWizard(ConfigWizard):
                     + "\n".join(f"  • {key}" for key in sorted(set(mapping_result.locked)))
                     + "\n\n如需修改，请在参数面板中右键选择“解锁此参数”。")
 
-            # Emit completion signal
-            self.wizard_completed.emit({
+            # Emit completion signal once and call QWizard.accept directly so ConfigWizard.accept
+            # does not emit a second time with raw page data (overwriting counts to 0/0).
+            completion_data = {
                 "chip": chip.name,
                 "actions_count": len(actions),
                 "applied_count": mapping_result.applied,
                 "skipped_count": mapping_result.skipped,
                 "failed_count": mapping_result.failed,
-            })
+                "errors": list(mapping_result.errors),
+                "skip_reasons": list(mapping_result.skip_reasons),
+            }
+            self.collected_data = completion_data
+            self.wizard_completed.emit(completion_data)
 
         except Exception as e:
             from PySide6.QtWidgets import QMessageBox
@@ -1058,84 +1150,183 @@ class HardwareMappingWizard(ConfigWizard):
             )
             return
 
-        # ConfigWizard.accept would emit a second completion with a chip object.
-        from PySide6.QtWidgets import QWizard
         QWizard.accept(self)
 
     def _apply_actions_via_undo_stack(self, mapper, actions):
-        """Apply mapping actions through QUndoCommands inside a single macro.
+        """Apply mapping actions through QUndoCommands inside one atomic macro command.
 
-        Mirrors GenericResourceMapper.apply_actions resolution logic but pushes
-        CreateContainerCommand / SetParameterCommand / SetReferenceCommand so the
-        whole mapping is undoable via Ctrl+Z. CREATE actions are pushed before the
-        SET actions that depend on them, so command redo() runs in the right order.
+        Each command is constructed and executed *before* being recorded in the
+        macro, so runtime exceptions (e.g. post-insert observers) never leave a
+        failed command in the QUndoStack, and zero executed commands never dirty
+        the stack.
         """
-        from ...core.hardware.generic_mapper import MappingActionType, MappingResult
         from ..commands import (
             CreateContainerCommand,
             SetParameterCommand,
             SetReferenceCommand,
         )
 
-        result = MappingResult()
         config_manager = self.config_manager
+        executed_commands: List[QUndoCommand] = []
 
-        self.undo_stack.beginMacro("Hardware Mapping")
-        try:
-            for action in actions:
-                try:
-                    # Skip actions targeted at a different module
-                    if action.module and hasattr(config_manager, 'module_def'):
-                        if config_manager.module_def.short_name != action.module:
-                            result.skipped += 1
-                            continue
+        def _on_create(container_def, parent, instance_name):
+            cmd = CreateContainerCommand(
+                config_manager, container_def, parent, instance_name
+            )
+            cmd.redo()
+            executed_commands.append(cmd)
 
-                    if action.action_type == MappingActionType.CREATE_CONTAINER:
-                        container_def, parent = mapper._resolve_create_target(
-                            action.container_path, config_manager)
-                        if container_def is None:
-                            result.skipped += 1
-                            continue
-                        instance_name = action.container_path.split('/')[-1]
-                        siblings = (parent.sub_containers if parent is not None
-                                    else config_manager.configuration.containers)
-                        if any(c.short_name == instance_name for c in siblings):
-                            result.applied += 1  # idempotent — already there
-                            continue
-                        self.undo_stack.push(CreateContainerCommand(
-                            config_manager, container_def, parent, instance_name))
-                        result.applied += 1
+        def _on_set_parameter(container, param_name, value):
+            cmd = SetParameterCommand(config_manager, container, param_name, value)
+            cmd.redo()
+            executed_commands.append(cmd)
 
-                    elif action.action_type == MappingActionType.SET_PARAMETER:
-                        container = mapper._find_container_instance(
-                            action.container_path, config_manager)
-                        if container is None:
-                            result.skipped += 1
-                            continue
-                        self.undo_stack.push(SetParameterCommand(
-                            config_manager, container,
-                            action.parameter_name, action.value))
-                        result.applied += 1
+        def _on_set_reference(container, ref_name, value, _ref_def):
+            cmd = SetReferenceCommand(config_manager, container, ref_name, value)
+            cmd.redo()
+            executed_commands.append(cmd)
 
-                    elif action.action_type == MappingActionType.SET_REFERENCE:
-                        container = mapper._find_container_instance(
-                            action.container_path, config_manager)
-                        if container is None:
-                            result.skipped += 1
-                            continue
-                        self.undo_stack.push(SetReferenceCommand(
-                            config_manager, container,
-                            action.parameter_name, action.value))
-                        result.applied += 1
-
-                except PreLockedError as e:
-                    # A locked Pre value: the mapping keeps every other action and says so
-                    result.locked.append(e.key)
-                    result.skipped += 1
-                except Exception as e:
-                    print(f"Warning: Failed to apply action {action}: {e}")
-                    result.failed += 1
-        finally:
-            self.undo_stack.endMacro()
-
+        result = mapper.execute_actions(
+            actions,
+            config_manager,
+            on_create=_on_create,
+            on_set_parameter=_on_set_parameter,
+            on_set_reference=_on_set_reference,
+        )
+        if executed_commands:
+            self.undo_stack.push(
+                _HardwareMappingMacroCommand(
+                    executed_commands, "Hardware Mapping", undo_stack=self.undo_stack
+                )
+            )
         return result
+
+
+from ..commands import _GuardedCommandMixin
+
+
+class UndoCompensationError(RuntimeError):
+    """Raised when an undo/redo step fails AND its rollback compensation also fails,
+    leaving the configuration model potentially partially modified."""
+
+    def __init__(self, operation: str, original_error: BaseException, compensation_errors: List[tuple]):
+        self.operation = operation
+        self.original_error = original_error
+        self.compensation_errors = list(compensation_errors)
+        details = "; ".join(f"{name}: {err}" for name, err in self.compensation_errors)
+        super().__init__(
+            f"Macro {operation} failed ({original_error}); "
+            f"rollback compensation also failed ({details}) — configuration may be partially modified"
+        )
+
+
+class _HardwareMappingMacroCommand(_GuardedCommandMixin, QUndoCommand):
+    """Single undo/redo entry wrapping only mapping commands that succeeded."""
+
+    def __init__(
+        self,
+        commands: List[QUndoCommand],
+        text: str = "Hardware Mapping",
+        *,
+        undo_stack=None,
+    ):
+        super().__init__(text)
+        self._commands = list(commands)
+        self._undo_stack = undo_stack
+        self._skip_first_redo = True
+
+    def _force_reset_clean(self) -> None:
+        """Invalidate clean state on ANY undo stack (including GuardedUndoStack)."""
+        stack = self._undo_stack
+        if stack is not None:
+            reset_fn = getattr(stack, "resetClean", None)
+            if callable(reset_fn):
+                reset_fn()
+
+    def _reset_raw_stack_clean(self) -> None:
+        from ..commands import GuardedUndoStack
+
+        stack = self._undo_stack
+        if stack is not None and not isinstance(stack, GuardedUndoStack):
+            reset_fn = getattr(stack, "resetClean", None)
+            if callable(reset_fn):
+                reset_fn()
+
+    def _precheck_undo(self) -> None:
+        from ..commands import CreateContainerCommand, SetReferenceCommand
+
+        for idx, cmd in enumerate(self._commands):
+            if not isinstance(cmd, CreateContainerCommand) or cmd.created_instance is None:
+                continue
+            extra_ignore = set()
+            for later in self._commands[idx + 1:]:
+                if isinstance(later, SetReferenceCommand):
+                    active_ref = later.instance.reference_values.get(later.ref_name)
+                    if active_ref is not None and active_ref.target is cmd.created_instance:
+                        if (not later._had_ref) or (later._old_orig_target is not cmd.created_instance):
+                            extra_ignore.add(id(active_ref))
+            cmd.check_can_undo(extra_ignore_ref_values=extra_ignore)
+
+    def redo(self):
+        if self._skip_first_redo:
+            self._skip_first_redo = False
+            return
+        if self._consume_skip_redo():
+            return
+        applied: List[QUndoCommand] = []
+        try:
+            for cmd in self._commands:
+                cmd.redo()
+                applied.append(cmd)
+        except Exception as exc:
+            import logging
+
+            logger = logging.getLogger(__name__)
+            compensation_errors: List[tuple] = []
+            for prev in reversed(applied):
+                try:
+                    prev.undo()
+                except Exception as comp_exc:
+                    compensation_errors.append((prev.text(), comp_exc))
+                    logger.warning(
+                        "Failed to compensate macro redo command %s: %s",
+                        prev.text(), comp_exc, exc_info=True,
+                    )
+            if compensation_errors:
+                self._force_reset_clean()
+                raise UndoCompensationError("redo", exc, compensation_errors) from exc
+            self._reset_raw_stack_clean()
+            raise
+
+    def undo(self):
+        if self._consume_skip_undo():
+            return
+        try:
+            self._precheck_undo()
+        except Exception:
+            self._reset_raw_stack_clean()
+            raise
+        undone: List[QUndoCommand] = []
+        try:
+            for cmd in reversed(self._commands):
+                cmd.undo()
+                undone.append(cmd)
+        except Exception as exc:
+            import logging
+
+            logger = logging.getLogger(__name__)
+            compensation_errors: List[tuple] = []
+            for prev in reversed(undone):
+                try:
+                    prev.redo()
+                except Exception as comp_exc:
+                    compensation_errors.append((prev.text(), comp_exc))
+                    logger.warning(
+                        "Failed to compensate macro undo command %s: %s",
+                        prev.text(), comp_exc, exc_info=True,
+                    )
+            if compensation_errors:
+                self._force_reset_clean()
+                raise UndoCompensationError("undo", exc, compensation_errors) from exc
+            self._reset_raw_stack_clean()
+            raise

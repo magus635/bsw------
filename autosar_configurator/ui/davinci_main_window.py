@@ -19,6 +19,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from .commands import (
+    GuardedUndoStack,
     SetParameterCommand, SetReferenceCommand,
     CreateContainerCommand, DeleteContainerCommand,
     MoveContainerCommand, PasteContainerCommand
@@ -136,11 +137,13 @@ class DaVinciMainWindow(QMainWindow):
         # Model-editing command handlers (P2-6 phase 9).
         self.edit_controller = EditController(self)
 
-        # Undo Stack
-        self.undo_stack = QUndoStack(self)
+        # Undo Stack (explicit QAction pre-shift guard prevents moving index on rejected/failed commands)
+        self.undo_stack = GuardedUndoStack(self)
         self.undo_stack.cleanChanged.connect(self.edit_controller._on_undo_clean_changed)
         self.undo_stack.indexChanged.connect(lambda idx: self.dep_graph_controller._update_dependency_graph_if_open())
         self.undo_stack.indexChanged.connect(self._on_undo_stack_index_changed)
+        self.undo_stack.operationFailed.connect(self._on_undo_operation_failed)
+        self._last_ui_refresh_error: Optional[BaseException] = None
         self._syncing_embedded_source = None
 
         # Internal Clipboard
@@ -2302,17 +2305,61 @@ class DaVinciMainWindow(QMainWindow):
         if edit_ctrl is not None:
             edit_ctrl._maybe_revalidate_after_edit()
 
-    def _on_undo_stack_index_changed(self, _index: int = -1) -> None:
-        self._sync_embedded_workbenches_after_undo()
-        undo_stack = getattr(self, "undo_stack", None)
-        if (
-            undo_stack is not None
-            and undo_stack.count() > 0
-            and getattr(self, "_syncing_embedded_source", None) is None
-        ):
+    def _on_undo_operation_failed(self, op: str, exc: Exception) -> None:
+        logger.warning("Undo stack %s failed: %s", op, exc, exc_info=True)
+        label = {"undo": "撤销", "redo": "重做", "push": "执行"}.get(op, op)
+        is_compensation_failure = bool(getattr(exc, "compensation_errors", None))
+        if is_compensation_failure:
+            # Partial rollback occurred: mark project/module dirty and sync views to real state.
             edit_ctrl = getattr(self, "edit_controller", None)
-            if edit_ctrl is not None:
-                edit_ctrl._maybe_revalidate_after_edit()
+            if edit_ctrl is not None and callable(getattr(edit_ctrl, "cancel_pending_revalidation", None)):
+                edit_ctrl.cancel_pending_revalidation()
+            self._has_unsaved_changes = True
+            cfg = getattr(self.config_manager, "configuration", None) if getattr(self, "config_manager", None) is not None else None
+            if cfg is not None:
+                cfg.is_modified = True
+            if hasattr(self, "save_project_action") and self.save_project_action is not None:
+                self.save_project_action.setEnabled(True)
+            try:
+                if hasattr(self, "tree_view") and self.tree_view is not None:
+                    self.tree_view.refresh()
+                panel = getattr(self, "config_panel", None)
+                inst = getattr(panel, "current_instance", None) if panel is not None else None
+                if panel is not None and inst is not None:
+                    inst_cfg = getattr(inst, "module_config", None) or cfg
+                    is_live = (
+                        inst_cfg is not None
+                        and inst_cfg.get_instance_by_path(inst.get_path()) is inst
+                    )
+                    if is_live and callable(getattr(panel, "refresh", None)):
+                        panel.refresh()
+                    elif callable(getattr(panel, "clear", None)):
+                        panel.clear()
+            except Exception as refresh_exc:
+                self._last_ui_refresh_error = refresh_exc
+                logger.warning("UI refresh after compensation failure failed: %s", refresh_exc, exc_info=True)
+        if hasattr(self, "statusbar") and self.statusbar is not None:
+            timeout = 10000 if is_compensation_failure else 5000
+            self.statusbar.showMessage(f"{label}被阻止或失败: {exc}", timeout)
+
+    def _on_undo_stack_index_changed(self, _index: int = -1) -> None:
+        try:
+            self._sync_embedded_workbenches_after_undo()
+            undo_stack = getattr(self, "undo_stack", None)
+            if (
+                undo_stack is not None
+                and undo_stack.count() > 0
+                and getattr(self, "_syncing_embedded_source", None) is None
+            ):
+                edit_ctrl = getattr(self, "edit_controller", None)
+                if edit_ctrl is not None:
+                    edit_ctrl._maybe_revalidate_after_edit()
+        except Exception as exc:
+            # Post-shift pure UI refresh failure: keep committed model and undo history intact.
+            self._last_ui_refresh_error = exc
+            logger.warning("UI refresh after undo/redo failed: %s", exc, exc_info=True)
+            if hasattr(self, "statusbar") and self.statusbar is not None:
+                self.statusbar.showMessage(f"配置已更新，界面刷新失败: {exc}", 5000)
 
     def refresh_analysis_docks(self) -> None:
         """Synchronize Difference Details, Variance Details, and Find / Usage docks."""
