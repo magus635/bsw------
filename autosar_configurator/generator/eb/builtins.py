@@ -1766,8 +1766,18 @@ class BuiltinFunctions:
         self._variants = [v for v in (variants or []) if v]
 
     def _is_real_variant(self) -> bool:
-        """Whether a variant is defined in the project."""
-        return bool(self._variant_name)
+        """Whether a non-Default variant is active in the project."""
+        return bool(self._variant_name) and self._variant_name != "Default"
+
+    def _effective_variants(self) -> List[str]:
+        """Return configured variants, treating sole implicit 'Default' as none."""
+        if self._variants:
+            if len(self._variants) == 1 and self._variants[0] == "Default":
+                return []
+            return list(self._variants)
+        if self._is_real_variant():
+            return [self._variant_name]
+        return []
  
     def variant_name(self) -> str:
         """Get the current variant name ('' for the implicit Default)."""
@@ -2450,31 +2460,19 @@ class BuiltinFunctions:
         return cond in self._variants
     
     def variant_exists(self, variant_name: str = "") -> bool:
-        """Check if a Variant exists.
-
-        Returns true if no variant info (compatibility mode).
-        """
+        """Check if a Variant exists in the project's effective variant list."""
         vname = (variant_name or "").strip()
         if not vname:
             return True
-        if self._variants:
-            return vname in self._variants
-        if self._is_real_variant():
-            return vname == self._variant_name
-        return True
+        return vname in self._effective_variants()
 
     def variant_all(self) -> List[str]:
         """Get all variant names defined in the project.
 
-        Returns a list of all variant names. If an explicit variant list is set,
-        returns that list; otherwise if a variant is set, returns a list
-        containing that variant name.
+        Returns a list of all variant names. A sole implicit 'Default' variant
+        is treated as no explicit post-build variant ([]).
         """
-        if self._variants:
-            return list(self._variants)
-        if self._is_real_variant():
-            return [self._variant_name]
-        return []
+        return self._effective_variants()
 
     # ========== Variable Functions ==========
 
@@ -3068,15 +3066,11 @@ class BuiltinFunctions:
         """Get the number of variants defined in the project.
 
         Per EB Tresos spec: Returns the count of variants available.
-        If no variant information is available, returns 0.
+        A sole implicit 'Default' variant counts as 0.
 
         Returns:
-            Number of variants (0 if no variants defined)
+            Number of variants (0 if no explicit variants defined)
         """
-        if self._variants:
-            return len(self._variants)
-        if self._is_real_variant():
-            return 1
-        return 0
+        return len(self._effective_variants())
 
 

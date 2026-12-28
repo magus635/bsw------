@@ -1029,3 +1029,179 @@ def test_bsw_headers_without_function_areas_do_not_generate_c(tmp_path: Path, ma
     if macro_ea:
         header = (out_dir / "Rte/include/SchM_Can.h").read_text(encoding="utf-8")
         assert "# define SchM_Enter_Can_Lock() SuspendAllInterrupts()" in header
+
+
+def test_pr_port_prototype_sr_send_binding(tmp_path: Path):
+    """PR-PORT-PROTOTYPE S/R port emits Rte_Write when connected as provider and sent."""
+    project, _ = _build_base_rte_project(
+        tmp_path,
+        {
+            "Developer/PrPortTest.arxml": """\
+                <?xml version="1.0" encoding="UTF-8"?>
+                <AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+                  <AR-PACKAGES>
+                    <AR-PACKAGE>
+                      <SHORT-NAME>AUTOSAR_Platform</SHORT-NAME>
+                      <AR-PACKAGES>
+                        <AR-PACKAGE>
+                          <SHORT-NAME>BaseTypes</SHORT-NAME>
+                          <ELEMENTS>
+                            <SW-BASE-TYPE><SHORT-NAME>uint8</SHORT-NAME><NATIVE-DECLARATION>uint8</NATIVE-DECLARATION></SW-BASE-TYPE>
+                          </ELEMENTS>
+                        </AR-PACKAGE>
+                        <AR-PACKAGE>
+                          <SHORT-NAME>ImplementationDataTypes</SHORT-NAME>
+                          <ELEMENTS>
+                            <IMPLEMENTATION-DATA-TYPE>
+                              <SHORT-NAME>uint8</SHORT-NAME><CATEGORY>VALUE</CATEGORY>
+                              <SW-DATA-DEF-PROPS><SW-DATA-DEF-PROPS-VARIANTS><SW-DATA-DEF-PROPS-CONDITIONAL>
+                                <BASE-TYPE-REF DEST="SW-BASE-TYPE">/AUTOSAR_Platform/BaseTypes/uint8</BASE-TYPE-REF>
+                              </SW-DATA-DEF-PROPS-CONDITIONAL></SW-DATA-DEF-PROPS-VARIANTS></SW-DATA-DEF-PROPS>
+                              <TYPE-EMITTER>Platform_Types.h</TYPE-EMITTER>
+                            </IMPLEMENTATION-DATA-TYPE>
+                          </ELEMENTS>
+                        </AR-PACKAGE>
+                      </AR-PACKAGES>
+                    </AR-PACKAGE>
+                    <AR-PACKAGE>
+                      <SHORT-NAME>PortInterfaces</SHORT-NAME>
+                      <ELEMENTS>
+                        <SENDER-RECEIVER-INTERFACE>
+                          <SHORT-NAME>If_Status</SHORT-NAME>
+                          <DATA-ELEMENTS>
+                            <VARIABLE-DATA-PROTOTYPE>
+                              <SHORT-NAME>Status</SHORT-NAME>
+                              <TYPE-TREF DEST="IMPLEMENTATION-DATA-TYPE">/AUTOSAR_Platform/ImplementationDataTypes/uint8</TYPE-TREF>
+                            </VARIABLE-DATA-PROTOTYPE>
+                          </DATA-ELEMENTS>
+                        </SENDER-RECEIVER-INTERFACE>
+                      </ELEMENTS>
+                    </AR-PACKAGE>
+                    <AR-PACKAGE>
+                      <SHORT-NAME>ComponentTypes</SHORT-NAME>
+                      <ELEMENTS>
+                        <APPLICATION-SW-COMPONENT-TYPE>
+                          <SHORT-NAME>SenderSwc</SHORT-NAME>
+                          <PORTS>
+                            <PR-PORT-PROTOTYPE>
+                              <SHORT-NAME>PP_Status</SHORT-NAME>
+                              <PROVIDED-COM-SPECS>
+                                <NONQUEUED-SENDER-COM-SPEC>
+                                  <DATA-ELEMENT-REF DEST="VARIABLE-DATA-PROTOTYPE">/PortInterfaces/If_Status/Status</DATA-ELEMENT-REF>
+                                  <INIT-VALUE><NUMERICAL-VALUE-SPECIFICATION><VALUE>0</VALUE></NUMERICAL-VALUE-SPECIFICATION></INIT-VALUE>
+                                </NONQUEUED-SENDER-COM-SPEC>
+                              </PROVIDED-COM-SPECS>
+                              <REQUIRED-COM-SPECS>
+                                <NONQUEUED-RECEIVER-COM-SPEC>
+                                  <DATA-ELEMENT-REF DEST="VARIABLE-DATA-PROTOTYPE">/PortInterfaces/If_Status/Status</DATA-ELEMENT-REF>
+                                  <INIT-VALUE><NUMERICAL-VALUE-SPECIFICATION><VALUE>0</VALUE></NUMERICAL-VALUE-SPECIFICATION></INIT-VALUE>
+                                </NONQUEUED-RECEIVER-COM-SPEC>
+                              </REQUIRED-COM-SPECS>
+                              <PROVIDED-REQUIRED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/PortInterfaces/If_Status</PROVIDED-REQUIRED-INTERFACE-TREF>
+                            </PR-PORT-PROTOTYPE>
+                          </PORTS>
+                          <INTERNAL-BEHAVIORS>
+                            <SWC-INTERNAL-BEHAVIOR>
+                              <SHORT-NAME>SenderSwc_IB</SHORT-NAME>
+                              <RUNNABLES>
+                                <RUNNABLE-ENTITY>
+                                  <SHORT-NAME>SenderMain</SHORT-NAME>
+                                  <DATA-SEND-POINTS>
+                                    <VARIABLE-ACCESS>
+                                      <SHORT-NAME>SEND_Status</SHORT-NAME>
+                                      <ACCESSED-VARIABLE>
+                                        <AUTOSAR-VARIABLE-IREF>
+                                          <PORT-PROTOTYPE-REF DEST="PR-PORT-PROTOTYPE">/ComponentTypes/SenderSwc/PP_Status</PORT-PROTOTYPE-REF>
+                                          <TARGET-DATA-PROTOTYPE-REF DEST="VARIABLE-DATA-PROTOTYPE">/PortInterfaces/If_Status/Status</TARGET-DATA-PROTOTYPE-REF>
+                                        </AUTOSAR-VARIABLE-IREF>
+                                      </ACCESSED-VARIABLE>
+                                    </VARIABLE-ACCESS>
+                                  </DATA-SEND-POINTS>
+                                  <SYMBOL>SenderMain</SYMBOL>
+                                </RUNNABLE-ENTITY>
+                              </RUNNABLES>
+                            </SWC-INTERNAL-BEHAVIOR>
+                          </INTERNAL-BEHAVIORS>
+                        </APPLICATION-SW-COMPONENT-TYPE>
+                        <APPLICATION-SW-COMPONENT-TYPE>
+                          <SHORT-NAME>ReceiverSwc</SHORT-NAME>
+                          <PORTS>
+                            <R-PORT-PROTOTYPE>
+                              <SHORT-NAME>RP_Status</SHORT-NAME>
+                              <REQUIRED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/PortInterfaces/If_Status</REQUIRED-INTERFACE-TREF>
+                            </R-PORT-PROTOTYPE>
+                          </PORTS>
+                          <INTERNAL-BEHAVIORS>
+                            <SWC-INTERNAL-BEHAVIOR>
+                              <SHORT-NAME>ReceiverSwc_IB</SHORT-NAME>
+                              <RUNNABLES>
+                                <RUNNABLE-ENTITY>
+                                  <SHORT-NAME>ReceiverMain</SHORT-NAME>
+                                  <DATA-RECEIVE-POINT-BY-ARGUMENTS>
+                                    <VARIABLE-ACCESS>
+                                      <SHORT-NAME>REC_Status</SHORT-NAME>
+                                      <ACCESSED-VARIABLE>
+                                        <AUTOSAR-VARIABLE-IREF>
+                                          <PORT-PROTOTYPE-REF DEST="R-PORT-PROTOTYPE">/ComponentTypes/ReceiverSwc/RP_Status</PORT-PROTOTYPE-REF>
+                                          <TARGET-DATA-PROTOTYPE-REF DEST="VARIABLE-DATA-PROTOTYPE">/PortInterfaces/If_Status/Status</TARGET-DATA-PROTOTYPE-REF>
+                                        </AUTOSAR-VARIABLE-IREF>
+                                      </ACCESSED-VARIABLE>
+                                    </VARIABLE-ACCESS>
+                                  </DATA-RECEIVE-POINT-BY-ARGUMENTS>
+                                  <SYMBOL>ReceiverMain</SYMBOL>
+                                </RUNNABLE-ENTITY>
+                              </RUNNABLES>
+                            </SWC-INTERNAL-BEHAVIOR>
+                          </INTERNAL-BEHAVIORS>
+                        </APPLICATION-SW-COMPONENT-TYPE>
+                        <COMPOSITION-SW-COMPONENT-TYPE>
+                          <SHORT-NAME>TopComposition</SHORT-NAME>
+                          <COMPONENTS>
+                            <SW-COMPONENT-PROTOTYPE>
+                              <SHORT-NAME>SenderInst</SHORT-NAME>
+                              <TYPE-TREF DEST="APPLICATION-SW-COMPONENT-TYPE">/ComponentTypes/SenderSwc</TYPE-TREF>
+                            </SW-COMPONENT-PROTOTYPE>
+                            <SW-COMPONENT-PROTOTYPE>
+                              <SHORT-NAME>ReceiverInst</SHORT-NAME>
+                              <TYPE-TREF DEST="APPLICATION-SW-COMPONENT-TYPE">/ComponentTypes/ReceiverSwc</TYPE-TREF>
+                            </SW-COMPONENT-PROTOTYPE>
+                          </COMPONENTS>
+                          <CONNECTORS>
+                            <ASSEMBLY-SW-CONNECTOR>
+                              <SHORT-NAME>Conn_Status</SHORT-NAME>
+                              <PROVIDER-IREF>
+                                <CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/ComponentTypes/TopComposition/SenderInst</CONTEXT-COMPONENT-REF>
+                                <TARGET-P-PORT-REF DEST="PR-PORT-PROTOTYPE">/ComponentTypes/SenderSwc/PP_Status</TARGET-P-PORT-REF>
+                              </PROVIDER-IREF>
+                              <REQUESTER-IREF>
+                                <CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/ComponentTypes/TopComposition/ReceiverInst</CONTEXT-COMPONENT-REF>
+                                <TARGET-R-PORT-REF DEST="R-PORT-PROTOTYPE">/ComponentTypes/ReceiverSwc/RP_Status</TARGET-R-PORT-REF>
+                              </REQUESTER-IREF>
+                            </ASSEMBLY-SW-CONNECTOR>
+                          </CONNECTORS>
+                        </COMPOSITION-SW-COMPONENT-TYPE>
+                      </ELEMENTS>
+                    </AR-PACKAGE>
+                  </AR-PACKAGES>
+                </AUTOSAR>
+            """,
+        },
+    )
+    rte_cfg = project.module_managers["Rte"].configuration
+    for inst_name, comp_ref in (
+        ("SenderInst", "/ComponentTypes/TopComposition/SenderInst"),
+        ("ReceiverInst", "/ComponentTypes/TopComposition/ReceiverInst"),
+    ):
+        inst = _c(rte_cfg, inst_name, "/MICROSAR/Rte/RteSwComponentInstance", refs={
+            "RteSoftwareComponentInstanceRef": comp_ref,
+        })
+        assert inst is not None
+
+    out_dir = tmp_path / "gen"
+    report = RteSchMGenerator(project, include_phase2_3=True).generate(out_dir, flat=False)
+    assert report.ok, report.errors
+
+    sender_h = (out_dir / "Rte/include/Components/Rte_SenderSwc.h").read_text(encoding="utf-8")
+    assert "Rte_Write_PP_Status_Status" in sender_h
+    assert "Rte_SenderInst_PP_Status_Status" in sender_h
+    assert "Rte_Read_PP_Status_Status" not in sender_h

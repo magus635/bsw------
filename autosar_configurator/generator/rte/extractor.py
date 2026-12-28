@@ -2858,7 +2858,7 @@ class RteModelExtractor:
             req_rd_set = inst_access_sets.get(req_c, (set(), set(), set()))[0]
             req_app = swc_app_map.get(req_c, (default_app, 0))[0]
             for req_port in sorted(req_swc.ports.values(), key=lambda p: p.short_name):
-                if req_port.direction != "R":
+                if req_port.direction not in ("R", "PR"):
                     continue
                 iface = swc_index.interfaces_by_path.get(req_port.interface_ref.strip().rstrip("/")) if req_port.interface_ref else None
                 if iface is None or iface.kind != "SR":
@@ -3059,466 +3059,492 @@ class RteModelExtractor:
                     continue
 
                 if iface.kind == "SR":
-                    direction = "TX" if port.direction == "P" else "RX"
                     is_comp_active = proto_name not in inactive_components
-                    com_rec, com_entry = (
-                        _match_comm_target(proto_name, swc_type.short_name, port.short_name, direction)
-                        if is_comp_active
-                        else (None, None)
-                    )
-
-                    for de_name, de in sorted(iface.data_elements.items()):
-                        is_accessed = (
-                            ((not rd_set) or ((port.short_name, de_name) in rd_set))
-                            if direction == "RX"
-                            else ((not wr_set) or ((port.short_name, de_name) in wr_set))
-                        )
-                        c_type = swc_index.resolve_c_type_name(de.type_ref, "uint8")
-                        if de.type_ref:
-                            swc_raw_type_refs.append(de.type_ref)
-                        dt_obj = swc_index.resolve_impl_type(de.type_ref)
-                        if dt_obj is not None:
-                            swc_ref_dts.append(dt_obj)
-                            if is_accessed and dt_obj.short_name not in _STD_PRIMITIVE_TYPES:
-                                referenced_type_names.add(dt_obj.short_name)
-                        underlying_cat = cls._resolve_underlying_category(swc_index, dt_obj)
-                        is_arr = underlying_cat == "ARRAY"
-                        is_composite = underlying_cat in ("ARRAY", "STRUCTURE", "UNION")
-                        resolved_raw_init = cls._resolve_raw_init_value(
-                            port.init_values.get(de_name), de.type_ref, dt_obj, swc_index
-                        )
-                        init_lit = "{0}" if is_composite else cls._format_c_init_literal(resolved_raw_init, c_type)
-
-                        self_queued, self_qlen = _port_qlen(port, de_name)
-                        peer_queued = False
-                        peer_qlen: Optional[int] = None
-                        if port.direction == "P":
-                            for ac in conn_by_prov.get((proto_name, port.short_name), []):
-                                r_swc = inst_swc_map.get(ac.requester_comp_name) or swc_index.swc_types_by_name.get(ac.requester_comp_name)
-                                r_port = r_swc.ports.get(ac.requester_port_name) if r_swc else None
-                                rq, rl = _port_qlen(r_port, de_name)
-                                if rq:
-                                    peer_queued = True
-                                if rl is not None and peer_qlen is None:
-                                    peer_qlen = rl
-                        else:
-                            ac_r = conn_by_req.get((proto_name, port.short_name))
-                            if ac_r is not None:
-                                p_swc = inst_swc_map.get(ac_r.provider_comp_name) or swc_index.swc_types_by_name.get(ac_r.provider_comp_name)
-                                p_port = p_swc.ports.get(ac_r.provider_port_name) if p_swc else None
-                                pq, pl = _port_qlen(p_port, de_name)
-                                if pq:
-                                    peer_queued = True
-                                if pl is not None:
-                                    peer_qlen = pl
-
-                        is_queued_raw = bool(getattr(de, "is_queued", False) or self_queued or peer_queued)
-                        primary_qlen, fallback_qlen = (
-                            (self_qlen, peer_qlen) if port.direction == "R" else (peer_qlen, self_qlen)
-                        )
-                        is_queued, qlen, invalid_qlen = _normalize_queued_length(
-                            is_queued_raw, primary_qlen, fallback_qlen
-                        )
-                        if invalid_qlen is not None and is_accessed and report is not None:
-                            msg = (
-                                f"SWC '{proto_name}' 队列端口 '{port.short_name}.{de_name}' 的 "
-                                f"QUEUE-LENGTH={invalid_qlen} 非法（必须 > 0），已跳过队列缓冲生成"
+                    if port.direction == "P":
+                        sr_dirs = ("TX",)
+                    elif port.direction == "R":
+                        sr_dirs = ("RX",)
+                    else:
+                        pr_dirs: List[str] = []
+                        if (
+                            any(pn == port.short_name for pn, _ in wr_set)
+                            or (proto_name, port.short_name) in conn_by_prov
+                            or (
+                                is_comp_active
+                                and _match_comm_target(proto_name, swc_type.short_name, port.short_name, "TX")[1] is not None
                             )
-                            report.errors.append(msg)
-                            report.add_swc_input_warning("QUEUED_SR_INVALID_LENGTH", msg)
-
-                        binding_kind = "UNCONNECTED"
-                        shared_var = ""
-                        queue_var = ""
-                        com_sig_name = ""
-                        com_sig_macro = ""
-                        com_sg_array_access = False
-                        com_group_signals: List[ComGroupSignalBindingModel] = []
-                        ldcom_pdu_name = ""
-                        ldcom_pdu_macro = ""
-                        ldcom_api_type = ""
-                        xfrm_chain: List[RteTransformerStepModel] = []
-                        xfrm_buf_size = 0
-                        exec_despite_unavail = False
-                        ioc_channel_name = ""
-                        ioc_sender_id: Optional[int] = None
-                        ioc_targets: List[Tuple[str, Optional[int]]] = []
-                        trig_targets: List[EventTriggerTarget] = []
-
-                        if is_accessed and is_comp_active and com_entry is not None:
-                            xfrm_chain, xfrm_buf_size, exec_despite_unavail = _resolve_transformer_chain(
-                                com_rec, com_entry, direction, dt_obj, port.short_name
+                        ):
+                            pr_dirs.append("TX")
+                        if (
+                            any(pn == port.short_name for pn, _ in rd_set)
+                            or (proto_name, port.short_name) in conn_by_req
+                            or any((proto_name, port.short_name, dn) in ioc_by_rx for dn in iface.data_elements)
+                            or (
+                                is_comp_active
+                                and _match_comm_target(proto_name, swc_type.short_name, port.short_name, "RX")[1] is not None
                             )
-                            if xfrm_chain:
-                                has_transformers = True
-                            entry_kind = com_entry.get("kind", "COM_SIGNAL")
+                        ):
+                            pr_dirs.append("RX")
+                        sr_dirs = tuple(pr_dirs) if pr_dirs else ("TX", "RX")
+                    for direction in sr_dirs:
+                        com_rec, com_entry = (
+                            _match_comm_target(proto_name, swc_type.short_name, port.short_name, direction)
+                            if is_comp_active
+                            else (None, None)
+                        )
 
-                            if entry_kind == "LDCOM_IPDU":
-                                binding_kind = "LDCOM"
-                                ldcom_pdu_name = com_entry["name"]
-                                ldcom_pdu_macro = com_entry["macro"]
-                                ldcom_api_type = com_entry.get("api_type", "LDCOM_IF")
-                                pdu_len = max(
-                                    int(com_entry.get("byte_length") or 0),
-                                    xfrm_buf_size or cls._estimate_dt_bytes(swc_index, dt_obj),
-                                )
-                                xfrm_buf_size = max(xfrm_buf_size, pdu_len)
-                                raw_cbks = com_entry.get("callbacks", {}) or {}
-                                if report is not None:
-                                    for cb_k, cb_v in raw_cbks.items():
-                                        if cb_v and not cb_v.startswith("Rte_LdComCbk"):
-                                            report.add_swc_input_warning(
-                                                "RTE_LDCOM_CALLBACK_MISMATCH",
-                                                f"LdComIPdu '{ldcom_pdu_name}' 的回调 {cb_k}='{cb_v}' 不符合 AUTOSAR 'Rte_LdComCbk*' 命名规范",
-                                            )
-                                rx_dres = _lookup_dre(proto_name, port.short_name, de_name) if direction == "RX" else []
-                                ch_m = ldcom_ch_map.get(ldcom_pdu_name)
-                                if ch_m is None:
-                                    if ldcom_api_type == "LDCOM_TP":
-                                        ch_m = LdComChannelModel(
-                                            pdu_name=ldcom_pdu_name,
-                                            pdu_macro=ldcom_pdu_macro,
-                                            direction=direction,
-                                            api_type=ldcom_api_type,
-                                            buffer_size=pdu_len,
-                                            is_queued=bool(is_queued and direction == "RX"),
-                                            queue_length=(qlen if (is_queued and direction == "RX") else 0),
-                                            owner_os_application=app_name,
-                                            tp_start_of_reception_cbk=(
-                                                raw_cbks.get("tp_start_of_reception")
-                                                or (f"Rte_LdComCbkStartOfReception_{ldcom_pdu_name}" if direction == "RX" else "")
-                                            ),
-                                            tp_copy_rx_data_cbk=(
-                                                raw_cbks.get("tp_copy_rx_data")
-                                                or (f"Rte_LdComCbkCopyRxData_{ldcom_pdu_name}" if direction == "RX" else "")
-                                            ),
-                                            tp_rx_indication_cbk=(
-                                                raw_cbks.get("tp_rx_indication")
-                                                or (f"Rte_LdComCbkTpRxIndication_{ldcom_pdu_name}" if direction == "RX" else "")
-                                            ),
-                                            tp_copy_tx_data_cbk=(
-                                                raw_cbks.get("tp_copy_tx_data")
-                                                or (f"Rte_LdComCbkCopyTxData_{ldcom_pdu_name}" if direction == "TX" else "")
-                                            ),
-                                            tp_tx_confirmation_cbk=(
-                                                raw_cbks.get("tp_tx_confirmation")
-                                                or (f"Rte_LdComCbkTpTxConfirmation_{ldcom_pdu_name}" if direction == "TX" else "")
-                                            ),
-                                        )
-                                    else:
-                                        ch_m = LdComChannelModel(
-                                            pdu_name=ldcom_pdu_name,
-                                            pdu_macro=ldcom_pdu_macro,
-                                            direction=direction,
-                                            api_type=ldcom_api_type,
-                                            buffer_size=pdu_len,
-                                            is_queued=bool(is_queued and direction == "RX"),
-                                            queue_length=(qlen if (is_queued and direction == "RX") else 0),
-                                            owner_os_application=app_name,
-                                            rx_indication_cbk=(
-                                                raw_cbks.get("rx_indication")
-                                                or (f"Rte_LdComCbkRxIndication_{ldcom_pdu_name}" if direction == "RX" else "")
-                                            ),
-                                            tx_confirmation_cbk=raw_cbks.get("tx_confirmation", ""),
-                                            trigger_transmit_cbk=raw_cbks.get("trigger_transmit", ""),
-                                        )
-                                    ldcom_ch_map[ldcom_pdu_name] = ch_m
-                                else:
-                                    ch_m.buffer_size = max(ch_m.buffer_size, pdu_len)
-                                if rx_dres:
-                                    _append_unique_targets(ch_m.targets, rx_dres)
+                        for de_name, de in sorted(iface.data_elements.items()):
+                            is_accessed = (
+                                ((not rd_set) or ((port.short_name, de_name) in rd_set))
+                                if direction == "RX"
+                                else ((not wr_set) or ((port.short_name, de_name) in wr_set))
+                            )
+                            c_type = swc_index.resolve_c_type_name(de.type_ref, "uint8")
+                            if de.type_ref:
+                                swc_raw_type_refs.append(de.type_ref)
+                            dt_obj = swc_index.resolve_impl_type(de.type_ref)
+                            if dt_obj is not None:
+                                swc_ref_dts.append(dt_obj)
+                                if is_accessed and dt_obj.short_name not in _STD_PRIMITIVE_TYPES:
+                                    referenced_type_names.add(dt_obj.short_name)
+                            underlying_cat = cls._resolve_underlying_category(swc_index, dt_obj)
+                            is_arr = underlying_cat == "ARRAY"
+                            is_composite = underlying_cat in ("ARRAY", "STRUCTURE", "UNION")
+                            resolved_raw_init = cls._resolve_raw_init_value(
+                                port.init_values.get(de_name), de.type_ref, dt_obj, swc_index
+                            )
+                            init_lit = "{0}" if is_composite else cls._format_c_init_literal(resolved_raw_init, c_type)
 
-                            elif entry_kind == "COM_SIGNAL_GROUP":
-                                binding_kind = "COM_SIGNAL_GROUP"
-                                com_sig_name = com_entry["name"]
-                                com_sig_macro = com_entry["macro"]
-                                com_sg_array_access = bool(com_entry.get("array_access", False) or xfrm_chain)
-                                if com_sg_array_access:
-                                    if (
-                                        not com_entry.get("com_enable_sg_array_api", False)
-                                        or not com_entry.get("array_access", False)
-                                    ) and report is not None:
-                                        report.add_swc_input_warning(
-                                            "RTE_SG_ARRAY_API_DISABLED",
-                                            f"ComSignalGroup '{com_sig_name}' 需要 Array API 访问（已挂载转换器或 ArrayAccess），但 ComEnableSignalGroupArrayApi / ComSignalGroupArrayAccess 未全部启用",
-                                        )
-                                else:
-                                    # Bind struct fields / array elements to ComGroupSignals for shadow buffer mode
-                                    u_dt = dt_obj
-                                    seen_udt: Set[str] = set()
-                                    while (
-                                        u_dt is not None
-                                        and u_dt.category == "TYPE_REFERENCE"
-                                        and u_dt.impl_type_ref
-                                        and u_dt.ar_path not in seen_udt
-                                    ):
-                                        seen_udt.add(u_dt.ar_path)
-                                        nxt_dt = swc_index.resolve_impl_type(u_dt.impl_type_ref)
-                                        if nxt_dt is None:
-                                            break
-                                        u_dt = nxt_dt
-                                    gsigs = list(com_entry.get("group_signals", []) or [])
-                                    gsig_by_sys = {g["resolved_sys"]: g for g in gsigs if g.get("resolved_sys")}
-                                    gsig_by_sys_leaf = {_ar_leaf(g["resolved_sys"]): g for g in gsigs if g.get("resolved_sys")}
-                                    gsig_by_name = {g["name"]: g for g in gsigs}
-                                    elem_sig_map = (com_rec.get("element_signal_map", {}) or {}) if com_rec else {}
-
-                                    def _find_gsig(key_name: str, fallback_idx: Optional[int] = None) -> Optional[Dict[str, Any]]:
-                                        if key_name in elem_sig_map:
-                                            mref = elem_sig_map[key_name]
-                                            hit = gsig_by_sys.get(mref) or gsig_by_sys_leaf.get(_ar_leaf(mref))
-                                            if hit is not None:
-                                                return hit
-                                        if key_name in gsig_by_name:
-                                            return gsig_by_name[key_name]
-                                        if key_name in gsig_by_sys_leaf:
-                                            return gsig_by_sys_leaf[key_name]
-                                        for g in gsigs:
-                                            if g["name"].endswith(f"_{key_name}") or g["name"].lower().endswith(key_name.lower()):
-                                                return g
-                                        if fallback_idx is not None and len(gsigs) > fallback_idx:
-                                            return gsigs[fallback_idx]
-                                        return None
-
-                                    if u_dt is not None and u_dt.category in ("STRUCTURE", "UNION") and u_dt.fields:
-                                        for f_idx, fld in enumerate(u_dt.fields):
-                                            ghit = _find_gsig(fld.name, f_idx if len(gsigs) == len(u_dt.fields) else None)
-                                            if ghit is None:
-                                                if report is not None:
-                                                    report.add_swc_input_warning(
-                                                        "RTE_SG_MEMBER_UNMAPPED",
-                                                        f"ComSignalGroup '{com_sig_name}' 的成员 '{fld.name}' 未匹配到对应的 ComGroupSignal",
-                                                    )
-                                                continue
-                                            fld_dt = swc_index.resolve_impl_type(fld.type_ref) if fld.type_ref else None
-                                            fld_ctype = swc_index.resolve_c_type_name(fld.type_ref, "uint8")
-                                            fld_is_arr = bool(
-                                                (fld.array_size is not None and fld.array_size > 0)
-                                                or cls._resolve_underlying_category(swc_index, fld_dt) == "ARRAY"
-                                            )
-                                            com_group_signals.append(
-                                                ComGroupSignalBindingModel(
-                                                    group_signal_name=ghit["name"],
-                                                    group_signal_macro=ghit["macro"],
-                                                    field_name=fld.name,
-                                                    is_array_field=fld_is_arr,
-                                                    field_c_type=fld_ctype,
-                                                    system_signal_name=_ar_leaf(ghit.get("resolved_sys", "")),
-                                                )
-                                            )
-                                    elif u_dt is not None and u_dt.category == "ARRAY" and (u_dt.array_size or 0) > 0:
-                                        elem_ctype = swc_index.resolve_c_type_name(u_dt.element_type_ref, "uint8")
-                                        for arr_idx in range(u_dt.array_size or 0):
-                                            ghit = _find_gsig(str(arr_idx), arr_idx if len(gsigs) == (u_dt.array_size or 0) else None)
-                                            if ghit is None:
-                                                if report is not None:
-                                                    report.add_swc_input_warning(
-                                                        "RTE_SG_MEMBER_UNMAPPED",
-                                                        f"ComSignalGroup '{com_sig_name}' 的数组元素 [{arr_idx}] 未匹配到对应的 ComGroupSignal",
-                                                    )
-                                                continue
-                                            com_group_signals.append(
-                                                ComGroupSignalBindingModel(
-                                                    group_signal_name=ghit["name"],
-                                                    group_signal_macro=ghit["macro"],
-                                                    array_index=arr_idx,
-                                                    is_array_field=False,
-                                                    field_c_type=elem_ctype,
-                                                    system_signal_name=_ar_leaf(ghit.get("resolved_sys", "")),
-                                                )
-                                            )
-                                if direction == "RX" and com_sig_name:
-                                    if com_entry.get("notification"):
-                                        com_cbk_name_map[com_sig_name] = com_entry["notification"]
-                                    rx_dres = _lookup_dre(proto_name, port.short_name, de_name)
-                                    if rx_dres:
-                                        _append_unique_targets(com_cbk_map.setdefault(com_sig_name, []), rx_dres)
-
+                            self_queued, self_qlen = _port_qlen(port, de_name)
+                            peer_queued = False
+                            peer_qlen: Optional[int] = None
+                            if direction == "TX":
+                                for ac in conn_by_prov.get((proto_name, port.short_name), []):
+                                    r_swc = inst_swc_map.get(ac.requester_comp_name) or swc_index.swc_types_by_name.get(ac.requester_comp_name)
+                                    r_port = r_swc.ports.get(ac.requester_port_name) if r_swc else None
+                                    rq, rl = _port_qlen(r_port, de_name)
+                                    if rq:
+                                        peer_queued = True
+                                    if rl is not None and peer_qlen is None:
+                                        peer_qlen = rl
                             else:
-                                binding_kind = "COM"
-                                com_sig_name = com_entry["name"]
-                                com_sig_macro = com_entry["macro"]
-                                if direction == "RX" and com_sig_name:
-                                    if com_entry.get("notification"):
-                                        com_cbk_name_map[com_sig_name] = com_entry["notification"]
-                                    rx_dres = _lookup_dre(proto_name, port.short_name, de_name)
-                                    if rx_dres:
-                                        _append_unique_targets(com_cbk_map.setdefault(com_sig_name, []), rx_dres)
-                        elif is_accessed and is_comp_active and port.direction == "P" and (proto_name, port.short_name) in conn_by_prov:
-                            for ac in conn_by_prov[(proto_name, port.short_name)]:
-                                _append_unique_targets(
-                                    trig_targets,
-                                    _lookup_dre(ac.requester_comp_name, ac.requester_port_name, de_name),
+                                ac_r = conn_by_req.get((proto_name, port.short_name))
+                                if ac_r is not None:
+                                    p_swc = inst_swc_map.get(ac_r.provider_comp_name) or swc_index.swc_types_by_name.get(ac_r.provider_comp_name)
+                                    p_port = p_swc.ports.get(ac_r.provider_port_name) if p_swc else None
+                                    pq, pl = _port_qlen(p_port, de_name)
+                                    if pq:
+                                        peer_queued = True
+                                    if pl is not None:
+                                        peer_qlen = pl
+
+                            is_queued_raw = bool(getattr(de, "is_queued", False) or self_queued or peer_queued)
+                            primary_qlen, fallback_qlen = (
+                                (self_qlen, peer_qlen) if direction == "RX" else (peer_qlen, self_qlen)
+                            )
+                            is_queued, qlen, invalid_qlen = _normalize_queued_length(
+                                is_queued_raw, primary_qlen, fallback_qlen
+                            )
+                            if invalid_qlen is not None and is_accessed and report is not None:
+                                msg = (
+                                    f"SWC '{proto_name}' 队列端口 '{port.short_name}.{de_name}' 的 "
+                                    f"QUEUE-LENGTH={invalid_qlen} 非法（必须 > 0），已跳过队列缓冲生成"
                                 )
-                            tx_ioc_entries = ioc_tx_map.get((proto_name, port.short_name, de_name), [])
-                            if tx_ioc_entries:
-                                ioc_rx_keys = {(rc, rp) for _cn, _sid, rc, rp, _rde in tx_ioc_entries}
-                                tx_ioc_targets = [(cn, sid) for cn, sid, _rc, _rp, _rde in tx_ioc_entries]
-                                has_local_consumer = any(
-                                    (ac.requester_comp_name, ac.requester_port_name) not in ioc_rx_keys
-                                    and (
-                                        is_queued
-                                        or bool(_lookup_dre(ac.requester_comp_name, ac.requester_port_name, de_name))
-                                        or _req_de_accessed(ac.requester_comp_name, ac.requester_port_name, de_name, swc_type)
+                                report.errors.append(msg)
+                                report.add_swc_input_warning("QUEUED_SR_INVALID_LENGTH", msg)
+
+                            binding_kind = "UNCONNECTED"
+                            shared_var = ""
+                            queue_var = ""
+                            com_sig_name = ""
+                            com_sig_macro = ""
+                            com_sg_array_access = False
+                            com_group_signals: List[ComGroupSignalBindingModel] = []
+                            ldcom_pdu_name = ""
+                            ldcom_pdu_macro = ""
+                            ldcom_api_type = ""
+                            xfrm_chain: List[RteTransformerStepModel] = []
+                            xfrm_buf_size = 0
+                            exec_despite_unavail = False
+                            ioc_channel_name = ""
+                            ioc_sender_id: Optional[int] = None
+                            ioc_targets: List[Tuple[str, Optional[int]]] = []
+                            trig_targets: List[EventTriggerTarget] = []
+
+                            if is_accessed and is_comp_active and com_entry is not None:
+                                xfrm_chain, xfrm_buf_size, exec_despite_unavail = _resolve_transformer_chain(
+                                    com_rec, com_entry, direction, dt_obj, port.short_name
+                                )
+                                if xfrm_chain:
+                                    has_transformers = True
+                                entry_kind = com_entry.get("kind", "COM_SIGNAL")
+
+                                if entry_kind == "LDCOM_IPDU":
+                                    binding_kind = "LDCOM"
+                                    ldcom_pdu_name = com_entry["name"]
+                                    ldcom_pdu_macro = com_entry["macro"]
+                                    ldcom_api_type = com_entry.get("api_type", "LDCOM_IF")
+                                    pdu_len = max(
+                                        int(com_entry.get("byte_length") or 0),
+                                        xfrm_buf_size or cls._estimate_dt_bytes(swc_index, dt_obj),
                                     )
-                                    for ac in conn_by_prov[(proto_name, port.short_name)]
-                                )
-                                ioc_channel_name = tx_ioc_targets[0][0]
-                                ioc_sender_id = tx_ioc_targets[0][1]
-                                ioc_targets = tx_ioc_targets
-                                if has_local_consumer:
-                                    binding_kind = "INTER_SWC"
-                                    if is_queued:
-                                        queue_var = f"Rte_Q_{proto_name}_{port.short_name}_{de_name}"
-                                        q_type = f"Rte_QType_{proto_name}_{port.short_name}_{de_name}"
-                                        queue_buf_map.setdefault(
-                                            queue_var,
-                                            SwcQueueBufferModel(
-                                                var_name=queue_var,
-                                                type_name=q_type,
-                                                c_type=c_type,
-                                                queue_length=qlen,
+                                    xfrm_buf_size = max(xfrm_buf_size, pdu_len)
+                                    raw_cbks = com_entry.get("callbacks", {}) or {}
+                                    if report is not None:
+                                        for cb_k, cb_v in raw_cbks.items():
+                                            if cb_v and not cb_v.startswith("Rte_LdComCbk"):
+                                                report.add_swc_input_warning(
+                                                    "RTE_LDCOM_CALLBACK_MISMATCH",
+                                                    f"LdComIPdu '{ldcom_pdu_name}' 的回调 {cb_k}='{cb_v}' 不符合 AUTOSAR 'Rte_LdComCbk*' 命名规范",
+                                                )
+                                    rx_dres = _lookup_dre(proto_name, port.short_name, de_name) if direction == "RX" else []
+                                    ch_m = ldcom_ch_map.get(ldcom_pdu_name)
+                                    if ch_m is None:
+                                        if ldcom_api_type == "LDCOM_TP":
+                                            ch_m = LdComChannelModel(
+                                                pdu_name=ldcom_pdu_name,
+                                                pdu_macro=ldcom_pdu_macro,
+                                                direction=direction,
+                                                api_type=ldcom_api_type,
+                                                buffer_size=pdu_len,
+                                                is_queued=bool(is_queued and direction == "RX"),
+                                                queue_length=(qlen if (is_queued and direction == "RX") else 0),
                                                 owner_os_application=app_name,
-                                                is_composite=is_composite,
-                                                is_array=is_arr,
-                                            ),
-                                        )
+                                                tp_start_of_reception_cbk=(
+                                                    raw_cbks.get("tp_start_of_reception")
+                                                    or (f"Rte_LdComCbkStartOfReception_{ldcom_pdu_name}" if direction == "RX" else "")
+                                                ),
+                                                tp_copy_rx_data_cbk=(
+                                                    raw_cbks.get("tp_copy_rx_data")
+                                                    or (f"Rte_LdComCbkCopyRxData_{ldcom_pdu_name}" if direction == "RX" else "")
+                                                ),
+                                                tp_rx_indication_cbk=(
+                                                    raw_cbks.get("tp_rx_indication")
+                                                    or (f"Rte_LdComCbkTpRxIndication_{ldcom_pdu_name}" if direction == "RX" else "")
+                                                ),
+                                                tp_copy_tx_data_cbk=(
+                                                    raw_cbks.get("tp_copy_tx_data")
+                                                    or (f"Rte_LdComCbkCopyTxData_{ldcom_pdu_name}" if direction == "TX" else "")
+                                                ),
+                                                tp_tx_confirmation_cbk=(
+                                                    raw_cbks.get("tp_tx_confirmation")
+                                                    or (f"Rte_LdComCbkTpTxConfirmation_{ldcom_pdu_name}" if direction == "TX" else "")
+                                                ),
+                                            )
+                                        else:
+                                            ch_m = LdComChannelModel(
+                                                pdu_name=ldcom_pdu_name,
+                                                pdu_macro=ldcom_pdu_macro,
+                                                direction=direction,
+                                                api_type=ldcom_api_type,
+                                                buffer_size=pdu_len,
+                                                is_queued=bool(is_queued and direction == "RX"),
+                                                queue_length=(qlen if (is_queued and direction == "RX") else 0),
+                                                owner_os_application=app_name,
+                                                rx_indication_cbk=(
+                                                    raw_cbks.get("rx_indication")
+                                                    or (f"Rte_LdComCbkRxIndication_{ldcom_pdu_name}" if direction == "RX" else "")
+                                                ),
+                                                tx_confirmation_cbk=raw_cbks.get("tx_confirmation", ""),
+                                                trigger_transmit_cbk=raw_cbks.get("trigger_transmit", ""),
+                                            )
+                                        ldcom_ch_map[ldcom_pdu_name] = ch_m
                                     else:
-                                        shared_var = f"Rte_{proto_name}_{port.short_name}_{de_name}"
-                                        shared_buf_map.setdefault(
-                                            shared_var,
-                                            SwcSharedBufferModel(
-                                                var_name=shared_var,
-                                                c_type=c_type,
-                                                init_value=init_lit,
-                                                owner_os_application=app_name,
-                                                is_composite=is_composite,
-                                            ),
-                                        )
+                                        ch_m.buffer_size = max(ch_m.buffer_size, pdu_len)
+                                    if rx_dres:
+                                        _append_unique_targets(ch_m.targets, rx_dres)
+
+                                elif entry_kind == "COM_SIGNAL_GROUP":
+                                    binding_kind = "COM_SIGNAL_GROUP"
+                                    com_sig_name = com_entry["name"]
+                                    com_sig_macro = com_entry["macro"]
+                                    com_sg_array_access = bool(com_entry.get("array_access", False) or xfrm_chain)
+                                    if com_sg_array_access:
+                                        if (
+                                            not com_entry.get("com_enable_sg_array_api", False)
+                                            or not com_entry.get("array_access", False)
+                                        ) and report is not None:
+                                            report.add_swc_input_warning(
+                                                "RTE_SG_ARRAY_API_DISABLED",
+                                                f"ComSignalGroup '{com_sig_name}' 需要 Array API 访问（已挂载转换器或 ArrayAccess），但 ComEnableSignalGroupArrayApi / ComSignalGroupArrayAccess 未全部启用",
+                                            )
+                                    else:
+                                        # Bind struct fields / array elements to ComGroupSignals for shadow buffer mode
+                                        u_dt = dt_obj
+                                        seen_udt: Set[str] = set()
+                                        while (
+                                            u_dt is not None
+                                            and u_dt.category == "TYPE_REFERENCE"
+                                            and u_dt.impl_type_ref
+                                            and u_dt.ar_path not in seen_udt
+                                        ):
+                                            seen_udt.add(u_dt.ar_path)
+                                            nxt_dt = swc_index.resolve_impl_type(u_dt.impl_type_ref)
+                                            if nxt_dt is None:
+                                                break
+                                            u_dt = nxt_dt
+                                        gsigs = list(com_entry.get("group_signals", []) or [])
+                                        gsig_by_sys = {g["resolved_sys"]: g for g in gsigs if g.get("resolved_sys")}
+                                        gsig_by_sys_leaf = {_ar_leaf(g["resolved_sys"]): g for g in gsigs if g.get("resolved_sys")}
+                                        gsig_by_name = {g["name"]: g for g in gsigs}
+                                        elem_sig_map = (com_rec.get("element_signal_map", {}) or {}) if com_rec else {}
+
+                                        def _find_gsig(key_name: str, fallback_idx: Optional[int] = None) -> Optional[Dict[str, Any]]:
+                                            if key_name in elem_sig_map:
+                                                mref = elem_sig_map[key_name]
+                                                hit = gsig_by_sys.get(mref) or gsig_by_sys_leaf.get(_ar_leaf(mref))
+                                                if hit is not None:
+                                                    return hit
+                                            if key_name in gsig_by_name:
+                                                return gsig_by_name[key_name]
+                                            if key_name in gsig_by_sys_leaf:
+                                                return gsig_by_sys_leaf[key_name]
+                                            for g in gsigs:
+                                                if g["name"].endswith(f"_{key_name}") or g["name"].lower().endswith(key_name.lower()):
+                                                    return g
+                                            if fallback_idx is not None and len(gsigs) > fallback_idx:
+                                                return gsigs[fallback_idx]
+                                            return None
+
+                                        if u_dt is not None and u_dt.category in ("STRUCTURE", "UNION") and u_dt.fields:
+                                            for f_idx, fld in enumerate(u_dt.fields):
+                                                ghit = _find_gsig(fld.name, f_idx if len(gsigs) == len(u_dt.fields) else None)
+                                                if ghit is None:
+                                                    if report is not None:
+                                                        report.add_swc_input_warning(
+                                                            "RTE_SG_MEMBER_UNMAPPED",
+                                                            f"ComSignalGroup '{com_sig_name}' 的成员 '{fld.name}' 未匹配到对应的 ComGroupSignal",
+                                                        )
+                                                    continue
+                                                fld_dt = swc_index.resolve_impl_type(fld.type_ref) if fld.type_ref else None
+                                                fld_ctype = swc_index.resolve_c_type_name(fld.type_ref, "uint8")
+                                                fld_is_arr = bool(
+                                                    (fld.array_size is not None and fld.array_size > 0)
+                                                    or cls._resolve_underlying_category(swc_index, fld_dt) == "ARRAY"
+                                                )
+                                                com_group_signals.append(
+                                                    ComGroupSignalBindingModel(
+                                                        group_signal_name=ghit["name"],
+                                                        group_signal_macro=ghit["macro"],
+                                                        field_name=fld.name,
+                                                        is_array_field=fld_is_arr,
+                                                        field_c_type=fld_ctype,
+                                                        system_signal_name=_ar_leaf(ghit.get("resolved_sys", "")),
+                                                    )
+                                                )
+                                        elif u_dt is not None and u_dt.category == "ARRAY" and (u_dt.array_size or 0) > 0:
+                                            elem_ctype = swc_index.resolve_c_type_name(u_dt.element_type_ref, "uint8")
+                                            for arr_idx in range(u_dt.array_size or 0):
+                                                ghit = _find_gsig(str(arr_idx), arr_idx if len(gsigs) == (u_dt.array_size or 0) else None)
+                                                if ghit is None:
+                                                    if report is not None:
+                                                        report.add_swc_input_warning(
+                                                            "RTE_SG_MEMBER_UNMAPPED",
+                                                            f"ComSignalGroup '{com_sig_name}' 的数组元素 [{arr_idx}] 未匹配到对应的 ComGroupSignal",
+                                                        )
+                                                    continue
+                                                com_group_signals.append(
+                                                    ComGroupSignalBindingModel(
+                                                        group_signal_name=ghit["name"],
+                                                        group_signal_macro=ghit["macro"],
+                                                        array_index=arr_idx,
+                                                        is_array_field=False,
+                                                        field_c_type=elem_ctype,
+                                                        system_signal_name=_ar_leaf(ghit.get("resolved_sys", "")),
+                                                    )
+                                                )
+                                    if direction == "RX" and com_sig_name:
+                                        if com_entry.get("notification"):
+                                            com_cbk_name_map[com_sig_name] = com_entry["notification"]
+                                        rx_dres = _lookup_dre(proto_name, port.short_name, de_name)
+                                        if rx_dres:
+                                            _append_unique_targets(com_cbk_map.setdefault(com_sig_name, []), rx_dres)
+
                                 else:
-                                    binding_kind = "IOC"
-                            else:
-                                has_consumer = is_queued or bool(trig_targets) or any(
-                                    _req_de_accessed(ac.requester_comp_name, ac.requester_port_name, de_name, swc_type)
-                                    for ac in conn_by_prov[(proto_name, port.short_name)]
-                                )
-                                if has_consumer:
-                                    binding_kind = "INTER_SWC"
-                                    if is_queued:
-                                        queue_var = f"Rte_Q_{proto_name}_{port.short_name}_{de_name}"
-                                        q_type = f"Rte_QType_{proto_name}_{port.short_name}_{de_name}"
-                                        queue_buf_map.setdefault(
-                                            queue_var,
-                                            SwcQueueBufferModel(
-                                                var_name=queue_var,
-                                                type_name=q_type,
-                                                c_type=c_type,
-                                                queue_length=qlen,
-                                                owner_os_application=app_name,
-                                                is_composite=is_composite,
-                                                is_array=is_arr,
-                                            ),
+                                    binding_kind = "COM"
+                                    com_sig_name = com_entry["name"]
+                                    com_sig_macro = com_entry["macro"]
+                                    if direction == "RX" and com_sig_name:
+                                        if com_entry.get("notification"):
+                                            com_cbk_name_map[com_sig_name] = com_entry["notification"]
+                                        rx_dres = _lookup_dre(proto_name, port.short_name, de_name)
+                                        if rx_dres:
+                                            _append_unique_targets(com_cbk_map.setdefault(com_sig_name, []), rx_dres)
+                            elif is_accessed and is_comp_active and direction == "TX" and (proto_name, port.short_name) in conn_by_prov:
+                                for ac in conn_by_prov[(proto_name, port.short_name)]:
+                                    _append_unique_targets(
+                                        trig_targets,
+                                        _lookup_dre(ac.requester_comp_name, ac.requester_port_name, de_name),
+                                    )
+                                tx_ioc_entries = ioc_tx_map.get((proto_name, port.short_name, de_name), [])
+                                if tx_ioc_entries:
+                                    ioc_rx_keys = {(rc, rp) for _cn, _sid, rc, rp, _rde in tx_ioc_entries}
+                                    tx_ioc_targets = [(cn, sid) for cn, sid, _rc, _rp, _rde in tx_ioc_entries]
+                                    has_local_consumer = any(
+                                        (ac.requester_comp_name, ac.requester_port_name) not in ioc_rx_keys
+                                        and (
+                                            is_queued
+                                            or bool(_lookup_dre(ac.requester_comp_name, ac.requester_port_name, de_name))
+                                            or _req_de_accessed(ac.requester_comp_name, ac.requester_port_name, de_name, swc_type)
                                         )
+                                        for ac in conn_by_prov[(proto_name, port.short_name)]
+                                    )
+                                    ioc_channel_name = tx_ioc_targets[0][0]
+                                    ioc_sender_id = tx_ioc_targets[0][1]
+                                    ioc_targets = tx_ioc_targets
+                                    if has_local_consumer:
+                                        binding_kind = "INTER_SWC"
+                                        if is_queued:
+                                            queue_var = f"Rte_Q_{proto_name}_{port.short_name}_{de_name}"
+                                            q_type = f"Rte_QType_{proto_name}_{port.short_name}_{de_name}"
+                                            queue_buf_map.setdefault(
+                                                queue_var,
+                                                SwcQueueBufferModel(
+                                                    var_name=queue_var,
+                                                    type_name=q_type,
+                                                    c_type=c_type,
+                                                    queue_length=qlen,
+                                                    owner_os_application=app_name,
+                                                    is_composite=is_composite,
+                                                    is_array=is_arr,
+                                                ),
+                                            )
+                                        else:
+                                            shared_var = f"Rte_{proto_name}_{port.short_name}_{de_name}"
+                                            shared_buf_map.setdefault(
+                                                shared_var,
+                                                SwcSharedBufferModel(
+                                                    var_name=shared_var,
+                                                    c_type=c_type,
+                                                    init_value=init_lit,
+                                                    owner_os_application=app_name,
+                                                    is_composite=is_composite,
+                                                ),
+                                            )
                                     else:
-                                        shared_var = f"Rte_{proto_name}_{port.short_name}_{de_name}"
-                                        shared_buf_map.setdefault(
-                                            shared_var,
-                                            SwcSharedBufferModel(
-                                                var_name=shared_var,
-                                                c_type=c_type,
-                                                init_value=init_lit,
-                                                owner_os_application=app_name,
-                                                is_composite=is_composite,
-                                            ),
-                                        )
-                        elif is_accessed and is_comp_active and port.direction == "R" and (proto_name, port.short_name, de_name) in ioc_by_rx:
-                            rx_ioc = ioc_by_rx[(proto_name, port.short_name, de_name)]
-                            binding_kind = "IOC"
-                            ioc_channel_name = rx_ioc.channel_name
-                            ioc_sender_id = None
-                            ioc_targets = [(rx_ioc.channel_name, None)]
-                        elif is_accessed and is_comp_active and port.direction == "R" and (proto_name, port.short_name) in conn_by_req:
-                            ac = conn_by_req[(proto_name, port.short_name)]
-                            prov_c = ac.provider_comp_name
-                            prov_p = ac.provider_port_name
-                            prov_swc = inst_swc_map.get(prov_c) or swc_index.swc_types_by_name.get(prov_c)
-                            prov_de = de_name
-                            if prov_swc and prov_p in prov_swc.ports:
-                                p_iface = swc_index.interfaces_by_path.get(prov_swc.ports[prov_p].interface_ref.strip().rstrip("/"))
-                                if p_iface and prov_de not in p_iface.data_elements and p_iface.data_elements:
-                                    prov_de = next(iter(p_iface.data_elements))
-                            binding_kind = "INTER_SWC"
-                            prov_app = swc_app_map.get(prov_c, (app_name, core_id))[0]
-                            if is_queued:
-                                queue_var = f"Rte_Q_{prov_c}_{prov_p}_{prov_de}"
-                                q_type = f"Rte_QType_{prov_c}_{prov_p}_{prov_de}"
-                                queue_buf_map.setdefault(
-                                    queue_var,
-                                    SwcQueueBufferModel(
-                                        var_name=queue_var,
-                                        type_name=q_type,
-                                        c_type=c_type,
-                                        queue_length=qlen,
-                                        owner_os_application=prov_app,
-                                        is_composite=is_composite,
-                                        is_array=is_arr,
-                                    ),
-                                )
+                                        binding_kind = "IOC"
+                                else:
+                                    has_consumer = is_queued or bool(trig_targets) or any(
+                                        _req_de_accessed(ac.requester_comp_name, ac.requester_port_name, de_name, swc_type)
+                                        for ac in conn_by_prov[(proto_name, port.short_name)]
+                                    )
+                                    if has_consumer:
+                                        binding_kind = "INTER_SWC"
+                                        if is_queued:
+                                            queue_var = f"Rte_Q_{proto_name}_{port.short_name}_{de_name}"
+                                            q_type = f"Rte_QType_{proto_name}_{port.short_name}_{de_name}"
+                                            queue_buf_map.setdefault(
+                                                queue_var,
+                                                SwcQueueBufferModel(
+                                                    var_name=queue_var,
+                                                    type_name=q_type,
+                                                    c_type=c_type,
+                                                    queue_length=qlen,
+                                                    owner_os_application=app_name,
+                                                    is_composite=is_composite,
+                                                    is_array=is_arr,
+                                                ),
+                                            )
+                                        else:
+                                            shared_var = f"Rte_{proto_name}_{port.short_name}_{de_name}"
+                                            shared_buf_map.setdefault(
+                                                shared_var,
+                                                SwcSharedBufferModel(
+                                                    var_name=shared_var,
+                                                    c_type=c_type,
+                                                    init_value=init_lit,
+                                                    owner_os_application=app_name,
+                                                    is_composite=is_composite,
+                                                ),
+                                            )
+                            elif is_accessed and is_comp_active and direction == "RX" and (proto_name, port.short_name, de_name) in ioc_by_rx:
+                                rx_ioc = ioc_by_rx[(proto_name, port.short_name, de_name)]
+                                binding_kind = "IOC"
+                                ioc_channel_name = rx_ioc.channel_name
+                                ioc_sender_id = None
+                                ioc_targets = [(rx_ioc.channel_name, None)]
+                            elif is_accessed and is_comp_active and direction == "RX" and (proto_name, port.short_name) in conn_by_req:
+                                ac = conn_by_req[(proto_name, port.short_name)]
+                                prov_c = ac.provider_comp_name
+                                prov_p = ac.provider_port_name
+                                prov_swc = inst_swc_map.get(prov_c) or swc_index.swc_types_by_name.get(prov_c)
+                                prov_de = de_name
+                                if prov_swc and prov_p in prov_swc.ports:
+                                    p_iface = swc_index.interfaces_by_path.get(prov_swc.ports[prov_p].interface_ref.strip().rstrip("/"))
+                                    if p_iface and prov_de not in p_iface.data_elements and p_iface.data_elements:
+                                        prov_de = next(iter(p_iface.data_elements))
+                                binding_kind = "INTER_SWC"
+                                prov_app = swc_app_map.get(prov_c, (app_name, core_id))[0]
+                                if is_queued:
+                                    queue_var = f"Rte_Q_{prov_c}_{prov_p}_{prov_de}"
+                                    q_type = f"Rte_QType_{prov_c}_{prov_p}_{prov_de}"
+                                    queue_buf_map.setdefault(
+                                        queue_var,
+                                        SwcQueueBufferModel(
+                                            var_name=queue_var,
+                                            type_name=q_type,
+                                            c_type=c_type,
+                                            queue_length=qlen,
+                                            owner_os_application=prov_app,
+                                            is_composite=is_composite,
+                                            is_array=is_arr,
+                                        ),
+                                    )
+                                else:
+                                    shared_var = f"Rte_{prov_c}_{prov_p}_{prov_de}"
+                                    shared_buf_map.setdefault(
+                                        shared_var,
+                                        SwcSharedBufferModel(
+                                            var_name=shared_var,
+                                            c_type=c_type,
+                                            init_value=init_lit,
+                                            owner_os_application=prov_app,
+                                            is_composite=is_composite,
+                                        ),
+                                    )
+
+                            record = getattr(port, "record_values", {}).get(de_name)
+                            if record and shared_var in shared_buf_map:
+                                buffer = shared_buf_map[shared_var]
+                                if direction == "TX" or not buffer.record_values:
+                                    buffer.record_values = list(record)
+
+                            ep = SwcDataEndpointModel(
+                                component_name=proto_name,
+                                swc_type_name=swc_type.short_name,
+                                port_name=port.short_name,
+                                data_element_name=de_name,
+                                direction=direction,
+                                c_type=c_type,
+                                init_value=init_lit,
+                                binding_kind=binding_kind,
+                                com_signal_name=com_sig_name,
+                                com_signal_macro=com_sig_macro,
+                                com_sg_array_access=com_sg_array_access,
+                                com_group_signals=com_group_signals,
+                                ldcom_pdu_name=ldcom_pdu_name,
+                                ldcom_pdu_macro=ldcom_pdu_macro,
+                                ldcom_api_type=ldcom_api_type,
+                                transformer_chain=xfrm_chain,
+                                transformer_buffer_size=xfrm_buf_size,
+                                execute_despite_data_unavailability=exec_despite_unavail,
+                                shared_var_name=shared_var,
+                                is_array=is_arr,
+                                is_composite=is_composite,
+                                is_queued=is_queued,
+                                queue_length=qlen if is_queued else 0,
+                                queue_var_name=queue_var,
+                                trigger_targets=trig_targets,
+                                is_accessed=is_accessed,
+                                has_init_value=(de_name in (getattr(port, "init_values", {}) or {})),
+                                ioc_channel_name=ioc_channel_name,
+                                ioc_sender_id=ioc_sender_id,
+                                ioc_targets=ioc_targets,
+                            )
+                            if direction == "TX":
+                                writes.append(ep)
                             else:
-                                shared_var = f"Rte_{prov_c}_{prov_p}_{prov_de}"
-                                shared_buf_map.setdefault(
-                                    shared_var,
-                                    SwcSharedBufferModel(
-                                        var_name=shared_var,
-                                        c_type=c_type,
-                                        init_value=init_lit,
-                                        owner_os_application=prov_app,
-                                        is_composite=is_composite,
-                                    ),
-                                )
-
-                        record = getattr(port, "record_values", {}).get(de_name)
-                        if record and shared_var in shared_buf_map:
-                            buffer = shared_buf_map[shared_var]
-                            if direction == "TX" or not buffer.record_values:
-                                buffer.record_values = list(record)
-
-                        ep = SwcDataEndpointModel(
-                            component_name=proto_name,
-                            swc_type_name=swc_type.short_name,
-                            port_name=port.short_name,
-                            data_element_name=de_name,
-                            direction=direction,
-                            c_type=c_type,
-                            init_value=init_lit,
-                            binding_kind=binding_kind,
-                            com_signal_name=com_sig_name,
-                            com_signal_macro=com_sig_macro,
-                            com_sg_array_access=com_sg_array_access,
-                            com_group_signals=com_group_signals,
-                            ldcom_pdu_name=ldcom_pdu_name,
-                            ldcom_pdu_macro=ldcom_pdu_macro,
-                            ldcom_api_type=ldcom_api_type,
-                            transformer_chain=xfrm_chain,
-                            transformer_buffer_size=xfrm_buf_size,
-                            execute_despite_data_unavailability=exec_despite_unavail,
-                            shared_var_name=shared_var,
-                            is_array=is_arr,
-                            is_composite=is_composite,
-                            is_queued=is_queued,
-                            queue_length=qlen if is_queued else 0,
-                            queue_var_name=queue_var,
-                            trigger_targets=trig_targets,
-                            is_accessed=is_accessed,
-                            has_init_value=(de_name in (getattr(port, "init_values", {}) or {})),
-                            ioc_channel_name=ioc_channel_name,
-                            ioc_sender_id=ioc_sender_id,
-                            ioc_targets=ioc_targets,
-                        )
-                        if direction == "TX":
-                            writes.append(ep)
-                        else:
-                            reads.append(ep)
+                                reads.append(ep)
 
                 elif iface.kind == "CS":
                     provided = {
@@ -3526,7 +3552,10 @@ class RteModelExtractor:
                         if ev.event_kind == "OPERATION-INVOKED-EVENT" and _ar_leaf(ev.port_ref) == port.short_name
                     }
                     requested = {op for pn, op in cs_set if pn == port.short_name}
-                    operations = requested if port.direction == "R" else provided
+                    operations = (
+                        requested if port.direction == "R"
+                        else ((provided | requested) if port.direction == "PR" else provided)
+                    )
                     possible = {
                         error for op_name, op in iface.operations.items() if op_name in operations
                         for error in getattr(op, "error_names", [])
@@ -3541,7 +3570,7 @@ class RteModelExtractor:
                         for arg in op.arguments:
                             if arg.type_ref:
                                 swc_raw_type_refs.append(arg.type_ref)
-                    if port.direction != "R":
+                    if port.direction == "P":
                         continue
                     ac = None if proto_name in inactive_components else conn_by_req.get((proto_name, port.short_name))
                     prov_c = ac.provider_comp_name if ac else ""
@@ -3557,7 +3586,7 @@ class RteModelExtractor:
                             port_def_args.append(cls._format_c_init_literal(val, vt_type))
 
                     for op_name, op in sorted(iface.operations.items()):
-                        if cs_set and (port.short_name, op_name) not in cs_set:
+                        if (cs_set or port.direction == "PR") and (port.short_name, op_name) not in cs_set:
                             continue
                         args_m: List[SwcClientCallArgModel] = []
                         for arg in op.arguments:
