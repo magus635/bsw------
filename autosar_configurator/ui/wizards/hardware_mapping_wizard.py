@@ -271,7 +271,8 @@ class ChipSelectionPage(WizardPage):
             ChipDefinitionDesignerDialog,
         )
         parent_widget = self.wizard() if self.wizard() else self
-        dialog = ChipDefinitionDesignerDialog(chip_database=self.chip_database, parent=parent_widget)
+        library = self._chip_library() if self.project is not None else self.chip_database
+        dialog = ChipDefinitionDesignerDialog(chip_database=library, parent=parent_widget)
         if dialog.exec():
             # Refresh chips from database
             self._populate_chips()
@@ -933,8 +934,9 @@ class HardwareMappingWizard(ConfigWizard):
                  project_path: Optional[Path] = None,
                  undo_stack=None,
                  parent=None,
-                 project=None):
+                 project=None, apply_chip=None):
         self.config_manager = config_manager
+        self.apply_chip = apply_chip
         self.project_path = project_path
         self.project = project
         self.undo_stack = undo_stack
@@ -1014,6 +1016,11 @@ class HardwareMappingWizard(ConfigWizard):
             if not chip:
                 return
 
+            if (self.project is not None and self.apply_chip is not None
+                    and chip.name != self.project.selected_chip
+                    and not self.apply_chip(chip.name, parent=self)):
+                return
+
             # Apply actions if we have a config manager
             mapping_result = MappingResult()
             if self.config_manager and actions:
@@ -1051,7 +1058,9 @@ class HardwareMappingWizard(ConfigWizard):
             )
             return
 
-        super().accept()
+        # ConfigWizard.accept would emit a second completion with a chip object.
+        from PySide6.QtWidgets import QWizard
+        QWizard.accept(self)
 
     def _apply_actions_via_undo_stack(self, mapper, actions):
         """Apply mapping actions through QUndoCommands inside a single macro.

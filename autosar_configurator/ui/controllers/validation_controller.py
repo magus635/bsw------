@@ -101,7 +101,9 @@ class ValidationController:
                 module_result = engine.validate()
                 all_results.merge(module_result)
 
-        # 2. Cross-module AI rules are already merged if rules handle them.
+        # Resolve the selected chip once and group missing keys across modules.
+        from ...core.rules.chip_compatibility import validate_project_chip
+        all_results.merge(validate_project_chip(win.current_project))
 
         # 3. Update Problems View
         win.problems_view.set_messages(all_results.messages)
@@ -112,7 +114,13 @@ class ValidationController:
         self._sync_config_panel(win, all_results.messages)
 
         # 4. Update status bar/icons
-        if all_results.is_valid:
+        if all_results.is_valid and all_results.warning_count:
+            win.statusBar().showMessage(
+                f"Validation complete: 0 errors, {all_results.warning_count} warnings. See Problems.", 5000
+            )
+            win.validation_status_label.setText(f"⚠ {all_results.warning_count} Warnings")
+            win.validation_status_label.setStyleSheet("QLabel { color: #ad6800; padding: 2px 10px; }")
+        elif all_results.is_valid:
             win.statusBar().showMessage(f"✅ Validation complete: No errors found in {len(win.current_project.module_managers)} modules.", 5000)
             win.validation_status_label.setText("✅ Valid")
             win.validation_status_label.setStyleSheet("QLabel { color: green; padding: 2px 10px; }")

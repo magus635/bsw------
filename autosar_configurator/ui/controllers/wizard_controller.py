@@ -93,9 +93,24 @@ class WizardController:
             undo_stack=win.undo_stack,
             parent=win,
             project=win.current_project,
+            apply_chip=self._apply_mapping_chip,
         )
         wizard.wizard_completed.connect(self._on_hardware_wizard_completed)
         wizard.exec()
+
+    def _apply_mapping_chip(self, name, parent):
+        from ...core.hardware.ecu_resource_resolver import available_chip_names
+
+        # A one-off file import can exist only in the wizard's private database.
+        if name not in available_chip_names(self.win.current_project):
+            return True
+        controller = self.win.project_controller
+        if not controller.confirm_chip_change(name, parent=parent):
+            return False
+        controller.apply_project_chip(name, write_selectors=True)
+        self.win._has_unsaved_changes = True
+        controller.apply_layout_change(controller.last_chip_report)
+        return True
 
     def _on_hardware_wizard_completed(self, data: dict):
         """Handle hardware mapping wizard completion."""

@@ -1,0 +1,47 @@
+name: NEW_MCU_SERIES
+family: THA69999
+package: LQFP144
+description: Automotive MCU Resource Definition
+ports:
+  PORT_A:
+  - {pin: 0, name: PA0, alternate_functions: [GPIO]}
+  - {pin: 1, name: PA1, alternate_functions: [GPIO]}
+  - {pin: 2, name: PA2, alternate_functions: [GPIO]}
+  - {pin: 3, name: PA3, alternate_functions: [GPIO]}
+  - {pin: 4, name: PA4, alternate_functions: [GPIO]}
+  - {pin: 5, name: PA5, alternate_functions: [GPIO]}
+  - {pin: 6, name: PA6, alternate_functions: [GPIO]}
+  - {pin: 7, name: PA7, alternate_functions: [GPIO]}
+  - {pin: 8, name: PA8, alternate_functions: [GPIO]}
+  - {pin: 9, name: PA9, alternate_functions: [GPIO]}
+  - {pin: 10, name: PA10, alternate_functions: [GPIO]}
+  - {pin: 11, name: PA11, alternate_functions: [GPIO]}
+  - {pin: 12, name: PA12, alternate_functions: [GPIO]}
+resources:
+  newPeripheral1:
+  - {resource_id: NEWPERIPHERAL1_0, display_name: 新型外设}
+  - {resource_id: NEWPERIPHERAL1_1}
+  - {resource_id: NEWPERIPHERAL1_2}
+  - {resource_id: NEWPERIPHERAL1_3}
+  - {resource_id: NEWPERIPHERAL1_4}
+  - {resource_id: NEWPERIPHERAL1_5}
+  - {resource_id: NEWPERIPHERAL1_6}
+  - {resource_id: NEWPERIPHERAL1_7}
+  - {resource_id: NEWPERIPHERAL1_8}
+  - {resource_id: NEWPERIPHERAL1_9}
+metadata:
+  cores:
+    count: 2
+    available: [CORE0, CORE1]
+    master: CORE0
+  cpu_frequency: 1800000
+  flash_size: 4MB
+  ram_size: 128KB
+selectors: {THA69999.p1: valueNew}
+memory_regions:
+- {name: 物理存储窗口1, start: '0x1000', size: '0x1000', type: flash, cacheable: true, memory: flashmem}
+ecu_resources:
+  Module1:
+    key1: key1string
+    key2: [sgtring2, 发士大夫, 4啊热问题我让他]
+checksum: sha256:92e68e003fdbc6a407d170430b30736c22260037aa8f439773b6519e82247540
