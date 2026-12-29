@@ -342,6 +342,7 @@ class CodeGenerator:
         """Generate all code files by discovering templates in search directories"""
         output_dir = Path(output_dir)
         module_name = self.configuration.short_name
+        def_name = (self.module_def.short_name if self.module_def is not None else module_name) or module_name
         self.warnings = []
         self.last_errors = []
         self.last_error = None
@@ -358,7 +359,7 @@ class CodeGenerator:
                 out_module_dir = out_module_dir / variant
                 logger.info(f"Generating for variant: {variant}")
         else:
-            out_module_dir = output_dir / module_name
+            out_module_dir = output_dir / def_name
             if variant and variant != "Default":
                 out_module_dir = out_module_dir / variant
                 logger.info(f"Generating for variant: {variant}")
@@ -699,9 +700,12 @@ class CodeGenerator:
 
                     name_lower = f.name.lower()
                     prefix_lower = f"{module_name}_".lower()
+                    def_name = (self.module_def.short_name if self.module_def is not None else module_name) or module_name
+                    def_prefix_lower = f"{def_name}_".lower() if def_name.lower() != module_name.lower() else ""
                     extra_prefixes = self.MODULE_EXTRA_PREFIXES.get(module_name.lower(), ())
 
                     if (not name_lower.startswith((prefix_lower, "module_"))
+                            and not (def_prefix_lower and name_lower.startswith(def_prefix_lower))
                             and name_lower.endswith(self.UNPREFIXED_TEMPLATE_SUFFIXES)):
                         # Linker / scatter scripts (Os "scatter.scat"): generated
                         # under their own name, as EB does
@@ -739,7 +743,11 @@ class CodeGenerator:
                                 'original_path': str(f.resolve()),
                                 'source_dir': str(md.resolve())
                             }
-                    elif name_lower.startswith(prefix_lower) or name_lower.startswith("module_"):
+                    elif (
+                        name_lower.startswith(prefix_lower)
+                        or name_lower.startswith("module_")
+                        or (def_prefix_lower and name_lower.startswith(def_prefix_lower))
+                    ):
                         try:
                             rel_path = f.parent.relative_to(md)
                         except ValueError:
@@ -747,10 +755,14 @@ class CodeGenerator:
 
                         rel_dir = str(rel_path).replace('\\', '/')
 
+                        preserve_output_name = False
                         if name_lower.startswith(prefix_lower):
                             suffix = f.name[len(module_name)+1:]
-                        else:
+                        elif name_lower.startswith("module_"):
                             suffix = f.name[7:] # remove Module_
+                        else:
+                            suffix = f.name[len(def_name)+1:]
+                            preserve_output_name = True
 
                         if suffix.endswith('.tpl'):
                             t_type = suffix[:-4]
@@ -761,13 +773,16 @@ class CodeGenerator:
 
                         dedup_key = f"{rel_dir}/{t_type}"
                         if dedup_key not in found:
-                            found[dedup_key] = {
+                            entry = {
                                 'type': t_type,
                                 'rel_dir': rel_dir,
                                 'template_name': f.name,
                                 'original_path': str(f.resolve()),
                                 'source_dir': str(md.resolve())
                             }
+                            if preserve_output_name:
+                                entry['output_name'] = f.name[:-4] if name_lower.endswith('.tpl') else f.name
+                            found[dedup_key] = entry
             except PermissionError:
                 pass
 

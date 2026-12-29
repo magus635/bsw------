@@ -1151,21 +1151,48 @@ class BuiltinFunctions:
     
     # ========== Model Functions ==========
 
+    def _current_module_root(self) -> Optional['ConfigurationNode']:
+        """Return the root ConfigurationNode of the module currently being rendered."""
+        renderer = getattr(self, 'renderer', None)
+        cur_root = getattr(renderer, '_current_module_root', None) if renderer is not None else None
+        if cur_root is not None:
+            return cur_root
+        stack = getattr(self.context_stack, '_stack', None)
+        if stack:
+            node = getattr(stack[0], 'node', None)
+            while node is not None and getattr(node, 'parent', None) is not None:
+                if getattr(node, 'node_type', None) == 'module':
+                    return node
+                node = node.parent
+            if node is not None and getattr(node, 'node_type', None) == 'module':
+                return node
+        return None
+
+    def as_modconf_all(self, module_name: str) -> List['ConfigurationNode']:
+        """Get all module root nodes matching definition name ``module_name`` (current module first)."""
+        from .renderer import _debug_log
+
+        if module_name is None:
+            return []
+
+        preferred = self._current_module_root()
+        if hasattr(self.symbol_table, 'get_modules_by_def'):
+            nodes = self.symbol_table.get_modules_by_def(module_name, preferred=preferred)
+        else:
+            single = self.symbol_table.get_module(module_name)
+            nodes = [single] if single is not None else []
+        if not nodes:
+            _debug_log(f"WARNING: Module '{module_name}' not loaded")
+        return nodes
+
     def as_modconf(self, module_name: str) -> Optional['ConfigurationNode']:
-        """Get a module's root configuration node by name.
+        """Get a module's root configuration node strictly by definition name (current module first).
 
         This is the key function for cross-module access.
         Example: as:modconf('Mcu') returns the Mcu module root.
         """
-        from .renderer import _debug_log
-
-        if module_name is None:
-            return None
-
-        result = self.symbol_table.get_module(module_name)
-        if not result:
-            _debug_log(f"WARNING: Module '{module_name}' not loaded")
-        return result
+        nodes = self.as_modconf_all(module_name)
+        return nodes[0] if nodes else None
 
 
     

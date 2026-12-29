@@ -148,8 +148,10 @@ class SymbolTable:
     """
     
     def __init__(self):
-        # Module name -> root ConfigurationNode
+        # Module name -> root ConfigurationNode (first/primary instance per definition name)
         self._modules: Dict[str, ConfigurationNode] = {}
+        # Module definition name (lowercase) -> all instance root nodes
+        self._modules_by_def: Dict[str, List[ConfigurationNode]] = {}
         # Secondary lookup aliases (e.g. configuration.short_name) without polluting _modules
         self._module_aliases: Dict[str, ConfigurationNode] = {}
         # Absolute path -> ConfigurationNode (cache for fast lookup)
@@ -159,8 +161,19 @@ class SymbolTable:
         self._template_modules: set = set()
     
     def register_module(self, module_name: str, root_node: ConfigurationNode):
-        """Register a module's configuration tree"""
-        self._modules[module_name.lower()] = root_node
+        """Register a module's configuration tree keyed by definition name."""
+        key = module_name.lower()
+        entries = self._modules_by_def.setdefault(key, [])
+        root_key = root_node.short_name.lower()
+        replaced = False
+        for i, existing in enumerate(entries):
+            if existing.short_name.lower() == root_key:
+                entries[i] = root_node
+                replaced = True
+                break
+        if not replaced:
+            entries.append(root_node)
+        self._modules[key] = entries[0]
         self._index_node(root_node)
 
     def register_module_alias(self, alias: str, root_node: ConfigurationNode):
@@ -184,8 +197,31 @@ class SymbolTable:
         return current data instead of pointing at outdated paths.
         """
         self._path_index.clear()
-        for root in self._modules.values():
-            self._index_node(root)
+        if self._modules_by_def:
+            for entries in self._modules_by_def.values():
+                for root in entries:
+                    self._index_node(root)
+        else:
+            for root in self._modules.values():
+                self._index_node(root)
+
+    def get_modules_by_def(
+        self,
+        def_name: str,
+        preferred: Optional[ConfigurationNode] = None,
+    ) -> List[ConfigurationNode]:
+        """Return all registered module root nodes for ``def_name`` (strictly by definition name)."""
+        if not def_name:
+            return []
+        nodes = list(self._modules_by_def.get(def_name.lower(), []))
+        if preferred is not None and len(nodes) > 1:
+            pref_name = preferred.short_name.lower()
+            for i, node in enumerate(nodes):
+                if node is preferred or node.short_name.lower() == pref_name:
+                    if i > 0:
+                        nodes.insert(0, nodes.pop(i))
+                    break
+        return nodes
 
     def get_module(self, module_name: str) -> Optional[ConfigurationNode]:
         """Get a module's root configuration node by name."""
@@ -193,7 +229,7 @@ class SymbolTable:
             return None
         
         name_lower = module_name.lower()
-        res = self._modules.get(name_lower) or self._module_aliases.get(name_lower)
+        res = self._module_aliases.get(name_lower) or self._modules.get(name_lower)
         if res:
             return res
             
@@ -308,6 +344,7 @@ class SymbolTable:
     def clear(self):
         """Clear all registered modules"""
         self._modules.clear()
+        self._modules_by_def.clear()
         self._module_aliases.clear()
         self._path_index.clear()
         self._template_modules.clear()

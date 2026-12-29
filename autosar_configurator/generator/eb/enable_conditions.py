@@ -191,22 +191,40 @@ def apply_enable_conditions(renderer, module_defs: Iterable[EcucModuleDef],
 
     seen = set()
     for module_def in module_defs:
-        if module_def is None or module_def.short_name in seen:
+        if module_def is None or id(module_def) in seen:
             continue
-        seen.add(module_def.short_name)
-        root = renderer.symbol_table.get_module(module_def.short_name)
+        seen.add(id(module_def))
         defs = _definitions_by_ref(module_def)
-        if root is None or not _has_conditions(defs):
+        if not _has_conditions(defs):
             continue
-        removed: set[int] = set()
-        lifted = _lift_single_containers(root, defs)
-        try:
-            walk(root, defs, removed)
-        finally:
-            for node, parent in lifted:
-                node.parent = parent
-        if removed:
-            _purge_names(root, removed)
+        roots = renderer.symbol_table.get_modules_by_def(module_def.short_name)
+        if not roots:
+            single = renderer.symbol_table.get_module(module_def.short_name)
+            roots = [single] if single is not None else []
+        if not roots:
+            continue
+        if len(roots) > 1:
+            def_refs = {
+                r.rstrip("/")
+                for r in (getattr(module_def, "ar_path", None), getattr(module_def, "definition_ref", None))
+                if r
+            }
+            matched = [
+                rt for rt in roots
+                if (getattr(rt, "definition_ref", "") or "").rstrip("/") in def_refs
+            ]
+            if matched:
+                roots = matched
+        for root in roots:
+            removed: set[int] = set()
+            lifted = _lift_single_containers(root, defs)
+            try:
+                walk(root, defs, removed)
+            finally:
+                for node, parent in lifted:
+                    node.parent = parent
+            if removed:
+                _purge_names(root, removed)
 
     if result.removed_paths:
         renderer.symbol_table.rebuild_path_index()
