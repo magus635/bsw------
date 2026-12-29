@@ -222,7 +222,8 @@ def test_wizard_offers_and_selects_a_chip_only_in_the_project(qtbot, tmp_path):
 
     page = ChipSelectionPage(ChipDatabase(), tmp_path, project)
     qtbot.addWidget(page)
-    assert page.chip_combo.currentData() == "ONLY_HERE"
+    assert page.chip_combo.currentData() == "project:ONLY_HERE"
+    assert page.get_selected_chip_name() == "ONLY_HERE"
     assert [r.resource_id for r in page.selected_chip.get_resources("gpt_channel")] == ["GPT0"]
 
 

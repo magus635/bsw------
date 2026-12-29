@@ -452,13 +452,15 @@ def test_hardware_mapping_wizard_repair_button(qtbot, tmp_path, library, message
     project = _project(tmp_path, library, chip="C")
     page = ChipSelectionPage(library, None, project)
     qtbot.addWidget(page)
-    assert page.chip_combo.currentData() == "C" and page.repair_btn.isEnabled()
+    assert page.chip_combo.currentData() == "library:C" and page.repair_btn.isEnabled()
+    assert page.get_selected_chip_name() == "C"
 
     opened["repair"] = True
     page.repair_btn.click()
     wizard = opened["wizards"][-1]
     assert wizard.initial_chip == "C" and wizard.project is project
-    assert page.chip_combo.currentData() == "C"
+    assert page.chip_combo.currentData() == "library:C"
+    assert page.get_selected_chip_name() == "C"
     assert library.get_chip("C").resource_version != "1.0.0"
 
 

@@ -1303,7 +1303,7 @@ def _make_variant_package_with_resource(
 </AUTOSAR>""",
         encoding="utf-8",
     )
-    (pkg_dir / "resource" / f"{pkg_dir_name.lower()}.properties").write_text(
+    (pkg_dir / "resource" / f"{pkg_dir_name.lower()}_CHIP_TEST.properties").write_text(
         f"CanTrcv.VariantChipProp: {chip_prop_val}\n", encoding="utf-8"
     )
     (pkg_dir / "module.json").write_text(
@@ -1334,6 +1334,7 @@ def test_cross_variant_replace_without_old_entry_uses_v8_config_path_and_reloads
 
     wm = WorkspaceManager()
     project = wm.create_project("WizVarProj", proj_dir / "WizVarProj.dpa", format_version=8)
+    project.selected_chip = "CHIP_TEST"
     lib_ref = LibraryRef(path="lib", kind="package")
     project.module_libraries = [lib_ref]
     pkgs = scan_library(lib_ref, proj_dir)

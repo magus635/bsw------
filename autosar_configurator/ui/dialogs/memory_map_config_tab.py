@@ -115,7 +115,10 @@ STATUS_TIPS = {
 MARK_TIPS = {
     "必需": "代码直接引用了该区域的链接符号，不能删除或改名",
     "自定义": "用户手动新增的执行区域，可自由编辑或删除",
-    "不再需要": "没有代码符号引用、且当前没有输出段放入；确认无用后可手动删除",
+    "不再需要": ("这个区域原本是「必需」区域（来自芯片默认布局，或之前扫描到的代码），"
+               "但最近一次扫描的源码里已经没有代码引用它的链接符号（Image$$区域名$$Base / Limit 等），"
+               "当前也没有输出段放进来——生成的链接文件里它只是一个空区域，白占地址。"
+               "工具不会自动删除；确认没有汇编/库用到后，可点「删除执行区域」，保留也不会出错。"),
     "待重新放置": "所在窗口与当前芯片不匹配，请在「窗口」下拉框重新选择",
 }
 ERROR_COLOR = "#b00020"
@@ -126,12 +129,28 @@ NO_LOADS_NOTE = ("没有配置加载区域：生成时只有一个 ROM_CODE，�
 NO_CHIP_WINDOWS = "还不知道芯片的存储窗口（先在上方开始扫描）"
 
 
-def start_text(region: ExecRegion) -> str:
-    """How a region starts, short, for the tree."""
+AFTER_TIP = ("起址由链接器决定：紧接前一个执行区域的实际结束地址，按本区域对齐（{align:#x}）向上取整；"
+             "实际地址要生成链接文件并链接后，在 .map 或「布局」页签里查看。")
+
+
+def start_text(region: ExecRegion, previous: Optional[str] = None, window_base: Optional[int] = None,
+               first: bool = False) -> str:
+    """How a region starts, short, for the tree.
+
+    ``previous`` is the region it follows in its window (same chain as ``plan.build_plan``:
+    by order, then name); ``first`` means it is the first region of its window and so starts
+    at the window's base ``window_base``.  Without that context, the generic text is kept.
+    """
     if region.start_mode == OFFSET:
+        if window_base is not None:
+            return f"窗口+{region.offset:#x}（{window_base + region.offset:#010x}）"
         return f"窗口+{region.offset:#x}"
     if region.start_mode == FIXED and region.address is not None:
         return f"{region.address:#010x}"
+    if first:
+        return f"窗口起始（{window_base:#010x}）" if window_base is not None else "窗口起始"
+    if previous:
+        return f"接 {previous} 之后"
     return "接上一个"
 
 
@@ -660,6 +679,15 @@ class ConfigTab(QWidget):
     def rows(self) -> List[SectionRow]:
         return list(self.result.rows) if self.result is not None else []
 
+    def _region_source(self, name: str) -> str:
+        """Where a required region came from, for the "不再需要" explanations."""
+        factory = self.factory()
+        entry = next((e for e in (factory.layout if factory else []) if e.get("name") == name), None)
+        if entry is None:
+            return "之前扫描到的代码引用过它"
+        note = entry.get("note")
+        return "芯片默认布局" + (f"，对应厂商链接脚本 {note}" if note else "")
+
     def factory(self):
         """The chip's factory data, or None."""
         if self.session is None:
@@ -753,7 +781,9 @@ class ConfigTab(QWidget):
                 if p.status in (rl.BY_RULE, rl.MANUAL) and p.target == region.name
             )
             if sec_count == 0:
-                hint = f"提示：区域 {region.name} 没有代码符号引用且当前无段放入；确认无用后可点「删除执行区域」。"
+                hint = (f"提示：区域 {region.name} 原本是必需区域（{self._region_source(region.name)}），"
+                        f"但本次扫描的源码里没有代码引用 Image$${region.name}$$… 等链接符号，也没有段放入，"
+                        f"链接文件里只是空区域；确认无用后可点「删除执行区域」。")
             else:
                 hint = f"提示：区域 {region.name} 当前接收 {sec_count} 个输出段（无代码符号强绑定，可编辑/改名或删除）。"
         elif region is not None and region.required:
@@ -870,7 +900,9 @@ class ConfigTab(QWidget):
             f"输出段 {len(shown)} / {len(self.rows())}；"
             + "，".join(f"{rl.STATUS_LABELS[s]} {counts[s]}" for s in (rl.BY_RULE, rl.MANUAL, rl.NOT_PLACED, rl.AGAIN)))
 
-    def _region_item(self, region, again: set, counts: Dict[str, int], orphan_reason: str = "") -> QTreeWidgetItem:
+    def _region_item(self, region, again: set, counts: Dict[str, int], orphan_reason: str = "",
+                     previous: Optional[str] = None, window_base: Optional[int] = None,
+                     first: bool = False) -> QTreeWidgetItem:
         marks = []
         if region.required and region.origin != NO_LONGER_NEEDED:
             marks.append("必需")
@@ -885,14 +917,24 @@ class ConfigTab(QWidget):
         if orphan_reason:
             marks.append(orphan_reason)
         item = QTreeWidgetItem([region.name, KIND_LABELS.get(region.kind, region.kind), "，".join(marks),
-                                str(counts.get(region.name, 0)), start_text(region),
+                                str(counts.get(region.name, 0)),
+                                start_text(region, previous, window_base, first),
                                 "" if region.size is None else f"{region.size:#x}", region.load_region])
         item.setData(0, Qt.UserRole, (REGION, region.name))
         item.setToolTip(0, f"{region.name}：{KIND_LABELS.get(region.kind, region.kind)}，"
                            f"窗口 {region.window or '（未选）'}，对齐 {region.align}，"
                            f"{START_LABELS.get(region.start_mode, region.start_mode)}，界限对齐 {region.limit_align}")
+        if region.start_mode == OFFSET or (region.start_mode == FIXED and region.address is not None):
+            pass
+        elif first:
+            item.setToolTip(4, "窗口里的第一个执行区域，从窗口基址开始。")
+        elif previous:
+            item.setToolTip(4, f"紧接同一窗口里的前一个执行区域 {previous}。\n"
+                               + AFTER_TIP.format(align=region.align))
         if marks:
             tip_lines = [f"{m}：{MARK_TIPS[m]}" for m in marks if m in MARK_TIPS]
+            if "不再需要" in marks:
+                tip_lines.append(f"{region.name} 的来历：{self._region_source(region.name)}")
             if tip_lines:
                 item.setToolTip(2, "\n".join(tip_lines))
         if region.name in again or orphan_reason or UNCONFIRMED_MARK in marks:
@@ -926,8 +968,11 @@ class ConfigTab(QWidget):
                                          str(sum(counts.get(r.name, 0) for r in regions))])
                 child.setData(0, Qt.UserRole, (WINDOW, group.name, window.name))
                 top.addChild(child)
+                previous = None
                 for region in regions:
-                    child.addChild(self._region_item(region, again, counts))
+                    child.addChild(self._region_item(region, again, counts, previous=previous,
+                                                     window_base=window.start, first=previous is None))
+                    previous = region.name
                 child.setExpanded(bool(regions))
                 used = used or bool(regions)
             top.setExpanded(used)

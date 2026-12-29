@@ -2,7 +2,7 @@
 Hardware Module - Chip database and resource mapping for AUTOSAR configuration
 
 This module provides:
-- ChipDatabase: Manages chip definitions (from YAML or built-in)
+- ChipDatabase: Manages chip definitions (from the chip YAML files in data/chips)
 - GenericResourceMapper: Generic data-driven mapper using YAML rules
 - EcuResourceParser: Parses ECU resources from EB Tresos files
 - XdmChipExtractor: Extracts chip definitions from XDM module files
@@ -11,7 +11,7 @@ This module provides:
 
 # Legacy chip database (primary API for backward compatibility)
 from .chip_database import (
-    ChipDatabase, ChipDefinition, PortPinDef,
+    ChipDatabase, ChipDefinition, PortPinDef, default_chips_dir, get_default_chip_database,
     IntcSourceDef, CanResourceDef, AdcResourceDef, SpiResourceDef
 )
 
@@ -66,6 +66,8 @@ from .chip_exporter import ChipDefinitionExporter
 __all__ = [
     # Legacy chip database (primary API)
     'ChipDatabase',
+    'default_chips_dir',
+    'get_default_chip_database',
     'ChipDefinition',  # This is the legacy version with fixed fields
     'PortPinDef',
     'IntcSourceDef',

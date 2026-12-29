@@ -397,6 +397,7 @@ Hardware Mapping 向导会自动搜索并加载 Properties 文件：
 from pathlib import Path
 from autosar_configurator.core.hardware import (
     ChipDatabase,
+    default_chips_dir,
     TresosPropertiesParser,
     build_chip_from_properties,
     find_properties_files
@@ -411,7 +412,7 @@ print(f"Ports: {len(chip.ports)}")
 print(f"ADC Units: {len(chip.adc_resources)}")
 
 # 方式B: 通过 ChipDatabase 加载
-db = ChipDatabase.create_default_database()
+db = ChipDatabase(default_chips_dir())  # 读取 data/chips/*.yaml
 chip = db.load_from_properties_file(properties_path)
 
 # 方式C: 自动扫描目录

@@ -397,9 +397,22 @@ def typed_fields_from_ecu(chip) -> Dict[str, Any]:
     return result
 
 
-def _unit_list(mod_dict: Dict[str, Any], list_keys: Tuple[str, ...],
+# These lists use the same IDs as the corresponding hardware mapping resources.
+UNIT_ID_KEYS = {
+    "can_controller": ("Can.HwUnitNode", "Can.HwUnitList"),
+    "adc_unit": ("Adc.HwUnitId", "Adc.HwUnitList"),
+    "spi_unit": ("Spi.HwUnitList", "Spi.HwUnitId"),
+    "eth_controller": ("Eth.HwUnitList",),
+    "wdg_unit": ("Wdg.WdgInstance", "Wdg.HwUnitList"),
+    "gpt_channel": ("Gpt.HwUnitList",),
+    "lin_channel": ("Lin.AvailableHWUnit", "Lin.HwUnitList"),
+}
+
+
+def _unit_list(mod_dict: Dict[str, Any], resource_type: str,
                count_keys: Tuple[str, ...], prefix: str) -> List[str]:
-    for k in list_keys:
+    for key in UNIT_ID_KEYS[resource_type]:
+        k = key.split(".", 1)[1]
         if k in mod_dict and mod_dict[k] is not None:
             items = [str(x).strip() for x in _as_list(mod_dict[k]) if str(x).strip()]
             if items:
@@ -429,7 +442,7 @@ def peripherals_from_ecu(ecu_resources: Dict[str, Dict[str, Any]]) -> Dict[str, 
 
     # 1. CAN controllers
     can = ecu_resources.get("Can") or {}
-    can_units = _unit_list(can, ("HwUnitNode", "HwUnitList"), ("MaxModules",), "CAN")
+    can_units = _unit_list(can, "can_controller", ("MaxModules",), "CAN")
     if can_units:
         # The vendor files have no FD flag; M_CAN modules (Can.MCAN0...) are FD capable.
         fd_val = can.get("FDSupport", "MCAN0" in can)
@@ -452,7 +465,7 @@ def peripherals_from_ecu(ecu_resources: Dict[str, Dict[str, Any]]) -> Dict[str, 
 
     # 2. ADC units
     adc = ecu_resources.get("Adc") or {}
-    adc_units = _unit_list(adc, ("HwUnitId", "HwUnitList"), ("MaxControllers", "MaxHwUnits"), "ADC")
+    adc_units = _unit_list(adc, "adc_unit", ("MaxControllers", "MaxHwUnits"), "ADC")
     if adc_units:
         res_val = adc.get("MaxResolution", 12)
         resolution = int(res_val) if isinstance(res_val, int) and not isinstance(res_val, bool) else 12
@@ -479,7 +492,7 @@ def peripherals_from_ecu(ecu_resources: Dict[str, Dict[str, Any]]) -> Dict[str, 
 
     # 3. SPI units
     spi = ecu_resources.get("Spi") or {}
-    spi_units = _unit_list(spi, ("HwUnitList", "HwUnitId"), ("MaxHwUnit", "MaxHwUnits"), "SPI")
+    spi_units = _unit_list(spi, "spi_unit", ("MaxHwUnit", "MaxHwUnits"), "SPI")
     if spi_units:
         dma_val = spi.get("DmaSupport", True)
         supports_dma = bool(dma_val) if isinstance(dma_val, bool) else True
@@ -499,7 +512,7 @@ def peripherals_from_ecu(ecu_resources: Dict[str, Dict[str, Any]]) -> Dict[str, 
 
     # 4. Ethernet controllers
     eth = ecu_resources.get("Eth") or {}
-    eth_units = _unit_list(eth, ("HwUnitList",), ("MaxControllers", "MaxHwUnits"), "ETH")
+    eth_units = _unit_list(eth, "eth_controller", ("MaxControllers", "MaxHwUnits"), "ETH")
     if eth_units:
         intf = [str(x).upper() for x in _as_list(eth.get("EthPhyIntf"))]
         supports_rgmii = ("RGMII" in intf) if intf else True
@@ -521,7 +534,7 @@ def peripherals_from_ecu(ecu_resources: Dict[str, Dict[str, Any]]) -> Dict[str, 
 
     # 5. Watchdog units
     wdg = ecu_resources.get("Wdg") or {}
-    wdg_units = _unit_list(wdg, ("WdgInstance", "HwUnitList"), ("MaxHwUnit",), "WDG")
+    wdg_units = _unit_list(wdg, "wdg_unit", ("MaxHwUnit",), "WDG")
     if wdg_units:
         derived["wdg_unit"] = [
             GenericResourceDef(
@@ -565,7 +578,7 @@ def peripherals_from_ecu(ecu_resources: Dict[str, Dict[str, Any]]) -> Dict[str, 
 
     # 7. GPT channels (from Gpt or Basetimer)
     gpt = ecu_resources.get("Gpt") or ecu_resources.get("Basetimer") or {}
-    gpt_units = _unit_list(gpt, ("HwUnitList",), ("MaxChannels", "MaxHwUnit"), "GPT")
+    gpt_units = _unit_list(gpt, "gpt_channel", ("MaxChannels", "MaxHwUnit"), "GPT")
     if gpt_units:
         derived["gpt_channel"] = [
             GenericResourceDef(
@@ -579,7 +592,7 @@ def peripherals_from_ecu(ecu_resources: Dict[str, Dict[str, Any]]) -> Dict[str, 
 
     # 8. LIN channels (from Lin or Asi)
     lin = ecu_resources.get("Lin") or ecu_resources.get("Asi") or {}
-    lin_units = _unit_list(lin, ("AvailableHWUnit", "HwUnitList"), ("MaxHwUnit", "MaxChannels"), "LIN")
+    lin_units = _unit_list(lin, "lin_channel", ("MaxHwUnit", "MaxChannels"), "LIN")
     if lin_units:
         derived["lin_channel"] = [
             GenericResourceDef(

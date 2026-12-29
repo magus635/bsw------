@@ -4,6 +4,7 @@ Provides CRUD operations for container instances with validation
 """
 from typing import Optional, List, Dict, Tuple, Any
 from pathlib import Path
+import copy
 import logging
 import os
 from enum import Enum
@@ -873,16 +874,32 @@ class ConfigurationManager:
             elif param_def.default_expr:
                 computed.append(param_name)     # needs the instance in its place: below
 
-        # Add to parent or top-level
-        if parent:
-            parent.add_sub_container(instance)
-        else:
-            self.configuration.add_container(instance)
+        # Add to parent or top-level; roll back tree/registry side effects on error
+        prev_parent_dirty = (parent.is_modified, parent.last_modified) if parent else None
+        prev_cfg_dirty = self.configuration.is_modified
+        try:
+            if parent:
+                parent.add_sub_container(instance)
+            else:
+                self.configuration.add_container(instance)
 
-        if computed:
-            self._apply_computed_defaults(instance, container_def, computed)
+            if computed:
+                self._apply_computed_defaults(instance, container_def, computed)
 
-        self._apply_package_rec_defaults(instance, container_def, computed_names=set(computed))
+            self._apply_package_rec_defaults(instance, container_def, computed_names=set(computed))
+        except Exception:
+            self.configuration._unregister_instance(instance)
+            if parent:
+                parent.sub_containers[:] = [c for c in parent.sub_containers if c is not instance]
+                parent.is_modified, parent.last_modified = prev_parent_dirty
+            else:
+                self.configuration.containers[:] = [
+                    c for c in self.configuration.containers if c is not instance
+                ]
+            self.configuration.is_modified = prev_cfg_dirty
+            instance.parent = None
+            instance.module_config = None
+            raise
 
         return instance
 
@@ -997,7 +1014,9 @@ class ConfigurationManager:
     def delete_container_instance(self,
                                   instance: EcucContainerValue,
                                   parent: Optional[EcucContainerValue] = None,
-                                  enforce_lock: bool = True):
+                                  enforce_lock: bool = True,
+                                  *,
+                                  ignore_ref_values: Optional[set] = None):
         """Delete a container instance
 
         Args:
@@ -1007,6 +1026,9 @@ class ConfigurationManager:
                 passes False undoes a container *this run* created for an edit the lock
                 then refused — that is cleanup, not a user deleting a Pre container, and
                 refusing it would leave an empty container behind.
+            ignore_ref_values: Optional set of ``id(EcucReferenceValue)`` entries
+                to exclude (used only by CreateContainerCommand undo for pre-existing
+                dangling references that it reverts safely).
 
         Raises:
             ValidationError if constraints are violated
@@ -1024,7 +1046,7 @@ class ConfigurationManager:
         
         
         # Check if instance is referenced by other containers
-        refs = self._find_references_to(instance)
+        refs = self._find_references_to(instance, ignore_ref_values=ignore_ref_values)
         if refs:
             ref_details = ', '.join([f"{src.short_name}.{ref_name}" for src, ref_name in refs])
             raise ValidationError(
@@ -1056,12 +1078,32 @@ class ConfigurationManager:
             For paste operations, use _check_multiplicity_before_add() beforehand.
             For undo operations, the previous state is assumed valid.
         """
-        if parent:
-            parent.add_sub_container(instance)
-            # Register in configuration registry
-            self.configuration._register_instance(instance)
-        else:
-            self.configuration.add_container(instance)
+        prev_parent = instance.parent
+        prev_mod_name = instance.module_name
+        prev_mod_cfg = instance.module_config
+        prev_parent_dirty = (parent.is_modified, parent.last_modified) if parent else None
+        prev_cfg_dirty = self.configuration.is_modified
+        try:
+            if parent:
+                parent.add_sub_container(instance)
+                # Register in configuration registry
+                self.configuration._register_instance(instance)
+            else:
+                self.configuration.add_container(instance)
+        except Exception:
+            self.configuration._unregister_instance(instance)
+            if parent:
+                parent.sub_containers[:] = [c for c in parent.sub_containers if c is not instance]
+                parent.is_modified, parent.last_modified = prev_parent_dirty
+            else:
+                self.configuration.containers[:] = [
+                    c for c in self.configuration.containers if c is not instance
+                ]
+            self.configuration.is_modified = prev_cfg_dirty
+            instance.parent = prev_parent
+            instance.module_name = prev_mod_name
+            instance.module_config = prev_mod_cfg
+            raise
     
     def set_parameter_value(self,
                            container: EcucContainerValue,
@@ -1088,13 +1130,44 @@ class ConfigurationManager:
         param_def = self.get_container_def(container.definition_ref).parameters[param_name]
 
         # Set value in container (DEFINITION-REF: absolute path, DEST: the parameter type)
-        container.set_parameter_value(param_name, value,
-                                      defrefs.absolute_ref(self.module_def, param_def.definition_ref))
-        param_value = container.parameter_values[param_name]
-        if defrefs.needs_repair(self.module_def, param_value.definition_ref):
-            param_value.definition_ref = defrefs.absolute_ref(self.module_def, param_value.definition_ref)
-        if param_value.dest_type in (None, defrefs.GENERIC_PARAM_DEST):
-            param_value.dest_type = defrefs.parameter_dest(param_def)
+        had_param = param_name in container.parameter_values
+        prev_param = container.parameter_values.get(param_name)
+        prev_fields = (
+            (
+                prev_param.definition_ref,
+                copy.deepcopy(prev_param.value),
+                prev_param.index,
+                prev_param.dest_type,
+                prev_param.is_modified,
+                prev_param.last_modified,
+            )
+            if prev_param is not None
+            else None
+        )
+        prev_dirty = (container.is_modified, container.last_modified)
+        try:
+            container.set_parameter_value(param_name, value,
+                                          defrefs.absolute_ref(self.module_def, param_def.definition_ref))
+            param_value = container.parameter_values[param_name]
+            if defrefs.needs_repair(self.module_def, param_value.definition_ref):
+                param_value.definition_ref = defrefs.absolute_ref(self.module_def, param_value.definition_ref)
+            if param_value.dest_type in (None, defrefs.GENERIC_PARAM_DEST):
+                param_value.dest_type = defrefs.parameter_dest(param_def)
+        except Exception:
+            if had_param and prev_param is not None and prev_fields is not None:
+                (
+                    prev_param.definition_ref,
+                    prev_param.value,
+                    prev_param.index,
+                    prev_param.dest_type,
+                    prev_param.is_modified,
+                    prev_param.last_modified,
+                ) = prev_fields
+                container.parameter_values[param_name] = prev_param
+            else:
+                container.parameter_values.pop(param_name, None)
+            container.is_modified, container.last_modified = prev_dirty
+            raise
 
     def convert_parameter_value(self,
                                 container: EcucContainerValue,
@@ -2123,7 +2196,12 @@ class ConfigurationManager:
         
         return errors
     
-    def _find_references_to(self, target_container: EcucContainerValue) -> List[Tuple[EcucContainerValue, str]]:
+    def _find_references_to(
+        self,
+        target_container: EcucContainerValue,
+        *,
+        ignore_ref_values: Optional[set] = None,
+    ) -> List[Tuple[EcucContainerValue, str]]:
         """Find all references pointing to a specific container
         
         This implements the TODO check: finds which containers reference the target,
@@ -2131,16 +2209,22 @@ class ConfigurationManager:
         
         Args:
             target_container: Container to search references for
+            ignore_ref_values: Optional set of ``id(EcucReferenceValue)`` entries
+                to exclude (used only for pre-existing dangling refs during undo).
             
         Returns:
             List of tuples (source_container, reference_name) that reference the target
         """
         # If we have a project context, use it for cross-module search
         if self.project_context:
-            return self.project_context.find_global_references_to(target_container)
+            return self.project_context.find_global_references_to(
+                target_container, ignore_ref_values=ignore_ref_values
+            )
             
         from .rules.reference_rules import ReferenceIntegrityRule
-        return ReferenceIntegrityRule.find_references_to(target_container, self.configuration)
+        return ReferenceIntegrityRule.find_references_to(
+            target_container, self.configuration, ignore_ref_values=ignore_ref_values
+        )
     
     # ========== Recommended Values Support ==========
     

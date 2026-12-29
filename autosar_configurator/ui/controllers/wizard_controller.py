@@ -6,7 +6,10 @@ back-reference to the main window (``self.win``) for shared state
 (config_manager, module_def, tree_view, current_project, undo_stack, statusbar)
 and Qt parenting.
 """
+import logging
 from PySide6.QtCore import Qt
+
+logger = logging.getLogger(__name__)
 
 
 class WizardController:
@@ -93,9 +96,24 @@ class WizardController:
             undo_stack=win.undo_stack,
             parent=win,
             project=win.current_project,
+            apply_chip=self._apply_mapping_chip,
         )
         wizard.wizard_completed.connect(self._on_hardware_wizard_completed)
         wizard.exec()
+
+    def _apply_mapping_chip(self, name, parent):
+        from ...core.hardware.ecu_resource_resolver import available_chip_names
+
+        # A one-off file import can exist only in the wizard's private database.
+        if name not in available_chip_names(self.win.current_project):
+            return True
+        controller = self.win.project_controller
+        if not controller.confirm_chip_change(name, parent=parent):
+            return False
+        controller.apply_project_chip(name, write_selectors=True)
+        self.win._has_unsaved_changes = True
+        controller.apply_layout_change(controller.last_chip_report)
+        return True
 
     def _on_hardware_wizard_completed(self, data: dict):
         """Handle hardware mapping wizard completion."""
@@ -105,14 +123,44 @@ class WizardController:
         applied = data.get("applied_count", 0)
         skipped = data.get("skipped_count", 0)
         failed = data.get("failed_count", 0)
+        errors = data.get("errors") or []
+        skip_reasons = data.get("skip_reasons") or []
 
         win.tree_view.refresh()
+        if applied > 0:
+            win._has_unsaved_changes = True
+            cfg = getattr(getattr(win, "config_manager", None), "configuration", None)
+            if cfg is not None:
+                cfg.is_modified = True
+            save_action = getattr(win, "save_project_action", None)
+            if save_action is not None:
+                save_action.setEnabled(True)
+            panel = getattr(win, "config_panel", None)
+            if (
+                panel is not None
+                and getattr(panel, "current_instance", None) is not None
+                and callable(getattr(panel, "refresh", None))
+            ):
+                panel.refresh()
+            dep_ctrl = getattr(win, "dep_graph_controller", None)
+            if dep_ctrl is not None and callable(getattr(dep_ctrl, "_update_dependency_graph_if_open", None)):
+                dep_ctrl._update_dependency_graph_if_open()
         msg = f"Hardware mapping for {chip}: {applied}/{actions} actions applied"
         if skipped:
-            msg += f", {skipped} skipped (not yet implemented)"
+            first_skip = ""
+            if skip_reasons and isinstance(skip_reasons[0], dict):
+                first_skip = skip_reasons[0].get("reason", "")
+            msg += f", {skipped} skipped" + (f" ({first_skip})" if first_skip else "")
+            for entry in skip_reasons:
+                logger.info("Hardware mapping skipped: %s", entry)
         if failed:
-            msg += f", {failed} failed"
-        win.statusbar.showMessage(msg, 5000)
+            first_err = ""
+            if errors and isinstance(errors[0], dict):
+                first_err = errors[0].get("error", "")
+            msg += f", {failed} failed" + (f" ({first_err})" if first_err else "")
+            for entry in errors:
+                logger.warning("Hardware mapping failed: %s", entry)
+        win.statusbar.showMessage(msg, 8000 if (failed or skipped) else 5000)
 
     def launch_import_wizard(self):
         """Launch the import wizard."""
