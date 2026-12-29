@@ -1205,3 +1205,104 @@ def test_pr_port_prototype_sr_send_binding(tmp_path: Path):
     assert "Rte_Write_PP_Status_Status" in sender_h
     assert "Rte_SenderInst_PP_Status_Status" in sender_h
     assert "Rte_Read_PP_Status_Status" not in sender_h
+
+
+def test_wdg_mcal_does_not_collide_with_wdg_30_sbc_ib(tmp_path: Path):
+    """Vendor-aliased Wdg_30_Sbc_ib_bswmd.arxml (SHORT-NAME Wdg) stays separate from MCAL Wdg Settings."""
+    sys_dir = tmp_path / "system"
+    ib_dir = sys_dir / "InternalBehavior"
+    cfg_dir = sys_dir / "McalSettings"
+    integ_dir = tmp_path / "integration"
+    ib_dir.mkdir(parents=True, exist_ok=True)
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    integ_dir.mkdir(parents=True, exist_ok=True)
+
+    (ib_dir / "Wdg_30_Sbc_ib_bswmd.arxml").write_text(
+        dedent("""\
+            <?xml version="1.0" encoding="UTF-8"?>
+            <AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+              <AR-PACKAGES>
+                <AR-PACKAGE>
+                  <SHORT-NAME>MICROSAR</SHORT-NAME>
+                  <AR-PACKAGES>
+                    <AR-PACKAGE>
+                      <SHORT-NAME>Wdg_30_Sbc_ib_bswmd</SHORT-NAME>
+                      <AR-PACKAGES>
+                        <AR-PACKAGE>
+                          <SHORT-NAME>BswModuleDescriptions</SHORT-NAME>
+                          <ELEMENTS>
+                            <BSW-MODULE-DESCRIPTION>
+                              <SHORT-NAME>Wdg</SHORT-NAME>
+                              <INTERNAL-BEHAVIORS>
+                                <BSW-INTERNAL-BEHAVIOR>
+                                  <SHORT-NAME>WdgBehavior</SHORT-NAME>
+                                  <EXCLUSIVE-AREAS>
+                                    <EXCLUSIVE-AREA><SHORT-NAME>WDG_30_SBC_EXCLUSIVE_AREA_0</SHORT-NAME></EXCLUSIVE-AREA>
+                                    <EXCLUSIVE-AREA><SHORT-NAME>WDG_30_SBC_EXCLUSIVE_AREA_1</SHORT-NAME></EXCLUSIVE-AREA>
+                                  </EXCLUSIVE-AREAS>
+                                </BSW-INTERNAL-BEHAVIOR>
+                              </INTERNAL-BEHAVIORS>
+                            </BSW-MODULE-DESCRIPTION>
+                          </ELEMENTS>
+                        </AR-PACKAGE>
+                      </AR-PACKAGES>
+                    </AR-PACKAGE>
+                  </AR-PACKAGES>
+                </AR-PACKAGE>
+              </AR-PACKAGES>
+            </AUTOSAR>
+        """),
+        encoding="utf-8",
+    )
+    (cfg_dir / "Settings_Wdg.xml").write_text(
+        dedent("""\
+            <?xml version="1.0" encoding="UTF-8"?>
+            <Settings>
+              <Synchronization>
+                <BswImplementationName>/THA6_AS440/Wdg_Impl</BswImplementationName>
+                <ModuleName>Wdg</ModuleName>
+                <ExclusiveAreas>
+                  <ExclusiveArea name="Init"/>
+                  <ExclusiveArea name="SetMode"/>
+                </ExclusiveAreas>
+              </Synchronization>
+            </Settings>
+        """),
+        encoding="utf-8",
+    )
+    (integ_dir / "Settings_Mcal.xml").write_text(
+        dedent("""\
+            <?xml version="1.0" encoding="UTF-8"?>
+            <Settings>
+              <Synchronization>
+                <ModuleName>Wdg</ModuleName>
+                <ExclusiveAreas>
+                  <ExclusiveArea name="ISRHandler"/>
+                  <ExclusiveArea name="Init"/>
+                  <ExclusiveArea name="SetMode"/>
+                  <ExclusiveArea name="SetTriggerCondition"/>
+                </ExclusiveAreas>
+              </Synchronization>
+            </Settings>
+        """),
+        encoding="utf-8",
+    )
+
+    ib_index = BswIbIndex.load_directory(sys_dir, extra_dirs=[integ_dir])
+    wdg_entries = ib_index.by_module_name["Wdg"]
+    assert len(wdg_entries) == 2
+
+    sbc_entry = next(e for e in wdg_entries if e.has_ib_arxml)
+    mcal_entry = next(e for e in wdg_entries if not e.has_ib_arxml)
+
+    assert sbc_entry.exclusive_areas == [
+        "WDG_30_SBC_EXCLUSIVE_AREA_0",
+        "WDG_30_SBC_EXCLUSIVE_AREA_1",
+    ]
+    assert mcal_entry.default_generate_function is True
+    assert set(mcal_entry.exclusive_areas) == {
+        "Init",
+        "SetMode",
+        "ISRHandler",
+        "SetTriggerCondition",
+    }

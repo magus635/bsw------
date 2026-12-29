@@ -220,10 +220,24 @@ class BswIbIndex:
         index.finalize()
         return index
 
+    @staticmethod
+    def _is_vendor_aliased_ib_arxml(bmd: BswIbModuleData, mod_name: str) -> bool:
+        if not bmd.has_ib_arxml or not bmd.source_file:
+            return False
+        fname = Path(bmd.source_file).name
+        if not fname.lower().endswith("_ib_bswmd.arxml"):
+            return False
+        stem = fname[: -len("_ib_bswmd.arxml")].strip()
+        return bool(stem) and stem.casefold() != mod_name.casefold()
+
     def _get_or_create_module_data(self, mod_name: str, source_label: str) -> BswIbModuleData:
         existing = self.by_module_name.get(mod_name, [])
-        if existing:
-            return existing[0]
+        for bmd in existing:
+            if not bmd.has_ib_arxml:
+                return bmd
+        for bmd in existing:
+            if not self._is_vendor_aliased_ib_arxml(bmd, mod_name):
+                return bmd
         bmd = BswIbModuleData(
             ar_path=f"/AUTOSAR/{mod_name}/{mod_name}",
             module_short_name=mod_name,
