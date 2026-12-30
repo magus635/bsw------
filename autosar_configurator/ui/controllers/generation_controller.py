@@ -264,6 +264,10 @@ class GenerationController:
                     upd_fn(Path(output_dir), generated=[mod_name], skipped=[], failed=[], duration_s=time.perf_counter() - start_ts)
                 return
 
+            appl_source_dir = None
+            if win.current_project and getattr(win.current_project, "path", None):
+                appl_source_dir = project_paths.appl_source_dir(win.current_project)
+
             generator = CodeGenerator(
                 win.module_def,
                 win.config_manager.configuration,
@@ -277,6 +281,7 @@ class GenerationController:
                 ecu_resources=ecu_resources,
                 project_root=project_dir,
                 package_dir_name=package_dir_name,
+                appl_source_dir=appl_source_dir,
             )
 
             # Pass parent output directory; generator.generate_all() handles the ModuleName/ subdir
@@ -387,7 +392,7 @@ class GenerationController:
             finished = Signal(str, str, str)  # module_name, status (GEN/SKIP/FAIL), message
 
         class GenWorker(QRunnable):
-            def __init__(self, name, manager, out_path, variant_name=None, variant_overrides=None, project_variants=None, project_template_dir=None, package_template_dir=None, all_configs=None, selected_chip=None, ecu_resources=None, project_root=None, flat=False, package_dir_name=None, project=None):
+            def __init__(self, name, manager, out_path, variant_name=None, variant_overrides=None, project_variants=None, project_template_dir=None, package_template_dir=None, all_configs=None, selected_chip=None, ecu_resources=None, project_root=None, flat=False, package_dir_name=None, project=None, appl_source_dir=None):
                 super().__init__()
                 self.name = name
                 self.manager = manager
@@ -404,6 +409,7 @@ class GenerationController:
                 self.flat = flat
                 self.package_dir_name = package_dir_name
                 self.project = project
+                self.appl_source_dir = appl_source_dir
                 self.signals = GenSignals()
 
             @Slot()
@@ -456,6 +462,7 @@ class GenerationController:
                         ecu_resources=self.ecu_resources,
                         project_root=self.project_root,
                         package_dir_name=self.package_dir_name,
+                        appl_source_dir=self.appl_source_dir,
                     )
                     variant_to_use = self.variant_name if self.variant_name else "Default"
                     generated = generator.generate_all(
@@ -696,6 +703,11 @@ class GenerationController:
             overlay_root, package_dir, project_root = _template_sources(win, name)
             pkg_dir_name = project_paths.package_dir_name(win.current_project, name)
             mod_out_path = project_paths.gen_dir(win.current_project, name) if is_flat else output_path
+            appl_source_dir = (
+                project_paths.appl_source_dir(win.current_project)
+                if getattr(win.current_project, "path", None)
+                else None
+            )
 
             worker = GenWorker(
                 name, manager, mod_out_path,
@@ -711,6 +723,7 @@ class GenerationController:
                 flat=is_flat,
                 package_dir_name=pkg_dir_name,
                 project=win.current_project,
+                appl_source_dir=appl_source_dir,
             )
             worker.setAutoDelete(False)  # Prevent automatic deletion
             # Use QueuedConnection for cross-thread signal delivery

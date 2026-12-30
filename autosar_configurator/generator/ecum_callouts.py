@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from ..core import project_paths
+from .userblock_merge import parse_userblocks as _parse_userblocks
 
 ECUM_CALLOUT_LIST_MAP: Tuple[Tuple[str, str], ...] = (
     ("EcuMDriverInitListZero", "EcuM_AL_DriverInitZero"),
@@ -22,9 +23,6 @@ ECUM_CALLOUT_LIST_MAP: Tuple[Tuple[str, str], ...] = (
 _OPTIONAL_EMPTY_CALLOUTS = frozenset({"EcuM_AL_DriverInitTwo", "EcuM_AL_DriverInitThree"})
 _ALWAYS_INCLUDED_HEADERS = frozenset({"ecum.h", "ecum_privatecfg.h"})
 
-_USERBLOCK_OPEN_RE = re.compile(r"<USERBLOCK\s+([^>\n]+?)\s*>")
-_USERBLOCK_CLOSE_RE = re.compile(r"</USERBLOCK>")
-_USERBLOCK_ANY_MARKER_RE = re.compile(r"</?USERBLOCK(?:\s[^>\n]*)?>")
 _C_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
 _INCLUDE_RE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.MULTILINE)
 _CORE_GUARD_RE = re.compile(
@@ -240,52 +238,9 @@ def _userblock_banner(tag: str) -> str:
 def parse_userblocks(text: str) -> Dict[str, str]:
     """Extract verbatim contents inside ``<USERBLOCK Name> ... </USERBLOCK>`` markers.
 
-    Raises:
-        ValueError: if markers are unpaired, nested, duplicated, or malformed.
+    Delegates to :func:`autosar_configurator.generator.userblock_merge.parse_userblocks`.
     """
-    norm = text.replace("\r\n", "\n")
-    tokens: List[Tuple[str, str, int, int]] = []
-    for m in _C_COMMENT_RE.finditer(norm):
-        comment = m.group(0)
-        open_m = _USERBLOCK_OPEN_RE.search(comment)
-        close_m = _USERBLOCK_CLOSE_RE.search(comment)
-        if open_m and close_m:
-            raise ValueError("EcuM_Callout_Stubs.c 中的 USERBLOCK 起止标记位于同一注释块，已中止同步")
-        if open_m:
-            if not comment.startswith("/*"):
-                raise ValueError(f"USERBLOCK '{open_m.group(1).strip()}' 注释格式不完整，已中止同步")
-            tokens.append(("open", open_m.group(1).strip(), m.start(), m.end()))
-        elif close_m:
-            if not comment.startswith("/*"):
-                raise ValueError("USERBLOCK 结束标记注释格式不完整，已中止同步")
-            tokens.append(("close", "", m.start(), m.end()))
-
-    raw_marker_count = len(_USERBLOCK_ANY_MARKER_RE.findall(norm))
-    if raw_marker_count != len(tokens):
-        raise ValueError("EcuM_Callout_Stubs.c 中的 USERBLOCK 标记未正确闭合，已中止同步以保护用户代码")
-
-    blocks: Dict[str, str] = {}
-    active_name: Optional[str] = None
-    body_start = 0
-
-    for kind, name, start, end in tokens:
-        if kind == "open":
-            if active_name is not None:
-                raise ValueError(f"USERBLOCK '{active_name}' 缺少结束标记 </USERBLOCK>，已中止同步")
-            if name in blocks:
-                raise ValueError(f"USERBLOCK '{name}' 存在重复定义，已中止同步")
-            active_name = name
-            body_start = end + 1 if end < len(norm) and norm[end] == "\n" else end
-        else:
-            if active_name is None:
-                raise ValueError("存在孤立的 </USERBLOCK> 结束标记，已中止同步以保护用户代码")
-            blocks[active_name] = norm[body_start:start]
-            active_name = None
-
-    if active_name is not None:
-        raise ValueError(f"USERBLOCK '{active_name}' 未闭合，已中止同步以保护用户代码")
-
-    return blocks
+    return _parse_userblocks(text, source_label="EcuM_Callout_Stubs.c")
 
 
 def _emit_userblock_lines(name: str, preserved: Dict[str, str], default_body: str) -> List[str]:
@@ -477,10 +432,10 @@ def render_ecum_callout_stubs_c(project: Any, *, existing_text: Optional[str] = 
 
 
 def default_ecum_callout_stubs_path(project: Any) -> Path:
-    """Return ``<project_root>/<integration>/EcuM_Callout_Stubs.c``."""
+    """Return ``<appl_source_dir>/EcuM_Callout_Stubs.c``."""
     if project is None or not getattr(project, "path", None):
         raise ValueError("工程尚未保存，无法确定 EcuM_Callout_Stubs.c 输出路径")
-    return project_paths.resolve(project, "integration") / "EcuM_Callout_Stubs.c"
+    return project_paths.appl_source_dir(project) / "EcuM_Callout_Stubs.c"
 
 
 def sync_ecum_callout_stubs(
@@ -611,7 +566,9 @@ def check_ecum_callout_drift(
 
     function_diffs: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {}
     for _list_name, fn_name in ECUM_CALLOUT_LIST_MAP:
-        exp_stmts = tuple(_normalize_stmt(s) for s in fn_to_stmts.get(fn_name, []) if s.strip())
+        raw_exp = "\n".join(fn_to_stmts.get(fn_name, []))
+        cleaned_exp = _C_COMMENT_RE.sub("", raw_exp)
+        exp_stmts = tuple(_normalize_stmt(s) for s in cleaned_exp.splitlines() if s.strip())
         pre = _extract_callout_pre_userblock(text, fn_name)
         if pre is None:
             if not exp_stmts and fn_name in _OPTIONAL_EMPTY_CALLOUTS:

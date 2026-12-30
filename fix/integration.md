@@ -347,3 +347,142 @@ powershell
 
 即可消除该错误。如果你需要我直接修改 Sources.mk 并跑 check / rebuild 验证，请告诉我即可。
 
+# 额外动态生成组件
+
+Ran scan SIP Appl outside GenData for Vector generated files
+Ran survey SIP and StartApplication7 directories and GenData diff
+Ran inspect StartApplication7 IntegrationProject generated files
+Ran inspect SIP Source, Script_THA6206, Include, and GenData artifacts
+Ran verify StartApplication7 build files and Vector generator headers
+Analyzed modules.mk:L1-48
+Analyzed Sources.mk:L1-79
+Analyzed Includes.mk:L1-26
+Checked task Verify StartApplication7 build files and Vector generator headers
+Ran check SA7 Include/SchM dirs and gen1 vs gen diff
+Killing task Verify StartApplication7 build files and Vector generator headers
+Ran cross-check all Vector generated files against SA7 gen and IP GenData
+Ran check exact gen module outputs and callout generator tags
+
+结合完整 Vector SIP 工程（[StartApplication\Appl](file:///D:/Auto_ToolAndFirmware/ConfigureTool/CBD2401366_D01/Applications/SipAddon/StartApplication/Appl)）与集成构建工程（[StartApplication7\IntegrationProject](file:///D:/ARM/bsw/StartApplication7/IntegrationProject)，参考 [modules.mk](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/modules.mk)、[Sources.mk](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/MakeSupport/Sources.mk)、[Includes.mk](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/MakeSupport/Includes.mk)），在**排除 `GenData` 与 Simulink 代码**后，Vector 工具动态生成、且 **`StartApplication7\gen` 和 `StartApplication7\IntegrationProject\Appl\GenData` 均未覆盖**的代码/文件可分为以下 **5 大类**：
+
+---
+
+### 一、`Appl/Source` 下的动态 Callout Stubs（DaVinci Configurator Classic 动态生成 + `<USERBLOCK>` 增量合并）
+
+在 Vector 工作流中，这类文件故意放在 `Appl/Source/` 而非 `GenData/`，但**文件骨架、驱动初始化列表、Hook 声明均由 DaVinci Configurator Classic 5.30.35 SP2 随配置动态重生成**（仅保留 `<USERBLOCK>` 内的用户手写代码）：
+
+| 文件 | 实际路径（StartApplication7） | 动态生成内容 | `gen` / `IP\GenData` 覆盖情况 |
+| :--- | :--- | :--- | :--- |
+| **`EcuM_Callout_Stubs.c`** | [EcuM_Callout_Stubs.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/EcuM_Callout_Stubs.c) | 根据配置自动生成 `EcuM_AL_DriverInitZero()`（`*_InitMemory`、`Dem_PreInit`、`Det_Init`）与 `EcuM_AL_DriverInitOne()`（DriverInitList 调用序列）及各 EcuM Callout 桩 | **未覆盖**（`gen\EcuM` 未生成该文件） |
+| **`Os_Callout_Stubs.c`** | [Os_Callout_Stubs.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/Os_Callout_Stubs.c) | 根据 OS Hook 配置动态生成 `ShutdownHook`、`ErrorHook`、`ProtectionHook`、`Os_PanicHook` 等桩框架 | **未覆盖**（`gen\Os` 未生成该文件） |
+| **`BswInit.c`** | [BswInit.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/BswInit.c) | 带 `<USERBLOCK>` 的初始化/空任务占位桩（[Sources.mk:24](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/MakeSupport/Sources.mk#L24) 参与编译） | **未覆盖** |
+| **`BswM_Callout_Stubs.c`** | [BswM_Callout_Stubs.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/BswM_Callout_Stubs.c) | 根据 BswM ActionList/UserCallout 动态生成的桩函数 | **名义覆盖、实际被排除**：`gen\BswM\src\BswM_Callout_Stubs.c` 虽已生成，但 [Sources.mk:29](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/MakeSupport/Sources.mk#L29) 显式 `filter-out`，改用 `Appl/Source` 下的定制版 |
+
+---
+
+### 二、vLinkGen 动态生成的链接脚本模板（`gen\vLinkGen` 未覆盖）
+
+`gen\vLinkGen` 目前只产出 `vLinkGen_Cfg.h`、`vLinkGen_Lcfg.h`、`vLinkGen_Lcfg.c`，**未生成链接脚本**：
+
+| 文件 | 实际路径 | 生成工具与动态内容 | 备注 |
+| :--- | :--- | :--- | :--- |
+| **`vLinkGen_Template.ld`** | [vLinkGen_Template.ld](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/vLinkGen_Template.ld) | **vLinkGen** 根据内存区域/段/核分组配置动态生成的 GNU 链接脚本（文件头带 `VLINKGEN02000/02100` 生成日志） | 在 ADS/ArmClang 构建中，实际链接的 [THA6206_Ads.sct](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/THA6206_Ads.sct) 与 [LinkerSymbols.txt](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/MakeSupport/LinkerSymbols.txt) 是由该文件转换派生而来（注：`Os_Link*.ld` 5 个文件已由 `gen\Os\link\` 覆盖） |
+
+---
+
+### 三、SWC 源码模板与独立合约头文件（MICROSAR RTE Generator 4.38.02 动态生成）
+
+由 **MICROSAR RTE Generator** 根据 `StartApplication.dpa` 中的 SWC Port / Runnable / DataType 动态生成（含 `<< Start of runnable implementation >>` 合并区）：
+
+1. **9 个参与编译的 SWC `.c` 模板文件**（均未由 `gen\Rte` 生成）：
+   - Core0/1 应用 SWC（8 个）：[McuComplexDrvComponent.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/McuComplexDrvComponent.c)、[McuFaultDetectionComponent.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/McuFaultDetectionComponent.c)、[McuFsmComponent.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/McuFsmComponent.c)、[McuIocCore0Component.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/McuIocCore0Component.c)、[McuIocCore1Component.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/McuIocCore1Component.c)、[McuOptCapabilityComponent.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/McuOptCapabilityComponent.c)、[McuSafetyCheckComponent.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/McuSafetyCheckComponent.c)、[McuSampleProcessingComponent.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/McuSampleProcessingComponent.c)
+   - Core1 CDD SWC（1 个）：[RdcOperate.c](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/SourceCore1/CDD/Rdc/src/RdcOperate.c)（`SW-C Type: Rte_RdcOperate`）
+2. **SWC 合约头文件（Contract Phase）差异**：
+   - 8 个 `Mcu*Component` 的 `Rte_<Swc>.h` / `_Type.h` / `_MemMap.h` 已在 `gen\Rte\include\Components\` 覆盖；但原 SIP 还在 `Appl\Source\<SwcName>\` 下为每个 SWC 单独生成了一整套独立合约包（`Rte.h`、`Rte_Cfg.h`、`Rte_Type.h`、`Rte_UserTypes.h`、`Rte_DataHandleType.h` 等，共 80 个文件）。
+   - **未覆盖项**：`Rte_RdcOperate.h`（原 SIP 位于 [Rte_RdcOperate.h](file:///D:/Auto_ToolAndFirmware/ConfigureTool/CBD2401366_D01/Applications/SipAddon/StartApplication/Appl/SourceCore1/CDD/Rdc/include/Rte_RdcOperate.h)）及 `RdcOperate_MemMap.h` 均不在 `gen\Rte\include\Components\` 中。
+
+---
+
+### 四、第三方 / 平台模块的动态 `*_MemMap.h`（DaVinci Configurator Classic 动态生成）
+
+`IntegrationProject\Appl\GenData` 目前放了 `Exti_MemMap.h`、`Fc_MemMap.h`、`Intc_MemMap.h`、`Tsensor_MemMap.h`、`Appl_Cbk.h` 以及 MCAL 的 `Fee_Cfg.h`/`Fee_PBcfg.c`（7 个文件）；除此之外，**仍有 3 个由 DaVinci Configurator Classic 5.30.35 SP2 动态生成的 `*_MemMap.h`** 散落在构建目录中且未由 `gen\MemMap` 覆盖：
+
+| 文件 | 实际路径（StartApplication7） | 说明 |
+| :--- | :--- | :--- |
+| **`App_MemMap.h`** | [App_MemMap.h](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Application/inc/App_MemMap.h) | SafetyLib Demo 应用内存段映射 |
+| **`SfLib_MemMap.h`** | [SfLib_MemMap.h](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Common/inc/SfLib_MemMap.h) | SafetyLib 库内存段映射 |
+| **`Mcall_MemMap.h`** | [Mcall_MemMap.h](file:///D:/ARM/bsw/StartApplication7/integration/Platform/Common/include/Mcall_MemMap.h) | 此前已按需求从 `gen\MemMap` 移除，目前静态承接在 `Platform\Common\include` |
+
+---
+
+### 五、原 SIP 构建与调试链路中的其余动态生成文件（`gen` / `IP\GenData` 均未覆盖）
+
+1. **配置代码级零星缺口（值得优先核查）**：
+   - **`WdgM_StatusNotifications_Core0.c`**：`gen\WdgM\src\` 目前仅生成了 `WdgM_StatusNotifications_Core1.c`，**缺失** Core0 版本（原 SIP 位于 [WdgM_StatusNotifications_Core0.c](file:///D:/Auto_ToolAndFirmware/ConfigureTool/CBD2401366_D01/Applications/SipAddon/StartApplication/Appl/GenData/WdgM_StatusNotifications_Core0.c)）。
+   - **`usrostyp.h`**：原 SIP 中由 OS 生成于 `GenData\usrostyp.h`，`gen\Os` 未生成。
+   - **未启用外设的 MCAL 配置**：原 SIP `GenData` 中还包含 `Eth`/`Intc`/`Lin`/`Ocu`/`Uart` 的 `*_Cfg.h`/`*_PBcfg.c/.h` 及 `Wdg_Cbk.h`（当前 `modules.mk` 未启用这些驱动）。
+2. **Vector 构建/调试工具动态产物（StartApplication7 改用自研构建后未再生成）**：
+   - **`Makefile.config.generated`**（[SIP](file:///D:/Auto_ToolAndFirmware/ConfigureTool/CBD2401366_D01/Applications/SipAddon/StartApplication/Appl/Makefile.config.generated)）：vBRS 动态生成的主振/CPU/外设时钟及芯片宏（`MAIN_OSC_CLK`、`TIMEBASE_CLOCK`、`PERIPH_CLOCK`）。
+   - **11 个模块动态规则 Makefile**：`GenData\Make\{BswM,CanTp,ComM,Nm,PduR,SoAd}_rules_generated.mak`、`GenData\mak\Rte_{cfg,check,defs,rules}.mak`、`GenData\mak\WdgM_rules_generated.mak`。
+   - **调试与交换文件**：OS 动态生成的 3 个 ORTI 文件（`Os_Trace.ORT`、`Os_Trace_OsCore0.ORT`、`Os_Trace_OsCore1.ORT`，供 Trace32 识别任务/栈），以及 `Rte.oil`、`{BswM,ComM,EcuM}_XMI21.xml`。
+
+---
+
+### 附：容易混淆但属于“静态交付模板”（非配置动态生成）的文件
+
+以下文件虽带 Vector 版权头或参与编译，但属于 SIP 随包静态代码/手工集成模板，**不会随 ARXML 配置动态重生成**：
+- **vBRS 静态源码与模板**：`BrsMain.c`、`BrsMainStartup.c`、`BrsHw.c`、`ARMBrsHw_CortexR52.c`、`ARMBrsHwIntTb_CortexR52.c`、`ARMStartup_CortexR52.c`、`BrsMain_Appl.c`、`BrsMain_Callout_Stubs.c`、`BrsMain_Cfg.h`、`Brs_MemMap.h`（vBRS 真正动态生成的是 `gen\vBRS` 中的 `vBrsCfg.h`、`vBrs_Lcfg.h/.c` 以及上文的 `Makefile.config.generated`）。
+- **基础/抽象静态头与手工桩**：`Dcm_Callout_Stubs.c`、`MemMap.h`、`Compiler_Cfg.h`、`Compiler.h`、`Platform_Types.h`、`Std_Types.h`、`ComStack_Types.h`、`MemIf_Types.h`。
+- **MCAL SchM 补丁**：`IntegrationProject\Appl\ThirdParty\SchM\src\SchM_*.c`（当 `GEN_DIR=gen` 时已在 [Sources.mk:12-13](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/MakeSupport/Sources.mk#L12-L13) 关闭，由 `gen\Rte\src\Rte.c` 统一承接）。
+
+# 实施 Source 目录下 EcuM_Callout_Stubs.c 
+
+
+
+### 1. 方案选择：分层混合架构（工具做通用基础设施 + EB 模板做模块代码）
+
+参照 Vector DaVinci 的 `AbstractOutputFile + IUserBlocks + JetTemplate` 分层思想，将职责严格解耦：
+
+| 层级 | 负责方 | 职责 | 原因 |
+| :--- | :--- | :--- | :--- |
+| **路径与路由** | **工具层**（`project_paths.py` + `generator.py`） | 支持 `directories.appl_source` 与 `outputs.json` 中的 `"target": "gen" \| "appl_source"`、`"merge": "overwrite" \| "userblock"` | 模块无关；避免把 `IntegrationProject/Appl/Source` 硬编码进模板；`appl_source_dir=None` 时自动回退到 `out_module_dir`，保证 `template_audit.py` 等只读干跑不会污染真实工程 |
+| **`<USERBLOCK>` 增量合并与原子写** | **工具层**（`userblock_merge.py`） | 严格解析/校验 C 块注释标记（拒绝未闭合/嵌套/重复/同行起止/`//` 注释）；原样保留已有块与非空未知块（`#if 0` 保护）；保留原有 CRLF/LF；内容未变时幂等跳过；写入前内存预校验 + `.bak` 备份 + 临时文件原子替换 | 属于文件系统与文本状态合并问题，EB 模板语言本身无安全文件读写与原子回滚能力；一次实现可复用于 `BswM_Callout_Stubs.c`、`Os_Callout_Stubs.c`、`BswInit.c` 等所有用户桩文件 |
+| **C 代码结构与配置推导** | **EB 模板层**（`templates/EcuM/src/EcuM_Callout_Stubs.c` + `outputs.json`） | 生成全部 29 个标准 Callout 骨架、`EcuMWakeupSource` 位掩码注释表、`Additional configured User includes`、`EcuMDriverInitListZero/One/Two/Three/RestartList/BswM`（含 `EcuC`/`vSet` `ConfigPtrName` 解析与多核 `ECUM_CORE_ID_BSW` 保护） | 与现有 `EcuM` EB 模板体系一致，配置逻辑透明可定制；后续新增其他 Callout 模板只需写 1 个 EB 模板 + 几行 `outputs.json`，**零 Python 代码改动** |
+
+---
+
+### 2. 已修改/新增文件
+
+**工具层（`bsw-main`）**
+- [project_paths.py](file:///D:/ARM/bsw/bsw-main/autosar_configurator/core/project_paths.py)：`ProjectDirectories` 增加可选 `appl_source`（默认空时 `to_dict()` 保持原有 10 个键兼容），新增 `appl_source_dir(project)`（优先级：显式 `directories.appl_source` → `IntegrationProject/Appl/Source` → `Appl/Source` → `integration`）。
+- [userblock_merge.py](file:///D:/ARM/bsw/bsw-main/autosar_configurator/generator/userblock_merge.py)：新增通用 `<USERBLOCK>` 解析/校验/增量合并/原子写模块。
+- [generator.py](file:///D:/ARM/bsw/bsw-main/autosar_configurator/generator/generator.py)：`CodeGenerator` 支持 `appl_source_dir`、`create_userblock_backup`、`outputs.json` 的 `target`/`merge` 字段（含路径越界检查与写盘前全模块内存预校验；任意 `USERBLOCK` 损坏时 **0 文件写入**）。
+- [generation_controller.py](file:///D:/ARM/bsw/bsw-main/autosar_configurator/ui/controllers/generation_controller.py)：单模块与全工程生成均传入 `project_paths.appl_source_dir(project)`。
+- [ecum_callouts.py](file:///D:/ARM/bsw/bsw-main/autosar_configurator/generator/ecum_callouts.py)：`parse_userblocks` 复用 `userblock_merge`；`default_ecum_callout_stubs_path` 改用 `project_paths.appl_source_dir`；修复 `check_ecum_callout_drift()` 对含注释 `EcuMAdditionalInitCode` 的误报漂移。
+- [\_\_init\_\_.py](file:///D:/ARM/bsw/bsw-main/autosar_configurator/generator/__init__.py)：导出 `userblock_merge` 公共 API。
+- [test_userblock_merge.py](file:///D:/ARM/bsw/bsw-main/tests/generator/test_userblock_merge.py)：新增覆盖解析、合并、未知块保护、CRLF、幂等、备份、异常标记拒绝、`CodeGenerator` 路由与原子中止及 `appl_source_dir` 兼容的单元测试。
+
+**工程与模板层（`StartApplication7`）**
+- [outputs.json](file:///D:/ARM/bsw/StartApplication7/templates/EcuM/outputs.json)：声明 `src/EcuM_Callout_Stubs.c` 输出到 `target="appl_source"`, `rel_dir="."`, `merge="userblock"`（其余 `EcuM` 配置头/源文件照旧输出至 `gen/EcuM/`）。
+- [EcuM_Callout_Stubs.c（模板）](file:///D:/ARM/bsw/StartApplication7/templates/EcuM/src/EcuM_Callout_Stubs.c)：自包含纯 EB 模板（支持 Flex/Fixed/多核/单核，输出 `/* __UNRECOGNIZED_USERBLOCKS__ */` 占位符）。
+- [StartApplication7.dpa](file:///D:/ARM/bsw/StartApplication7/StartApplication7.dpa)：在 `directories` 中新增 `"appl_source": "IntegrationProject/Appl/Source"`。
+- [EcuM_Callout_Stubs.c（实文件）](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/Appl/Source/EcuM_Callout_Stubs.c)：将原本散落在 `USERBLOCK` 外侧的 4 个手写 Core1 头文件（`Icu.h`、`Cdd_Pwm.h`、`dmach_start.h`、`saradc_diag.h`）移入 `<USERBLOCK User Includes>` 后完成了原地增量合并。
+
+---
+
+### 3. 验证结果
+
+1. **单元测试**（`python` 跑 `test_project_paths`、`test_userblock_merge`、`test_eb_manifest_files`、`test_ecum_callouts`，当前系统未装 `pytest`，使用轻量 shim 执行）：
+   - **41 passed, 1 skipped, 1 failed**（唯一失败为既有 `test_ecum_callout_stubs_c_compiles_with_host_c99_clang`：本机 `clang` 指向 Arm 版本导致默认 target `armv4t-none-unknown-eabi` 不受支持，与本次改动无关）。
+2. **`StartApplication7` 从零创建测试**（临时 `appl_src` + `gen`）：
+   - `generate_all()` 返回 `True`（0 Error / 0 Warning），`EcuM_Callout_Stubs.c` 生成到 `appl_src/` 且**未**出现在 `gen/EcuM/`。
+   - 校验 `InitZero`（16 条）、`InitOne`（22 条）、多核保护、6 个唤醒源位掩码、28 个去重头文件、29 个 `<USERBLOCK>`：**`MISSING COUNT: 0`**。
+3. **`StartApplication7` 原地增量合并与幂等性**：
+   - 第 1 次生成：`created=False, written=True, preserved=29, unrecognized=()`，生成 `.bak`（与原文件字节完全一致，已清理）；**CRLF 行尾与全部 29 个 `<USERBLOCK>` 内容（含 `User Includes`、`EcuM_OnGoOffOne`、`EcuM_AL_Reset`、`EcuM_AL_DriverInitOne` Core1 初始化等）逐字无损保留**。
+   - 第 2 次生成：`created=False, written=False, unchanged=True, backup=None`（严格幂等）。
+   - 漂移检测：`check_ecum_callout_drift()` 返回 `in_sync=True, missing_headers=(), diffs={}, error=''`。
+4. **编译验证**：
+   - `Build.bat compile -j4 GEN_DIR=gen --output-sync=target` 中 `IntegrationProject/Appl/Source/EcuM_Callout_Stubs.c` 已成功编译生成 [EcuM_Callout_Stubs.o](file:///D:/ARM/bsw/StartApplication7/IntegrationProject/build/gen/obj/IntegrationProject/Appl/Source/EcuM_Callout_Stubs.o)（`11,508B`，**0 errors**；仅有 1 条既有 `while (MCU_PLL_LOCKED != Mcu_GetPllStatus());` `-Wempty-body` 告警）。
+   - *注：完整工程其余模块仍在后台任务 `task-5898` 继续编译，完成后系统会自动通知。*
+
+后台完整编译已结束：**`BUILD_EXIT=0`**（整个 `StartApplication7` 工程全部编译通过，无错误）。
