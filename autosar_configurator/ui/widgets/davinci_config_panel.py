@@ -1052,10 +1052,21 @@ class DaVinciConfigPanel(QWidget):
         # to the instance until the user actually modifies it via the signal handler.
 
         # Connect signal
-        # Use nested function for reliable closure capture
+        # Use nested function for reliable closure capture.
+        # For editingFinished signals (QLineEdit), deduplicate against the last
+        # submitted value so unmodified focus-out and Enter+blur do not trigger
+        # redundant writes or validation.
+        dedup_editing_finished = isinstance(widget, QLineEdit)
+        last_submitted = value_getter() if dedup_editing_finished else None
+
         def on_change(*args):
-             val = value_getter()
-             self._on_value_changed(param_name, val)
+            nonlocal last_submitted
+            val = value_getter()
+            if dedup_editing_finished:
+                if val == last_submitted:
+                    return
+                last_submitted = val
+            self._on_value_changed(param_name, val)
              
         # Keep reference to prevent GC (Crucial for reliable signal handling)
         widget._on_change_slot = on_change
@@ -1219,10 +1230,11 @@ class DaVinciConfigPanel(QWidget):
                     text = str(current_value) if current_value is not None else ""
                     lineedit.setPlaceholderText(f"(未配置) Range: {min_val} to {max_val}")
                 lineedit.setText(text)
-                return lineedit, lambda: lineedit.text().strip() or "(未配置)", lineedit.textChanged
+                return lineedit, lambda: lineedit.text().strip() or "(未配置)", lineedit.editingFinished
 
             # Standard case: QSpinBox; without a value, one step below the range reads "(未配置)"
             spinbox = QSpinBox()
+            spinbox.setKeyboardTracking(False)
             if hex_shown:
                 spinbox.setDisplayIntegerBase(16)
                 spinbox.setPrefix("0x")
@@ -1269,6 +1281,7 @@ class DaVinciConfigPanel(QWidget):
         elif param_def.param_type == EcucParameterType.FLOAT:
             # DoubleSpinBox for floats; without a value, one step below the range reads "(未配置)"
             spinbox = ScientificDoubleSpinBox()
+            spinbox.setKeyboardTracking(False)
             unset = current_value is None
             f_min = param_def.min_value if param_def.min_value is not None else -1e308
             f_max = param_def.max_value if param_def.max_value is not None else 1e308
@@ -1320,7 +1333,7 @@ class DaVinciConfigPanel(QWidget):
             # Default: LineEdit for strings, functions, etc.
             lineedit = QLineEdit()
             lineedit.setText(str(current_value) if current_value is not None else "")
-            return lineedit, lineedit.text, lineedit.textChanged
+            return lineedit, lineedit.text, lineedit.editingFinished
         
     def _update_variant_selector(self, instance: EcucContainerValue):
         """Update variant combo box with project variants and current selection"""
