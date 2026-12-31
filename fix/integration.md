@@ -486,3 +486,36 @@ Ran check exact gen module outputs and callout generator tags
    - *注：完整工程其余模块仍在后台任务 `task-5898` 继续编译，完成后系统会自动通知。*
 
 后台完整编译已结束：**`BUILD_EXIT=0`**（整个 `StartApplication7` 工程全部编译通过，无错误）。
+
+## 后续模板Os_Callout_Stubs.c、BswInit.c 与 BswM_Callout_Stubs.c
+
+已完成 Os_Callout_Stubs.c、BswInit.c 与 BswM_Callout_Stubs.c 的 EB 模板生成及 <USERBLOCK> 增量合并，全部复用 bsw-main 既有的 appl_source + merge="userblock" 机制（无需改动 bsw-main 生产代码），并通过单元测试、端到端生成/合并/幂等性验证与 StartApplication7 全量编译。
+
+完成内容
+Os_Callout_Stubs.c（归属 Os 模块）：
+新增模板 Os_Callout_Stubs.c，对齐 Vector OsCalloutStubsCJet.java（含 7 个系统 Hook 宏保护函数、3 组应用级 Hook 动态循环及 /* __UNRECOGNIZED_USERBLOCKS__ */ 占位符，去掉动态时间戳保证幂等）。
+BswInit.c（归属 Os 模块）：
+新增模板 BswInit.c，动态识别未实现 OsTask（排除 OsCoreIdleTask、BrsMain 标准任务及 Rte 映射任务），在 NvM 存在时生成 NvM.h/Fee.h/Fls.h/Ea.h 条件包含与 BswInit_NvMReadAll() 轮询函数（无动态时间戳，支持 begin block/end block <USERBLOCK> 及未识别块归档）。
+Os 清单：
+更新 outputs.json，将 Os_Callout_Stubs.c 与 BswInit.c 路由至 appl_source（rel_dir: ".", merge: "userblock"）。
+BswM_Callout_Stubs.c（归属 BswM 模块）：
+新增 outputs.json 路由至 appl_source/userblock，避免重复输出到 gen/BswM/src/，并已删除遗留的 gen\BswM\src\BswM_Callout_Stubs.c。
+完善模板 BswM_Callout_Stubs.c（移除 Generation Time 时间戳、在 } /* End of ... */ 前补空行、添加 /* __UNRECOGNIZED_USERBLOCKS__ */）。
+将现有 BswM_Callout_Stubs.c 中手工添加的 #include "Fee.h" 与 #include "Fls.h" 移入 <USERBLOCK User Includes>，确保后续重新生成永久保留。
+单元测试：
+在 test_userblock_merge.py 新增 2 个用例，覆盖单模块多 appl_source 文件与 Os/BswInit 注释风格、EOL 保持及移除任务用户块的 #if 0 归档。
+验证结果
+单元测试：test_project_paths、test_userblock_merge、test_eb_manifest_files、test_ecum_callouts（跳过需宿主 clang 的用例）→ passed=43, skipped=1, failed=0。
+从零创建（临时目录）：
+Os_Callout_Stubs.c 生成全部 8 个 <USERBLOCK>；BswInit.c 生成 BswInit_NvMReadAll 与 NvM.h/Fee.h/Fls.h 且无误报未实现任务；
+BswM_Callout_Stubs.c 生成全部 10 个 <USERBLOCK>（无时间戳、无占位符残留），gen/BswM 完整保留原有 8 个文件。
+合成未实现任务测试：临时注入 Synthetic_Unmapped_Task 后正确生成 TASK(...) 及 begin/end block，保留用户代码并在任务移除后自动归档到 #if 0。
+真实目录增量合并与幂等性：
+首次合并：3 个目标文件均保留全部用户 <USERBLOCK> 与原行尾符（Os_Callout_Stubs.c CRLF 220/0、BswInit.c LF 0/91、BswM_Callout_Stubs.c CRLF 216/0），unrecognized=()。
+二次连续运行：3 个文件均报告 created=False, written=False, unchanged=True, backup=None。
+编译验证：.\IntegrationProject\Build.bat compile -j4 GEN_DIR=gen --output-sync=target → BUILD_EXIT=0。
+BswInit.c：0 错误、0 警告。
+Os_Callout_Stubs.c / BswM_Callout_Stubs.c：0 错误（仅各自用户代码块内原有的 endless 未使用变量与 volatile 指针限定符警告）。
+清理：已删除 3 个临时 .bak 文件，Appl\Source\ 下无残留 .bak/.tmp，gen\BswM\src\BswM_Callout_Stubs.c 不存在。
+
+说明：由于现有 BswInit.c 中原 NvM_ReadAll() 轮询代码位于两个 <USERBLOCK> 之间且之前被注释掉，本次模板合并后已变为启用状态并正常编译通过；如运行时仅由 BswM_INIT_NvMReadAll() 负责读取 NvM、无需 BswInit_NvMReadAll() 重复调用，后续可按需调整模板或调用处。
