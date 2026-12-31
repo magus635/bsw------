@@ -223,3 +223,157 @@ def test_project_paths_appl_source_resolution_and_dict_compat(tmp_path: Path):
     assert project_paths.appl_source_dir(p2) == tmp_path / "Appl" / "Source"
     (tmp_path / "IntegrationProject" / "Appl" / "Source").mkdir(parents=True)
     assert project_paths.appl_source_dir(p2) == tmp_path / "IntegrationProject" / "Appl" / "Source"
+
+
+def _ub_no_trailing(name: str, body: str = "") -> str:
+    return (
+        "/**********************************************************************************************************************\n"
+        f" * DO NOT CHANGE THIS COMMENT!           <USERBLOCK {name}>\n"
+        " *********************************************************************************************************************/\n"
+        f"{body}"
+        "/**********************************************************************************************************************\n"
+        " * DO NOT CHANGE THIS COMMENT!           </USERBLOCK>\n"
+        " *********************************************************************************************************************/\n"
+    )
+
+
+def test_codegen_single_module_multiple_appl_source_userblock_files(tmp_path: Path):
+    gen_root = tmp_path / "gen"
+    appl_root = tmp_path / "Appl" / "Source"
+    tpl_dir = tmp_path / "templates" / "Os"
+    (tpl_dir / "include").mkdir(parents=True)
+    (tpl_dir / "src").mkdir(parents=True)
+    (tpl_dir / "include" / "Os_Cfg.h").write_text("#define OS_CFG 1\n", encoding="utf-8")
+    (tpl_dir / "src" / "Os_Callout_Stubs.c").write_text(
+        _ub_no_trailing("OS_Callout_Stubs_Include", '#include "EcuM.h"\n')
+        + _ub_no_trailing("OS_Callout_Stubs_ErrorHook", "  DefaultErr();\n")
+        + f"{UNRECOGNIZED_USERBLOCKS_PLACEHOLDER}\n",
+        encoding="utf-8",
+    )
+    (tpl_dir / "src" / "BswInit.c").write_text(
+        _ub_no_trailing("User Includes", "")
+        + _ub_no_trailing("TaskA begin block", "")
+        + "  /* Empty Stub for \"TaskA\" */\n"
+        + _ub_no_trailing("TaskA end block", "")
+        + f"{UNRECOGNIZED_USERBLOCKS_PLACEHOLDER}\n",
+        encoding="utf-8",
+    )
+    manifest = {
+        "outputs": [
+            {
+                "template": "src/Os_Callout_Stubs.c",
+                "output": "Os_Callout_Stubs.c",
+                "target": "appl_source",
+                "rel_dir": ".",
+                "merge": "userblock",
+            },
+            {
+                "template": "src/BswInit.c",
+                "output": "BswInit.c",
+                "target": "appl_source",
+                "rel_dir": ".",
+                "merge": "userblock",
+            },
+        ]
+    }
+    (tpl_dir / "outputs.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    gen = CodeGenerator(
+        EcucModuleDef(short_name="Os", definition_ref="/Test/Os"),
+        EcucModuleConfiguration(short_name="Os", definition_ref="/Test/Os"),
+        project_template_dir=tmp_path / "templates",
+        appl_source_dir=appl_root,
+    )
+
+    # First run: create both appl_source files and isolate gen/Os.
+    assert gen.generate_all(gen_root), gen.last_error
+    os_stub = appl_root / "Os_Callout_Stubs.c"
+    bsw_init = appl_root / "BswInit.c"
+    assert os_stub.is_file() and bsw_init.is_file()
+    assert (gen_root / "Os" / "include" / "Os_Cfg.h").is_file()
+    assert not (gen_root / "Os" / "Os_Callout_Stubs.c").exists()
+    assert not (gen_root / "Os" / "BswInit.c").exists()
+    assert len(gen.last_merge_results) == 2
+    assert all(r.created and r.written and not r.unchanged for r in gen.last_merge_results)
+
+    # Second run: customize user blocks and update template -> both merge cleanly.
+    os_stub.write_text(
+        os_stub.read_text(encoding="utf-8").replace("DefaultErr();", "CustomErr();"),
+        encoding="utf-8",
+    )
+    bsw_init.write_text(
+        bsw_init.read_text(encoding="utf-8").replace(
+            "<USERBLOCK TaskA begin block>\n"
+            " *********************************************************************************************************************/\n",
+            "<USERBLOCK TaskA begin block>\n"
+            " *********************************************************************************************************************/\n"
+            "  TaskAUserInit();\n",
+        ),
+        encoding="utf-8",
+    )
+    (tpl_dir / "src" / "Os_Callout_Stubs.c").write_text(
+        "/* updated os stub */\n"
+        + _ub_no_trailing("OS_Callout_Stubs_Include", '#include "EcuM.h"\n')
+        + _ub_no_trailing("OS_Callout_Stubs_ErrorHook", "  DefaultErr();\n")
+        + f"{UNRECOGNIZED_USERBLOCKS_PLACEHOLDER}\n",
+        encoding="utf-8",
+    )
+    assert gen.generate_all(gen_root), gen.last_error
+    assert "/* updated os stub */" in os_stub.read_text(encoding="utf-8")
+    assert "CustomErr();" in os_stub.read_text(encoding="utf-8")
+    assert "TaskAUserInit();" in bsw_init.read_text(encoding="utf-8")
+    assert any(r.path == os_stub and r.backup is not None for r in gen.last_merge_results)
+
+    # Third run: strictly idempotent no-op for both files.
+    assert gen.generate_all(gen_root), gen.last_error
+    assert len(gen.last_merge_results) == 2
+    assert all(r.unchanged and not r.written and r.backup is None for r in gen.last_merge_results)
+
+
+def test_os_bswinit_banner_style_eol_and_unrecognized_task_preservation(tmp_path: Path):
+    # Existing BswInit.c uses LF and has a non-empty user block for a removed task.
+    bsw_existing = (
+        _ub_no_trailing("User Includes", '#include "Custom.h"\n')
+        + _ub_no_trailing("OldTask begin block", "  LegacyTaskWork();\n")
+        + _ub_no_trailing("OldTask end block", "")
+        + _ub_no_trailing("RemovedEmpty begin block", "  \n")
+    )
+    bsw_rendered = (
+        _ub_no_trailing("User Includes", "")
+        + _ub_no_trailing("BswInit_NvMReadAll begin block", "")
+        + _ub_no_trailing("BswInit_NvMReadAll end block", "")
+        + f"{UNRECOGNIZED_USERBLOCKS_PLACEHOLDER}\n"
+    )
+    bsw_path = tmp_path / "BswInit.c"
+    bsw_path.write_bytes(bsw_existing.encode("utf-8"))
+    res_bsw = write_merged_userblock_file(bsw_path, bsw_rendered)
+    assert res_bsw.written and not res_bsw.unchanged
+    assert res_bsw.unrecognized_userblocks == ("OldTask begin block",)
+    bsw_raw = bsw_path.read_bytes()
+    assert b"\r\n" not in bsw_raw
+    bsw_txt = bsw_raw.decode("utf-8")
+    assert '#include "Custom.h"' in bsw_txt
+    assert "#if 0 /* Unrecognized USERBLOCKs preserved from previous file */" in bsw_txt
+    assert "LegacyTaskWork();" in bsw_txt
+    assert "RemovedEmpty" not in bsw_txt
+    assert UNRECOGNIZED_USERBLOCKS_PLACEHOLDER not in bsw_txt
+
+    # Existing Os_Callout_Stubs.c uses CRLF and keeps CRLF after merge.
+    os_existing = (
+        _ub_no_trailing("OS_Callout_Stubs_Include", '#include "EcuM.h"\n')
+        + _ub_no_trailing("OS_Callout_Stubs_ShutdownHook", "  CustomShutdown();\n")
+    ).replace("\n", "\r\n")
+    os_rendered = (
+        "/* header */\n"
+        + _ub_no_trailing("OS_Callout_Stubs_Include", '#include "EcuM.h"\n')
+        + _ub_no_trailing("OS_Callout_Stubs_ShutdownHook", "  EcuM_Shutdown();\n")
+        + f"{UNRECOGNIZED_USERBLOCKS_PLACEHOLDER}\n"
+    )
+    os_path = tmp_path / "Os_Callout_Stubs.c"
+    os_path.write_bytes(os_existing.encode("utf-8"))
+    res_os = write_merged_userblock_file(os_path, os_rendered)
+    assert res_os.written and res_os.unrecognized_userblocks == ()
+    os_raw = os_path.read_bytes()
+    assert b"\r\n" in os_raw and (os_raw.count(b"\n") - os_raw.count(b"\r\n")) == 0
+    os_txt = os_raw.decode("utf-8")
+    assert "/* header */" in os_txt and "CustomShutdown();" in os_txt
