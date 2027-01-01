@@ -19,13 +19,13 @@ Where the snapshot lives is the caller's business: this module takes a path, doe
 directory logic and does not create the directory — the caller creates ``config/base`` and
 passes a path inside it.
 """
-import hashlib
 import logging
 from pathlib import Path
 from typing import Optional
 
 from lxml import etree
 
+from ..file_hash import file_hash_matches, sha256_file
 from ..model.configuration_model import EcucModuleConfiguration
 from ..parser.arxml_parser import ArxmlParser
 from ..serializer.ecuc_serializer import EcucValueSerializer
@@ -34,12 +34,10 @@ __all__ = ["write_base", "read_base", "hash_file"]
 
 _log = logging.getLogger(__name__)
 
-_HASH_PREFIX = "sha256:"
-
 
 def hash_file(path: Path) -> str:
-    """``"sha256:<hex>"`` of a file's bytes, the format ``.dpa`` records."""
-    return _HASH_PREFIX + hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    """``"sha256:<hex>"`` of a file's content (LF-normalized for text files), for ``.dpa``."""
+    return sha256_file(path)
 
 
 def write_base(path: Path, config: EcucModuleConfiguration) -> str:
@@ -86,8 +84,8 @@ def read_base(path: Path, expected_hash: Optional[str]) -> Optional[EcucModuleCo
         _log.warning("工程未记录基线快照哈希，按旧工程迁移处理：%s", path)
         return None
 
-    actual = hash_file(path)
-    if actual.lower() != expected_hash.strip().lower():
+    if not file_hash_matches(path, expected_hash):
+        actual = hash_file(path)
         _log.warning("基线快照哈希不符，按旧工程迁移处理：%s（记录 %s，实际 %s）",
                      path, expected_hash, actual)
         return None

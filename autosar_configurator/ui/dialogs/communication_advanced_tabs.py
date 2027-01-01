@@ -1,6 +1,6 @@
 """Tab 8 (CanNm), Tab 4 sub-tab (ComGwMapping), and CommSolvingDialog UI."""
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont
@@ -17,8 +17,10 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSpinBox,
+    QSplitter,
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -864,15 +866,25 @@ class CommSolvingDialog(QDialog):
         self.service = service
         self.plan: CommSolvingPlan = service.plan_comm_solving()
         self.result: Optional[CommSolvingResult] = None
+        self._diag_by_pair: Dict[tuple, Any] = {}
+        self._diag_by_code: Dict[str, Any] = {}
+        try:
+            for d in service.collect_diagnostics():
+                self._diag_by_pair.setdefault((d.code, d.container_path), d)
+                self._diag_by_code.setdefault(d.code, d)
+        except Exception:
+            pass
 
         self.setWindowTitle("通信配置一键修复 (Solving Actions)")
-        self.resize(920, 500)
+        self.resize(960, 600)
 
         layout = QVBoxLayout(self)
 
         self.summary_label = QLabel("")
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
+
+        splitter = QSplitter(Qt.Vertical)
 
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels([
@@ -885,7 +897,29 @@ class CommSolvingDialog(QDialog):
         _configure_table(self.table)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
-        layout.addWidget(self.table, 1)
+        self.table.itemChanged.connect(self._on_table_item_changed)
+        self.table.currentCellChanged.connect(self._on_current_row_changed)
+        splitter.addWidget(self.table)
+
+        detail_container = QWidget()
+        detail_layout = QVBoxLayout(detail_container)
+        detail_layout.setContentsMargins(0, 4, 0, 0)
+        detail_header_row = QHBoxLayout()
+        self.detail_header = QLabel("选中项详细说明（问题发生原因与修复方案）：")
+        detail_header_row.addWidget(self.detail_header)
+        detail_header_row.addStretch()
+        self.toggle_all_details_btn = QPushButton("查看全部已勾选明细")
+        self.toggle_all_details_btn.setCheckable(True)
+        self.toggle_all_details_btn.toggled.connect(self._on_toggle_all_details)
+        detail_header_row.addWidget(self.toggle_all_details_btn)
+        detail_layout.addLayout(detail_header_row)
+
+        self.detail_view = QPlainTextEdit()
+        self.detail_view.setReadOnly(True)
+        detail_layout.addWidget(self.detail_view, 1)
+        splitter.addWidget(detail_container)
+        splitter.setSizes([320, 220])
+        layout.addWidget(splitter, 1)
 
         btn_row = QHBoxLayout()
         self.select_all_btn = QPushButton("全选")
@@ -906,36 +940,121 @@ class CommSolvingDialog(QDialog):
         btn_row.addWidget(self.cancel_btn)
         layout.addLayout(btn_row)
 
+        self._showing_all_details = False
         self._populate()
+
+    def _format_action_detail(self, act: Any, index: Optional[int] = None) -> str:
+        diag = self._diag_by_pair.get((act.code, act.container_path)) or self._diag_by_code.get(act.code)
+        cause = (getattr(diag, "message", None) or "").strip() or f"检测到规则 {act.code} 对应的通信配置异常。"
+        suggested = (getattr(diag, "suggested_fix", None) or "").strip()
+        prefix = f"#{index} " if index is not None else ""
+        lines = [
+            f"{prefix}{act.title}  [{act.severity.upper()} | {act.code}]",
+            f"目标模块：{act.module_name}",
+            f"定位路径：{act.container_path}",
+            "",
+            "【问题发生原因】",
+            cause,
+            "",
+            "【修复方案与具体变更】",
+            act.description or act.title,
+        ]
+        if suggested and suggested not in (act.description or ""):
+            lines.append(f"补充建议：{suggested}")
+        lines.extend([
+            "",
+            "【风险与注意事项】",
+            "修复仅写入当前工作台内存，点「确定」提交到撤销栈（Ctrl+Z 可回退），点「取消」或「恢复」可回滚；受 Pre-Compile 锁保护的参数将被跳过。",
+        ])
+        return "\n".join(lines)
 
     def _populate(self) -> None:
         acts = self.plan.actions
         unfix = self.plan.unfixable_count
         self.summary_label.setText(
             f"检测到 {len(acts)} 项可自动修复配置问题（另有 {unfix} 项结构/断链或位域问题需手动调整）。"
-            "修复仅写入当前工作台内存，点「确定」提交到撤销栈，点「取消」或「恢复」可回滚。"
+            "请核对每条问题原因与变更方案后再勾选应用；修复仅写入当前工作台内存，点「确定」提交到撤销栈，点「取消」或「恢复」可回滚。"
         )
-        self.apply_btn.setEnabled(bool(acts))
-        self.table.setRowCount(len(acts))
-        for idx, act in enumerate(acts):
-            chk_item = QTableWidgetItem("")
-            chk_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
-            chk_item.setCheckState(Qt.Checked)
-            chk_item.setData(Qt.UserRole, act.action_id)
-            self.table.setItem(idx, 0, chk_item)
+        self.table.blockSignals(True)
+        try:
+            self.table.setRowCount(len(acts))
+            for idx, act in enumerate(acts):
+                chk_item = QTableWidgetItem("")
+                chk_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
+                chk_item.setCheckState(Qt.Checked)
+                chk_item.setData(Qt.UserRole, act.action_id)
+                self.table.setItem(idx, 0, chk_item)
 
-            sev_col = _ERROR_COLOR if act.severity == "error" else _WARN_COLOR
-            self.table.setItem(idx, 1, _ro_item(f"{act.code} ({act.severity})", color=sev_col, bold=True))
-            self.table.setItem(idx, 2, _ro_item(f"[{act.module_name}] {act.container_path}"))
-            self.table.setItem(idx, 3, _ro_item(act.title))
-            self.table.setItem(idx, 4, _ro_item(act.description, color=_MUTED_COLOR))
+                sev_col = _ERROR_COLOR if act.severity == "error" else _WARN_COLOR
+                self.table.setItem(idx, 1, _ro_item(f"{act.code} ({act.severity})", color=sev_col, bold=True))
+                self.table.setItem(idx, 2, _ro_item(f"[{act.module_name}] {act.container_path}"))
+                self.table.setItem(idx, 3, _ro_item(act.title))
+                desc_item = _ro_item(act.description, color=_MUTED_COLOR)
+                desc_item.setToolTip(self._format_action_detail(act, index=idx + 1))
+                self.table.setItem(idx, 4, desc_item)
+        finally:
+            self.table.blockSignals(False)
+        self._refresh_apply_state()
+        if acts:
+            self.table.selectRow(0)
+            self._show_row_detail(0)
+        else:
+            self.detail_view.setPlainText("当前没有可自动修复的通信栈问题。")
+
+    def _refresh_apply_state(self) -> None:
+        count = len(self._selected_action_ids())
+        self.apply_btn.setEnabled(bool(self.plan.actions))
+        self.apply_btn.setText(f"应用勾选修复 ({count})" if self.plan.actions else "应用勾选修复")
+
+    def _on_table_item_changed(self, item: QTableWidgetItem) -> None:
+        if item.column() != 0:
+            return
+        self._refresh_apply_state()
+        if self._showing_all_details:
+            self._show_all_selected_details()
+
+    def _on_current_row_changed(self, current_row: int, _cur_col: int, _prev_row: int, _prev_col: int) -> None:
+        if not self._showing_all_details:
+            self._show_row_detail(current_row)
+
+    def _on_toggle_all_details(self, checked: bool) -> None:
+        self._showing_all_details = bool(checked)
+        if self._showing_all_details:
+            self.detail_header.setText("全部已勾选修复项完整说明：")
+            self._show_all_selected_details()
+        else:
+            self.detail_header.setText("选中项详细说明（问题发生原因与修复方案）：")
+            row = self.table.currentRow()
+            self._show_row_detail(row if row >= 0 else 0)
+
+    def _show_row_detail(self, row: int) -> None:
+        if 0 <= row < len(self.plan.actions):
+            self.detail_view.setPlainText(self._format_action_detail(self.plan.actions[row], index=row + 1))
+        else:
+            self.detail_view.setPlainText("")
+
+    def _show_all_selected_details(self) -> None:
+        selected_ids = set(self._selected_action_ids())
+        chosen = [a for a in self.plan.actions if a.action_id in selected_ids]
+        if not chosen:
+            self.detail_view.setPlainText("当前未勾选任何修复项。")
+            return
+        blocks = [self._format_action_detail(act, index=i + 1) for i, act in enumerate(chosen)]
+        self.detail_view.setPlainText(("\n\n" + ("─" * 60) + "\n\n").join(blocks))
 
     def _set_all_checked(self, checked: bool) -> None:
         state = Qt.Checked if checked else Qt.Unchecked
-        for idx in range(self.table.rowCount()):
-            it = self.table.item(idx, 0)
-            if it is not None:
-                it.setCheckState(state)
+        self.table.blockSignals(True)
+        try:
+            for idx in range(self.table.rowCount()):
+                it = self.table.item(idx, 0)
+                if it is not None:
+                    it.setCheckState(state)
+        finally:
+            self.table.blockSignals(False)
+        self._refresh_apply_state()
+        if self._showing_all_details:
+            self._show_all_selected_details()
 
     def _selected_action_ids(self) -> List[str]:
         ids: List[str] = []

@@ -361,10 +361,15 @@ def test_ui1_swc_master_detail_bsw_behavior_contract_gen_and_solving_actions(qtb
         r for r in range(wb.generate_tab.diag_table.rowCount())
         if wb.generate_tab.diag_table.item(r, 1).text() == "SWC_UNREGISTERED_PROTOTYPE"
     )
+    from PySide6.QtWidgets import QDialog
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+
     solve_btn = wb.generate_tab.diag_table.cellWidget(unreg_row, 3)
     assert isinstance(solve_btn, QPushButton)
     assert "⚡" in solve_btn.text()
-    solve_btn.click()
+    with patch.object(AutoFixConfirmDialog, "exec", return_value=QDialog.Accepted) as confirm:
+        solve_btn.click()
+    confirm.assert_called_once()
     assert wb.has_edits is True
     assert wb.service._find_swc_instance("Core1DiagSwc") is not None
     remaining_codes = {

@@ -566,6 +566,80 @@ def test_v8_detects_package_record_drift_and_prompts_without_baseline_value_chan
     assert reloaded_clean.package_drifts == {}
 
 
+def test_v8_package_record_ignores_crlf_lf_line_ending_only_changes(tmp_path):
+    """Line-ending flips (CRLF <-> LF, e.g. Git checkout) do not trigger false package drift."""
+    import hashlib
+
+    lib_dir = tmp_path / "lib"
+    pkg_dir = lib_dir / "Res"
+    (pkg_dir / "def").mkdir(parents=True)
+    xdm_path = pkg_dir / "def" / "Resource.xdm"
+    src_bytes = (EB_PLUGINS / "Resource_THA6_AS440" / "config" / "Resource.xdm").read_bytes()
+    lf_bytes = src_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    crlf_bytes = lf_bytes.replace(b"\n", b"\r\n")
+    xdm_path.write_bytes(crlf_bytes)
+
+    manifest_path = pkg_dir / "module.json"
+    manifest_path.write_text(json.dumps({
+        "schema": 1,
+        "module": "Resource",
+        "definition": "/THA6_AS440_FuSa/Resource",
+        "files": ["def/Resource.xdm"],
+        "origin": {"sw_version": "1.0.0"},
+    }), encoding="utf-8")
+
+    project_file = tmp_path / "proj" / "P.dpa"
+    wm = WorkspaceManager()
+    project = wm.create_project("P", project_file, format_version=8)
+    project.module_libraries.append(LibraryRef(path="../lib", kind="package"))
+    [pkg] = scan_library(project.module_libraries[0], tmp_path / "proj")
+    project.add_module_from_package(pkg, 0)
+    wm.save_project()
+
+    # 1. Newly saved project uses canonical LF hash: converting CRLF -> LF on disk produces zero drift
+    xdm_path.write_bytes(lf_bytes)
+    prompted = []
+    reloaded, failed = WorkspaceManager().load_project(
+        project_file,
+        confirm_package_change=lambda d: prompted.append(d) or True,
+    )
+    assert failed == []
+    assert prompted == []
+    assert reloaded.package_drifts == {}
+    assert not getattr(reloaded, "is_modified", False)
+
+    # 2. Legacy .dpa saved with raw CRLF hash (pre-normalization) also reports zero drift
+    #    both when disk is LF (Git checkout on macOS/Linux) and when disk is still CRLF.
+    dpa_data = json.loads(project_file.read_text(encoding="utf-8"))
+    legacy_crlf_hash = "sha256:" + hashlib.sha256(crlf_bytes).hexdigest()
+    dpa_data["modules"][0]["package_record"]["files"]["def/Resource.xdm"] = legacy_crlf_hash
+    project_file.write_text(json.dumps(dpa_data, indent=2), encoding="utf-8")
+
+    for disk_bytes in (lf_bytes, crlf_bytes):
+        xdm_path.write_bytes(disk_bytes)
+        prompted_legacy = []
+        reloaded_legacy, failed_legacy = WorkspaceManager().load_project(
+            project_file,
+            confirm_package_change=lambda d: prompted_legacy.append(d) or True,
+        )
+        assert failed_legacy == []
+        assert prompted_legacy == []
+        assert reloaded_legacy.package_drifts == {}
+        assert not getattr(reloaded_legacy, "is_modified", False)
+
+    # 3. A real content edit still triggers drift even alongside a CRLF -> LF change
+    xdm_path.write_bytes(lf_bytes + b"\n<!-- real change -->\n")
+    prompted_real = []
+    reloaded_real, failed_real = WorkspaceManager().load_project(
+        project_file,
+        confirm_package_change=lambda d: prompted_real.append(d) or False,
+    )
+    assert failed_real == []
+    assert len(prompted_real) == 1
+    assert "Resource" in reloaded_real.package_drifts
+    assert reloaded_real.package_drifts["Resource"].changed_files == ["def/Resource.xdm"]
+
+
 def test_add_custom_module_from_file_packages_into_modules_custom(tmp_path):
     """Standalone custom definition files are packaged under modules/custom/ with unified config/."""
     from autosar_configurator.core.baseline.origin import Origin

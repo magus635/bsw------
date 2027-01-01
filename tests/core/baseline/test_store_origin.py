@@ -133,6 +133,17 @@ def test_read_base_hash_mismatch_returns_none(tmp_path, caplog):
     # The expected hash is case-insensitive on the hex part
     assert read_base(path, digest.upper()) is not None
 
+    # Line-ending flip (e.g. LF -> CRLF from Git checkout on Windows) still verifies
+    raw_lf = path.read_bytes()
+    raw_crlf = raw_lf.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    assert raw_crlf != raw_lf
+    path.write_bytes(raw_crlf)
+    assert read_base(path, digest) is not None
+    # Legacy CRLF hash also verifies when the file is back to LF
+    crlf_digest = "sha256:" + hashlib.sha256(raw_crlf).hexdigest()
+    path.write_bytes(raw_lf)
+    assert read_base(path, crlf_digest) is not None
+
 
 def test_read_base_unparseable_returns_none(tmp_path, caplog):
     """A file that does not parse: None and a warning, even with the hash of the bytes."""

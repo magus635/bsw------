@@ -4124,6 +4124,159 @@ class RteWorkbenchService:
 
         return diags
 
+    def preview_solving_action(
+        self,
+        action_id: str,
+        diag: Optional[RteSchmDiagnostic] = None,
+        *,
+        target_keys: Optional[Set[Tuple[str, ...]]] = None,
+        max_items: int = 15,
+    ) -> List[str]:
+        """Compute read-only concrete change lines for ``action_id`` before applying it."""
+        if target_keys is None and getattr(diag, "target_key", None) is not None:
+            target_keys = {diag.target_key}
+
+        def _cap(lines: List[str]) -> List[str]:
+            if len(lines) <= max_items:
+                return lines
+            extra = len(lines) - max_items
+            return lines[:max_items] + [f"• …… 以及另外 {extra} 项变更"]
+
+        if action_id == "clean_unloaded_bsw":
+            unloaded = [r.instance_name for r in self.list_bsw_instance_rows() if r.status == "unloaded"]
+            if not unloaded:
+                return ["• 当前未发现可清理的未加载 BSW 实例（执行后不会修改配置）"]
+            return _cap([f"• 删除未加载的 RteBswModuleInstance：{name}" for name in unloaded])
+
+        if action_id == "sync_missing_ea":
+            missing = [r for r in self.list_exclusive_area_rows() if not r.configured]
+            if not missing:
+                return ["• 当前无缺失的 BSW ExclusiveArea（执行后不会修改配置）"]
+            return _cap([
+                f"• 新增 RteBswExclusiveAreaImpl：{r.instance_name}/{r.ea_name}（默认机制：ALL_INTERRUPT_BLOCKING）"
+                for r in missing
+            ])
+
+        if action_id == "discover_swc_instances":
+            missing = self.discover_unregistered_swc_prototypes()
+            if not missing:
+                return ["• 当前无未登记的 Composition SWC 原型（执行后不会修改配置）"]
+            return _cap([
+                f"• 新增 RteSwComponentInstance：{proto_name}（原型路径：{proto_path}，类型：{tname or '未知'}）"
+                for proto_name, proto_path, tname in missing
+            ])
+
+        if action_id == "auto_match_data_mapping":
+            rows = self.list_data_mapping_rows()
+            matches = self._signal_candidates(rows)
+            lines: List[str] = []
+            for r in rows:
+                if target_keys is not None and r.target_key not in target_keys:
+                    continue
+                candidates = matches.get(r.target_key, ())
+                if len(candidates) == 1:
+                    (chosen,) = candidates
+                    elem = f".{r.data_element_name}" if r.data_element_name else ""
+                    lines.append(
+                        f"• 映射数据端口：{r.component_name}.{r.port_name}{elem} ({r.direction}) → ComSignal: {chosen}"
+                    )
+            if not lines:
+                return ["• 当前未找到可唯一匹配的 ComSignal（执行后不会修改配置）"]
+            return _cap(lines)
+
+        if action_id == "auto_connect_services":
+            rows = self.list_service_port_rows()
+            lines = []
+            for r in rows:
+                if r.status not in ("unconnected", "broken"):
+                    continue
+                if target_keys is not None and r.target_key not in target_keys:
+                    continue
+                candidates = self._provider_candidates(r)
+                if len(candidates) == 1:
+                    chosen = candidates[0]
+                    prov_comp, prov_port = chosen[0], chosen[1]
+                    lines.append(
+                        f"• 连接服务端口：{r.requester_component}.{r.requester_port} → {prov_comp}.{prov_port}"
+                    )
+            if not lines:
+                return ["• 当前未找到可唯一匹配的兼容提供方端口（执行后不会修改配置）"]
+            return _cap(lines)
+
+        if action_id == "sync_ioc_to_os":
+            os_mgr = self._managers().get("Os")
+            os_cfg = getattr(os_mgr, "configuration", None) if os_mgr is not None else None
+            if os_cfg is None:
+                return ["• 未加载 Os 模块配置，无法同步 IOC 通道"]
+            model, _ = RteModelExtractor.extract(
+                self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+            )
+            channels = list(getattr(model, "ioc_channels", []) or []) if model is not None else []
+            lines = []
+            for ch in channels:
+                if ch.matched_os_ioc_name is None:
+                    lines.append(f"• 新增 Os/OsIoc/OsIocCommunication：{ch.channel_name}")
+                elif ch.os_ioc_app_mismatch or ch.os_ioc_queue_mismatch:
+                    reasons = []
+                    if ch.os_ioc_app_mismatch:
+                        reasons.append("收发 OsApplication 映射")
+                    if ch.os_ioc_queue_mismatch:
+                        reasons.append("队列长度")
+                    lines.append(
+                        f"• 更新 Os/OsIoc/OsIocCommunication：{ch.matched_os_ioc_name}（对齐{'、'.join(reasons)}）"
+                    )
+            if not lines:
+                return ["• 当前所有 IOC 通道已与 Os 配置一致（执行后不会修改配置）"]
+            return _cap(lines)
+
+        if action_id == "sync_com_sg_array_api":
+            com_mgr = self._managers().get("Com")
+            com_cfg = getattr(com_mgr, "configuration", None) if com_mgr is not None else None
+            if com_cfg is None:
+                return ["• 未加载 Com 模块配置，无法同步 SignalGroup Array API"]
+            model, _ = RteModelExtractor.extract(
+                self.project, ib_index=self._ib_index(), swc_index=self._swc_index()
+            )
+            if model is None:
+                return ["• 无法提取 RTE 模型，暂无法预览 Com 变更"]
+            needed_sgs: Set[str] = {
+                ep.com_signal_name
+                for swc in model.swc_components
+                for ep in list(swc.reads) + list(swc.writes)
+                if ep.binding_kind == "COM_SIGNAL_GROUP" and ep.com_sg_array_access and ep.com_signal_name
+            }
+            if not needed_sgs:
+                return ["• 当前无需开启 Com SignalGroup Array API（执行后不会修改配置）"]
+            lines = []
+            has_general = False
+
+            def _scan(c: EcucContainerValue) -> None:
+                nonlocal has_general
+                leaf = _ar_leaf(getattr(c, "definition_ref", None))
+                if leaf == "ComGeneral":
+                    has_general = True
+                    cur_p = c.parameter_values.get("ComEnableSignalGroupArrayApi")
+                    if cur_p is None or not _as_bool(cur_p.value, False):
+                        old_v = "未配置" if cur_p is None else str(cur_p.value)
+                        lines.append(f"• Com/ComGeneral/ComEnableSignalGroupArrayApi：{old_v} → True")
+                elif leaf == "ComSignalGroup" and c.short_name in needed_sgs:
+                    cur_p = c.parameter_values.get("ComSignalGroupArrayAccess")
+                    if cur_p is None or not _as_bool(cur_p.value, False):
+                        old_v = "未配置" if cur_p is None else str(cur_p.value)
+                        lines.append(f"• Com/ComSignalGroup/{c.short_name}/ComSignalGroupArrayAccess：{old_v} → True")
+                for sub in getattr(c, "sub_containers", []) or []:
+                    _scan(sub)
+
+            for top in getattr(com_cfg, "containers", []) or []:
+                _scan(top)
+            if not has_general:
+                lines.insert(0, "• 新增 Com/ComGeneral 并设置 ComEnableSignalGroupArrayApi = True")
+            if not lines:
+                return ["• Com SignalGroup Array API 开关已全部启用（执行后不会修改配置）"]
+            return _cap(lines)
+
+        return []
+
     def apply_solving_action(
         self,
         action_id: str,

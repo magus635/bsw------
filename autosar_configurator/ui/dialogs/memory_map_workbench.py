@@ -451,17 +451,26 @@ class DiagnosticsTab(QWidget):
             return
         dialog = QDialog(self)
         dialog.setWindowTitle(f"确认自动修复 — {fix.title}")
-        dialog.resize(760, 480)
+        dialog.resize(780, 540)
         layout = QVBoxLayout(dialog)
         layout.addWidget(QLabel(f"目标文件：{fix.path}"))
-        desc = QLabel(fix.description)
+
+        cause_parts = [f"【问题发生原因】[{finding.category}] {finding.path}:{finding.line} — {finding.text}"]
+        if getattr(finding, "note", None):
+            cause_parts.append(f"诊断说明：{finding.note}")
+        cause_label = QLabel("\n".join(cause_parts))
+        cause_label.setWordWrap(True)
+        layout.addWidget(cause_label)
+
+        desc = QLabel(f"【修复方案】{fix.description}")
         desc.setWordWrap(True)
         layout.addWidget(desc)
         if fix.warning:
-            warn = QLabel(f"注意：{fix.warning}")
+            warn = QLabel(f"【风险与注意事项】{fix.warning}")
             warn.setWordWrap(True)
             warn.setStyleSheet("color: #a65e00; font-weight: bold;")
             layout.addWidget(warn)
+        layout.addWidget(QLabel("【文件变更预览 (Diff)】"))
         diff_view = QPlainTextEdit()
         diff_view.setReadOnly(True)
         diff_view.setPlainText(fix.preview_diff)

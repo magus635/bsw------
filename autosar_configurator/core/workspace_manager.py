@@ -3685,7 +3685,9 @@ class WorkspaceManager:
                 from . import eb_import
                 current_record = eb_import.package_record(pkg)
                 if entry.package_record != current_record:
-                    drift = eb_import.diff_package_record(entry.name, saved_record, current_record)
+                    drift = eb_import.diff_package_record(
+                        entry.name, saved_record, current_record, pkg_root=pkg.root
+                    )
                     if drift is not None:
                         pending_drifts.append((entry, drift, current_record))
 

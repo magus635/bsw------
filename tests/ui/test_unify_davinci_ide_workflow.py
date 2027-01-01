@@ -125,10 +125,23 @@ def test_gap1_embedded_workbenches_live_undo_and_tab_close_persists(qtbot, tmp_p
 
 
 def _click_fix_all(view, reply):
-    with patch.object(QMessageBox, "question", return_value=reply) as confirm:
+    from PySide6.QtWidgets import QDialog
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+
+    code = QDialog.Accepted if reply == QMessageBox.Ok else QDialog.Rejected
+    with patch.object(AutoFixConfirmDialog, "exec", return_value=code) as confirm:
         view.fix_all_btn.click()
     confirm.assert_called_once()
-    assert confirm.call_args.args[3] == (QMessageBox.Ok | QMessageBox.Cancel)
+
+
+def _click_inline_solve(btn, accepted=True):
+    from PySide6.QtWidgets import QDialog
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+
+    code = QDialog.Accepted if accepted else QDialog.Rejected
+    with patch.object(AutoFixConfirmDialog, "exec", return_value=code) as confirm:
+        btn.click()
+    confirm.assert_called_once()
 
 
 def test_gap2_problems_inline_and_batch_solving_actions_undoable(qtbot, tmp_path, monkeypatch):
@@ -152,11 +165,13 @@ def test_gap2_problems_inline_and_batch_solving_actions_undoable(qtbot, tmp_path
     )
     btn = pview.tree.itemWidget(pview.tree.topLevelItem(unloaded_row_idx), 4)
     assert isinstance(btn, QPushButton)
-    btn.click()
-
+    _click_inline_solve(btn, accepted=False)
     from autosar_configurator.generator.rte.workbench_service import RteWorkbenchService
 
     svc = RteWorkbenchService(project)
+    assert svc._find_bsw_instance("CanNm") is not None
+
+    _click_inline_solve(btn, accepted=True)
     assert svc._find_bsw_instance("CanNm") is None
     assert win.undo_stack.canUndo() is True
 
@@ -230,7 +245,7 @@ def test_problems_stale_action_explains_no_change_and_preserves_redo(qtbot, tmp_
     assert win.undo_stack.canRedo()
     monkeypatch.setattr(RteWorkbenchService, "list_available_com_signals", lambda *_a, **_kw: [])
     view.set_messages([msg])
-    view.tree.itemWidget(view.tree.topLevelItem(0), 4).click()
+    _click_inline_solve(view.tree.itemWidget(view.tree.topLevelItem(0), 4), accepted=True)
     assert "ComSignal" in view.solve_feedback.text()
     view.set_messages([msg])
     _click_fix_all(view, QMessageBox.Ok)

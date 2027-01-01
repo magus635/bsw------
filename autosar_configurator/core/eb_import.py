@@ -20,7 +20,6 @@ only orchestrates:
 
 No PySide6 here.
 """
-import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
@@ -31,6 +30,7 @@ from typing import Dict, List, Optional, Tuple, Any
 from lxml import etree
 
 from . import project_paths
+from .file_hash import file_hash_matches, sha256_file
 from .packages.errors import PackageError
 from .packages.manifest import infer_package
 from .packages.package import ModulePackage, module_def_paths
@@ -603,7 +603,7 @@ def count_values(configuration) -> Dict[str, int]:
 # --- the package record (SIP R4) --------------------------------------------------------
 
 def _sha256(path: Path) -> str:
-    return "sha256:" + hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    return sha256_file(path)
 
 
 def _plugin_sw_version(plugin_dir: Path) -> Optional[str]:
@@ -695,8 +695,14 @@ def diff_package_record(
     module: str,
     saved: Optional[Dict[str, object]],
     current: Dict[str, object],
+    pkg_root: Optional[Path] = None,
 ) -> Optional[PackageDrift]:
-    """Compare a saved ``package_record`` against ``current``; return ``None`` when unchanged or unrecorded."""
+    """Compare a saved ``package_record`` against ``current``; return ``None`` when unchanged or unrecorded.
+
+    When ``pkg_root`` is provided, files whose saved hash differs from ``current`` are also
+    checked against line-ending variants of the on-disk file so legacy CRLF/mixed-newline
+    records do not report false-positive drift after a Git checkout or platform switch.
+    """
     if not saved:
         return None
 
@@ -707,6 +713,20 @@ def diff_package_record(
         s = str(v).strip()
         return s or None
 
+    def _file_changed(rel_path: str, old_val: object, new_val: object) -> bool:
+        if old_val == new_val:
+            return False
+        if (
+            isinstance(old_val, str)
+            and isinstance(new_val, str)
+            and old_val.strip().lower() == new_val.strip().lower()
+        ):
+            return False
+        if pkg_root is not None and isinstance(old_val, str) and isinstance(new_val, str):
+            if file_hash_matches(Path(pkg_root) / rel_path, old_val):
+                return False
+        return True
+
     old_ver = _norm_ver(saved)
     new_ver = _norm_ver(current)
     old_files = dict(saved.get("files") or {})
@@ -715,7 +735,7 @@ def diff_package_record(
     added = sorted(k for k in new_files if k not in old_files)
     removed = sorted(k for k in old_files if k not in new_files)
     changed = sorted(
-        k for k in new_files if k in old_files and new_files[k] != old_files[k]
+        k for k in new_files if k in old_files and _file_changed(k, old_files[k], new_files[k])
     )
     drift = PackageDrift(
         module=module,

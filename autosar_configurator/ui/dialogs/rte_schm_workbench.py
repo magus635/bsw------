@@ -1116,6 +1116,16 @@ class RteSchmWorkbench(QDialog):
         if action_id == "goto_tab":
             self.focus_diagnostic(diag)
             return
+        if action_id != "rescan_inputs":
+            from .auto_fix_confirm_dialog import (
+                AutoFixConfirmDialog,
+                build_auto_fix_item_from_rte_diagnostic,
+            )
+
+            item = build_auto_fix_item_from_rte_diagnostic(diag, service=self.service)
+            dialog = AutoFixConfirmDialog([item], batch=False, parent=self)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
 
         mutated, _msg = self.service.apply_solving_action(action_id, diag)
         if mutated:

@@ -13,7 +13,7 @@ from typing import Dict, List
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QUndoStack
-from PySide6.QtWidgets import QApplication, QDockWidget, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QDockWidget, QMessageBox
 
 from .validation_controller import ValidationController
 
@@ -515,10 +515,56 @@ class ImpactProblemsController:
         if hasattr(win, "log_workflow"):
             win.log_workflow("Solving Actions" if batch else "Solving Action", text, level=level)
 
+    def _confirm_auto_fix(self, messages, *, batch: bool):
+        """Show structured cause + fix-plan confirmation dialog; return approved messages or None."""
+        from ..dialogs.auto_fix_confirm_dialog import (
+            AutoFixConfirmDialog,
+            build_auto_fix_item_from_message,
+        )
+
+        rte_service = None
+        project = getattr(self.win, "current_project", None)
+        needs_rte_preview = project is not None and any(
+            not (getattr(m, "solving_action_id", None) or "").startswith("comm:")
+            and getattr(m, "rule_name", None) != "CommunicationRule"
+            for m in messages
+        )
+        if needs_rte_preview:
+            try:
+                from ...generator.rte.workbench_service import RteWorkbenchService
+
+                rte_service = RteWorkbenchService(project)
+            except Exception:
+                rte_service = None
+
+        items = [
+            build_auto_fix_item_from_message(msg, index=idx, rte_service=rte_service)
+            for idx, msg in enumerate(messages)
+        ]
+        parent = self.win if hasattr(self.win, "isWidgetType") else None
+        dialog = AutoFixConfirmDialog(items, batch=batch, parent=parent)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        chosen = dialog.selected_items()
+        if not chosen:
+            return None
+        return [item.payload for item in chosen if item.payload is not None]
+
     def _on_problem_solve_requested(self, msg):
-        if getattr(msg, "solving_action_id", None) == "goto_tab":
+        action_id = getattr(msg, "solving_action_id", None)
+        if action_id == "goto_tab":
             self._on_problem_activated(msg)
             self._solve_feedback(msg.suggested_fix or "请在工作台中手动处理此项")
+            return
+        if getattr(self.win, "current_project", None) is None:
+            self._solve_feedback("请先打开工程", batch=False)
+            return
+        if action_id != "rescan_inputs":
+            approved = self._confirm_auto_fix([msg], batch=False)
+            if not approved:
+                self._solve_feedback("已取消自动修复", batch=False)
+                return
+            self._solve_messages(approved, batch=False)
             return
         self._solve_messages([msg], batch=False)
 
@@ -528,19 +574,14 @@ class ImpactProblemsController:
         if not candidates:
             self._solve_feedback("当前没有可自动修复的问题", batch=True)
             return
-        summary = view.format_fixable_summary(candidates) if hasattr(view, "format_fixable_summary") else ""
-        detail_text = f"即将执行以下 {len(candidates)} 项自动修复动作：\n\n{summary}\n\n（执行后可通过撤销回退，手动处理项不会被自动修改）" if summary else f"即将执行 {len(candidates)} 项自动修复动作。"
-        reply = QMessageBox.question(
-            self.win if hasattr(self.win, "isWidgetType") else None,
-            "确认执行全部可用修复",
-            detail_text,
-            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Ok,
-        )
-        if reply != QMessageBox.StandardButton.Ok:
+        if getattr(self.win, "current_project", None) is None:
+            self._solve_feedback("请先打开工程", batch=True)
+            return
+        approved = self._confirm_auto_fix(candidates, batch=True)
+        if not approved:
             self._solve_feedback("已取消批量修复", batch=True)
             return
-        self._solve_messages(candidates, batch=True)
+        self._solve_messages(approved, batch=True)
 
     def _solve_messages(self, messages, *, batch):
         """Run each action once, restricting port actions to the selected diagnostics."""

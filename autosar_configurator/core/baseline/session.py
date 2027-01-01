@@ -407,6 +407,7 @@ def load_baseline(project, module: str, expected_hash: Optional[str]) -> ModuleB
 
     A missing or damaged snapshot gives ``base_config=None`` (first enable), as before.
     """
+    from ..file_hash import file_hash_matches
     from .store import hash_file, read_base
 
     layers_path = base_layers_path(project, module)
@@ -424,9 +425,9 @@ def load_baseline(project, module: str, expected_hash: Optional[str]) -> ModuleB
 
     trusted = layers.snapshot_hash is not None
     if trusted and base_config is not None:
-        actual = hash_file(snapshot)
-        trusted = actual.lower() == layers.snapshot_hash.strip().lower()
+        trusted = file_hash_matches(snapshot, layers.snapshot_hash)
         if not trusted:
+            actual = hash_file(snapshot)
             _log.warning("基线快照与层文件不匹配，保留快照、丢弃层文件：%s（层文件记录 %s，快照 %s）",
                          snapshot, layers.snapshot_hash, actual)
     elif not trusted and layers_exists:

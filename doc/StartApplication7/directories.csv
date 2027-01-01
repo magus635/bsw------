@@ -1,0 +1,1239 @@
+﻿相对目录,职责,直接文件数,含子目录文件数,gen 模式直接编译单元数（含子目录）,建议
+.history,基线合并与历史报告,0,1,0,保留，排除出构建
+.history/reports,基线合并与历史报告,1,1,0,保留，排除出构建
+IntegrationProject,构建、链接、调试及待分离源码,12,324,131,收窄到构建和工具约定目录
+IntegrationProject/Appl,补充实现、应用、生成补件与调试,1,302,131,按文件拆分，保留工具约定
+IntegrationProject/Appl/Components,BSW 补件与替代实现,0,20,7,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/Components/BswM,BSW 补件与替代实现,0,2,0,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/Components/BswM/Implementation,BSW 补件与替代实现,2,2,0,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/Components/Det,BSW 补件与替代实现,0,1,1,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/Components/Det/Implementation,BSW 补件与替代实现,1,1,1,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/Components/Os,BSW 补件与替代实现,0,1,0,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/Components/Os/Implementation,BSW 补件与替代实现,1,1,0,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/Components/Sbc_30_Tlf35584,BSW 补件与替代实现,0,3,1,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/Components/Sbc_30_Tlf35584/Implementation,BSW 补件与替代实现,3,3,1,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/Components/Wdg_30_Sbc,BSW 补件与替代实现,0,13,5,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/Components/Wdg_30_Sbc/Implementation,BSW 补件与替代实现,13,13,5,迁至 integration/BSW，Det 单列 Overrides
+IntegrationProject/Appl/GenData,参考生成补件,5,7,1,暂留，禁止 gen 清理覆盖
+IntegrationProject/Appl/GenData/include,参考生成补件,1,1,0,暂留，禁止 gen 清理覆盖
+IntegrationProject/Appl/GenData/src,参考生成补件,1,1,1,暂留，禁止 gen 清理覆盖
+IntegrationProject/Appl/Include,应用及平台头,6,6,0,按归属拆分到 App、Platform 和 Overrides
+IntegrationProject/Appl/IncludeHw,硬件平台头,1,1,0,迁至 integration/Platform/Board/include
+IntegrationProject/Appl/Source,启动、回调、SWC、驱动、链接脚本,24,44,31,按文件拆分，保护 USERBLOCK
+IntegrationProject/Appl/Source/Cdd,应用侧 CDD 补件及定制版,0,20,10,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/DEBUG_PRINT,应用侧 CDD 补件及定制版,0,2,1,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/DEBUG_PRINT/inc,应用侧 CDD 补件及定制版,1,1,0,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/DEBUG_PRINT/src,应用侧 CDD 补件及定制版,1,1,1,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/E2E,应用侧 CDD 补件及定制版,0,1,1,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/E2E/src,应用侧 CDD 补件及定制版,1,1,1,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/GD3160,应用侧 CDD 补件及定制版,3,3,1,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/Rdc,应用侧 CDD 补件及定制版,0,4,2,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/Rdc/include,应用侧 CDD 补件及定制版,2,2,0,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/Rdc/src,应用侧 CDD 补件及定制版,2,2,2,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/SARADC_DIAG,应用侧 CDD 补件及定制版,0,4,2,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/SARADC_DIAG/inc,应用侧 CDD 补件及定制版,2,2,0,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/SARADC_DIAG/src,应用侧 CDD 补件及定制版,2,2,2,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/SafetyMech,应用侧 CDD 补件及定制版,2,4,2,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/SafetyMech/src,应用侧 CDD 补件及定制版,2,2,1,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/TsensorInit,应用侧 CDD 补件及定制版,0,2,1,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/TsensorInit/inc,应用侧 CDD 补件及定制版,1,1,0,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/Source/Cdd/TsensorInit/src,应用侧 CDD 补件及定制版,1,1,1,按模块迁至 integration/CDD 或 Overrides/CDD
+IntegrationProject/Appl/SourceCore1,Core1 驱动、模型及宿主,0,14,7,分离模型交付与手写代码
+IntegrationProject/Appl/SourceCore1/CDD,Core1 项目驱动与 RTE 骨架,0,3,2,分版本迁至 integration/Overrides/CDD
+IntegrationProject/Appl/SourceCore1/CDD/Pwm,Core1 项目驱动与 RTE 骨架,0,2,1,分版本迁至 integration/Overrides/CDD
+IntegrationProject/Appl/SourceCore1/CDD/Pwm/include,Core1 项目驱动与 RTE 骨架,1,1,0,分版本迁至 integration/Overrides/CDD
+IntegrationProject/Appl/SourceCore1/CDD/Pwm/src,Core1 项目驱动与 RTE 骨架,1,1,1,分版本迁至 integration/Overrides/CDD
+IntegrationProject/Appl/SourceCore1/CDD/Rdc,Core1 项目驱动与 RTE 骨架,0,1,1,分版本迁至 integration/Overrides/CDD
+IntegrationProject/Appl/SourceCore1/CDD/Rdc/src,Core1 项目驱动与 RTE 骨架,1,1,1,分版本迁至 integration/Overrides/CDD
+IntegrationProject/Appl/SourceCore1/Foc,FOC 模型和手写适配,9,9,4,拆分至 integration/App/Core1/Foc 下的 model、src 和 include
+IntegrationProject/Appl/SourceCore1/TestFrame,Core1 运行宿主,2,2,1,迁至 integration/App/Core1/TestFrame
+IntegrationProject/Appl/ThirdParty,混合供应商交付包,0,209,85,按子目录分域迁移
+IntegrationProject/Appl/ThirdParty/MCAL,THA MCAL Fee,0,4,1,迁至 integration/MCAL/Fee
+IntegrationProject/Appl/ThirdParty/MCAL/Fee,THA MCAL Fee,0,4,1,迁至 integration/MCAL/Fee
+IntegrationProject/Appl/ThirdParty/MCAL/Fee/include,THA MCAL Fee,3,3,0,迁至 integration/MCAL/Fee
+IntegrationProject/Appl/ThirdParty/MCAL/Fee/src,THA MCAL Fee,1,1,1,迁至 integration/MCAL/Fee
+IntegrationProject/Appl/ThirdParty/SDK,SDK 补件,0,26,8,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/busprot,SDK 补件,0,1,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/busprot/inc,SDK 补件,1,1,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/dma,SDK 补件,0,5,2,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/dma/inc,SDK 补件,3,3,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/dma/src,SDK 补件,2,2,2,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/ecrc,SDK 补件,0,1,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/ecrc/inc,SDK 补件,1,1,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/eth,SDK 补件,0,1,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/eth/inc,SDK 补件,1,1,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/exti,SDK 补件,0,3,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/exti/inc,SDK 补件,2,2,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/exti/src,SDK 补件,1,1,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/fc,SDK 补件,0,3,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/fc/inc,SDK 补件,2,2,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/fc/src,SDK 补件,1,1,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/gmu,SDK 补件,0,1,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/gmu/inc,SDK 补件,1,1,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/gtm,SDK 补件,0,2,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/gtm/icu,SDK 补件,2,2,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/intc,SDK 补件,0,3,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/intc/inc,SDK 补件,2,2,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/intc/src,SDK 补件,1,1,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/iom,SDK 补件,0,3,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/iom/inc,SDK 补件,2,2,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/iom/src,SDK 补件,1,1,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/tsensor,SDK 补件,0,3,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/tsensor/inc,SDK 补件,2,2,0,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SDK/tsensor/src,SDK 补件,1,1,1,迁至 integration/SDK，保留 GTM 专项选择
+IntegrationProject/Appl/ThirdParty/SafetyLib,安全库及 Demo,0,166,76,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl,安全库及 Demo,0,44,21,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Application,安全库及 Demo,0,4,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Application/inc,安全库及 Demo,3,3,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Application/src,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Cbk,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/DsadcInit,安全库及 Demo,0,2,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/DsadcInit/inc,安全库及 Demo,1,1,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/DsadcInit/src,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Eth,安全库及 Demo,0,9,4,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Eth/inc,安全库及 Demo,5,5,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Eth/src,安全库及 Demo,4,4,4,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/FlashInit,安全库及 Demo,0,2,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/FlashInit/inc,安全库及 Demo,1,1,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/FlashInit/src,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Gtm,安全库及 Demo,2,2,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/RdcInit,安全库及 Demo,0,2,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/RdcInit/inc,安全库及 Demo,1,1,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/RdcInit/src,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/SaradcInit,安全库及 Demo,0,2,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/SaradcInit/inc,安全库及 Demo,1,1,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/SaradcInit/src,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/ScDemo,安全库及 Demo,0,2,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/ScDemo/inc,安全库及 Demo,1,1,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/ScDemo/src,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Test,安全库及 Demo,5,5,2,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/TestManager,安全库及 Demo,0,2,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/TestManager/inc,安全库及 Demo,1,1,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/TestManager/src,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/Uart,安全库及 Demo,7,7,4,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/asi,安全库及 Demo,0,4,2,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/asi/inc,安全库及 Demo,2,2,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/DemoFsl/asi/src,安全库及 Demo,2,2,2,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl,安全库及 Demo,0,122,55,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib,安全库及 Demo,0,122,55,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Cfg,安全库及 Demo,0,44,20,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Cfg/THA6206_LFBGA292,安全库及 Demo,0,44,20,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Cfg/THA6206_LFBGA292/inc,安全库及 Demo,24,24,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Cfg/THA6206_LFBGA292/src,安全库及 Demo,20,20,20,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Common,安全库及 Demo,0,10,2,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Common/inc,安全库及 Demo,8,8,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Common/src,安全库及 Demo,2,2,2,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/ExceptionHandler,安全库及 Demo,0,2,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/ExceptionHandler/inc,安全库及 Demo,1,1,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/ExceptionHandler/src,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/SafetyCheck,安全库及 Demo,0,3,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/SafetyCheck/inc,安全库及 Demo,2,2,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/SafetyCheck/src,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/TestHandler,安全库及 Demo,0,3,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/TestHandler/inc,安全库及 Demo,2,2,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/TestHandler/src,安全库及 Demo,1,1,1,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Tests,安全库及 Demo,0,60,30,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Tests/inc,安全库及 Demo,30,30,0,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SafetyLib/Fsl/SafetyLib/Tests/src,安全库及 Demo,30,30,30,整体迁至 integration/ThirdParty/SafetyLib
+IntegrationProject/Appl/ThirdParty/SchM,供应商独占区实现,0,13,0,迁至 integration/SchM，按 RTE 版本选用
+IntegrationProject/Appl/ThirdParty/SchM/src,供应商独占区实现,13,13,0,迁至 integration/SchM，按 RTE 版本选用
+IntegrationProject/MakeSupport,清单、包含路径与链接工具,4,4,0,保留，同步迁移规则
+IntegrationProject/SourceCode,Appl_Cbk.h 副本,0,1,0,核对外部引用后收敛到 GenData
+IntegrationProject/SourceCode/include,Appl_Cbk.h 副本,1,1,0,核对外部引用后收敛到 GenData
+IntegrationProject/build,旧响应文件与构建标记,3,3,0,按变体重新生成
+IntegrationProject/linkedFile,配置器内存布局与脚本输出,1,2,0,保留，区分 ADS 实际输入
+IntegrationProject/linkedFile/Ads,配置器内存布局与脚本输出,1,1,0,保留，区分 ADS 实际输入
+chips,芯片定义与资源 YAML,7,7,0,保留，按 DPA 选择芯片
+config,项目可编辑 ECUC 配置,45,77,0,保留
+config/base,模块配置基线与分层记录,32,32,0,保留，与活动配置隔离
+gen,各模块 生成结果,0,480,89,保留，仅按构建清单选用
+gen/Adc,Adc 生成结果,0,3,1,保留，仅按构建清单选用
+gen/Adc/include,Adc 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Adc/src,Adc 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/BswM,BswM 生成结果,0,8,4,保留，仅按构建清单选用
+gen/BswM/include,BswM 头文件生成结果,4,4,0,保留，仅按构建清单选用
+gen/BswM/src,BswM 源文件生成结果,4,4,4,保留，仅按构建清单选用
+gen/Can,Can 生成结果,0,4,1,保留，仅按构建清单选用
+gen/Can/include,Can 头文件生成结果,3,3,0,保留，仅按构建清单选用
+gen/Can/src,Can 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/CanIf,CanIf 生成结果,0,5,2,保留，仅按构建清单选用
+gen/CanIf/include,CanIf 头文件生成结果,3,3,0,保留，仅按构建清单选用
+gen/CanIf/src,CanIf 源文件生成结果,2,2,2,保留，仅按构建清单选用
+gen/CanSM,CanSM 生成结果,0,2,1,保留，仅按构建清单选用
+gen/CanSM/include,CanSM 头文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/CanSM/src,CanSM 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/CanTp,CanTp 生成结果,0,5,2,保留，仅按构建清单选用
+gen/CanTp/include,CanTp 头文件生成结果,3,3,0,保留，仅按构建清单选用
+gen/CanTp/src,CanTp 源文件生成结果,2,2,2,保留，仅按构建清单选用
+gen/CanTrcv,CanTrcv 生成结果,0,3,1,保留，仅按构建清单选用
+gen/CanTrcv/include,CanTrcv 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/CanTrcv/src,CanTrcv 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Com,Com 生成结果,0,39,3,保留，仅按构建清单选用
+gen/Com/include,Com 头文件生成结果,36,36,0,保留，仅按构建清单选用
+gen/Com/src,Com 源文件生成结果,3,3,3,保留，仅按构建清单选用
+gen/ComM,ComM 生成结果,0,11,4,保留，仅按构建清单选用
+gen/ComM/include,ComM 头文件生成结果,7,7,0,保留，仅按构建清单选用
+gen/ComM/src,ComM 源文件生成结果,4,4,4,保留，仅按构建清单选用
+gen/Crc,Crc 生成结果,0,1,0,保留，仅按构建清单选用
+gen/Crc/include,Crc 头文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/Dcm,Dcm 生成结果,0,5,2,保留，仅按构建清单选用
+gen/Dcm/include,Dcm 头文件生成结果,3,3,0,保留，仅按构建清单选用
+gen/Dcm/src,Dcm 源文件生成结果,2,2,2,保留，仅按构建清单选用
+gen/Dem,Dem 生成结果,0,8,2,保留，仅按构建清单选用
+gen/Dem/include,Dem 头文件生成结果,6,6,0,保留，仅按构建清单选用
+gen/Dem/src,Dem 源文件生成结果,2,2,2,保留，仅按构建清单选用
+gen/Det,Det 生成结果,0,2,1,保留，仅按构建清单选用
+gen/Det/include,Det 头文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/Det/src,Det 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Dio,Dio 生成结果,0,2,1,保留，仅按构建清单选用
+gen/Dio/include,Dio 头文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/Dio/src,Dio 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Dma,Dma 生成结果,0,3,1,保留，仅按构建清单选用
+gen/Dma/include,Dma 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Dma/src,Dma 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Dsadc,Dsadc 生成结果,0,4,2,保留，仅按构建清单选用
+gen/Dsadc/include,Dsadc 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Dsadc/src,Dsadc 源文件生成结果,2,2,2,保留，仅按构建清单选用
+gen/EcuC,EcuC 生成结果,0,1,0,保留，仅按构建清单选用
+gen/EcuC/include,EcuC 头文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/EcuM,EcuM 生成结果,0,9,4,保留，仅按构建清单选用
+gen/EcuM/include,EcuM 头文件生成结果,5,5,0,保留，仅按构建清单选用
+gen/EcuM/src,EcuM 源文件生成结果,4,4,4,保留，仅按构建清单选用
+gen/Fee,Fee 生成结果,0,3,0,保留，仅按构建清单选用
+gen/Fee/include,Fee 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Fee/src,Fee 源文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/Fls,Fls 生成结果,0,3,1,保留，仅按构建清单选用
+gen/Fls/include,Fls 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Fls/src,Fls 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Gpt,Gpt 生成结果,0,3,1,保留，仅按构建清单选用
+gen/Gpt/include,Gpt 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Gpt/src,Gpt 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Icu,Icu 生成结果,0,3,1,保留，仅按构建清单选用
+gen/Icu/include,Icu 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Icu/src,Icu 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Iom,Iom 生成结果,0,4,2,保留，仅按构建清单选用
+gen/Iom/include,Iom 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Iom/src,Iom 源文件生成结果,2,2,2,保留，仅按构建清单选用
+gen/Mcu,Mcu 生成结果,0,3,1,保留，仅按构建清单选用
+gen/Mcu/include,Mcu 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Mcu/src,Mcu 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/MemIf,MemIf 生成结果,0,2,1,保留，仅按构建清单选用
+gen/MemIf/include,MemIf 头文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/MemIf/src,MemIf 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/MemMap,MemMap 生成结果,0,55,1,保留，仅按构建清单选用
+gen/MemMap/include,MemMap 头文件生成结果,54,54,0,保留，仅按构建清单选用
+gen/MemMap/src,MemMap 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/NvM,NvM 生成结果,0,4,1,保留，仅按构建清单选用
+gen/NvM/include,NvM 头文件生成结果,3,3,0,保留，仅按构建清单选用
+gen/NvM/src,NvM 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Os,Os 生成结果,0,97,30,保留，仅按构建清单选用
+gen/Os/include,Os 头文件生成结果,62,62,0,保留，仅按构建清单选用
+gen/Os/link,Os 链接脚本生成结果,5,5,0,保留，仅按构建清单选用
+gen/Os/src,Os 源文件生成结果,30,30,30,保留，仅按构建清单选用
+gen/PduR,PduR 生成结果,0,15,4,保留，仅按构建清单选用
+gen/PduR/include,PduR 头文件生成结果,11,11,0,保留，仅按构建清单选用
+gen/PduR/src,PduR 源文件生成结果,4,4,4,保留，仅按构建清单选用
+gen/Port,Port 生成结果,0,3,1,保留，仅按构建清单选用
+gen/Port/include,Port 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Port/src,Port 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Pwm,Pwm 生成结果,0,3,1,保留，仅按构建清单选用
+gen/Pwm/include,Pwm 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Pwm/src,Pwm 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Resource,Resource 生成结果,0,1,0,保留，仅按构建清单选用
+gen/Resource/include,Resource 头文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/Rte,Rte 生成结果,0,136,3,保留，仅按构建清单选用
+gen/Rte/include,Rte 头文件生成结果,79,133,0,保留，仅按构建清单选用
+gen/Rte/include/Components,Rte RTE 组件接口生成结果,54,54,0,保留，仅按构建清单选用
+gen/Rte/src,Rte 源文件生成结果,3,3,3,保留，仅按构建清单选用
+gen/Sbc,Sbc 生成结果,0,2,1,保留，仅按构建清单选用
+gen/Sbc/include,Sbc 头文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/Sbc/src,Sbc 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/Spi,Spi 生成结果,0,3,1,保留，仅按构建清单选用
+gen/Spi/include,Spi 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/Spi/src,Spi 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/VTTMemMap,VTTMemMap 生成结果,0,2,0,保留，仅按构建清单选用
+gen/VTTMemMap/include,VTTMemMap 头文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/VTTMemMap/src,VTTMemMap 源文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/VX1000,VX1000 生成结果,0,1,0,保留，仅按构建清单选用
+gen/VX1000/include,VX1000 头文件生成结果,1,1,0,保留，仅按构建清单选用
+gen/Wdg,Wdg 生成结果,0,5,2,保留，仅按构建清单选用
+gen/Wdg/include,Wdg 头文件生成结果,3,3,0,保留，仅按构建清单选用
+gen/Wdg/src,Wdg 源文件生成结果,2,2,2,保留，仅按构建清单选用
+gen/WdgIf,WdgIf 生成结果,0,4,1,保留，仅按构建清单选用
+gen/WdgIf/include,WdgIf 头文件生成结果,3,3,0,保留，仅按构建清单选用
+gen/WdgIf/src,WdgIf 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/WdgM,WdgM 生成结果,0,6,2,保留，仅按构建清单选用
+gen/WdgM/include,WdgM 头文件生成结果,4,4,0,保留，仅按构建清单选用
+gen/WdgM/src,WdgM 源文件生成结果,2,2,2,保留，仅按构建清单选用
+gen/vBRS,vBRS 生成结果,0,3,1,保留，仅按构建清单选用
+gen/vBRS/include,vBRS 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/vBRS/src,vBRS 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/vLinkGen,vLinkGen 生成结果,0,3,1,保留，仅按构建清单选用
+gen/vLinkGen/include,vLinkGen 头文件生成结果,2,2,0,保留，仅按构建清单选用
+gen/vLinkGen/src,vLinkGen 源文件生成结果,1,1,1,保留，仅按构建清单选用
+gen/vSet,vSet 生成结果,0,1,0,保留，仅按构建清单选用
+gen/vSet/src,vSet 源文件生成结果,1,1,0,保留，仅按构建清单选用
+integration,统一源码根与少量集成元数据,0,1449,247,沿用，补齐分散实现
+integration/BSW,基础软件,0,1201,171,保留
+integration/BSW/BswM,基础软件 BswM,0,7,1,保留
+integration/BSW/BswM/include,基础软件 BswM 头文件及包含片段,6,6,0,保留
+integration/BSW/BswM/src,基础软件 BswM 源文件,1,1,1,保留
+integration/BSW/CanIf,基础软件 CanIf,0,5,1,保留
+integration/BSW/CanIf/include,基础软件 CanIf 头文件及包含片段,4,4,0,保留
+integration/BSW/CanIf/src,基础软件 CanIf 源文件,1,1,1,保留
+integration/BSW/CanNm,基础软件 CanNm,0,3,0,保留备选，当前未选编译单元
+integration/BSW/CanNm/include,基础软件 CanNm 头文件及包含片段,2,2,0,保留备选，当前未选编译单元
+integration/BSW/CanNm/src,基础软件 CanNm 源文件,1,1,0,保留备选，当前未选编译单元
+integration/BSW/CanSM,基础软件 CanSM,0,9,1,保留
+integration/BSW/CanSM/include,基础软件 CanSM 头文件及包含片段,8,8,0,保留
+integration/BSW/CanSM/src,基础软件 CanSM 源文件,1,1,1,保留
+integration/BSW/CanTp,基础软件 CanTp,0,5,1,保留
+integration/BSW/CanTp/include,基础软件 CanTp 头文件及包含片段,4,4,0,保留
+integration/BSW/CanTp/src,基础软件 CanTp 源文件,1,1,1,保留
+integration/BSW/CanTrcv_30_Tle9255,基础软件 CanTrcv_30_Tle9255,0,2,1,保留
+integration/BSW/CanTrcv_30_Tle9255/include,基础软件 CanTrcv_30_Tle9255 头文件及包含片段,1,1,0,保留
+integration/BSW/CanTrcv_30_Tle9255/src,基础软件 CanTrcv_30_Tle9255 源文件,1,1,1,保留
+integration/BSW/Com,基础软件 Com,0,109,1,保留
+integration/BSW/Com/include,基础软件 Com 头文件及包含片段,54,54,0,保留
+integration/BSW/Com/parts,基础软件 Com Unity 包含片段,54,54,0,保留，仅供 Unity 入口包含
+integration/BSW/Com/src,基础软件 Com 源文件,1,1,1,保留
+integration/BSW/ComM,基础软件 ComM,0,39,17,保留
+integration/BSW/ComM/include,基础软件 ComM 头文件及包含片段,22,22,0,保留
+integration/BSW/ComM/src,基础软件 ComM 源文件,17,17,17,保留
+integration/BSW/Crc,基础软件 Crc,0,3,1,保留
+integration/BSW/Crc/include,基础软件 Crc 头文件及包含片段,2,2,0,保留
+integration/BSW/Crc/src,基础软件 Crc 源文件,1,1,1,保留
+integration/BSW/Dcm,基础软件 Dcm,0,187,62,保留
+integration/BSW/Dcm/include,基础软件 Dcm 头文件及包含片段,125,125,0,保留
+integration/BSW/Dcm/src,基础软件 Dcm 源文件,62,62,62,保留
+integration/BSW/Dem,基础软件 Dem,0,381,1,保留
+integration/BSW/Dem/include,基础软件 Dem 头文件及包含片段,380,380,0,保留
+integration/BSW/Dem/src,基础软件 Dem 源文件,1,1,1,保留
+integration/BSW/Det,基础软件 Det,0,2,0,保留，按清单区分平台版和项目版
+integration/BSW/Det/include,基础软件 Det 头文件及包含片段,1,1,0,保留，按清单区分平台版和项目版
+integration/BSW/Det/src,基础软件 Det 源文件,1,1,0,保留，按清单区分平台版和项目版
+integration/BSW/E2E,基础软件 E2E,0,26,13,保留
+integration/BSW/E2E/include,基础软件 E2E 头文件及包含片段,13,13,0,保留
+integration/BSW/E2E/src,基础软件 E2E 源文件,13,13,13,保留
+integration/BSW/EcuM,基础软件 EcuM,0,4,1,保留
+integration/BSW/EcuM/include,基础软件 EcuM 头文件及包含片段,3,3,0,保留
+integration/BSW/EcuM/src,基础软件 EcuM 源文件,1,1,1,保留
+integration/BSW/Fee,基础软件 Fee,0,93,0,保留备选，当前未选编译单元
+integration/BSW/Fee/include,基础软件 Fee 头文件及包含片段,55,55,0,保留备选，当前未选编译单元
+integration/BSW/Fee/src,基础软件 Fee 源文件,38,38,0,保留备选，当前未选编译单元
+integration/BSW/MemIf,基础软件 MemIf,0,3,1,保留
+integration/BSW/MemIf/include,基础软件 MemIf 头文件及包含片段,2,2,0,保留
+integration/BSW/MemIf/src,基础软件 MemIf 源文件,1,1,1,保留
+integration/BSW/Nm,基础软件 Nm,0,4,0,保留备选，当前未选编译单元
+integration/BSW/Nm/include,基础软件 Nm 头文件及包含片段,3,3,0,保留备选，当前未选编译单元
+integration/BSW/Nm/src,基础软件 Nm 源文件,1,1,0,保留备选，当前未选编译单元
+integration/BSW/NvM,基础软件 NvM,0,23,10,保留
+integration/BSW/NvM/include,基础软件 NvM 头文件及包含片段,13,13,0,保留
+integration/BSW/NvM/src,基础软件 NvM 源文件,10,10,10,保留
+integration/BSW/Os,基础软件 Os,0,239,53,保留
+integration/BSW/Os/include,基础软件 Os 头文件及包含片段,186,186,0,保留
+integration/BSW/Os/src,基础软件 Os 源文件,53,53,53,保留
+integration/BSW/PduR,基础软件 PduR,0,43,1,保留
+integration/BSW/PduR/include,基础软件 PduR 头文件及包含片段,21,21,0,保留
+integration/BSW/PduR/parts,基础软件 PduR Unity 包含片段,21,21,0,保留，仅供 Unity 入口包含
+integration/BSW/PduR/src,基础软件 PduR 源文件,1,1,1,保留
+integration/BSW/VStdLib,基础软件 VStdLib,0,2,1,保留
+integration/BSW/VStdLib/include,基础软件 VStdLib 头文件及包含片段,1,1,0,保留
+integration/BSW/VStdLib/src,基础软件 VStdLib 源文件,1,1,1,保留
+integration/BSW/VX1000If,基础软件 VX1000If,0,4,1,保留
+integration/BSW/VX1000If/include,基础软件 VX1000If 头文件及包含片段,3,3,0,保留
+integration/BSW/VX1000If/src,基础软件 VX1000If 源文件,1,1,1,保留
+integration/BSW/WdgIf,基础软件 WdgIf,0,4,1,保留
+integration/BSW/WdgIf/include,基础软件 WdgIf 头文件及包含片段,3,3,0,保留
+integration/BSW/WdgIf/src,基础软件 WdgIf 源文件,1,1,1,保留
+integration/BSW/WdgM,基础软件 WdgM,0,4,2,将 Checkpoint 实现移到 src，并撤销额外枚举
+integration/BSW/WdgM/include,基础软件 WdgM 头文件及包含片段,3,3,1,将 Checkpoint 实现移到 src，并撤销额外枚举
+integration/BSW/WdgM/src,基础软件 WdgM 源文件,1,1,1,将 Checkpoint 实现移到 src，并撤销额外枚举
+integration/CDD,复杂驱动,0,11,2,保留，按清单区分平台版和项目版
+integration/CDD/E2E,复杂驱动 E2E,0,4,1,保留，按清单区分平台版和项目版
+integration/CDD/E2E/include,复杂驱动 E2E 头文件及包含片段,2,2,0,保留，按清单区分平台版和项目版
+integration/CDD/E2E/src,复杂驱动 E2E 源文件,2,2,1,保留，按清单区分平台版和项目版
+integration/CDD/Pwm,复杂驱动 Pwm,0,2,0,保留，按清单区分平台版和项目版
+integration/CDD/Pwm/include,复杂驱动 Pwm 头文件及包含片段,1,1,0,保留，按清单区分平台版和项目版
+integration/CDD/Pwm/src,复杂驱动 Pwm 源文件,1,1,0,保留，按清单区分平台版和项目版
+integration/CDD/Rdc,复杂驱动 Rdc,0,2,0,保留，按清单区分平台版和项目版
+integration/CDD/Rdc/include,复杂驱动 Rdc 头文件及包含片段,1,1,0,保留，按清单区分平台版和项目版
+integration/CDD/Rdc/src,复杂驱动 Rdc 源文件,1,1,0,保留，按清单区分平台版和项目版
+integration/CDD/VX1000,复杂驱动 VX1000,0,3,1,保留，按清单区分平台版和项目版
+integration/CDD/VX1000/include,复杂驱动 VX1000 头文件及包含片段,2,2,0,保留，按清单区分平台版和项目版
+integration/CDD/VX1000/src,复杂驱动 VX1000 源文件,1,1,1,保留，按清单区分平台版和项目版
+integration/MCAL,微控制器抽象层,0,90,27,保留
+integration/MCAL/Adc,微控制器抽象层 Adc,0,6,2,保留
+integration/MCAL/Adc/include,微控制器抽象层 Adc 头文件及包含片段,4,4,0,保留
+integration/MCAL/Adc/src,微控制器抽象层 Adc 源文件,2,2,2,保留
+integration/MCAL/Can,微控制器抽象层 Can,0,6,2,保留
+integration/MCAL/Can/include,微控制器抽象层 Can 头文件及包含片段,4,4,0,保留
+integration/MCAL/Can/src,微控制器抽象层 Can 源文件,2,2,2,保留
+integration/MCAL/Dio,微控制器抽象层 Dio,0,6,2,保留
+integration/MCAL/Dio/include,微控制器抽象层 Dio 头文件及包含片段,4,4,0,保留
+integration/MCAL/Dio/src,微控制器抽象层 Dio 源文件,2,2,2,保留
+integration/MCAL/Dma,微控制器抽象层 Dma,0,6,2,保留
+integration/MCAL/Dma/include,微控制器抽象层 Dma 头文件及包含片段,4,4,0,保留
+integration/MCAL/Dma/src,微控制器抽象层 Dma 源文件,2,2,2,保留
+integration/MCAL/Dsadc,微控制器抽象层 Dsadc,0,6,2,保留
+integration/MCAL/Dsadc/include,微控制器抽象层 Dsadc 头文件及包含片段,4,4,0,保留
+integration/MCAL/Dsadc/src,微控制器抽象层 Dsadc 源文件,2,2,2,保留
+integration/MCAL/Fls,微控制器抽象层 Fls,0,6,2,保留
+integration/MCAL/Fls/include,微控制器抽象层 Fls 头文件及包含片段,4,4,0,保留
+integration/MCAL/Fls/src,微控制器抽象层 Fls 源文件,2,2,2,保留
+integration/MCAL/Gpt,微控制器抽象层 Gpt,0,6,2,保留
+integration/MCAL/Gpt/include,微控制器抽象层 Gpt 头文件及包含片段,4,4,0,保留
+integration/MCAL/Gpt/src,微控制器抽象层 Gpt 源文件,2,2,2,保留
+integration/MCAL/Icu,微控制器抽象层 Icu,0,6,2,保留
+integration/MCAL/Icu/include,微控制器抽象层 Icu 头文件及包含片段,4,4,0,保留
+integration/MCAL/Icu/src,微控制器抽象层 Icu 源文件,2,2,2,保留
+integration/MCAL/Iom,微控制器抽象层 Iom,0,4,1,保留
+integration/MCAL/Iom/include,微控制器抽象层 Iom 头文件及包含片段,3,3,0,保留
+integration/MCAL/Iom/src,微控制器抽象层 Iom 源文件,1,1,1,保留
+integration/MCAL/Lin,微控制器抽象层 Lin,0,6,0,保留备选，当前未选编译单元
+integration/MCAL/Lin/include,微控制器抽象层 Lin 头文件及包含片段,4,4,0,保留备选，当前未选编译单元
+integration/MCAL/Lin/src,微控制器抽象层 Lin 源文件,2,2,0,保留备选，当前未选编译单元
+integration/MCAL/Mcall,微控制器抽象层 Mcall,0,4,1,保留
+integration/MCAL/Mcall/include,微控制器抽象层 Mcall 头文件及包含片段,3,3,0,保留
+integration/MCAL/Mcall/src,微控制器抽象层 Mcall 源文件,1,1,1,保留
+integration/MCAL/Mcu,微控制器抽象层 Mcu,0,4,1,保留
+integration/MCAL/Mcu/include,微控制器抽象层 Mcu 头文件及包含片段,3,3,0,保留
+integration/MCAL/Mcu/src,微控制器抽象层 Mcu 源文件,1,1,1,保留
+integration/MCAL/Port,微控制器抽象层 Port,0,6,2,保留
+integration/MCAL/Port/include,微控制器抽象层 Port 头文件及包含片段,4,4,0,保留
+integration/MCAL/Port/src,微控制器抽象层 Port 源文件,2,2,2,保留
+integration/MCAL/Pwm,微控制器抽象层 Pwm,0,6,2,保留
+integration/MCAL/Pwm/include,微控制器抽象层 Pwm 头文件及包含片段,4,4,0,保留
+integration/MCAL/Pwm/src,微控制器抽象层 Pwm 源文件,2,2,2,保留
+integration/MCAL/Spi,微控制器抽象层 Spi,0,6,2,保留
+integration/MCAL/Spi/include,微控制器抽象层 Spi 头文件及包含片段,4,4,0,保留
+integration/MCAL/Spi/src,微控制器抽象层 Spi 源文件,2,2,2,保留
+integration/MCAL/Wdg,微控制器抽象层 Wdg,0,6,2,保留
+integration/MCAL/Wdg/include,微控制器抽象层 Wdg 头文件及包含片段,4,4,0,保留
+integration/MCAL/Wdg/src,微控制器抽象层 Wdg 源文件,2,2,2,保留
+integration/Platform,平台与启动,0,28,4,保留，按清单区分平台版和项目版
+integration/Platform/BRS,平台与启动 BRS,0,12,4,保留，按清单区分平台版和项目版
+integration/Platform/BRS/include,平台与启动 BRS 头文件及包含片段,5,5,0,保留，按清单区分平台版和项目版
+integration/Platform/BRS/src,平台与启动 BRS 源文件,7,7,4,保留，按清单区分平台版和项目版
+integration/Platform/Common,平台与启动 Common,0,13,0,保留，按清单区分平台版和项目版
+integration/Platform/Common/include,平台与启动 Common 头文件及包含片段,13,13,0,保留，按清单区分平台版和项目版
+integration/Platform/Startup,平台与启动 Startup,0,3,0,保留，按清单区分平台版和项目版
+integration/Platform/Startup/include,平台与启动 Startup 头文件及包含片段,1,1,0,保留，按清单区分平台版和项目版
+integration/Platform/Startup/src,平台与启动 Startup 源文件,2,2,0,保留，按清单区分平台版和项目版
+integration/Rte,MCAL 同步设置 XML,1,1,0,保留，供 RTE 解析
+integration/SDK,硬件支持库,0,118,43,保留
+integration/SDK/asi,硬件支持库 asi,0,5,2,保留
+integration/SDK/asi/include,硬件支持库 asi 头文件及包含片段,3,3,0,保留
+integration/SDK/asi/src,硬件支持库 asi 源文件,2,2,2,保留
+integration/SDK/basetimer,硬件支持库 basetimer,0,3,1,保留
+integration/SDK/basetimer/include,硬件支持库 basetimer 头文件及包含片段,2,2,0,保留
+integration/SDK/basetimer/src,硬件支持库 basetimer 源文件,1,1,1,保留
+integration/SDK/can,硬件支持库 can,0,5,2,保留
+integration/SDK/can/include,硬件支持库 can 头文件及包含片段,3,3,0,保留
+integration/SDK/can/src,硬件支持库 can 源文件,2,2,2,保留
+integration/SDK/core,硬件支持库 core,0,13,4,保留
+integration/SDK/core/include,硬件支持库 core 头文件及包含片段,9,9,0,保留
+integration/SDK/core/src,硬件支持库 core 源文件,4,4,4,保留
+integration/SDK/cpuwdt,硬件支持库 cpuwdt,0,5,2,保留
+integration/SDK/cpuwdt/include,硬件支持库 cpuwdt 头文件及包含片段,3,3,0,保留
+integration/SDK/cpuwdt/src,硬件支持库 cpuwdt 源文件,2,2,2,保留
+integration/SDK/dsadc,硬件支持库 dsadc,0,5,2,保留
+integration/SDK/dsadc/include,硬件支持库 dsadc 头文件及包含片段,3,3,0,保留
+integration/SDK/dsadc/src,硬件支持库 dsadc 源文件,2,2,2,保留
+integration/SDK/espi,硬件支持库 espi,0,5,2,保留
+integration/SDK/espi/include,硬件支持库 espi 头文件及包含片段,3,3,0,保留
+integration/SDK/espi/src,硬件支持库 espi 源文件,2,2,2,保留
+integration/SDK/flash,硬件支持库 flash,0,11,5,保留
+integration/SDK/flash/include,硬件支持库 flash 头文件及包含片段,6,6,0,保留
+integration/SDK/flash/src,硬件支持库 flash 源文件,5,5,5,保留
+integration/SDK/gipc,硬件支持库 gipc,0,3,1,保留
+integration/SDK/gipc/include,硬件支持库 gipc 头文件及包含片段,2,2,0,保留
+integration/SDK/gipc/src,硬件支持库 gipc 源文件,1,1,1,保留
+integration/SDK/gtm,硬件支持库 gtm,0,19,8,保留
+integration/SDK/gtm/include,硬件支持库 gtm 头文件及包含片段,11,11,0,保留
+integration/SDK/gtm/src,硬件支持库 gtm 源文件,8,8,8,保留
+integration/SDK/itmu,硬件支持库 itmu,0,2,1,保留
+integration/SDK/itmu/include,硬件支持库 itmu 头文件及包含片段,1,1,0,保留
+integration/SDK/itmu/src,硬件支持库 itmu 源文件,1,1,1,保留
+integration/SDK/platform,硬件支持库 platform,0,7,0,保留
+integration/SDK/platform/include,硬件支持库 platform 头文件及包含片段,7,7,0,保留
+integration/SDK/port,硬件支持库 port,0,6,2,保留
+integration/SDK/port/include,硬件支持库 port 头文件及包含片段,4,4,0,保留
+integration/SDK/port/src,硬件支持库 port 源文件,2,2,2,保留
+integration/SDK/pwrc,硬件支持库 pwrc,0,3,1,保留
+integration/SDK/pwrc/include,硬件支持库 pwrc 头文件及包含片段,2,2,0,保留
+integration/SDK/pwrc/src,硬件支持库 pwrc 源文件,1,1,1,保留
+integration/SDK/rcc,硬件支持库 rcc,0,3,1,保留
+integration/SDK/rcc/include,硬件支持库 rcc 头文件及包含片段,2,2,0,保留
+integration/SDK/rcc/src,硬件支持库 rcc 源文件,1,1,1,保留
+integration/SDK/rdc,硬件支持库 rdc,0,5,2,保留
+integration/SDK/rdc/include,硬件支持库 rdc 头文件及包含片段,3,3,0,保留
+integration/SDK/rdc/src,硬件支持库 rdc 源文件,2,2,2,保留
+integration/SDK/sac,硬件支持库 sac,0,3,1,保留
+integration/SDK/sac/include,硬件支持库 sac 头文件及包含片段,2,2,0,保留
+integration/SDK/sac/src,硬件支持库 sac 源文件,1,1,1,保留
+integration/SDK/safewdt,硬件支持库 safewdt,0,5,2,保留
+integration/SDK/safewdt/include,硬件支持库 safewdt 头文件及包含片段,3,3,0,保留
+integration/SDK/safewdt/src,硬件支持库 safewdt 源文件,2,2,2,保留
+integration/SDK/saradc,硬件支持库 saradc,0,5,2,保留
+integration/SDK/saradc/include,硬件支持库 saradc 头文件及包含片段,3,3,0,保留
+integration/SDK/saradc/src,硬件支持库 saradc 源文件,2,2,2,保留
+integration/SDK/stm,硬件支持库 stm,0,5,2,保留
+integration/SDK/stm/include,硬件支持库 stm 头文件及包含片段,3,3,0,保留
+integration/SDK/stm/src,硬件支持库 stm 源文件,2,2,2,保留
+modules,模块定义库,0,657,0,保留原包，排除出编译搜索路径
+modules/davinci,DaVinci 模块包,0,476,0,保留原包，排除出编译搜索路径
+modules/davinci/Adc,Adc 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Adc/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Arti,Arti 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Arti/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/BswM,BswM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/BswM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Can,Can 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Can/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/CanIf,CanIf 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanIf/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanNm,CanNm 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanNm/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanSM,CanSM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanSM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTSyn,CanTSyn 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTSyn/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTp,CanTp 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTp/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_GenericCan,CanTrcv_GenericCan 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_GenericCan/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tja1040,CanTrcv_Tja1040 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tja1040/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tja1041,CanTrcv_Tja1041 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tja1041/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tja1043,CanTrcv_Tja1043 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tja1043/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tja1048,CanTrcv_Tja1048 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tja1048/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tja1145,CanTrcv_Tja1145 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tja1145/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tle62512G,CanTrcv_Tle62512G 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tle62512G/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tle9255,CanTrcv_Tle9255 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CanTrcv_Tle9255/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Cdd,Cdd 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Cdd/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Com,Com 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Com/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/ComM,ComM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/ComM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/ComXf,ComXf 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/ComXf/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Crc,Crc 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Crc/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/CryIf,CryIf 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/CryIf/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Csm,Csm 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Csm/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Dbg,Dbg 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Dbg/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Dcm,Dcm 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Dcm/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Dem,Dem 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Dem/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Dem__THA6_AS440_FuSa,Dem__THA6_AS440_FuSa 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Dem__THA6_AS440_FuSa/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/Det,Det 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Det/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/DiagXf,DiagXf 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/DiagXf/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Dio,Dio 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Dio/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Dlt,Dlt 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Dlt/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Dma,Dma 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Dma/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/DoIP,DoIP 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/DoIP/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/E2E,E2E 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/E2E/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/E2EPW,E2EPW 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/E2EPW/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/E2EXf,E2EXf 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/E2EXf/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/EcuC,EcuC 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/EcuC/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/EcuM,EcuM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/EcuM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/EthIf,EthIf 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/EthIf/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/EthSM,EthSM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/EthSM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/EthTSyn,EthTSyn 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/EthTSyn/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/EthTrcv,EthTrcv 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/EthTrcv/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Eth_30_Wrapper,Eth_30_Wrapper 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Eth_30_Wrapper/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/Eth__THA6_AS440_FuSa,Eth__THA6_AS440_FuSa 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Eth__THA6_AS440_FuSa/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/Etm,Etm 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Etm/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/Fee,Fee 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Fee/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/FiM,FiM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/FiM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Fls,Fls 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Fls/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/FvM,FvM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/FvM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Gpt,Gpt 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Gpt/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/I2c,I2c 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/I2c/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Icu,Icu 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Icu/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Intc,Intc 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Intc/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/IoHwAb,IoHwAb 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/IoHwAb/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/IpBase,IpBase 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/IpBase/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/IpduM,IpduM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/IpduM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/LdCom,LdCom 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/LdCom/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Lin,Lin 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Lin/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/LinIf,LinIf 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/LinIf/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/LinSM,LinSM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/LinSM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/LinTp,LinTp 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/LinTp/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/LinTrcv_30_Generic,LinTrcv_30_Generic 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/LinTrcv_30_Generic/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/LinTrcv_30_Tle7259,LinTrcv_30_Tle7259 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/LinTrcv_30_Tle7259/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Mcu,Mcu 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Mcu/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/MemAcc,MemAcc 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/MemAcc/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/MemIf,MemIf 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/MemIf/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/MemMap,MemMap 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/MemMap/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Msc,Msc 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Msc/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Nm,Nm 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Nm/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/NvM,NvM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/NvM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/NvMGen2,NvMGen2 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/NvMGen2/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Ocu,Ocu 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Ocu/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Os,Os 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Os/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/PduR,PduR 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/PduR/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Port,Port 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Port/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Pwm,Pwm 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Pwm/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/RamTst,RamTst 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/RamTst/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Resource,Resource 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/Resource/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/Rte,Rte 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Rte/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/RteCalculation,RteCalculation 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/RteCalculation/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/RteChecks,RteChecks 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/RteChecks/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/Rtm,Rtm 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Rtm/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Sbc,Sbc 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Sbc/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Sbc_Tlf35584,Sbc_Tlf35584 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Sbc_Tlf35584/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Sd,Sd 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Sd/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/SecOC,SecOC 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/SecOC/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Sent,Sent 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Sent/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/SoAd,SoAd 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/SoAd/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/SomeIpTp,SomeIpTp 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/SomeIpTp/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/SomeIpXf,SomeIpXf 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/SomeIpXf/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Spi,Spi 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Spi/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/StbM,StbM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/StbM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/TcpIp,TcpIp 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/TcpIp/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Uart,Uart 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Uart/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/UdpNm,UdpNm 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/UdpNm/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTAdc,VTTAdc 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTAdc/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTCntrl,VTTCntrl 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTCntrl/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTCrypto,VTTCrypto 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTCrypto/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTDio,VTTDio 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTDio/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTEcuC,VTTEcuC 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTEcuC/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTEep,VTTEep 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTEep/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTEth,VTTEth 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTEth/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTEthTrcv,VTTEthTrcv 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTEthTrcv/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTFls,VTTFls 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTFls/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTGpt,VTTGpt 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTGpt/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTIcu,VTTIcu 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTIcu/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTMcu,VTTMcu 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTMcu/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTMem,VTTMem 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTMem/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTMemMap,VTTMemMap 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTMemMap/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTOs,VTTOs 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTOs/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTPort,VTTPort 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTPort/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTPwm,VTTPwm 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTPwm/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTSpi,VTTSpi 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTSpi/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTWdg,VTTWdg 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTWdg/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTvSet,VTTvSet 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VTTvSet/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/VX1000,VX1000 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/VX1000/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/WdgIf,WdgIf 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/WdgIf/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/WdgM,WdgM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/WdgM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Wdg_30_Sbc,Wdg_30_Sbc 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Wdg_30_Sbc/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/Xcp,Xcp 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/Xcp/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/vBRS,vBRS 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/vBRS/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/vBaseEnv,vBaseEnv 模块包,1,3,0,保留原包，排除出编译搜索路径
+modules/davinci/vBaseEnv/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/davinci/vDem42,vDem42 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/vDem42/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/vItaHlp,vItaHlp 模块包,1,2,0,保留原包，排除出编译搜索路径
+modules/davinci/vItaHlp/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/davinci/vLinkGen,vLinkGen 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/vLinkGen/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/vMem,vMem 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/vMem/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/vMemAccM,vMemAccM 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/vMemAccM/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/vMem_30_Fls,vMem_30_Fls 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/vMem_30_Fls/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/vSecPrim,vSecPrim 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/vSecPrim/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/davinci/vSet,vSet 模块包,1,4,0,保留原包，排除出编译搜索路径
+modules/davinci/vSet/config,模块定义与配置资源,3,3,0,保留原包，排除出编译搜索路径
+modules/eb,EB 插件,0,181,0,保留原包，排除出编译搜索路径
+modules/eb/Adc_THA6_AS440,Adc_THA6_AS440 模块包,2,12,0,保留原包，排除出编译搜索路径
+modules/eb/Adc_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Adc_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Adc_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Adc_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Adc_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Adc_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Adc_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Can_THA6_AS440,Can_THA6_AS440 模块包,3,10,0,保留原包，排除出编译搜索路径
+modules/eb/Can_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Can_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Can_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Can_THA6_AS440/generate_PB,EB 插件生成模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Can_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dio_THA6_AS440,Dio_THA6_AS440 模块包,3,11,0,保留原包，排除出编译搜索路径
+modules/eb/Dio_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dio_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Dio_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dio_THA6_AS440/generate_PB,EB 插件生成模板,1,3,0,保留原包，排除出编译搜索路径
+modules/eb/Dio_THA6_AS440/generate_PB/include,EB 头文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dio_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dma_THA6_AS440,Dma_THA6_AS440 模块包,2,12,0,保留原包，排除出编译搜索路径
+modules/eb/Dma_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dma_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Dma_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dma_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Dma_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Dma_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dma_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dsadc_THA6_AS440,Dsadc_THA6_AS440 模块包,2,11,0,保留原包，排除出编译搜索路径
+modules/eb/Dsadc_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dsadc_THA6_AS440/autosar,芯片适用的模块定义,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Dsadc_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dsadc_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Dsadc_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Dsadc_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Dsadc_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Fee_THA6_AS440,Fee_THA6_AS440 模块包,3,11,0,保留原包，排除出编译搜索路径
+modules/eb/Fee_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Fee_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Fee_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Fee_THA6_AS440/generate_PB,EB 插件生成模板,1,3,0,保留原包，排除出编译搜索路径
+modules/eb/Fee_THA6_AS440/generate_PB/include,EB 头文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Fee_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Fls_THA6_AS440,Fls_THA6_AS440 模块包,2,12,0,保留原包，排除出编译搜索路径
+modules/eb/Fls_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Fls_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Fls_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Fls_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Fls_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Fls_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Fls_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Gpt_THA6_AS440,Gpt_THA6_AS440 模块包,3,13,0,保留原包，排除出编译搜索路径
+modules/eb/Gpt_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Gpt_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Gpt_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Gpt_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Gpt_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Gpt_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Gpt_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Icu_THA6_AS440,Icu_THA6_AS440 模块包,2,12,0,保留原包，排除出编译搜索路径
+modules/eb/Icu_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Icu_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Icu_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Icu_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Icu_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Icu_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Icu_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Iom_THA6_AS440,Iom_THA6_AS440 模块包,3,13,0,保留原包，排除出编译搜索路径
+modules/eb/Iom_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Iom_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Iom_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Iom_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Iom_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Iom_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Iom_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Mcu_THA6_AS440,Mcu_THA6_AS440 模块包,3,14,0,保留原包，排除出编译搜索路径
+modules/eb/Mcu_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Mcu_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Mcu_THA6_AS440/config,模块定义与配置资源,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Mcu_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Mcu_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Mcu_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Mcu_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Port_THA6_AS440,Port_THA6_AS440 模块包,3,13,0,保留原包，排除出编译搜索路径
+modules/eb/Port_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Port_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Port_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Port_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Port_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Port_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Port_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Pwm_THA6_AS440,Pwm_THA6_AS440 模块包,2,12,0,保留原包，排除出编译搜索路径
+modules/eb/Pwm_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Pwm_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Pwm_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Pwm_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Pwm_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Pwm_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Pwm_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Spi_THA6_AS440,Spi_THA6_AS440 模块包,2,12,0,保留原包，排除出编译搜索路径
+modules/eb/Spi_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Spi_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Spi_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Spi_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Spi_THA6_AS440/generate_PB/include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Spi_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Spi_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Wdg_THA6_AS440,Wdg_THA6_AS440 模块包,3,13,0,保留原包，排除出编译搜索路径
+modules/eb/Wdg_THA6_AS440/META-INF,插件元数据,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Wdg_THA6_AS440/autosar,芯片适用的模块定义,3,3,0,保留原包，排除出编译搜索路径
+modules/eb/Wdg_THA6_AS440/config,模块定义与配置资源,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Wdg_THA6_AS440/generate_PB,EB 插件生成模板,1,4,0,保留原包，排除出编译搜索路径
+modules/eb/Wdg_THA6_AS440/generate_PB/Include,EB 头文件模板,2,2,0,保留原包，排除出编译搜索路径
+modules/eb/Wdg_THA6_AS440/generate_PB/src,EB 源文件模板,1,1,0,保留原包，排除出编译搜索路径
+modules/eb/Wdg_THA6_AS440/template_ant,生成任务描述,1,1,0,保留原包，排除出编译搜索路径
+system,系统与 RTE 建模输入,0,130,0,保留，作为模型输入
+system/AUTOSAR,AUTOSAR 基础模型,2,2,0,保留，作为模型输入
+system/Developer,开发工具导出的组件和 ECU 模型,4,20,0,保留，作为模型输入
+system/Developer/ComponentTypes,SWC 类型定义,15,15,0,保留，作为模型输入
+system/Developer/ECUProjects,ECU 工程描述,1,1,0,保留，作为模型输入
+system/InternalBehavior,内部行为描述,55,55,0,保留，作为模型输入
+system/McalSchM,导入的 SchM 同步头，供模型解析,22,22,0,保留，作为模型输入
+system/McalSettings,MCAL 同步设置 XML,16,16,0,保留，作为模型输入
+system/ServiceComponents,服务组件描述,10,10,0,保留，作为模型输入
+system/System,系统提取与通信、诊断和映射,5,5,0,保留，作为模型输入
+templates,各模块 生成模板,1,799,0,保留，按生成规则使用
+templates/Adc,Adc 生成模板,2,5,0,保留，按生成规则使用
+templates/Adc/include,Adc 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Adc/src,Adc 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Arti,Arti 生成模板,0,4,0,保留，按生成规则使用
+templates/Arti/include,Arti 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/Arti/src,Arti 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/BswM,BswM 生成模板,2,11,0,保留，按生成规则使用
+templates/BswM/include,BswM 头文件生成模板,4,4,0,保留，按生成规则使用
+templates/BswM/src,BswM 源文件生成模板,5,5,0,保留，按生成规则使用
+templates/Can,Can 生成模板,1,5,0,保留，按生成规则使用
+templates/Can/include,Can 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/Can/src,Can 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanIf,CanIf 生成模板,1,6,0,保留，按生成规则使用
+templates/CanIf/include,CanIf 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/CanIf/src,CanIf 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/CanNm,CanNm 生成模板,3,7,0,保留，按生成规则使用
+templates/CanNm/include,CanNm 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanNm/src,CanNm 源文件生成模板,3,3,0,保留，按生成规则使用
+templates/CanSM,CanSM 生成模板,2,4,0,保留，按生成规则使用
+templates/CanSM/include,CanSM 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanSM/src,CanSM 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTSyn,CanTSyn 生成模板,0,2,0,保留，按生成规则使用
+templates/CanTSyn/include,CanTSyn 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTSyn/src,CanTSyn 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTp,CanTp 生成模板,3,8,0,保留，按生成规则使用
+templates/CanTp/include,CanTp 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/CanTp/src,CanTp 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/CanTrcv_Tja1040,CanTrcv_Tja1040 生成模板,0,2,0,保留，按生成规则使用
+templates/CanTrcv_Tja1040/include,CanTrcv_Tja1040 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTrcv_Tja1040/src,CanTrcv_Tja1040 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTrcv_Tja1041,CanTrcv_Tja1041 生成模板,0,2,0,保留，按生成规则使用
+templates/CanTrcv_Tja1041/include,CanTrcv_Tja1041 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTrcv_Tja1041/src,CanTrcv_Tja1041 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTrcv_Tja1043,CanTrcv_Tja1043 生成模板,0,2,0,保留，按生成规则使用
+templates/CanTrcv_Tja1043/include,CanTrcv_Tja1043 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTrcv_Tja1043/src,CanTrcv_Tja1043 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTrcv_Tja1048,CanTrcv_Tja1048 生成模板,0,2,0,保留，按生成规则使用
+templates/CanTrcv_Tja1048/include,CanTrcv_Tja1048 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTrcv_Tja1048/src,CanTrcv_Tja1048 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTrcv_Tja1145,CanTrcv_Tja1145 生成模板,0,2,0,保留，按生成规则使用
+templates/CanTrcv_Tja1145/include,CanTrcv_Tja1145 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTrcv_Tja1145/src,CanTrcv_Tja1145 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/CanTrcv_Tle9255,CanTrcv_Tle9255 生成模板,2,5,0,保留，按生成规则使用
+templates/CanTrcv_Tle9255/include,CanTrcv_Tle9255 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/CanTrcv_Tle9255/src,CanTrcv_Tle9255 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Cdd,Cdd 生成模板,2,4,0,保留，按生成规则使用
+templates/Cdd/include,Cdd 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Com,Com 生成模板,1,40,0,保留，按生成规则使用
+templates/Com/include,Com 头文件生成模板,36,36,0,保留，按生成规则使用
+templates/Com/src,Com 源文件生成模板,3,3,0,保留，按生成规则使用
+templates/ComM,ComM 生成模板,1,12,0,保留，按生成规则使用
+templates/ComM/include,ComM 头文件生成模板,7,7,0,保留，按生成规则使用
+templates/ComM/src,ComM 源文件生成模板,4,4,0,保留，按生成规则使用
+templates/ComXf,ComXf 生成模板,0,2,0,保留，按生成规则使用
+templates/ComXf/include,ComXf 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/ComXf/src,ComXf 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Crc,Crc 生成模板,1,2,0,保留，按生成规则使用
+templates/Crc/include,Crc 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/CryIf,CryIf 生成模板,0,2,0,保留，按生成规则使用
+templates/CryIf/include,CryIf 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/CryIf/src,CryIf 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Csm,Csm 生成模板,0,2,0,保留，按生成规则使用
+templates/Csm/include,Csm 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/Csm/src,Csm 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Dbg,Dbg 生成模板,0,2,0,保留，按生成规则使用
+templates/Dbg/include,Dbg 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/Dbg/src,Dbg 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Dcm,Dcm 生成模板,14,19,0,保留，按生成规则使用
+templates/Dcm/include,Dcm 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/Dcm/src,Dcm 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Dem,Dem 生成模板,6,14,0,保留，按生成规则使用
+templates/Dem/include,Dem 头文件生成模板,6,6,0,保留，按生成规则使用
+templates/Dem/src,Dem 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Det,Det 生成模板,2,4,0,保留，按生成规则使用
+templates/Det/include,Det 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/Det/src,Det 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/DiagXf,DiagXf 生成模板,0,2,0,保留，按生成规则使用
+templates/DiagXf/include,DiagXf 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/DiagXf/src,DiagXf 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Dio,Dio 生成模板,1,3,0,保留，按生成规则使用
+templates/Dio/include,Dio 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/Dio/src,Dio 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Dlt,Dlt 生成模板,9,15,0,保留，按生成规则使用
+templates/Dlt/include,Dlt 头文件生成模板,4,4,0,保留，按生成规则使用
+templates/Dlt/src,Dlt 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Dma,Dma 生成模板,1,4,0,保留，按生成规则使用
+templates/Dma/include,Dma 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Dma/src,Dma 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/DoIP,DoIP 生成模板,0,5,0,保留，按生成规则使用
+templates/DoIP/include,DoIP 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/DoIP/src,DoIP 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Dsadc,Dsadc 生成模板,1,5,0,保留，按生成规则使用
+templates/Dsadc/include,Dsadc 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Dsadc/src,Dsadc 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/E2E,E2E 生成模板,0,2,0,保留，按生成规则使用
+templates/E2E/include,E2E 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/E2E/src,E2E 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/E2EPW,E2EPW 生成模板,0,2,0,保留，按生成规则使用
+templates/E2EPW/include,E2EPW 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/E2EPW/src,E2EPW 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/E2EXf,E2EXf 生成模板,0,2,0,保留，按生成规则使用
+templates/E2EXf/include,E2EXf 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/E2EXf/src,E2EXf 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/EcuC,EcuC 生成模板,2,4,0,保留，按生成规则使用
+templates/EcuC/include,EcuC 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/EcuM,EcuM 生成模板,5,15,0,保留，按生成规则使用
+templates/EcuM/include,EcuM 头文件生成模板,5,5,0,保留，按生成规则使用
+templates/EcuM/src,EcuM 源文件生成模板,5,5,0,保留，按生成规则使用
+templates/Eth,Eth 生成模板,1,7,0,保留，按生成规则使用
+templates/Eth/include,Eth 头文件生成模板,4,4,0,保留，按生成规则使用
+templates/Eth/src,Eth 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/EthIf,EthIf 生成模板,2,7,0,保留，按生成规则使用
+templates/EthIf/include,EthIf 头文件生成模板,4,4,0,保留，按生成规则使用
+templates/EthIf/src,EthIf 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/EthSM,EthSM 生成模板,1,3,0,保留，按生成规则使用
+templates/EthSM/include,EthSM 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/EthSM/src,EthSM 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/EthTSyn,EthTSyn 生成模板,0,6,0,保留，按生成规则使用
+templates/EthTSyn/include,EthTSyn 头文件生成模板,5,5,0,保留，按生成规则使用
+templates/EthTSyn/src,EthTSyn 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/EthTrcv,EthTrcv 生成模板,0,2,0,保留，按生成规则使用
+templates/EthTrcv/include,EthTrcv 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/EthTrcv/src,EthTrcv 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Etm,Etm 生成模板,0,3,0,保留，按生成规则使用
+templates/Etm/include,Etm 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Etm/src,Etm 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Fee,Fee 生成模板,1,4,0,保留，按生成规则使用
+templates/Fee/include,Fee 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Fee/src,Fee 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/FiM,FiM 生成模板,3,13,0,保留，按生成规则使用
+templates/FiM/include,FiM 头文件生成模板,8,8,0,保留，按生成规则使用
+templates/FiM/src,FiM 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Fls,Fls 生成模板,1,4,0,保留，按生成规则使用
+templates/Fls/include,Fls 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Fls/src,Fls 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/FvM,FvM 生成模板,0,7,0,保留，按生成规则使用
+templates/FvM/include,FvM 头文件生成模板,5,5,0,保留，按生成规则使用
+templates/FvM/src,FvM 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Gpt,Gpt 生成模板,1,4,0,保留，按生成规则使用
+templates/Gpt/include,Gpt 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Gpt/src,Gpt 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/I2c,I2c 生成模板,1,5,0,保留，按生成规则使用
+templates/I2c/include,I2c 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/I2c/src,I2c 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Icu,Icu 生成模板,1,4,0,保留，按生成规则使用
+templates/Icu/include,Icu 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Icu/src,Icu 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Intc,Intc 生成模板,1,5,0,保留，按生成规则使用
+templates/Intc/include,Intc 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Intc/src,Intc 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/IoHwAb,IoHwAb 生成模板,1,5,0,保留，按生成规则使用
+templates/IoHwAb/include,IoHwAb 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/IoHwAb/src,IoHwAb 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Iom,Iom 生成模板,1,5,0,保留，按生成规则使用
+templates/Iom/include,Iom 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Iom/src,Iom 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/IpBase,IpBase 生成模板,0,1,0,保留，按生成规则使用
+templates/IpBase/include,IpBase 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/IpduM,IpduM 生成模板,0,5,0,保留，按生成规则使用
+templates/IpduM/include,IpduM 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/IpduM/src,IpduM 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/LdCom,LdCom 生成模板,0,8,0,保留，按生成规则使用
+templates/LdCom/include,LdCom 头文件生成模板,6,6,0,保留，按生成规则使用
+templates/LdCom/src,LdCom 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Lin,Lin 生成模板,1,4,0,保留，按生成规则使用
+templates/Lin/include,Lin 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Lin/src,Lin 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/LinIf,LinIf 生成模板,2,8,0,保留，按生成规则使用
+templates/LinIf/include,LinIf 头文件生成模板,4,4,0,保留，按生成规则使用
+templates/LinIf/src,LinIf 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/LinSM,LinSM 生成模板,1,5,0,保留，按生成规则使用
+templates/LinSM/include,LinSM 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/LinSM/src,LinSM 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/LinTp,LinTp 生成模板,1,4,0,保留，按生成规则使用
+templates/LinTp/include,LinTp 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/LinTp/src,LinTp 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Mcu,Mcu 生成模板,1,4,0,保留，按生成规则使用
+templates/Mcu/include,Mcu 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Mcu/src,Mcu 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/MemAcc,MemAcc 生成模板,0,3,0,保留，按生成规则使用
+templates/MemAcc/include,MemAcc 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/MemAcc/src,MemAcc 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/MemIf,MemIf 生成模板,3,5,0,保留，按生成规则使用
+templates/MemIf/include,MemIf 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/MemIf/src,MemIf 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/MemMap,MemMap 生成模板,13,14,0,保留，按生成规则使用
+templates/MemMap/src,MemMap 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Msc,Msc 生成模板,1,5,0,保留，按生成规则使用
+templates/Msc/include,Msc 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Msc/src,Msc 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Nm,Nm 生成模板,1,4,0,保留，按生成规则使用
+templates/Nm/include,Nm 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/Nm/src,Nm 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/NvM,NvM 生成模板,10,14,0,保留，按生成规则使用
+templates/NvM/include,NvM 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/NvM/src,NvM 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Ocu,Ocu 生成模板,1,4,0,保留，按生成规则使用
+templates/Ocu/include,Ocu 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Ocu/src,Ocu 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Os,Os 生成模板,29,137,0,保留，按生成规则使用
+templates/Os/include,Os 头文件生成模板,64,64,0,保留，按生成规则使用
+templates/Os/link,Os 链接脚本生成模板,5,5,0,保留，按生成规则使用
+templates/Os/src,Os 源文件生成模板,39,39,0,保留，按生成规则使用
+templates/PduR,PduR 生成模板,1,16,0,保留，按生成规则使用
+templates/PduR/include,PduR 头文件生成模板,11,11,0,保留，按生成规则使用
+templates/PduR/src,PduR 源文件生成模板,4,4,0,保留，按生成规则使用
+templates/Port,Port 生成模板,1,4,0,保留，按生成规则使用
+templates/Port/include,Port 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Port/src,Port 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Pwm,Pwm 生成模板,1,4,0,保留，按生成规则使用
+templates/Pwm/include,Pwm 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Pwm/src,Pwm 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/RamTst,RamTst 生成模板,0,3,0,保留，按生成规则使用
+templates/RamTst/include,RamTst 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/RamTst/src,RamTst 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Resource,Resource 生成模板,1,2,0,保留，按生成规则使用
+templates/Resource/include,Resource 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/Rte,Rte 生成模板,13,29,0,保留，按生成规则使用
+templates/Rte/include,Rte 头文件生成模板,11,14,0,保留，按生成规则使用
+templates/Rte/include/Components,Rte RTE 组件接口生成模板,3,3,0,保留，按生成规则使用
+templates/Rte/src,Rte 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/RteChecks,RteChecks 生成模板,0,2,0,保留，按生成规则使用
+templates/RteChecks/include,RteChecks 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/RteChecks/src,RteChecks 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Rtm,Rtm 生成模板,0,2,0,保留，按生成规则使用
+templates/Rtm/include,Rtm 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/Rtm/src,Rtm 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Sbc,Sbc 生成模板,1,3,0,保留，按生成规则使用
+templates/Sbc/include,Sbc 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/Sbc/src,Sbc 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Sbc_Tlf35584,Sbc_Tlf35584 生成模板,1,3,0,保留，按生成规则使用
+templates/Sbc_Tlf35584/include,Sbc_Tlf35584 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/Sbc_Tlf35584/src,Sbc_Tlf35584 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Sd,Sd 生成模板,0,9,0,保留，按生成规则使用
+templates/Sd/include,Sd 头文件生成模板,5,5,0,保留，按生成规则使用
+templates/Sd/src,Sd 源文件生成模板,4,4,0,保留，按生成规则使用
+templates/SecOC,SecOC 生成模板,0,10,0,保留，按生成规则使用
+templates/SecOC/include,SecOC 头文件生成模板,7,7,0,保留，按生成规则使用
+templates/SecOC/src,SecOC 源文件生成模板,3,3,0,保留，按生成规则使用
+templates/Sent,Sent 生成模板,1,5,0,保留，按生成规则使用
+templates/Sent/include,Sent 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Sent/src,Sent 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/SoAd,SoAd 生成模板,2,9,0,保留，按生成规则使用
+templates/SoAd/include,SoAd 头文件生成模板,5,5,0,保留，按生成规则使用
+templates/SoAd/src,SoAd 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/SomeIpTp,SomeIpTp 生成模板,0,6,0,保留，按生成规则使用
+templates/SomeIpTp/include,SomeIpTp 头文件生成模板,4,4,0,保留，按生成规则使用
+templates/SomeIpTp/src,SomeIpTp 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/SomeIpXf,SomeIpXf 生成模板,0,2,0,保留，按生成规则使用
+templates/SomeIpXf/include,SomeIpXf 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/SomeIpXf/src,SomeIpXf 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Spi,Spi 生成模板,1,4,0,保留，按生成规则使用
+templates/Spi/include,Spi 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Spi/src,Spi 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/StbM,StbM 生成模板,0,3,0,保留，按生成规则使用
+templates/StbM/include,StbM 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/StbM/src,StbM 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/TcpIp,TcpIp 生成模板,2,7,0,保留，按生成规则使用
+templates/TcpIp/include,TcpIp 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/TcpIp/src,TcpIp 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Uart,Uart 生成模板,1,4,0,保留，按生成规则使用
+templates/Uart/include,Uart 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/Uart/src,Uart 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/UdpNm,UdpNm 生成模板,1,5,0,保留，按生成规则使用
+templates/UdpNm/include,UdpNm 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/UdpNm/src,UdpNm 源文件生成模板,3,3,0,保留，按生成规则使用
+templates/VTTAdc,VTTAdc 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTAdc/include,VTTAdc 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTAdc/src,VTTAdc 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTCntrl,VTTCntrl 生成模板,0,35,0,保留，按生成规则使用
+templates/VTTCntrl/include,VTTCntrl 头文件生成模板,19,19,0,保留，按生成规则使用
+templates/VTTCntrl/src,VTTCntrl 源文件生成模板,16,16,0,保留，按生成规则使用
+templates/VTTCrypto,VTTCrypto 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTCrypto/include,VTTCrypto 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTCrypto/src,VTTCrypto 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTDio,VTTDio 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTDio/include,VTTDio 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTDio/src,VTTDio 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTEcuC,VTTEcuC 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTEcuC/include,VTTEcuC 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTEcuC/src,VTTEcuC 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTEep,VTTEep 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTEep/include,VTTEep 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTEep/src,VTTEep 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTEth,VTTEth 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTEth/include,VTTEth 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTEth/src,VTTEth 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTEthTrcv,VTTEthTrcv 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTEthTrcv/include,VTTEthTrcv 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTEthTrcv/src,VTTEthTrcv 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTFls,VTTFls 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTFls/include,VTTFls 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTFls/src,VTTFls 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTGpt,VTTGpt 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTGpt/include,VTTGpt 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTGpt/src,VTTGpt 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTIcu,VTTIcu 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTIcu/include,VTTIcu 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTIcu/src,VTTIcu 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTMcu,VTTMcu 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTMcu/include,VTTMcu 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTMcu/src,VTTMcu 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTMem,VTTMem 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTMem/include,VTTMem 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTMem/src,VTTMem 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTMemMap,VTTMemMap 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTMemMap/include,VTTMemMap 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTMemMap/src,VTTMemMap 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTOs,VTTOs 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTOs/include,VTTOs 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTOs/src,VTTOs 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTPort,VTTPort 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTPort/include,VTTPort 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTPort/src,VTTPort 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTPwm,VTTPwm 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTPwm/include,VTTPwm 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTPwm/src,VTTPwm 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTSpi,VTTSpi 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTSpi/include,VTTSpi 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTSpi/src,VTTSpi 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTWdg,VTTWdg 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTWdg/include,VTTWdg 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTWdg/src,VTTWdg 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTvSet,VTTvSet 生成模板,0,2,0,保留，按生成规则使用
+templates/VTTvSet/include,VTTvSet 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/VTTvSet/src,VTTvSet 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/VX1000,VX1000 生成模板,0,1,0,保留，按生成规则使用
+templates/VX1000/include,VX1000 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/WdgIf,WdgIf 生成模板,1,5,0,保留，按生成规则使用
+templates/WdgIf/include,WdgIf 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/WdgIf/src,WdgIf 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/WdgM,WdgM 生成模板,2,8,0,保留，按生成规则使用
+templates/WdgM/include,WdgM 头文件生成模板,4,4,0,保留，按生成规则使用
+templates/WdgM/src,WdgM 源文件生成模板,2,2,0,保留，按生成规则使用
+templates/Wdg_30_Sbc,Wdg_30_Sbc 生成模板,1,3,0,保留，按生成规则使用
+templates/Wdg_30_Sbc/include,Wdg_30_Sbc 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/Wdg_30_Sbc/src,Wdg_30_Sbc 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/Xcp,Xcp 生成模板,5,18,0,保留，按生成规则使用
+templates/Xcp/McData,Xcp 测量与标定生成模板,5,5,0,保留，按生成规则使用
+templates/Xcp/include,Xcp 头文件生成模板,5,5,0,保留，按生成规则使用
+templates/Xcp/src,Xcp 源文件生成模板,3,3,0,保留，按生成规则使用
+templates/vBRS,vBRS 生成模板,1,4,0,保留，按生成规则使用
+templates/vBRS/include,vBRS 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/vBRS/src,vBRS 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/vDem42,vDem42 生成模板,0,2,0,保留，按生成规则使用
+templates/vDem42/include,vDem42 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/vDem42/src,vDem42 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/vItaHlp,vItaHlp 生成模板,0,2,0,保留，按生成规则使用
+templates/vItaHlp/include,vItaHlp 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/vItaHlp/src,vItaHlp 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/vLinkGen,vLinkGen 生成模板,0,3,0,保留，按生成规则使用
+templates/vLinkGen/include,vLinkGen 头文件生成模板,2,2,0,保留，按生成规则使用
+templates/vLinkGen/src,vLinkGen 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/vMem,vMem 生成模板,0,2,0,保留，按生成规则使用
+templates/vMem/include,vMem 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/vMem/src,vMem 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/vMemAccM,vMemAccM 生成模板,0,4,0,保留，按生成规则使用
+templates/vMemAccM/include,vMemAccM 头文件生成模板,3,3,0,保留，按生成规则使用
+templates/vMemAccM/src,vMemAccM 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/vSecPrim,vSecPrim 生成模板,0,2,0,保留，按生成规则使用
+templates/vSecPrim/include,vSecPrim 头文件生成模板,1,1,0,保留，按生成规则使用
+templates/vSecPrim/src,vSecPrim 源文件生成模板,1,1,0,保留，按生成规则使用
+templates/vSet,vSet 生成模板,0,1,0,保留，按生成规则使用
+templates/vSet/src,vSet 源文件生成模板,1,1,0,保留，按生成规则使用

@@ -93,3 +93,7 @@
 ## 2026-12-21
 
 - Codebase-memory `trace_path` requires the exact qualified symbol returned by `search_graph`; when a module lookup does not expose a nested function name, use the module-level caller/callee metadata instead of guessing the qualified name.
+
+## 2027-01-01
+
+- On this Mac, x86_64 Python can fail to launch the /usr/bin/make shim through xcrun even when native zsh succeeds. Use /Library/Developer/CommandLineTools/usr/bin/make directly for subprocess dry runs. Check optional paths with pathlib instead of unguarded zsh globs.
