@@ -95,6 +95,7 @@ class Renderer:
         self._generation_target: str = ""
         self._template_file: str = ""
         self._current_token = None
+        self._current_module_root = None
         
         # Will be set per-render
         self._context_stack: Optional[ContextStack] = None
@@ -180,6 +181,14 @@ class Renderer:
         return self._evaluate_at(node, expression, ecu_resources, self._evaluate_expression)
 
     def _evaluate_at(self, node, expression: str, ecu_resources, evaluate) -> Any:
+        prev_module_root = self._current_module_root
+        root_cursor = node
+        while root_cursor is not None and getattr(root_cursor, "parent", None) is not None:
+            if getattr(root_cursor, "node_type", None) == "module":
+                break
+            root_cursor = root_cursor.parent
+        if root_cursor is not None and getattr(root_cursor, "node_type", None) == "module":
+            self._current_module_root = root_cursor
         self._context_stack = ContextStack(node)
         if self._builtins is None:
             self._builtins = BuiltinFunctions(self.symbol_table, self._context_stack, ecu_resources=ecu_resources)
@@ -205,6 +214,7 @@ class Renderer:
             unsupported = set(self._builtins.unimplemented_calls)
         finally:
             self._builtins.unimplemented_calls = earlier
+            self._current_module_root = prev_module_root
         if unsupported:
             raise UnevaluableCondition("unsupported function(s): " + ", ".join(sorted(unsupported)))
         return result
@@ -256,6 +266,7 @@ class Renderer:
             from .symbol_table import ConfigurationNode
             root_node = ConfigurationNode(short_name="Root", node_type="module", path="/Config")
             
+        self._current_module_root = root_node
         self._context_stack = ContextStack(root_node)
         
         # Reset state for this rendering session

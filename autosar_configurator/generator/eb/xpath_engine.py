@@ -593,48 +593,68 @@ class XPathEngine:
             i += 1
         return -1
     
+    @staticmethod
+    def _find_matching_bracket(text: str, start: int = 0) -> int:
+        """Find matching ']' index respecting nested brackets and quoted literals."""
+        depth = 0
+        in_quote = None
+        for i in range(start, len(text)):
+            ch = text[i]
+            if ch in ('"', "'") and (i == 0 or text[i - 1] != '\\'):
+                if in_quote == ch:
+                    in_quote = None
+                elif in_quote is None:
+                    in_quote = ch
+            elif in_quote is None:
+                if ch == '[':
+                    depth += 1
+                elif ch == ']':
+                    depth -= 1
+                    if depth == 0:
+                        return i
+        return -1
+
+    def _lookup_modconf_nodes(self, module_name: str) -> List['ConfigurationNode']:
+        """Return all root ConfigurationNodes for module definition ``module_name`` (current module first)."""
+        if self.function_handler and hasattr(self.function_handler, 'as_modconf_all'):
+            return list(self.function_handler.as_modconf_all(module_name))
+        if hasattr(self.symbol_table, 'get_modules_by_def'):
+            return list(self.symbol_table.get_modules_by_def(module_name))
+        if self.function_handler and hasattr(self.function_handler, 'as_modconf'):
+            single = self.function_handler.as_modconf(module_name)
+        else:
+            single = self.symbol_table.get_module(module_name)
+        return [single] if single is not None else []
+
     def _evaluate_function(self, expr: str) -> Any:
         """Evaluate function calls in XPath expression"""
-        # as:modconf('ModuleName') possibly followed by path or predicates
+        # as:modconf('ModuleName') possibly followed by predicates and/or path
         match = re.match(r"(?i)as:modconf\s*\(\s*['\"](\w+)['\"]\s*\)(.*)", expr)
         if match:
             module_name = match.group(1)
             rest_path = match.group(2)
-            
-            # Use function_handler if available to support synthetic fallbacks
-            if self.function_handler and hasattr(self.function_handler, 'as_modconf'):
-                module = self.function_handler.as_modconf(module_name)
-            else:
-                module = self.symbol_table.get_module(module_name)
-                
-            if not module:
+
+            modules = self._lookup_modconf_nodes(module_name)
+            if not modules:
                 return None
 
-            result = module
+            while rest_path.startswith('['):
+                close_idx = self._find_matching_bracket(rest_path, 0)
+                if close_idx == -1:
+                    break
+                pred_str = rest_path[1:close_idx]
+                modules = self._apply_predicates(modules, [pred_str])
+                if not modules:
+                    return None
+                rest_path = rest_path[close_idx + 1:]
+
+            result = modules[0] if len(modules) == 1 else modules
             if rest_path:
-                # Handle predicates on the function result itself
-                if rest_path.startswith('['):
-                    bracket_depth = 0
-                    for i, char in enumerate(rest_path):
-                        if char == '[': bracket_depth += 1
-                        elif char == ']': 
-                            bracket_depth -= 1
-                            if bracket_depth == 0:
-                                pred_str = rest_path[1:i]
-                                module_list = self._apply_predicates([module], [pred_str])
-                                if not module_list: 
-                                    return None
-                                result = module_list[0]
-                                rest_path = rest_path[i+1:]
-                                break
-                    
+                rest_path = rest_path.lstrip('/')
                 if rest_path:
-                    # Continue navigation
-                    rest_path = rest_path.lstrip('/')
-                    if rest_path:
-                        segments = self._parse_path(rest_path)
-                        return self._navigate_segments(result, segments)
-            return module
+                    segments = self._parse_path(rest_path)
+                    return self._navigate_segments(result, segments)
+            return result
             
         # count(path)
         if expr.startswith('count(') and expr.endswith(')'):
@@ -724,9 +744,10 @@ class XPathEngine:
                 # Execute function
                 result = None
                 if func_name == 'as:modconf':
-                    # Special handling for standard as:modconf
+                    # Special handling for standard as:modconf (strictly by definition name)
                     mod_name = evaluated_args[0] if evaluated_args else ""
-                    result = self.symbol_table.get_module(mod_name)
+                    modules = self._lookup_modconf_nodes(mod_name)
+                    result = modules[0] if len(modules) == 1 else (modules or None)
                 elif self.function_handler and hasattr(self.function_handler, 'call'):
                     result = self.function_handler.call(func_name, *evaluated_args)
                 elif callable(self.function_handler):
@@ -739,60 +760,57 @@ class XPathEngine:
                         rest_path = rest_path[1:]
 
                     if rest_path:
-                        # Handle predicates [n]
-                        if rest_path.startswith('['):
-                             # ... existing predicate logic ...
-                             bracket_depth = 0
-                             for i, char in enumerate(rest_path):
-                                 if char == '[': bracket_depth += 1
-                                 elif char == ']':
-                                     bracket_depth -= 1
-                                     if bracket_depth == 0:
-                                         pred_str = rest_path[1:i]
+                        # Handle predicates [n] / [name(.)='...'] (including chained predicates)
+                        while rest_path.startswith('['):
+                            i = self._find_matching_bracket(rest_path, 0)
+                            if i == -1:
+                                break
+                            pred_str = rest_path[1:i]
 
-                                         # Improved list handling for non-node items (e.g. from text:split)
-                                         if isinstance(result, list) and result and (not hasattr(result[0], "node_type") if result else True):
-                                             # Check if it's a simple index
-                                             if pred_str.isdigit():
-                                                 idx = int(pred_str) - 1
-                                                 result = result[idx] if 0 <= idx < len(result) else None
-                                             else:
-                                                 # Evaluate as a condition for each element
-                                                 filtered = []
-                                                 for pos, item in enumerate(result, 1):
-                                                     # Set temporary context for the predicate evaluation
-                                                     self.context_stack.push(item)
-                                                     self.context_stack.set_variable("position", pos)
-                                                     self.context_stack.set_variable("last", len(result))
-                                                     try:
-                                                         # Evaluate condition
-                                                         if self._evaluate_predicate_condition(item, pred_str):
-                                                             filtered.append(item)
-                                                     finally:
-                                                         self.context_stack.pop()
-                                                 
-                                                 # EB Tresos behavior: if it was a search for a single item (position filter)
-                                                 # it often returns a single item. If it's used in VAR, we want the item or None.
-                                                 if filtered:
-                                                     # If the predicate contains a position check, it is likely meant to find one item
-                                                     if "position(" in pred_str or (pred_str.isdigit()):
-                                                         result = filtered[0]
-                                                     else:
-                                                         result = filtered
-                                                 else:
-                                                     result = None
-                                         else:
-                                             # Standard node list handling
-                                             res_list = result if isinstance(result, list) else [result]
-                                             result = self._apply_predicates(res_list, [pred_str])
-                                             # Unwrap if single item
-                                             if isinstance(result, list) and len(result) == 1:
-                                                 result = result[0]
-                                             elif isinstance(result, list) and not result:
-                                                 result = None
+                            # Improved list handling for non-node items (e.g. from text:split)
+                            if isinstance(result, list) and result and (not hasattr(result[0], "node_type") if result else True):
+                                # Check if it's a simple index
+                                if pred_str.isdigit():
+                                    idx = int(pred_str) - 1
+                                    result = result[idx] if 0 <= idx < len(result) else None
+                                else:
+                                    # Evaluate as a condition for each element
+                                    filtered = []
+                                    for pos, item in enumerate(result, 1):
+                                        # Set temporary context for the predicate evaluation
+                                        self.context_stack.push(item)
+                                        self.context_stack.set_variable("position", pos)
+                                        self.context_stack.set_variable("last", len(result))
+                                        try:
+                                            # Evaluate condition
+                                            if self._evaluate_predicate_condition(item, pred_str):
+                                                filtered.append(item)
+                                        finally:
+                                            self.context_stack.pop()
 
-                                         rest_path = rest_path[i+1:]
-                                         break
+                                    # EB Tresos behavior: if it was a search for a single item (position filter)
+                                    # it often returns a single item. If it's used in VAR, we want the item or None.
+                                    if filtered:
+                                        # If the predicate contains a position check, it is likely meant to find one item
+                                        if "position(" in pred_str or (pred_str.isdigit()):
+                                            result = filtered[0]
+                                        else:
+                                            result = filtered
+                                    else:
+                                        result = None
+                            else:
+                                # Standard node list handling
+                                res_list = result if isinstance(result, list) else [result]
+                                result = self._apply_predicates(res_list, [pred_str])
+                                # Unwrap if single item
+                                if isinstance(result, list) and len(result) == 1:
+                                    result = result[0]
+                                elif isinstance(result, list) and not result:
+                                    result = None
+
+                            rest_path = rest_path[i+1:]
+                            if result is None:
+                                break
                         
                         if rest_path:
                              if rest_path.startswith('/'): rest_path = rest_path[1:]

@@ -66,18 +66,18 @@ class EBTemplateEngine:
         variant_overrides: Optional[Dict[str, Any]] = None,
     ):
         """Add a module to the engine's symbol table for cross-module access."""
-        module_name = module_def.short_name
+        inst_key = getattr(configuration, 'short_name', None) or module_def.short_name
         ov_sig = (
             tuple(sorted((k, repr(v)) for k, v in variant_overrides.items()))
             if isinstance(variant_overrides, dict) and variant_overrides
             else ()
         )
         state_key = (id(module_def), id(configuration), variant, ov_sig)
-        if self.initialized_modules.get(module_name) != state_key:
+        if self.initialized_modules.get(inst_key) != state_key:
             self.renderer.load_module(
                 module_def, configuration, variant=variant, variant_overrides=variant_overrides
             )
-            self.initialized_modules[module_name] = state_key
+            self.initialized_modules[inst_key] = state_key
             self.enable_result = None
 
     def render(self, template: str, context: Dict[str, Any], ecu_resources: Optional[Dict[str, Any]] = None, template_file: Optional[str] = None) -> str:

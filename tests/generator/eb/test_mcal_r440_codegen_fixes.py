@@ -117,9 +117,21 @@ class TestImplicitDefaultVariant(unittest.TestCase):
 
     def test_default_is_no_variant(self):
         b = self._b("Default")
-        self.assertEqual(b.variant_size(), 1)
+        self.assertEqual(b.variant_size(), 0)
         self.assertEqual(b.variant_name(), "")
-        self.assertEqual(b.variant_all(), ["Default"])
+        self.assertEqual(b.variant_all(), [])
+
+    def test_sole_default_in_variant_list_is_no_variant(self):
+        b = self._b("Default")
+        b.set_variants(["Default"])
+        self.assertEqual(b.variant_size(), 0)
+        self.assertEqual(b.variant_all(), [])
+
+    def test_multi_variant_with_default_counts_all(self):
+        b = self._b("Default")
+        b.set_variants(["Default", "V2"])
+        self.assertEqual(b.variant_size(), 2)
+        self.assertEqual(b.variant_all(), ["Default", "V2"])
 
     def test_empty_is_no_variant(self):
         b = self._b("")

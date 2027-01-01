@@ -1151,21 +1151,48 @@ class BuiltinFunctions:
     
     # ========== Model Functions ==========
 
+    def _current_module_root(self) -> Optional['ConfigurationNode']:
+        """Return the root ConfigurationNode of the module currently being rendered."""
+        renderer = getattr(self, 'renderer', None)
+        cur_root = getattr(renderer, '_current_module_root', None) if renderer is not None else None
+        if cur_root is not None:
+            return cur_root
+        stack = getattr(self.context_stack, '_stack', None)
+        if stack:
+            node = getattr(stack[0], 'node', None)
+            while node is not None and getattr(node, 'parent', None) is not None:
+                if getattr(node, 'node_type', None) == 'module':
+                    return node
+                node = node.parent
+            if node is not None and getattr(node, 'node_type', None) == 'module':
+                return node
+        return None
+
+    def as_modconf_all(self, module_name: str) -> List['ConfigurationNode']:
+        """Get all module root nodes matching definition name ``module_name`` (current module first)."""
+        from .renderer import _debug_log
+
+        if module_name is None:
+            return []
+
+        preferred = self._current_module_root()
+        if hasattr(self.symbol_table, 'get_modules_by_def'):
+            nodes = self.symbol_table.get_modules_by_def(module_name, preferred=preferred)
+        else:
+            single = self.symbol_table.get_module(module_name)
+            nodes = [single] if single is not None else []
+        if not nodes:
+            _debug_log(f"WARNING: Module '{module_name}' not loaded")
+        return nodes
+
     def as_modconf(self, module_name: str) -> Optional['ConfigurationNode']:
-        """Get a module's root configuration node by name.
+        """Get a module's root configuration node strictly by definition name (current module first).
 
         This is the key function for cross-module access.
         Example: as:modconf('Mcu') returns the Mcu module root.
         """
-        from .renderer import _debug_log
-
-        if module_name is None:
-            return None
-
-        result = self.symbol_table.get_module(module_name)
-        if not result:
-            _debug_log(f"WARNING: Module '{module_name}' not loaded")
-        return result
+        nodes = self.as_modconf_all(module_name)
+        return nodes[0] if nodes else None
 
 
     
@@ -1766,8 +1793,18 @@ class BuiltinFunctions:
         self._variants = [v for v in (variants or []) if v]
 
     def _is_real_variant(self) -> bool:
-        """Whether a variant is defined in the project."""
-        return bool(self._variant_name)
+        """Whether a non-Default variant is active in the project."""
+        return bool(self._variant_name) and self._variant_name != "Default"
+
+    def _effective_variants(self) -> List[str]:
+        """Return configured variants, treating sole implicit 'Default' as none."""
+        if self._variants:
+            if len(self._variants) == 1 and self._variants[0] == "Default":
+                return []
+            return list(self._variants)
+        if self._is_real_variant():
+            return [self._variant_name]
+        return []
  
     def variant_name(self) -> str:
         """Get the current variant name ('' for the implicit Default)."""
@@ -2450,31 +2487,19 @@ class BuiltinFunctions:
         return cond in self._variants
     
     def variant_exists(self, variant_name: str = "") -> bool:
-        """Check if a Variant exists.
-
-        Returns true if no variant info (compatibility mode).
-        """
+        """Check if a Variant exists in the project's effective variant list."""
         vname = (variant_name or "").strip()
         if not vname:
             return True
-        if self._variants:
-            return vname in self._variants
-        if self._is_real_variant():
-            return vname == self._variant_name
-        return True
+        return vname in self._effective_variants()
 
     def variant_all(self) -> List[str]:
         """Get all variant names defined in the project.
 
-        Returns a list of all variant names. If an explicit variant list is set,
-        returns that list; otherwise if a variant is set, returns a list
-        containing that variant name.
+        Returns a list of all variant names. A sole implicit 'Default' variant
+        is treated as no explicit post-build variant ([]).
         """
-        if self._variants:
-            return list(self._variants)
-        if self._is_real_variant():
-            return [self._variant_name]
-        return []
+        return self._effective_variants()
 
     # ========== Variable Functions ==========
 
@@ -3068,15 +3093,11 @@ class BuiltinFunctions:
         """Get the number of variants defined in the project.
 
         Per EB Tresos spec: Returns the count of variants available.
-        If no variant information is available, returns 0.
+        A sole implicit 'Default' variant counts as 0.
 
         Returns:
-            Number of variants (0 if no variants defined)
+            Number of variants (0 if no explicit variants defined)
         """
-        if self._variants:
-            return len(self._variants)
-        if self._is_real_variant():
-            return 1
-        return 0
+        return len(self._effective_variants())
 
 

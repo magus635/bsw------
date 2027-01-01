@@ -1754,16 +1754,22 @@ class SwcSystemIndex:
         if ports_el is not None:
             for port_el in ports_el:
                 ptag = _local(port_el.tag)
-                if ptag not in ("P-PORT-PROTOTYPE", "R-PORT-PROTOTYPE"):
+                if ptag not in ("P-PORT-PROTOTYPE", "R-PORT-PROTOTYPE", "PR-PORT-PROTOTYPE"):
                     continue
                 psn = _child_text(port_el, "SHORT-NAME")
                 pp = _norm_path(_ar_path(port_el))
                 if not psn or not pp:
                     continue
-                direction = "P" if ptag == "P-PORT-PROTOTYPE" else "R"
+                if ptag == "P-PORT-PROTOTYPE":
+                    direction = "P"
+                elif ptag == "R-PORT-PROTOTYPE":
+                    direction = "R"
+                else:
+                    direction = "PR"
                 iref = _norm_path(
                     _child_text(port_el, "PROVIDED-INTERFACE-TREF")
                     or _child_text(port_el, "REQUIRED-INTERFACE-TREF")
+                    or _child_text(port_el, "PROVIDED-REQUIRED-INTERFACE-TREF")
                 )
                 init_vals: Dict[str, str] = {}
                 records: Dict[str, List[Tuple[str, str]]] = {}

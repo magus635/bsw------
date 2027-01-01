@@ -41,6 +41,7 @@ class ProjectDirectories:
     history: str
     modules: str
     legacy_plugins: str
+    appl_source: str = ""
 
     @classmethod
     def default_v8(cls) -> "ProjectDirectories":
@@ -48,7 +49,7 @@ class ProjectDirectories:
         return cls(config="config", base="config/base", templates="templates", gen="gen",
                    gen_layout=GEN_LAYOUT_PER_MODULE, chips="chips", integration="integration",
                    system="system", history=".history", modules="modules",
-                   legacy_plugins="Def/plugins")
+                   legacy_plugins="Def/plugins", appl_source="")
 
     @classmethod
     def legacy(cls) -> "ProjectDirectories":
@@ -56,7 +57,7 @@ class ProjectDirectories:
         return cls(config="ConfigValue", base="ConfigValue/base", templates="templates",
                    gen="generateCode", gen_layout=GEN_LAYOUT_PER_MODULE, chips="chips",
                    integration="integration", system="system", history=".history",
-                   modules="modules", legacy_plugins="Def/plugins")
+                   modules="modules", legacy_plugins="Def/plugins", appl_source="")
 
     @classmethod
     def from_dict(cls, d: Optional[Dict[str, Any]], fallback: "ProjectDirectories") -> "ProjectDirectories":
@@ -73,7 +74,10 @@ class ProjectDirectories:
 
     def to_dict(self) -> Dict[str, str]:
         """The .dpa ``directories`` table (``legacy_plugins`` is not part of it)."""
-        return {k: getattr(self, k) for k in _DPA_KEYS}
+        result = {k: getattr(self, k) for k in _DPA_KEYS}
+        if self.appl_source:
+            result["appl_source"] = self.appl_source
+        return result
 
 
 def _posix(value: str) -> str:
@@ -129,6 +133,28 @@ def gen_dir(project, module: str) -> Path:
     """Directory that receives ``module``'s generated code."""
     gen = resolve(project, "gen")
     return gen if dirs(project).gen_layout == GEN_LAYOUT_FLAT else gen / module
+
+
+def appl_source_dir(project) -> Path:
+    """Directory holding user-maintained application / callout stub sources.
+
+    Resolution order:
+    1. Explicit ``directories.appl_source`` in the ``.dpa`` file.
+    2. ``<root>/IntegrationProject/Appl/Source`` when that directory exists.
+    3. ``<root>/Appl/Source`` when that directory exists.
+    4. Fallback to ``resolve(project, "integration")`` for backward compatibility.
+    """
+    root = project_root(project)
+    table = dirs(project)
+    if table.appl_source:
+        return root / table.appl_source
+    integ_appl = root / "IntegrationProject" / "Appl" / "Source"
+    if integ_appl.is_dir():
+        return integ_appl
+    direct_appl = root / "Appl" / "Source"
+    if direct_appl.is_dir():
+        return direct_appl
+    return resolve(project, "integration")
 
 
 def package_template_dir(project, module: str) -> Optional[Path]:

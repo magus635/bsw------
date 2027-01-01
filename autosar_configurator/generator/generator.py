@@ -72,7 +72,9 @@ class CodeGenerator:
                  package_dir_name: Optional[str] = None,
                  project_variants: Optional[List[str]] = None,
                  chip_definition: Optional[Any] = None,
-                 memory_map_config: Optional[Any] = None):
+                 memory_map_config: Optional[Any] = None,
+                 appl_source_dir: Optional[Path] = None,
+                 create_userblock_backup: bool = True):
         """Initialize generator
 
         Args:
@@ -111,6 +113,9 @@ class CodeGenerator:
         self.project_variants: List[str] = [v for v in (project_variants or []) if v]
         self.chip_definition = chip_definition
         self.memory_map_config = memory_map_config
+        self.appl_source_dir = Path(appl_source_dir) if appl_source_dir is not None else None
+        self.create_userblock_backup = bool(create_userblock_backup)
+        self.last_merge_results: List[Any] = []
         self._chip_def_cache_key: Any = _UNSET
         self._chip_def_cache_val: Any = None
         self._memmap_cfg_cache_key: Any = _UNSET
@@ -342,10 +347,12 @@ class CodeGenerator:
         """Generate all code files by discovering templates in search directories"""
         output_dir = Path(output_dir)
         module_name = self.configuration.short_name
+        def_name = (self.module_def.short_name if self.module_def is not None else module_name) or module_name
         self.warnings = []
         self.last_errors = []
         self.last_error = None
         self.memmap_batch_generated = False
+        self.last_merge_results = []
 
         # Update variant_name if provided - this ensures _prepare_context() gets the correct value
         if variant:
@@ -358,7 +365,7 @@ class CodeGenerator:
                 out_module_dir = out_module_dir / variant
                 logger.info(f"Generating for variant: {variant}")
         else:
-            out_module_dir = output_dir / module_name
+            out_module_dir = output_dir / def_name
             if variant and variant != "Default":
                 out_module_dir = out_module_dir / variant
                 logger.info(f"Generating for variant: {variant}")
@@ -422,12 +429,14 @@ class CodeGenerator:
                 return False
 
         # Render all templates in memory first so a refusal/error leaves zero partial files on disk.
-        pending_writes: List[Tuple[Path, str, str]] = []
+        pending_writes: List[Tuple[Path, str, str, str, Path]] = []
         failed_files: List[str] = []
 
         for t_info in template_types:
             t_type = t_info['type']
             rel_dir = t_info['rel_dir']
+            target_kind = t_info.get('target', 'gen')
+            merge_mode = t_info.get('merge', 'overwrite')
 
             # Root-level templates are promoted into include/ and src/;
             # nested templates or explicit manifest rel_dir preserve their directory structure.
@@ -437,12 +446,17 @@ class CodeGenerator:
                 elif t_type.endswith('.c'):
                     rel_dir = 'src'
 
+            if target_kind == 'appl_source':
+                target_root = self.appl_source_dir if self.appl_source_dir is not None else out_module_dir
+            else:
+                target_root = out_module_dir
+
             out_name = t_info.get('output_name') or f"{module_name}_{t_type}"
             if rel_dir == '.':
-                target_parent = out_module_dir
+                target_parent = target_root
                 rel_path = out_name
             else:
-                target_parent = out_module_dir / rel_dir
+                target_parent = target_root / rel_dir
                 rel_path = f"{rel_dir}/{out_name}"
 
             rendered, err_msg = self._render_single_file(t_info)
@@ -452,16 +466,27 @@ class CodeGenerator:
                     self.last_errors.append(err_msg)
             else:
                 try:
+                    resolved_root = target_root.resolve()
                     for name, text in self._rendered_outputs(t_info, out_name, rendered):
                         path = target_parent / name
-                        pending_writes.append((path, text, path.relative_to(out_module_dir).as_posix()))
+                        try:
+                            rel_to_root = path.resolve().relative_to(resolved_root).as_posix()
+                        except ValueError as exc:
+                            raise ValueError(
+                                f"Output path escapes target root '{target_root}': {path}"
+                            ) from exc
+                        if target_kind == 'appl_source' and target_root != out_module_dir:
+                            rel_key = f"appl_source:{rel_to_root}"
+                        else:
+                            rel_key = rel_to_root
+                        pending_writes.append((path, text, rel_key, merge_mode, target_root))
                 except ValueError as exc:
                     failed_files.append(rel_path)
                     self.last_errors.append(f"{rel_path}: {exc}")
 
         if any(t.get("split_files") for t in template_types):
             claimed_paths = set()
-            for _, _, rel_path in pending_writes:
+            for _, _, rel_path, _, _ in pending_writes:
                 if rel_path.casefold() in claimed_paths:
                     failed_files.append(rel_path)
                     self.last_errors.append(f"Duplicate template output: {rel_path}")
@@ -480,15 +505,40 @@ class CodeGenerator:
                     configs, self.variant_name, self._effective_variant_overrides(self.variant_name),
                     compiler=self._startup_variables["Compiler"],
                 )
-                claimed = {rel.casefold() for _, _, rel in pending_writes}
+                claimed = {rel.casefold() for _, _, rel, _, _ in pending_writes}
                 for name, content in headers.items():
                     rel_path = f"include/{name}"
                     if rel_path.casefold() in claimed:
                         raise ValueError(f"Duplicate MemMap output: {name}")
-                    pending_writes.append((out_module_dir / "include" / name, content, rel_path))
+                    pending_writes.append(
+                        (out_module_dir / "include" / name, content, rel_path, "overwrite", out_module_dir)
+                    )
             except Exception as exc:
                 failed_files.append("MemMap_Files.m")
                 self.last_errors.append(f"MemMap EB: {exc}")
+
+        # Pre-validate all USERBLOCK merges in memory before writing ANY file to disk.
+        if not failed_files and any(mode == 'userblock' for _, _, _, mode, _ in pending_writes):
+            from .userblock_merge import UserBlockMergeError, merge_userblocks
+
+            for output_file, rendered, rel_path, merge_mode, _ in pending_writes:
+                if merge_mode != 'userblock':
+                    continue
+                existing_text: Optional[str] = None
+                if output_file.is_file():
+                    try:
+                        existing_text = output_file.read_text(encoding='utf-8')
+                    except UnicodeDecodeError:
+                        existing_text = output_file.read_text(encoding='utf-8', errors='replace')
+                    except OSError as exc:
+                        failed_files.append(rel_path)
+                        self.last_errors.append(f"{rel_path}: Failed to read existing file: {exc}")
+                        continue
+                try:
+                    merge_userblocks(rendered, existing_text, source_label=output_file.name)
+                except UserBlockMergeError as exc:
+                    failed_files.append(rel_path)
+                    self.last_errors.append(f"{rel_path}: {exc}")
 
         if failed_files:
             self.last_error = "; ".join(self.last_errors) if self.last_errors else f"Failed: {failed_files}"
@@ -499,14 +549,33 @@ class CodeGenerator:
             self.last_status = 'failed'
             return False
 
-        out_module_dir.mkdir(parents=True, exist_ok=True)
+        if any(target_root == out_module_dir for _, _, _, _, target_root in pending_writes):
+            out_module_dir.mkdir(parents=True, exist_ok=True)
         generated_files: List[str] = []
-        for output_file, rendered, rel_path in pending_writes:
+        for output_file, rendered, rel_path, merge_mode, _ in pending_writes:
             try:
-                output_file.parent.mkdir(parents=True, exist_ok=True)
-                with open(output_file, 'w', encoding='utf-8') as f:
-                    f.write(rendered)
-                logger.debug(f"Generated: {output_file}")
+                if merge_mode == 'userblock':
+                    from .userblock_merge import write_merged_userblock_file
+
+                    merge_res = write_merged_userblock_file(
+                        output_file,
+                        rendered,
+                        create_backup=self.create_userblock_backup,
+                    )
+                    self.last_merge_results.append(merge_res)
+                    logger.debug(
+                        "Merged (%s): %s (created=%s, written=%s, unchanged=%s)",
+                        merge_mode,
+                        output_file,
+                        merge_res.created,
+                        merge_res.written,
+                        merge_res.unchanged,
+                    )
+                else:
+                    output_file.parent.mkdir(parents=True, exist_ok=True)
+                    with open(output_file, 'w', encoding='utf-8') as f:
+                        f.write(rendered)
+                    logger.debug(f"Generated: {output_file}")
                 generated_files.append(rel_path)
             except Exception as e:
                 err_msg = f"Failed to write generated file '{output_file}': {e}"
@@ -656,13 +725,29 @@ class CodeGenerator:
                 else:
                     rel_dir = str(tpl_path.parent.relative_to(md_resolved)).replace("\\", "/")
 
+                target = item.get("target", "gen")
+                if not isinstance(target, str) or target not in ("gen", "appl_source"):
+                    logger.warning(
+                        f"Ignoring invalid manifest target '{target}' for '{out_name}' in '{manifest_file}'"
+                    )
+                    continue
+
+                merge = item.get("merge", "overwrite")
+                if not isinstance(merge, str) or merge not in ("overwrite", "userblock"):
+                    logger.warning(
+                        f"Ignoring invalid manifest merge mode '{merge}' for '{out_name}' in '{manifest_file}'"
+                    )
+                    continue
+
                 claimed.add(tpl_path)
-                dedup_key = f"{rel_dir}/{out_name}"
+                dedup_key = f"{target}:{rel_dir}/{out_name}"
                 if dedup_key not in found:
                     found[dedup_key] = {
                         'type': out_name,
                         'rel_dir': rel_dir,
                         'explicit_rel_dir': True,
+                        'target': target,
+                        'merge': merge,
                         'split_files': item.get('split_files') is True,
                         'skip_empty': item.get('skip_empty') is True,
                         'startup_inputs': raw.get('startup_inputs'),
@@ -699,9 +784,12 @@ class CodeGenerator:
 
                     name_lower = f.name.lower()
                     prefix_lower = f"{module_name}_".lower()
+                    def_name = (self.module_def.short_name if self.module_def is not None else module_name) or module_name
+                    def_prefix_lower = f"{def_name}_".lower() if def_name.lower() != module_name.lower() else ""
                     extra_prefixes = self.MODULE_EXTRA_PREFIXES.get(module_name.lower(), ())
 
                     if (not name_lower.startswith((prefix_lower, "module_"))
+                            and not (def_prefix_lower and name_lower.startswith(def_prefix_lower))
                             and name_lower.endswith(self.UNPREFIXED_TEMPLATE_SUFFIXES)):
                         # Linker / scatter scripts (Os "scatter.scat"): generated
                         # under their own name, as EB does
@@ -739,7 +827,11 @@ class CodeGenerator:
                                 'original_path': str(f.resolve()),
                                 'source_dir': str(md.resolve())
                             }
-                    elif name_lower.startswith(prefix_lower) or name_lower.startswith("module_"):
+                    elif (
+                        name_lower.startswith(prefix_lower)
+                        or name_lower.startswith("module_")
+                        or (def_prefix_lower and name_lower.startswith(def_prefix_lower))
+                    ):
                         try:
                             rel_path = f.parent.relative_to(md)
                         except ValueError:
@@ -747,10 +839,14 @@ class CodeGenerator:
 
                         rel_dir = str(rel_path).replace('\\', '/')
 
+                        preserve_output_name = False
                         if name_lower.startswith(prefix_lower):
                             suffix = f.name[len(module_name)+1:]
-                        else:
+                        elif name_lower.startswith("module_"):
                             suffix = f.name[7:] # remove Module_
+                        else:
+                            suffix = f.name[len(def_name)+1:]
+                            preserve_output_name = True
 
                         if suffix.endswith('.tpl'):
                             t_type = suffix[:-4]
@@ -761,13 +857,16 @@ class CodeGenerator:
 
                         dedup_key = f"{rel_dir}/{t_type}"
                         if dedup_key not in found:
-                            found[dedup_key] = {
+                            entry = {
                                 'type': t_type,
                                 'rel_dir': rel_dir,
                                 'template_name': f.name,
                                 'original_path': str(f.resolve()),
                                 'source_dir': str(md.resolve())
                             }
+                            if preserve_output_name:
+                                entry['output_name'] = f.name[:-4] if name_lower.endswith('.tpl') else f.name
+                            found[dedup_key] = entry
             except PermissionError:
                 pass
 
@@ -775,10 +874,11 @@ class CodeGenerator:
             """The one-source result: same ordering and type dedup as before."""
             unique_templates = {}
             for t in sorted(found.values(),
-                            key=lambda x: (x['type'], 0 if x['rel_dir'] != '.' else 1)):
-                if t['type'] not in unique_templates:
-                    unique_templates[t['type']] = t
-            return sorted(list(unique_templates.values()), key=lambda x: x['type'])
+                            key=lambda x: (x.get('target', 'gen'), x['type'], 0 if x['rel_dir'] != '.' else 1)):
+                key = (t.get('target', 'gen'), t['type'])
+                if key not in unique_templates:
+                    unique_templates[key] = t
+            return sorted(list(unique_templates.values()), key=lambda x: (x.get('target', 'gen'), x['type']))
 
         def scan_source(dirs_to_scan: List[Path]) -> List[Dict[str, Any]]:
             """Scan the module dir (+ variant dir) of one source, first match wins."""
@@ -823,11 +923,11 @@ class CodeGenerator:
 
         # No built-in default templates and no string fallbacks: a module
         # without templates generates nothing and is reported as skipped.
-        result: Dict[str, Dict[str, Any]] = {}
+        result: Dict[Any, Dict[str, Any]] = {}
         for dirs_to_scan in sources:
             for t in scan_source(dirs_to_scan):
-                result.setdefault(t['type'], t)
-        return sorted(result.values(), key=lambda x: x['type'])
+                result.setdefault((t.get('target', 'gen'), t['type']), t)
+        return sorted(result.values(), key=lambda x: (x.get('target', 'gen'), x['type']))
 
     def get_template_info(self, module_name: str) -> List[Dict[str, str]]:
         """

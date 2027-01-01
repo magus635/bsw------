@@ -132,7 +132,12 @@ class OverlayEngine:
             merged_overrides.update(variant_overrides)
         self._active_overrides = merged_overrides
 
-        module_name = module_def.short_name
+        mod_def_name = module_def.short_name
+        inst_name = (
+            configuration.short_name
+            if (configuration is not None and getattr(configuration, 'short_name', None))
+            else mod_def_name
+        )
         cfg_def_ref = getattr(configuration, 'definition_ref', None) if configuration else None
         ar_path = getattr(module_def, 'ar_path', None)
         if cfg_def_ref and not cfg_def_ref.startswith('/AUTOSAR/EcucDefs/'):
@@ -142,11 +147,11 @@ class OverlayEngine:
         else:
             root_def_ref = cfg_def_ref or module_def.definition_ref
 
-        # Create module root node
+        # Create module root node (short_name/path reflect instance name so multi-instance trees stay distinct)
         root = ConfigurationNode(
-            short_name=module_name,
+            short_name=inst_name,
             node_type='module',
-            path=f"/{module_name}",
+            path=f"/{inst_name}",
             definition_ref=root_def_ref
         )
 
@@ -161,7 +166,7 @@ class OverlayEngine:
             p_node = ConfigurationNode(
                 short_name=param_name,
                 node_type='parameter',
-                path=f"/{module_name}/{param_name}",
+                path=f"{root.path}/{param_name}",
                 value=configured.value if configured is not None else param_def.default_value,
                 default_value=param_def.default_value,
                 definition_ref=param_def.definition_ref,
@@ -222,7 +227,7 @@ class OverlayEngine:
                             had_other_variant_instance = True
 
             # Create a WRAPPER node for this container definition
-            wrapper_path = f"/{module_name}/{container_name}"
+            wrapper_path = f"{root.path}/{container_name}"
             wrapper_node = ConfigurationNode(
                 short_name=container_name,
                 node_type='container',
@@ -313,7 +318,7 @@ class OverlayEngine:
                 if is_multiple:
                     wrapper_node = root.get_child(def_name)
                     if not wrapper_node:
-                        wrapper_path = f"/{module_name}/{def_name}"
+                        wrapper_path = f"{root.path}/{def_name}"
                         wrapper_node = ConfigurationNode(
                             short_name=def_name,
                             node_type='container',
@@ -339,18 +344,13 @@ class OverlayEngine:
                 else:
                     # Single instance, no wrapper
                     container = containers[0]
-                    instance_path = f"/{module_name}/{container.short_name}"
+                    instance_path = f"{root.path}/{container.short_name}"
                     node = self._create_container_node(None, container, instance_path)
                     root.add_child(node)
         
-        # Register in symbol table
-        self.symbol_table.register_module(module_name, root)
-        if (
-            configuration is not None
-            and configuration.short_name
-            and configuration.short_name.lower() != module_name.lower()
-        ):
-            self.symbol_table.register_module_alias(configuration.short_name, root)
+        # Register in symbol table keyed by definition name, plus exact instance alias
+        self.symbol_table.register_module(mod_def_name, root)
+        self.symbol_table.register_module_alias(inst_name, root)
         
         return root
     
