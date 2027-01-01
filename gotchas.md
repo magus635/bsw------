@@ -97,3 +97,4 @@
 ## 2027-01-01
 
 - On this Mac, x86_64 Python can fail to launch the /usr/bin/make shim through xcrun even when native zsh succeeds. Use /Library/Developer/CommandLineTools/usr/bin/make directly for subprocess dry runs. Check optional paths with pathlib instead of unguarded zsh globs.
+- When separating Make source roots, preserve the order of the user's module list. Splitting a filtered foreach into fixed additions can reorder EcuM and Dcm even when the default list is unchanged. Compare a reversed selection too.

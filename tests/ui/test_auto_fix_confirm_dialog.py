@@ -288,3 +288,107 @@ def test_rte_dry_run_preview_lists_exact_targets_without_mutating(qtbot, tmp_pat
     srv_lines = p23_svc.preview_solving_action("auto_connect_services")
     assert any("UR_CN_CAN00" in line and "ComM" in line for line in srv_lines)
     assert p23_proj.rte_service_connectors == []
+
+
+def test_ecum_callout_sync_confirm_and_cancel_leaves_disk_untouched(qtbot, tmp_path, monkeypatch):
+    """SystemServices '同步 Callout_Stubs.c' previews diff and does not write disk when cancelled."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from autosar_configurator.ui.dialogs.system_services_workbench import SystemServicesWorkbench
+    from tests.core.test_system_services_service import build_synthetic_services_project
+
+    project, _ = build_synthetic_services_project(tmp_path)
+    wb = SystemServicesWorkbench(project)
+    qtbot.addWidget(wb)
+
+    captured_details = []
+
+    def _reject_and_capture(self):
+        captured_details.append(self.detail_view.toPlainText())
+        return QDialog.Rejected
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+    with patch.object(AutoFixConfirmDialog, "exec", _reject_and_capture):
+        wb.ecum_tab.btn_sync_callouts.click()
+
+    stubs_path = project.path.parent / "integration" / "EcuM_Callout_Stubs.c"
+    assert not stubs_path.exists()
+    assert captured_details and "【问题发生原因】" in captured_details[0]
+    assert "EcuM_Callout_Stubs.c" in captured_details[0]
+    assert "文件变更预览 (Diff)" in captured_details[0]
+
+    with patch.object(AutoFixConfirmDialog, "exec", return_value=QDialog.Accepted):
+        wb.ecum_tab.btn_sync_callouts.click()
+    assert stubs_path.is_file()
+
+
+def test_comm_recompute_handle_ids_preview_and_selective_cancel(qtbot, tmp_path, monkeypatch):
+    """Communication '一键重排 HandleId' previews per-module old->new changes and respects cancel."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from autosar_configurator.ui.dialogs.communication_workbench import CommunicationWorkbench
+    from tests.core.test_communication_service import build_synthetic_comm_project
+
+    project, mods = build_synthetic_comm_project(tmp_path)
+    # Force a duplicate HandleId in CanIf
+    canif_cfg = mods["CanIf"]
+    tx_pdus = [
+        c for top in canif_cfg.containers for c in top.sub_containers
+        if c.definition_ref.endswith("CanIfTxPduCfg")
+    ]
+    if len(tx_pdus) >= 2:
+        tx_pdus[0].parameter_values["CanIfTxPduId"].value = 9
+        tx_pdus[1].parameter_values["CanIfTxPduId"].value = 9
+    else:
+        tx_pdus[0].parameter_values["CanIfTxPduId"].value = 9
+
+    wb = CommunicationWorkbench(project)
+    qtbot.addWidget(wb)
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+
+    captured = []
+
+    def _reject_and_capture(self):
+        captured.append(self.format_all_selected_details())
+        return QDialog.Rejected
+
+    with patch.object(AutoFixConfirmDialog, "exec", _reject_and_capture):
+        wb.messages_tab.recompute_btn.click()
+
+    assert captured and "→ 0" in captured[0]
+    # Cancelled -> value still 9
+    assert tx_pdus[0].parameter_values["CanIfTxPduId"].value == 9
+
+    with patch.object(AutoFixConfirmDialog, "exec", return_value=QDialog.Accepted):
+        wb.messages_tab.recompute_btn.click()
+    assert tx_pdus[0].parameter_values["CanIfTxPduId"].value == 0
+
+
+def test_rte_bsw_sync_and_missing_ea_buttons_confirm_before_mutating(qtbot, tmp_path, monkeypatch):
+    """RTE BSW '一键同步' and '同步缺失临界区' confirm with dry-run preview before mutating."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from autosar_configurator.ui.dialogs.rte_schm_workbench import RteSchmWorkbench
+    from tests.ui.test_unify_davinci_ide_workflow import _build_synthetic_project
+
+    project, _, _ = _build_synthetic_project(tmp_path)
+    wb = RteSchmWorkbench(project)
+    qtbot.addWidget(wb)
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_kw: QMessageBox.Ok)
+
+    wb.modules_tab.chk_clean_unloaded.setChecked(True)
+    captured = []
+
+    def _reject_and_capture(self):
+        captured.append(self.detail_view.toPlainText())
+        return QDialog.Rejected
+
+    with patch.object(AutoFixConfirmDialog, "exec", _reject_and_capture):
+        wb.modules_tab.sync_btn.click()
+
+    assert captured and "CanNm" in captured[0]
+    assert wb.service._find_bsw_instance("CanNm") is not None
+
+    with patch.object(AutoFixConfirmDialog, "exec", return_value=QDialog.Accepted):
+        wb.modules_tab.sync_btn.click()
+    assert wb.service._find_bsw_instance("CanNm") is None

@@ -2041,8 +2041,10 @@ def delete_comm_pnc(svc: "CommunicationWorkbenchService", pnc_name: str, *, sync
     return True
 
 
-def sync_pnc_filter_mask(svc: "CommunicationWorkbenchService") -> Dict[int, int]:
-    """Recompute ``CanNmPnFilterMaskByte`` bitmask bytes from configured ``ComMPnc`` IDs."""
+def preview_sync_pnc_filter_mask(
+    svc: "CommunicationWorkbenchService",
+) -> Tuple[Dict[int, int], Dict[int, int], List[int], int, int]:
+    """Read-only preview of ``sync_pnc_filter_mask``: ``(old_mask, new_mask, pnc_ids, old_len, new_len)``."""
     from .service import _iter_containers_by_def, _param_int
 
     comm_cfg = svc._cfg("ComM")
@@ -2053,11 +2055,11 @@ def sync_pnc_filter_mask(svc: "CommunicationWorkbenchService") -> Dict[int, int]
     pinfo = get_cannm_pnc_info(svc)
     off = pinfo.pn_info_offset if (pinfo and pinfo.pn_info_offset is not None and pinfo.pn_info_offset >= 0) else 2
     mode = pinfo.counting_mode if pinfo is not None else "COMM_PNC_ID_COUNT_FROM_NM_MESSAGE"
-    pnc_ids = [
+    pnc_ids = sorted(
         pid
         for pid in (_param_int(c, "ComMPncId") for c in (_iter_containers_by_def(comm_cfg, "ComMPnc") if comm_cfg else []))
         if pid is not None and pid >= 0
-    ]
+    )
     cur_len = pinfo.pn_info_length if (pinfo and pinfo.pn_info_length and pinfo.pn_info_length > 0) else 2
     needed_len = cur_len
     for pid in pnc_ids:
@@ -2066,11 +2068,21 @@ def sync_pnc_filter_mask(svc: "CommunicationWorkbenchService") -> Dict[int, int]
             needed_len = max(needed_len, (bit_off // 8) + 1)
     needed_len = min(needed_len, 62)
 
-    mask_map: Dict[int, int] = {i: 0 for i in range(needed_len)}
+    old_mask = dict(getattr(pinfo, "filter_mask_bytes", None) or {})
+    new_mask: Dict[int, int] = {i: 0 for i in range(needed_len)}
     for pid in pnc_ids:
         coord = pnc_id_to_bit_coord(pid, off, needed_len, mode)
         if coord is not None:
-            mask_map[coord[0]] |= (1 << coord[1])
+            new_mask[coord[0]] |= (1 << coord[1])
+
+    return old_mask, new_mask, pnc_ids, cur_len, needed_len
+
+
+def sync_pnc_filter_mask(svc: "CommunicationWorkbenchService") -> Dict[int, int]:
+    """Recompute ``CanNmPnFilterMaskByte`` bitmask bytes from configured ``ComMPnc`` IDs."""
+    _, mask_map, pnc_ids, _, needed_len = preview_sync_pnc_filter_mask(svc)
+    pinfo = get_cannm_pnc_info(svc)
+    off = pinfo.pn_info_offset if (pinfo and pinfo.pn_info_offset is not None and pinfo.pn_info_offset >= 0) else 2
 
     update_cannm_pnc_info(
         svc,

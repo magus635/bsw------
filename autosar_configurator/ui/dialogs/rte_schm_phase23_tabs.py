@@ -280,6 +280,26 @@ class DataMappingTab(QWidget):
             self.config_changed.emit()
 
     def _on_auto_match(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from .auto_fix_confirm_dialog import AutoFixConfirmDialog, AutoFixItem
+
+        preview_lines = self.service.preview_solving_action("auto_match_data_mapping")
+        item = AutoFixItem(
+            item_id="rte:auto_match_data_mapping_tab",
+            title="自动匹配 ComSignal",
+            severity="warning",
+            code="SWC_PORT_UNMAPPED_COM",
+            module_name="Rte",
+            location="/Rte",
+            cause="存在尚未映射到 ComSignal 的 SWC Sender/Receiver 端口数据元素，将按名称与方向唯一匹配规则自动绑定。",
+            plan="预期具体变更：\n" + "\n".join(preview_lines),
+            risk_note="仅在存在唯一候选 ComSignal 时自动写入，多候选或无匹配项保持不变；点「取消」或「恢复」可回滚，点「确定」后支持 Ctrl+Z 撤销。",
+        )
+        dialog = AutoFixConfirmDialog([item], batch=False, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
         matched = self.service.auto_match_data_mappings()
         self.reload()
         if matched > 0:
@@ -539,6 +559,26 @@ class ServiceMappingTab(QWidget):
             self.config_changed.emit()
 
     def _on_auto_connect(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from .auto_fix_confirm_dialog import AutoFixConfirmDialog, AutoFixItem
+
+        preview_lines = self.service.preview_solving_action("auto_connect_services")
+        item = AutoFixItem(
+            item_id="rte:auto_connect_services_tab",
+            title="自动连接服务端口",
+            severity="warning",
+            code="SERVICE_PORT_UNCONNECTED",
+            module_name="Rte",
+            location="/Rte",
+            cause="存在尚未连接到提供方端口的 SWC 需求端口（R-Port），将按接口兼容性唯一匹配规则自动建立连接。",
+            plan="预期具体变更：\n" + "\n".join(preview_lines),
+            risk_note="仅在存在唯一兼容提供方时自动连接，多候选或无匹配项保持不变；点「取消」或「恢复」可回滚，点「确定」后支持 Ctrl+Z 撤销。",
+        )
+        dialog = AutoFixConfirmDialog([item], batch=False, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
         connected = self.service.auto_connect_service_ports()
         self.reload()
         if connected > 0:

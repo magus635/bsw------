@@ -364,8 +364,12 @@ def test_ecum_sync_callout_stubs_button_and_drift_diagnostic(qtbot, tmp_path, mo
     qtbot.addWidget(wb)
     wb.show()
 
+    from PySide6.QtWidgets import QDialog as _QDialog
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+
     info_calls = []
     monkeypatch.setattr(_QMsgBox, "information", lambda _p, title, text: info_calls.append((title, text)))
+    monkeypatch.setattr(AutoFixConfirmDialog, "exec", lambda _self: _QDialog.Accepted)
 
     # 1. Sync writes <project>/integration/EcuM_Callout_Stubs.c
     wb.ecum_tab.btn_sync_callouts.click()

@@ -361,6 +361,21 @@ class EcucDefParser:
                 except ValueError:
                     pass
 
+        # Parse MULTIPLE-CONFIGURATION-CONTAINER (AUTOSAR TPS_ECUC_02026):
+        # UPPER-MULTIPLICITY=1 means "1 per configuration set" (e.g. multi-core WdgMConfigSet),
+        # while the module itself allows multiple configuration set instances.
+        mcc_text = self._get_child_text_value(element, 'MULTIPLE-CONFIGURATION-CONTAINER')
+        if mcc_text is None:
+            mcc_attr = element.xpath(
+                "a:a[@name='MULTIPLE-CONFIGURATION-CONTAINER']/@value",
+                namespaces={'a': ns_a},
+            )
+            mcc_text = mcc_attr[0] if mcc_attr else None
+        if mcc_text and mcc_text.strip().lower() in ('1', 'true'):
+            container_def.multiple_configuration_container = True
+            if container_def.upper_multiplicity == 1:
+                container_def.upper_multiplicity = -1
+
         # Parse Post-Build Variant Multiplicity (ARXML element or XDM a:a attribute)
         pb_mult = self._get_child_text_value(element, 'POST-BUILD-VARIANT-MULTIPLICITY')
         if pb_mult:

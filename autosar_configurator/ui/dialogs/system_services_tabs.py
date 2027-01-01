@@ -420,7 +420,58 @@ class EcuMTab(QWidget):
             self.navigate_requested.emit(meta[2])
 
     def _on_sync_callouts(self) -> None:
-        from ...generator.ecum_callouts import sync_ecum_callout_stubs
+        from PySide6.QtWidgets import QDialog
+
+        from ...generator.ecum_callouts import (
+            preview_ecum_callout_stubs,
+            sync_ecum_callout_stubs,
+        )
+        from .auto_fix_confirm_dialog import AutoFixConfirmDialog, AutoFixItem
+
+        try:
+            preview = preview_ecum_callout_stubs(self.service.project)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "同步 EcuM_Callout_Stubs.c 失败", str(exc))
+            return
+
+        if preview["unchanged"]:
+            QMessageBox.information(
+                self,
+                "已同步 EcuM_Callout_Stubs.c",
+                f"EcuM_Callout_Stubs.c 已与当前配置一致，无需修改：\n{preview['path']}",
+            )
+            return
+
+        init_summary = "、".join(
+            f"{k}: {v} 项" for k, v in preview["init_counts"].items()
+        )
+        ub_count = len(preview["preserved_userblocks"])
+        plan_lines = [
+            f"写入目标文件：{preview['path']}",
+            f"初始化列表统计：{init_summary}",
+            f"保留 <USERBLOCK> 手写代码块：{ub_count} 个",
+            "",
+            "文件变更预览 (Diff)：",
+            preview["diff_text"],
+        ]
+        item = AutoFixItem(
+            item_id="ecum:sync_callouts",
+            title="同步 EcuM_Callout_Stubs.c",
+            severity="warning",
+            code="ECUM_CALLOUT_STUBS_OUT_OF_SYNC",
+            module_name="EcuM",
+            location=str(preview["path"]),
+            cause=(
+                "磁盘上的 EcuM_Callout_Stubs.c 尚未生成，需要依据当前 EcuMDriverInitList 配置创建。"
+                if not preview["exists"]
+                else "磁盘上的 EcuM_Callout_Stubs.c 内容与当前 EcuMDriverInitList 配置不一致。"
+            ),
+            plan="\n".join(plan_lines),
+            risk_note="此操作会直接写入磁盘文件（原有文件将自动备份为 .bak），无法通过工作台「取消」回滚；所有 <USERBLOCK> 手写代码块将被完整保留。",
+        )
+        dialog = AutoFixConfirmDialog([item], batch=False, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
 
         try:
             res = sync_ecum_callout_stubs(self.service.project)

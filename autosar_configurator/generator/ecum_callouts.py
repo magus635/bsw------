@@ -438,6 +438,62 @@ def default_ecum_callout_stubs_path(project: Any) -> Path:
     return project_paths.appl_source_dir(project) / "EcuM_Callout_Stubs.c"
 
 
+def preview_ecum_callout_stubs(
+    project: Any,
+    target_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Read-only preview of ``EcuM_Callout_Stubs.c`` sync, including unified diff."""
+    import difflib
+
+    path = Path(target_path) if target_path is not None else default_ecum_callout_stubs_path(project)
+    existing_text: Optional[str] = None
+    preserved: Dict[str, str] = {}
+    if path.is_file():
+        existing_text = path.read_text(encoding="utf-8", errors="replace")
+        preserved = parse_userblocks(existing_text)
+
+    fn_to_stmts, _, _, _ = _collect_ecum_callout_model(project)
+    init_counts = {list_name: len(fn_to_stmts.get(fn_name, [])) for list_name, fn_name in ECUM_CALLOUT_LIST_MAP}
+    rendered = render_ecum_callout_stubs_c(project, existing_text=existing_text)
+    unchanged = existing_text is not None and existing_text.replace("\r\n", "\n") == rendered
+
+    if unchanged:
+        diff_text = ""
+    elif existing_text is None:
+        rendered_lines = rendered.splitlines()
+        diff_lines = [f"+++ {path} (新建文件，共 {len(rendered_lines)} 行)"] + [
+            f"+{line}" for line in rendered_lines[:100]
+        ]
+        if len(rendered_lines) > 100:
+            diff_lines.append(f"... （省略后续 {len(rendered_lines) - 100} 行）")
+        diff_text = "\n".join(diff_lines)
+    else:
+        old_lines = existing_text.replace("\r\n", "\n").splitlines()
+        new_lines = rendered.splitlines()
+        diff_lines = list(
+            difflib.unified_diff(
+                old_lines,
+                new_lines,
+                fromfile=f"{path.name} (当前)",
+                tofile=f"{path.name} (同步后)",
+                lineterm="",
+                n=2,
+            )
+        )
+        if len(diff_lines) > 120:
+            diff_lines = diff_lines[:120] + [f"... （省略后续 {len(diff_lines) - 120} 行差异）"]
+        diff_text = "\n".join(diff_lines)
+
+    return {
+        "path": path,
+        "exists": existing_text is not None,
+        "unchanged": unchanged,
+        "diff_text": diff_text,
+        "init_counts": init_counts,
+        "preserved_userblocks": tuple(sorted(preserved)),
+    }
+
+
 def sync_ecum_callout_stubs(
     project: Any,
     target_path: Optional[Path] = None,

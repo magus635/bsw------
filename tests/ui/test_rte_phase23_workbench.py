@@ -23,11 +23,15 @@ def test_rte_workbench_six_tabs_data_service_mapping_and_live_preview(qtbot, tmp
 
     assert wb.tabs.count() == 5
 
+    from PySide6.QtWidgets import QDialog as _QDialog
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+
     # View 4 (index 3): Batch Assistants -> Data Mapping auto-match binds VcuCmd_Rx
     wb.select_tab(3)
     wb.assistants_tab.select_data_mapping()
     assert wb.data_mapping_tab.table.rowCount() >= 4
-    wb.data_mapping_tab.auto_match_btn.click()
+    with patch.object(AutoFixConfirmDialog, "exec", return_value=_QDialog.Accepted):
+        wb.data_mapping_tab.auto_match_btn.click()
     assert wb.has_edits is True
     vcu_row = next(
         r for r in range(wb.data_mapping_tab.table.rowCount())
@@ -40,7 +44,8 @@ def test_rte_workbench_six_tabs_data_service_mapping_and_live_preview(qtbot, tmp
     wb.assistants_tab.select_service_mapping()
     assert wb.service_mapping_tab.ports_table.rowCount() >= 2
     assert wb.service_mapping_tab.swc_table.rowCount() == 3
-    wb.service_mapping_tab.auto_connect_btn.click()
+    with patch.object(AutoFixConfirmDialog, "exec", return_value=_QDialog.Accepted):
+        wb.service_mapping_tab.auto_connect_btn.click()
     comm_row = next(
         r for r in range(wb.service_mapping_tab.ports_table.rowCount())
         if wb.service_mapping_tab.ports_table.item(r, 1).text() == "UR_CN_CAN00"
@@ -174,7 +179,11 @@ def test_ui1_swc_master_detail_bsw_behavior_contract_gen_and_solving_actions(qtb
     assert wb.swc_tab.discover_btn.isEnabled() is True
     assert "(1)" in wb.swc_tab.discover_btn.text()
 
-    wb.swc_tab.discover_btn.click()
+    from PySide6.QtWidgets import QDialog as _QDialog
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+
+    with patch.object(AutoFixConfirmDialog, "exec", return_value=_QDialog.Accepted):
+        wb.swc_tab.discover_btn.click()
     assert wb.has_edits is True
     assert wb.btn_discover_swcs.isHidden() is True
     assert wb.swc_tab.discover_btn.isEnabled() is False

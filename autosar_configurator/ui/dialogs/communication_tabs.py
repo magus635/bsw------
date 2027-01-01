@@ -565,7 +565,50 @@ class MessagesTab(QWidget):
         self.config_changed.emit()
 
     def _on_recompute_ids(self) -> None:
-        counts = self.service.recompute_handle_ids()
+        from PySide6.QtWidgets import QDialog
+
+        from .auto_fix_confirm_dialog import AutoFixConfirmDialog, AutoFixItem
+
+        plan = self.service.preview_recompute_handle_ids()
+        if not plan:
+            QMessageBox.information(
+                self,
+                "重排 HandleId",
+                "所有通信模块的 HandleId 均已连续无冲突，无需重排。",
+            )
+            return
+
+        items = []
+        for idx, (mod, changes) in enumerate(plan.items()):
+            preview_lines = [
+                f"• {cname}.{pname}：{'未配置' if old is None else old} → {new}"
+                for cname, pname, old, new in changes[:15]
+            ]
+            if len(changes) > 15:
+                preview_lines.append(f"• …… 以及另外 {len(changes) - 15} 项句柄变更")
+            items.append(
+                AutoFixItem(
+                    item_id=f"recompute_handle:{mod}:{idx}",
+                    title=f"重排 {mod} HandleId ({len(changes)} 项)",
+                    severity="warning",
+                    code="HANDLE_ID_RECOMPUTE",
+                    module_name=mod,
+                    location=f"/{mod}",
+                    cause=f"{mod} 模块内存在 HandleId 重复、空洞或非 0..N-1 连续编号，可能导致路由/回调句柄冲突。",
+                    plan="按命名空间重新分配连续的 0..N-1 HandleId：\n" + "\n".join(preview_lines),
+                    risk_note="仅修改工作台内存配置，点击工作台「确定」提交到撤销栈（Ctrl+Z 可回退），点「取消」或「恢复」可回滚；受 Pre-Compile 锁保护项将被跳过。",
+                    payload=mod,
+                )
+            )
+
+        dialog = AutoFixConfirmDialog(items, batch=len(items) > 1, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        selected_mods = [it.payload for it in dialog.selected_items() if it.payload]
+        if not selected_mods:
+            return
+
+        counts = self.service.recompute_handle_ids(modules=selected_mods)
         total = sum(counts.values())
         self.reload()
         if total > 0:

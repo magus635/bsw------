@@ -565,6 +565,43 @@ class CanNmPncWidget(QWidget):
         self.reload()
 
     def _on_sync_mask(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from .auto_fix_confirm_dialog import AutoFixConfirmDialog, AutoFixItem
+
+        try:
+            old_mask, new_mask, pnc_ids, old_len, new_len = self.service.preview_sync_pnc_filter_mask()
+        except (PreLockedError, Exception) as exc:
+            QMessageBox.warning(self, "同步 FilterMask 失败", str(exc))
+            return
+
+        diff_lines = []
+        if old_len != new_len:
+            diff_lines.append(f"• CanNmPnInfoLength：{old_len} → {new_len}")
+        for idx in sorted(set(old_mask) | set(new_mask)):
+            ov = old_mask.get(idx, 0)
+            nv = new_mask.get(idx, 0)
+            if ov != nv or idx not in old_mask:
+                diff_lines.append(f"• CanNmPnFilterMaskByte[{idx}]：0x{ov:02X} → 0x{nv:02X}")
+        if not diff_lines:
+            diff_lines.append("• 当前 CanNmPnFilterMaskByte 已与全部 ComMPnc ID 一致（无字节变化）")
+
+        pnc_text = ", ".join(str(p) for p in pnc_ids) if pnc_ids else "无"
+        item = AutoFixItem(
+            item_id="cannm:sync_pnc_mask",
+            title="同步 CanNm PNC FilterMask 掩码",
+            severity="warning",
+            code="CANNM_PNC_MASK_MISMATCH",
+            module_name="CanNm, ComM",
+            location="/CanNm/CanNmGlobalConfig/CanNmPnInfo",
+            cause=f"当前工程包含 ComMPnc ID：[{pnc_text}]，需要将 CanNmPnFilterMaskByte 位掩码与活跃 PNC ID 对齐。",
+            plan="预期具体变更：\n" + "\n".join(diff_lines),
+            risk_note="仅修改工作台内存配置，点击工作台「确定」提交到撤销栈（Ctrl+Z 可回退），点「取消」或「恢复」可回滚。",
+        )
+        dialog = AutoFixConfirmDialog([item], batch=False, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
         try:
             self.service.sync_pnc_filter_mask()
         except (PreLockedError, Exception) as exc:
@@ -1524,16 +1561,46 @@ class SecOCWidget(QWidget):
         self.reload()
 
     def _on_wire_chain(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from .auto_fix_confirm_dialog import AutoFixConfirmDialog, AutoFixItem
+
         r = self._selected_row()
         if r is None:
             return
         com_name = (self.combo_chain_com_ipdu.currentData() or self.combo_chain_com_ipdu.currentText()).strip()
         canif_name = (self.combo_chain_canif_pdu.currentData() or self.combo_chain_canif_pdu.currentText()).strip()
+        resolved_com = com_name or (r.authentic_pdu_name or f"{r.name}_Auth")
+        resolved_canif = canif_name or (r.secured_pdu_name or f"{r.name}_Sec")
+
+        plan_lines = [
+            f"为 SecOC 条目 '{r.name}' ({r.direction}) 建立/更新 5 层安全路由链路：",
+            f"• 上层 ComIPdu：{resolved_com}",
+            f"• Authentic PDU：{r.authentic_pdu_name or '(自动派生)'}",
+            f"• Secured PDU：{r.secured_pdu_name or '(自动派生)'}",
+            f"• 下层 CanIf PDU：{resolved_canif}",
+            "• 自动补齐/更新两段 PduR 路由路径（Com ↔ PduR ↔ SecOC ↔ PduR ↔ CanIf）并配平 Secured EcuC PduLength。",
+        ]
+        item = AutoFixItem(
+            item_id=f"secoc:wire_chain:{r.name}",
+            title=f"一键补全 PduR 安全链路 ({r.name})",
+            severity="warning",
+            code="SECOC_PDUR_CHAIN_INCOMPLETE",
+            module_name="SecOC, PduR, Com, CanIf, EcuC",
+            location=r.container_path or f"/SecOC/{r.name}",
+            cause=f"SecOC 条目 '{r.name}' ({r.direction}) 需要将 Com、PduR、SecOC、CanIf 与 EcuC 串联成完整的双段安全路由链路。",
+            plan="\n".join(plan_lines),
+            risk_note="将跨 SecOC / PduR / Com / CanIf / EcuC 修改内存配置，点击工作台「确定」提交到撤销栈（Ctrl+Z 可回退），点「取消」或「恢复」可回滚；受 Pre-Compile 锁保护的参数将被跳过。",
+        )
+        dialog = AutoFixConfirmDialog([item], batch=False, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
         try:
             self.service.wire_secoc_pdur_chain(
                 r.name,
-                com_ipdu_name=com_name or (r.authentic_pdu_name or f"{r.name}_Auth"),
-                canif_pdu_name=canif_name or (r.secured_pdu_name or f"{r.name}_Sec"),
+                com_ipdu_name=resolved_com,
+                canif_pdu_name=resolved_canif,
             )
         except (PreLockedError, Exception) as exc:
             QMessageBox.warning(self, "补全 SecOC PduR 链路失败", str(exc))

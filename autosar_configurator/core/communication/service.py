@@ -2498,6 +2498,61 @@ class CommunicationWorkbenchService:
 
         return ipdu_by_dir, sig_by_dir
 
+    def preview_recompute_handle_ids(
+        self, modules: Iterable[str] = ("CanIf", "PduR", "Com", "CanNm", "IpduM", "SecOC")
+    ) -> Dict[str, List[Tuple[str, str, Optional[int], int]]]:
+        """Read-only preview of ``recompute_handle_ids`` returning per-module ``(container, param, old, new)`` changes."""
+        mod_set = set(modules)
+        plan: Dict[str, List[Tuple[str, str, Optional[int], int]]] = {}
+
+        def _collect_seq(mod: str, containers: List[EcucContainerValue], param_name: str) -> None:
+            changes = plan.setdefault(mod, [])
+            for idx, c in enumerate(containers):
+                cur = _param_int(c, param_name)
+                if cur == idx:
+                    continue
+                changes.append((c.short_name, param_name, cur, idx))
+
+        if "CanIf" in mod_set and self._cfg("CanIf") is not None:
+            canif_cfg = self._cfg("CanIf")
+            _collect_seq("CanIf", list(_iter_containers_by_def(canif_cfg, "CanIfTxPduCfg")), "CanIfTxPduId")
+            _collect_seq("CanIf", list(_iter_containers_by_def(canif_cfg, "CanIfRxPduCfg")), "CanIfRxPduId")
+
+        if "PduR" in mod_set and self._cfg("PduR") is not None:
+            pdur_cfg = self._cfg("PduR")
+            _, src_recompute_groups, dest_groups = self._group_pdur_handle_containers(pdur_cfg)
+            for group in src_recompute_groups.values():
+                _collect_seq("PduR", group, "PduRSourcePduHandleId")
+            for group in dest_groups.values():
+                _collect_seq("PduR", group, "PduRDestPduHandleId")
+
+        if "Com" in mod_set and self._cfg("Com") is not None:
+            ipdu_by_dir, sig_by_dir = self._group_com_handle_containers(self._cfg("Com"))
+            for group in ipdu_by_dir.values():
+                _collect_seq("Com", group, "ComIPduHandleId")
+            for group in sig_by_dir.values():
+                _collect_seq("Com", group, "ComHandleId")
+
+        if "CanNm" in mod_set and self._cfg("CanNm") is not None:
+            cannm_cfg = self._cfg("CanNm")
+            _collect_seq("CanNm", list(_iter_containers_by_def(cannm_cfg, "CanNmRxPdu")), "CanNmRxPduId")
+            _collect_seq("CanNm", list(_iter_containers_by_def(cannm_cfg, "CanNmTxPdu")), "CanNmTxConfirmationPduId")
+
+        if "IpduM" in mod_set and self._cfg("IpduM") is not None:
+            ipdum_cfg = self._cfg("IpduM")
+            _collect_seq("IpduM", list(_iter_containers_by_def(ipdum_cfg, "IpduMTxRequest")), "IpduMTxConfirmationPduId")
+            _collect_seq("IpduM", list(_iter_containers_by_def(ipdum_cfg, "IpduMTxStaticPart")), "IpduMTxStaticHandleId")
+            _collect_seq("IpduM", list(_iter_containers_by_def(ipdum_cfg, "IpduMTxDynamicPart")), "IpduMTxDynamicHandleId")
+            _collect_seq("IpduM", list(_iter_containers_by_def(ipdum_cfg, "IpduMRxIndication")), "IpduMRxHandleId")
+
+        if "SecOC" in mod_set and self._cfg("SecOC") is not None:
+            secoc_cfg = self._cfg("SecOC")
+            _collect_seq("SecOC", list(_iter_containers_by_def(secoc_cfg, "SecOCTxAuthenticPduLayer")), "SecOCTxAuthenticLayerPduId")
+            _collect_seq("SecOC", list(_iter_containers_by_def(secoc_cfg, "SecOCTxSecuredPdu")), "SecOCTxSecuredLayerPduId")
+            _collect_seq("SecOC", list(_iter_containers_by_def(secoc_cfg, "SecOCRxSecuredPdu")), "SecOCRxSecuredLayerPduId")
+
+        return {mod: items for mod, items in plan.items() if items}
+
     def recompute_handle_ids(
         self, modules: Iterable[str] = ("CanIf", "PduR", "Com", "CanNm", "IpduM", "SecOC")
     ) -> Dict[str, int]:
@@ -2633,6 +2688,11 @@ class CommunicationWorkbenchService:
         from .cannm_gw import delete_comm_pnc
 
         return delete_comm_pnc(self, pnc_name, sync_mask=sync_mask)
+
+    def preview_sync_pnc_filter_mask(self) -> Tuple[Dict[int, int], Dict[int, int], List[int], int, int]:
+        from .cannm_gw import preview_sync_pnc_filter_mask
+
+        return preview_sync_pnc_filter_mask(self)
 
     def sync_pnc_filter_mask(self) -> Dict[int, int]:
         from .cannm_gw import sync_pnc_filter_mask

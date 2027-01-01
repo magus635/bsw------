@@ -694,6 +694,26 @@ class SwcComponentsTab(QWidget):
             self.config_changed.emit()
 
     def _on_discover_swcs(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from .auto_fix_confirm_dialog import AutoFixConfirmDialog, AutoFixItem
+
+        preview_lines = self.service.preview_solving_action("discover_swc_instances")
+        item = AutoFixItem(
+            item_id="rte:discover_swc_instances_tab",
+            title="从 Composition 自动发现并登记 SWC",
+            severity="warning",
+            code="SWC_UNREGISTERED_PROTOTYPE",
+            module_name="Rte",
+            location="/Rte",
+            cause="已扫描的 System Extract / Composition ARXML 中存在尚未在 Rte 中登记的 SWC 原型实例。",
+            plan="预期具体变更：\n" + "\n".join(preview_lines),
+            risk_note="仅补充缺失的 RteSwComponentInstance，不覆盖已有 SWC 配置；点「取消」或「恢复」可回滚，点「确定」后支持 Ctrl+Z 撤销。",
+        )
+        dialog = AutoFixConfirmDialog([item], batch=False, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
         added = self.service.sync_swc_instances_from_composition()
         self.reload()
         if added > 0:

@@ -236,10 +236,15 @@ def test_live_workbench_edit_updates_validation_badge_and_problems(qtbot, tmp_pa
     initial_warnings = win._validation_counts[1]
     assert initial_warnings > 0
 
+    from PySide6.QtWidgets import QDialog as _QDialog
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+
     win._launch_rte_schm_workbench(initial_tab=3)
     wb = win._open_editor_tabs["wb_rte"]
     wb.assistants_tab.select_service_mapping()
-    wb.service_mapping_tab.auto_connect_btn.click()
+    with monkeypatch.context() as mp:
+        mp.setattr(AutoFixConfirmDialog, "exec", lambda _self: _QDialog.Accepted)
+        wb.service_mapping_tab.auto_connect_btn.click()
     QApplication.processEvents()
 
     assert win._validation_counts is not None

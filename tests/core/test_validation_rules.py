@@ -693,3 +693,94 @@ def test_base_and_reference_rules_resolve_three_segment_vendor_ar_path():
     assert req_ref_res.error_count == 1
     assert "CanTrcvWakeupSourceRef" in req_ref_res.errors[0].message
 
+
+def test_multiple_configuration_container_allows_multiple_sets_and_keeps_explicit_bounds(tmp_path):
+    """AUTOSAR MULTIPLE-CONFIGURATION-CONTAINER=true with UPPER-MULTIPLICITY=1 allows multiple sets."""
+    from autosar_configurator.core.parser.ecuc_def_parser import EcucDefParser
+
+    bswmd = tmp_path / "WdgM_Def.arxml"
+    bswmd.write_text(
+        """<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES>
+    <AR-PACKAGE>
+      <SHORT-NAME>MICROSAR</SHORT-NAME>
+      <ELEMENTS>
+        <ECUC-MODULE-DEF>
+          <SHORT-NAME>WdgM</SHORT-NAME>
+          <CONTAINERS>
+            <ECUC-PARAM-CONF-CONTAINER-DEF>
+              <SHORT-NAME>WdgMGeneral</SHORT-NAME>
+              <LOWER-MULTIPLICITY>1</LOWER-MULTIPLICITY>
+              <UPPER-MULTIPLICITY>1</UPPER-MULTIPLICITY>
+              <MULTIPLE-CONFIGURATION-CONTAINER>false</MULTIPLE-CONFIGURATION-CONTAINER>
+            </ECUC-PARAM-CONF-CONTAINER-DEF>
+            <ECUC-PARAM-CONF-CONTAINER-DEF>
+              <SHORT-NAME>WdgMConfigSet</SHORT-NAME>
+              <LOWER-MULTIPLICITY>1</LOWER-MULTIPLICITY>
+              <UPPER-MULTIPLICITY>1</UPPER-MULTIPLICITY>
+              <MULTIPLE-CONFIGURATION-CONTAINER>true</MULTIPLE-CONFIGURATION-CONTAINER>
+            </ECUC-PARAM-CONF-CONTAINER-DEF>
+            <ECUC-PARAM-CONF-CONTAINER-DEF>
+              <SHORT-NAME>BoundedMultiSet</SHORT-NAME>
+              <LOWER-MULTIPLICITY>0</LOWER-MULTIPLICITY>
+              <UPPER-MULTIPLICITY>2</UPPER-MULTIPLICITY>
+              <MULTIPLE-CONFIGURATION-CONTAINER>true</MULTIPLE-CONFIGURATION-CONTAINER>
+            </ECUC-PARAM-CONF-CONTAINER-DEF>
+          </CONTAINERS>
+        </ECUC-MODULE-DEF>
+      </ELEMENTS>
+    </AR-PACKAGE>
+  </AR-PACKAGES>
+</AUTOSAR>
+""",
+        encoding="utf-8",
+    )
+
+    mdef = EcucDefParser().parse_module_def_file(bswmd)
+    gen_def = mdef.containers["WdgMGeneral"]
+    cfgset_def = mdef.containers["WdgMConfigSet"]
+    bounded_def = mdef.containers["BoundedMultiSet"]
+
+    assert gen_def.multiple_configuration_container is False
+    assert gen_def.upper_multiplicity == 1
+
+    assert cfgset_def.multiple_configuration_container is True
+    assert cfgset_def.lower_multiplicity == 1
+    assert cfgset_def.upper_multiplicity == -1
+    assert cfgset_def.is_multiple is True
+
+    # Explicit upper_multiplicity > 1 is preserved
+    assert bounded_def.multiple_configuration_container is True
+    assert bounded_def.upper_multiplicity == 2
+
+    rule = MultiplicityValidationRule()
+
+    # 1. Valid multi-core config: 1 WdgMGeneral + 2 WdgMConfigSet instances
+    cfg = EcucModuleConfiguration(short_name="WdgM", definition_ref="/MICROSAR/WdgM")
+    cfg.add_container(EcucContainerValue("WdgMGeneral", "/MICROSAR/WdgM/WdgMGeneral"))
+    cfg.add_container(EcucContainerValue("WdgMConfigSet_Core0", "/MICROSAR/WdgM/WdgMConfigSet"))
+    cfg.add_container(EcucContainerValue("WdgMConfigSet_Core1", "/MICROSAR/WdgM/WdgMConfigSet"))
+    res = rule.validate(mdef, cfg)
+    assert res.is_valid, [m.message for m in res.errors]
+
+    # 2. Lower multiplicity (1) is still enforced when WdgMConfigSet is absent
+    empty_cfg = EcucModuleConfiguration(short_name="WdgM", definition_ref="/MICROSAR/WdgM")
+    empty_cfg.add_container(EcucContainerValue("WdgMGeneral", "/MICROSAR/WdgM/WdgMGeneral"))
+    res_empty = rule.validate(mdef, empty_cfg)
+    assert any("WdgMConfigSet" in m.message and "at least 1" in m.message for m in res_empty.errors)
+
+    # 3. Single-instance container (MULTIPLE-CONFIGURATION-CONTAINER=false) still rejects 2
+    dup_gen = EcucModuleConfiguration(short_name="WdgM", definition_ref="/MICROSAR/WdgM")
+    dup_gen.add_container(EcucContainerValue("WdgMGeneral_0", "/MICROSAR/WdgM/WdgMGeneral"))
+    dup_gen.add_container(EcucContainerValue("WdgMGeneral_1", "/MICROSAR/WdgM/WdgMGeneral"))
+    dup_gen.add_container(EcucContainerValue("WdgMConfigSet_Core0", "/MICROSAR/WdgM/WdgMConfigSet"))
+    res_dup = rule.validate(mdef, dup_gen)
+    assert any("WdgMGeneral" in m.message and "at most 1" in m.message for m in res_dup.errors)
+
+    # 4. Explicit finite upper bound (2) still rejects 3
+    for i in range(3):
+        cfg.add_container(EcucContainerValue(f"BoundedMultiSet_{i}", "/MICROSAR/WdgM/BoundedMultiSet"))
+    res_bounded = rule.validate(mdef, cfg)
+    assert any("BoundedMultiSet" in m.message and "at most 2" in m.message for m in res_bounded.errors)
+

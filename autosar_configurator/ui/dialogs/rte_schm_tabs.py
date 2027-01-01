@@ -259,10 +259,59 @@ class BswInstancesTab(QWidget):
             self.config_changed.emit()
 
     def _on_sync(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from .auto_fix_confirm_dialog import AutoFixConfirmDialog, AutoFixItem
+
+        add_missing = self.chk_add_missing.isChecked()
+        sync_ea = self.chk_sync_ea.isChecked()
+        clean_unloaded = self.chk_clean_unloaded.isChecked()
+
+        rows = self.service.list_bsw_instance_rows()
+        plan_lines: List[str] = []
+        if add_missing:
+            unreg = [r.module_name for r in rows if r.status == "unregistered"]
+            if unreg:
+                plan_lines.extend(f"• 新增未注册的 RteBswModuleInstance：{name}" for name in unreg[:15])
+                if len(unreg) > 15:
+                    plan_lines.append(f"• …… 以及另外 {len(unreg) - 15} 个未注册模块")
+            else:
+                plan_lines.append("• 新增未注册模块：当前无未注册 BSW 模块")
+        if sync_ea:
+            plan_lines.extend(self.service.preview_solving_action("sync_missing_ea"))
+        if clean_unloaded:
+            plan_lines.extend(self.service.preview_solving_action("clean_unloaded_bsw"))
+        if not plan_lines:
+            plan_lines.append("• 当前未勾选任何同步选项（不会修改配置）")
+
+        opts = [
+            label
+            for flag, label in (
+                (add_missing, "新增未注册模块"),
+                (sync_ea, "同步缺失临界区"),
+                (clean_unloaded, "清理未加载实例"),
+            )
+            if flag
+        ]
+        item = AutoFixItem(
+            item_id="rte:sync_bsw_instances",
+            title="一键同步 BSW 实例与临界区",
+            severity="warning",
+            code="BSW_INSTANCE_SYNC",
+            module_name="Rte",
+            location="/Rte",
+            cause=f"根据已勾选的同步选项（{'、'.join(opts) or '无'}），将 Rte 中的 BSW 实例及临界区与当前已加载模块和 IB 对齐。",
+            plan="预期具体变更：\n" + "\n".join(plan_lines),
+            risk_note="仅修改工作台内存中的 Rte 配置，点「确定」提交到撤销栈（Ctrl+Z 可回退），点「取消」或「恢复」可回滚；受 Pre 锁保护的条目将被跳过。",
+        )
+        dialog = AutoFixConfirmDialog([item], batch=False, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
         summary = self.service.sync_bsw_instances(
-            add_missing_modules=self.chk_add_missing.isChecked(),
-            sync_exclusive_areas=self.chk_sync_ea.isChecked(),
-            remove_unloaded=self.chk_clean_unloaded.isChecked(),
+            add_missing_modules=add_missing,
+            sync_exclusive_areas=sync_ea,
+            remove_unloaded=clean_unloaded,
         )
         self.reload()
         changed = bool(
@@ -620,6 +669,26 @@ class ExclusiveAreasTab(QWidget):
             combo.addItem("-", "")
 
     def _on_sync_missing(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from .auto_fix_confirm_dialog import AutoFixConfirmDialog, AutoFixItem
+
+        preview_lines = self.service.preview_solving_action("sync_missing_ea")
+        item = AutoFixItem(
+            item_id="rte:sync_missing_ea_tab",
+            title="同步缺失临界区",
+            severity="warning",
+            code="BSW_EA_MISSING",
+            module_name="Rte",
+            location="/Rte",
+            cause="BSW InternalBehavior 中声明了 ExclusiveArea，但 Rte ECUC 尚未配置对应的 RteBswExclusiveAreaImpl。",
+            plan="预期具体变更：\n" + "\n".join(preview_lines),
+            risk_note="仅修改工作台内存中的 Rte 配置，受 Pre-Compile 锁保护的条目将被跳过；点「取消」或「恢复」可回滚，点「确定」后支持 Ctrl+Z 撤销。",
+        )
+        dialog = AutoFixConfirmDialog([item], batch=False, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
         count, locked = self.service._sync_missing_exclusive_areas_detailed()
         self.reload()
         if count > 0:

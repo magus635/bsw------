@@ -227,6 +227,7 @@ class EcucContainerDef:
     scope: str = "LOCAL"
     origin: str = "AUTOSAR_ECUC"
     post_build_variant_multiplicity: bool = False
+    multiple_configuration_container: bool = False
     is_choice: bool = False
 
     # Full path for reference

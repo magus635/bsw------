@@ -332,7 +332,12 @@ def test_tab2_conflict_filter_and_banner_jump(qtbot, tmp_path, monkeypatch):
     assert any("CAN ID 冲突" in s and "句柄冲突" in s for s in statuses)
 
     # Recompute clears HandleId conflict while CAN ID conflict remains visible
-    wb.messages_tab.recompute_btn.click()
+    from PySide6.QtWidgets import QDialog as _QDialog
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+
+    with monkeypatch.context() as mp:
+        mp.setattr(AutoFixConfirmDialog, "exec", lambda _self: _QDialog.Accepted)
+        wb.messages_tab.recompute_btn.click()
     statuses_after = [wb.messages_tab.table.item(r, 10).text() for r in range(wb.messages_tab.table.rowCount())]
     assert all("句柄冲突" not in s for s in statuses_after)
     assert any("CAN ID 冲突" in s for s in statuses_after)
@@ -1376,7 +1381,12 @@ def test_tab8_pnc_subtab_crud_matrix_and_revert(qtbot, tmp_path, monkeypatch):
     assert wb.service.get_cannm_pnc_info().filter_mask_bytes[0] & 0x02
 
     # Sync mask aligns back to exact active ComMPnc IDs
-    pnc.sync_mask_btn.click()
+    from PySide6.QtWidgets import QDialog as _QDialog
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+
+    with monkeypatch.context() as mp:
+        mp.setattr(AutoFixConfirmDialog, "exec", lambda _self: _QDialog.Accepted)
+        pnc.sync_mask_btn.click()
     assert wb.service.get_cannm_pnc_info().filter_mask_bytes[0] == 0x01
 
     wb._on_revert()
@@ -1438,7 +1448,12 @@ def test_tab9_ipdum_secoc_subtabs_bitgrid_chain_and_revert(qtbot, tmp_path, monk
     sec_w.table.selectRow(0)
     sec_w.combo_chain_com_ipdu.setEditText("Com_SecTx_Ipdu")
     sec_w.combo_chain_canif_pdu.setEditText("CanIf_SecTx_Msg")
-    sec_w.wire_chain_btn.click()
+    from PySide6.QtWidgets import QDialog as _QDialog
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+
+    with monkeypatch.context() as mp:
+        mp.setattr(AutoFixConfirmDialog, "exec", lambda _self: _QDialog.Accepted)
+        sec_w.wire_chain_btn.click()
 
     rows = {r.name: r for r in wb.service.list_secoc_pdu_rows()}
     assert rows["UI_SecOC_Tx"].pdur_chain_complete is True
