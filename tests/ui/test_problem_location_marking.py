@@ -108,6 +108,9 @@ def test_culprit_request_splits_container_and_parameter():
 
 
 def test_culprit_context_menu_emits_culprit_signal(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QMenu
+    import autosar_configurator.ui.widgets.problems_view as problems_view_mod
+
     view = ProblemsView()
     qtbot.addWidget(view)
     msg = _message(culprit="/EcuC/EcucPduCollection/Pdu_0.PduLength")
@@ -117,11 +120,13 @@ def test_culprit_context_menu_emits_culprit_signal(qtbot, monkeypatch):
 
     captured = {}
 
-    def fake_exec(menu, *_args):
-        captured["actions"] = menu.actions()
-        captured["actions"][0].trigger()
+    class _FakeMenu(QMenu):
+        def exec(self, *_args):
+            captured["actions"] = self.actions()
+            captured["actions"][0].trigger()
+            return captured["actions"][0]
 
-    monkeypatch.setattr("PySide6.QtWidgets.QMenu.exec", fake_exec)
+    monkeypatch.setattr(problems_view_mod, "QMenu", _FakeMenu)
     monkeypatch.setattr(view.tree, "itemAt", lambda _pos: view.tree.topLevelItem(0))
     view._show_context_menu(QPoint(0, 0))
     assert received == ["/EcuC/EcucPduCollection/Pdu_0.PduLength"]

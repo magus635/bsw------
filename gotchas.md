@@ -102,3 +102,4 @@
 ## 2027-01-02
 
 - Replay each source's Make compile command when checking StartApplication7 with Clang. The shared response file alone omits the private parts directories for Com_Unity.c and PduR_Unity.c and the per-file optimization for BrsMainStartup.c.
+- When preparing a compile copy, check that gen/ is absent before moving a saved output tree into place. Compare the staged tree to the original and check the Make unit count before interpreting compiler errors.

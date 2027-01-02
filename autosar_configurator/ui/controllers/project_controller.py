@@ -129,6 +129,368 @@ class ProjectController:
 
     def __init__(self, win):
         self.win = win
+        self._external_prompt_open = False
+
+    def _external_watcher(self):
+        return getattr(self.win, "external_change_watcher", None)
+
+    def _sync_external_watcher(self):
+        watcher = self._external_watcher()
+        if watcher is None:
+            return
+        project = getattr(self.win, "current_project", None)
+        if project is not None and getattr(project, "path", None):
+            watcher.watch_project(project)
+        elif getattr(self.win, "current_value_file", None):
+            watcher.watch_single_file(Path(self.win.current_value_file))
+        else:
+            watcher.clear()
+
+    def _format_change_line(self, change) -> str:
+        type_labels = {
+            "modified": "已修改",
+            "created": "已新增",
+            "deleted": "已删除",
+        }
+        kind_tag = type_labels.get(change.change_type, change.change_type)
+        display_path = str(change.path)
+        project = getattr(self.win, "current_project", None)
+        if project is not None and getattr(project, "path", None):
+            try:
+                display_path = change.path.relative_to(Path(project.path).parent.resolve()).as_posix()
+            except ValueError:
+                pass
+        if change.kind == "project":
+            return f"• 工程文件 {change.label} ({display_path}) [{kind_tag}]"
+        if change.kind == "module":
+            return f"• 模块 {change.label} ({display_path}) [{kind_tag}]"
+        return f"• 配置文件 {change.label} ({display_path}) [{kind_tag}]"
+
+    def _unsaved_conflicts_for_changes(self, changes) -> list[str]:
+        """Return labels of unsaved in-memory items that would be discarded by reloading *changes*."""
+        conflicts: list[str] = []
+        project = getattr(self.win, "current_project", None)
+        if project is not None:
+            has_project_change = any(c.kind == "project" for c in changes)
+            if has_project_change:
+                for mod_name, mgr in (project.module_managers or {}).items():
+                    if getattr(mgr.configuration, "is_modified", False):
+                        conflicts.append(mod_name)
+                if not conflicts and getattr(self.win, "_has_unsaved_changes", False):
+                    conflicts.append(f"工程 {project.name}")
+            else:
+                for change in changes:
+                    if change.kind == "module":
+                        mgr = (project.module_managers or {}).get(change.label)
+                        if mgr is not None and getattr(mgr.configuration, "is_modified", False):
+                            conflicts.append(change.label)
+        else:
+            mgr = getattr(self.win, "config_manager", None)
+            if mgr is not None and getattr(mgr.configuration, "is_modified", False):
+                conflicts.append(getattr(mgr.module_def, "short_name", "当前配置"))
+        return conflicts
+
+    def check_external_changes(self) -> None:
+        """Scan tracked disk files for external changes (e.g. on window activation)."""
+        if self._external_prompt_open:
+            return
+        watcher = self._external_watcher()
+        if watcher is None or watcher.is_suspended:
+            return
+        watcher.check_now(emit=True)
+
+    def on_external_files_changed(self, changes) -> None:
+        """Prompt the user when tracked .dpa / .arxml files change externally on disk."""
+        if not changes or self._external_prompt_open:
+            return
+        watcher = self._external_watcher()
+        self._external_prompt_open = True
+        try:
+            shown = changes[:15]
+            details = "\n".join(self._format_change_line(c) for c in shown)
+            if len(changes) > len(shown):
+                details += f"\n… 以及另外 {len(changes) - len(shown)} 个文件"
+
+            conflicts = self._unsaved_conflicts_for_changes(changes)
+            msg_lines = [
+                "检测到以下工程或配置文件已在外部被修改：",
+                "",
+                details,
+            ]
+            if conflicts:
+                msg_lines.extend([
+                    "",
+                    "⚠️ 注意：以下内容在当前界面中也存在未保存修改，重新加载将丢弃这些本地未保存更改：",
+                    "  " + "、".join(conflicts),
+                ])
+            else:
+                msg_lines.extend([
+                    "",
+                    "是否立即从磁盘重新加载以同步最新配置？",
+                ])
+
+            box = QMessageBox(self.win)
+            box.setIcon(QMessageBox.Warning if conflicts else QMessageBox.Question)
+            box.setWindowTitle("外部文件已修改")
+            box.setText("\n".join(msg_lines))
+            reload_btn = box.addButton(
+                "重新加载" if conflicts else "重新加载（推荐）",
+                QMessageBox.AcceptRole,
+            )
+            keep_btn = box.addButton(
+                "保留当前内容（忽略）",
+                QMessageBox.RejectRole,
+            )
+            box.setDefaultButton(keep_btn if conflicts else reload_btn)
+            box.exec()
+
+            if box.clickedButton() is reload_btn:
+                self._apply_external_reload(changes)
+            elif watcher is not None:
+                watcher.accept_current_state([c.path for c in changes])
+        finally:
+            self._external_prompt_open = False
+
+    def _check_external_changes_before_save(self) -> str:
+        """Guard against silently overwriting external disk changes when saving.
+
+        Returns:
+            "proceed"  - safe to write to disk
+            "reloaded" - user chose to reload from disk instead of saving
+            "cancel"   - user cancelled save
+        """
+        watcher = self._external_watcher()
+        if watcher is None:
+            return "proceed"
+        changes = watcher.check_now(emit=False)
+        if not changes:
+            return "proceed"
+
+        self._external_prompt_open = True
+        try:
+            shown = changes[:15]
+            details = "\n".join(self._format_change_line(c) for c in shown)
+            if len(changes) > len(shown):
+                details += f"\n… 以及另外 {len(changes) - len(shown)} 个文件"
+
+            box = QMessageBox(self.win)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("保存前检测到外部修改")
+            box.setText(
+                "磁盘上的以下文件在加载后已被外部修改，继续保存将覆盖这些外部更改：\n\n"
+                f"{details}\n\n"
+                "请选择处理方式："
+            )
+            reload_btn = box.addButton("重新加载磁盘更改（不覆盖）", QMessageBox.AcceptRole)
+            overwrite_btn = box.addButton("仍然保存（覆盖磁盘）", QMessageBox.DestructiveRole)
+            cancel_btn = box.addButton("取消", QMessageBox.RejectRole)
+            box.setDefaultButton(reload_btn)
+            box.exec()
+
+            clicked = box.clickedButton()
+            if clicked is reload_btn:
+                self._apply_external_reload(changes)
+                return "reloaded"
+            if clicked is overwrite_btn:
+                return "proceed"
+            return "cancel"
+        finally:
+            self._external_prompt_open = False
+
+    def _apply_external_reload(self, changes) -> bool:
+        """Reload externally changed project / module / single-value files cleanly."""
+        watcher = self._external_watcher()
+        project = getattr(self.win, "current_project", None)
+
+        if project is not None and getattr(project, "path", None):
+            if any(c.kind == "project" for c in changes):
+                project_path = Path(project.path)
+                if not project_path.is_file():
+                    QMessageBox.warning(
+                        self.win,
+                        "重新加载失败",
+                        f"工程文件已不存在，无法重新加载：\n{project_path}",
+                    )
+                    if watcher is not None:
+                        watcher.accept_current_state([project_path])
+                    return False
+                self._load_project_at_path(project_path)
+                return True
+
+            reloaded_modules: list[str] = []
+            missing_modules: list[str] = []
+            errors: list[str] = []
+            active_mod_name = None
+            active_mgr = getattr(self.win, "config_manager", None)
+            if active_mgr is not None and getattr(active_mgr, "module_def", None) is not None:
+                active_mod_name = active_mgr.module_def.short_name
+
+            for change in changes:
+                if change.kind != "module":
+                    continue
+                mod_name = change.label
+                mgr = (project.module_managers or {}).get(mod_name)
+                if mgr is None:
+                    continue
+                if change.change_type == "deleted" or not change.path.is_file():
+                    missing_modules.append(f"{mod_name} ({change.path.name})")
+                    continue
+                stashed_overrides = dict(
+                    getattr(mgr.configuration, "variant_overrides", None) or {}
+                )
+                try:
+                    mgr.load_configuration(change.path)
+                    if stashed_overrides:
+                        mgr.configuration.variant_overrides = stashed_overrides
+                    reloaded_modules.append(mod_name)
+                except Exception as exc:
+                    logger.error("Failed to reload module %s from %s: %s", mod_name, change.path, exc, exc_info=True)
+                    errors.append(f"{mod_name}: {exc}")
+
+            if reloaded_modules:
+                undo_stack = getattr(self.win, "undo_stack", None)
+                if undo_stack is not None and hasattr(undo_stack, "clear"):
+                    undo_stack.clear()
+                try:
+                    project.resolve_all_references(force=True)
+                    project.build_reverse_reference_index()
+                except Exception as exc:
+                    logger.warning("Reference resolution after external reload failed: %s", exc)
+
+                tree_view = getattr(self.win, "tree_view", None)
+                if tree_view is not None and hasattr(tree_view, "set_project"):
+                    tree_view.set_project(project)
+                if active_mod_name in reloaded_modules:
+                    self.win.config_manager = project.module_managers[active_mod_name]
+                    config_panel = getattr(self.win, "config_panel", None)
+                    if config_panel is not None and hasattr(config_panel, "clear"):
+                        config_panel.clear()
+
+                if hasattr(self.win, "_sync_embedded_workbenches_after_undo"):
+                    self.win._sync_embedded_workbenches_after_undo()
+                if hasattr(self.win, "_update_window_title"):
+                    self.win._update_window_title()
+                if hasattr(self.win, "refresh_home_dashboard"):
+                    self.win.refresh_home_dashboard()
+                if hasattr(self.win, "refresh_unresolved_references"):
+                    self.win.refresh_unresolved_references()
+                dep_ctrl = getattr(self.win, "dep_graph_controller", None)
+                if dep_ctrl is not None and hasattr(dep_ctrl, "_update_dependency_graph_if_open"):
+                    dep_ctrl._update_dependency_graph_if_open()
+
+                joined = ", ".join(reloaded_modules)
+                if hasattr(self.win, "statusbar") and self.win.statusbar is not None:
+                    self.win.statusbar.showMessage(f"已从磁盘重新加载模块：{joined}", 5000)
+                log_fn = getattr(self.win, "log_workflow", None)
+                if callable(log_fn):
+                    log_fn("Project", f"从磁盘重新加载模块：{joined}", level="INFO")
+
+            if watcher is not None:
+                watcher.accept_current_state([c.path for c in changes])
+
+            if missing_modules or errors:
+                parts = []
+                if missing_modules:
+                    parts.append("以下配置文件已被删除，保留当前内存内容：\n  • " + "\n  • ".join(missing_modules))
+                if errors:
+                    parts.append("以下模块重新加载失败：\n  • " + "\n  • ".join(errors))
+                QMessageBox.warning(self.win, "部分模块未能重新加载", "\n\n".join(parts))
+
+            return bool(reloaded_modules) and not errors
+
+        # Single-module mode
+        single_path = getattr(self.win, "current_value_file", None)
+        mgr = getattr(self.win, "config_manager", None)
+        if single_path and mgr is not None:
+            path = Path(single_path)
+            if not path.is_file():
+                QMessageBox.warning(
+                    self.win,
+                    "重新加载失败",
+                    f"配置文件已不存在，无法重新加载：\n{path}",
+                )
+                if watcher is not None:
+                    watcher.accept_current_state([path])
+                return False
+            try:
+                mgr.load_configuration(path)
+            except Exception as exc:
+                QMessageBox.critical(self.win, "重新加载失败", f"加载 {path.name} 失败：\n{exc}")
+                return False
+            undo_stack = getattr(self.win, "undo_stack", None)
+            if undo_stack is not None and hasattr(undo_stack, "clear"):
+                undo_stack.clear()
+            tree_view = getattr(self.win, "tree_view", None)
+            if tree_view is not None and hasattr(tree_view, "set_configuration"):
+                tree_view.set_configuration(mgr.module_def, mgr.configuration)
+            config_panel = getattr(self.win, "config_panel", None)
+            if config_panel is not None and hasattr(config_panel, "clear"):
+                config_panel.clear()
+            self.win._has_unsaved_changes = False
+            if hasattr(self.win, "_update_window_title"):
+                self.win._update_window_title()
+            if hasattr(self.win, "statusbar") and self.win.statusbar is not None:
+                self.win.statusbar.showMessage(f"已从磁盘重新加载：{path.name}", 5000)
+            if watcher is not None:
+                watcher.accept_current_state([path])
+            return True
+
+        return False
+
+    def reload_from_disk(self) -> None:
+        """Manually check for external disk changes or force-reload current project/file."""
+        watcher = self._external_watcher()
+        if watcher is not None:
+            changes = watcher.check_now(emit=False)
+            if changes:
+                self.on_external_files_changed(changes)
+                return
+
+        project = getattr(self.win, "current_project", None)
+        if project is not None and getattr(project, "path", None):
+            unsaved = [
+                name
+                for name, mgr in (project.module_managers or {}).items()
+                if getattr(mgr.configuration, "is_modified", False)
+            ]
+            if not unsaved and getattr(self.win, "_has_unsaved_changes", False):
+                unsaved = [f"工程 {project.name}"]
+            prompt = "磁盘文件与当前记录一致，未检测到外部变更。\n是否仍要从磁盘重新加载整个工程？"
+            if unsaved:
+                prompt += f"\n\n⚠️ 当前存在未保存修改（{'、'.join(unsaved)}），重新加载将丢弃这些更改。"
+            reply = QMessageBox.question(
+                self.win,
+                "从磁盘重新加载",
+                prompt,
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if reply == QMessageBox.Yes:
+                self._load_project_at_path(Path(project.path))
+            return
+
+        single_path = getattr(self.win, "current_value_file", None)
+        if single_path:
+            from ..external_change_watcher import ExternalFileChange
+
+            reply = QMessageBox.question(
+                self.win,
+                "从磁盘重新加载",
+                f"是否从磁盘重新加载 {Path(single_path).name}？未保存修改将被丢弃。",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if reply == QMessageBox.Yes:
+                self._apply_external_reload(
+                    [
+                        ExternalFileChange(
+                            path=Path(single_path).resolve(),
+                            kind="single_value",
+                            label=Path(single_path).name,
+                            change_type="modified",
+                        )
+                    ]
+                )
 
     def _confirm_merge(self, preview: str, result) -> bool:
         """Ask the user to accept a baseline merge (design §6.5, preview and confirm).
@@ -711,6 +1073,7 @@ class ProjectController:
 
         # Update window title
         self.win._update_window_title()
+        self._sync_external_watcher()
 
         chip_info = f", Chip: {selected_chip}" if selected_chip else ""
         self.win.statusbar.showMessage(
@@ -747,6 +1110,10 @@ class ProjectController:
     def _load_project_at_path(self, path: Path):
         """Unified logic to load a project from a path (file or folder)"""
         from ...core.config_manager import ProjectTypeDetector, ConfigLoader, ProjectType
+
+        auto_timer = getattr(self.win, "_auto_load_timer", None)
+        if auto_timer is not None and hasattr(auto_timer, "stop"):
+            auto_timer.stop()
         
         if not path.exists():
             return
@@ -1000,7 +1367,9 @@ class ProjectController:
 
             # Update window title after project load
             if self.win.current_project:
+                self.win._has_unsaved_changes = False
                 self.win._update_window_title()
+                self._sync_external_watcher()
                 log_fn = getattr(self.win, "log_workflow", None)
                 if callable(log_fn):
                     mod_count = len(getattr(self.win.current_project, "module_managers", {}) or {})
@@ -1064,6 +1433,11 @@ class ProjectController:
                 QMessageBox.warning(self.win, "Save Error", "Project has no file path to save to.")
                 return
 
+            if moved_from is None:
+                guard = self._check_external_changes_before_save()
+                if guard != "proceed":
+                    return
+
             # Count modified modules for status message
             had_unsaved = bool(getattr(self.win, "_has_unsaved_changes", False))
             modified_count = sum(
@@ -1073,7 +1447,13 @@ class ProjectController:
 
             # Save project metadata file (.dpa) and all module configurations
             # workspace_manager.save_project() handles saving to ConfigValue/ directory
-            self.win.workspace_manager.save_project()
+            watcher = self._external_watcher()
+            if watcher is not None:
+                with watcher.suspend():
+                    self.win.workspace_manager.save_project()
+            else:
+                self.win.workspace_manager.save_project()
+            self._sync_external_watcher()
             self.win._has_unsaved_changes = False
             if hasattr(self.win, "_update_window_title"):
                 self.win._update_window_title()
@@ -1331,6 +1711,7 @@ class ProjectController:
                     baseline_info = f" (Pre: {n_pre}, Rec: {n_rec})"
             self.win.statusbar.showMessage(
                 f"Added module: {module_def.short_name}{baseline_info}{selectors}{self._ecu_resource_status()}", 3000)
+            self._sync_external_watcher()
         except Exception as e:
             QMessageBox.critical(self.win, "Error", f"Failed to add module:\n{str(e)}")
 
@@ -2146,26 +2527,26 @@ class ProjectController:
     def _save_configuration(self, file_path: Path):
         """Save configuration to file (kept for internal use if needed)"""
         try:
+            guard = self._check_external_changes_before_save()
+            if guard != "proceed":
+                return
             self.win.statusbar.showMessage("Saving configuration...")
-            self.win.config_manager.save_configuration(file_path)
-            
+            watcher = self._external_watcher()
+            if watcher is not None:
+                with watcher.suspend():
+                    self.win.config_manager.save_configuration(file_path)
+            else:
+                self.win.config_manager.save_configuration(file_path)
+
             self.win.current_value_file = Path(file_path)
+            self._sync_external_watcher()
             self.win.value_file_label.setText(f"Config: {Path(file_path).name}")
+            self.win._has_unsaved_changes = False
+            self.win.settings.setValue("last_value_file", str(file_path))
             self.win.statusbar.showMessage(f"Configuration saved to {file_path.name}", 3000)
-            
+
         except Exception as e:
             QMessageBox.critical(self.win, "Save Error", f"Failed to save configuration:\n{str(e)}")
-            self.win.statusbar.showMessage("Save failed", 3000)
-            self.win.statusbar.showMessage(f"Saved to {file_path}", 3000)
-            
-            # Clear unsaved changes flag
-            self.win._has_unsaved_changes = False
-            
-            # Save to recent files
-            self.win.settings.setValue("last_value_file", str(file_path))
-            
-        except Exception as e:
-            QMessageBox.critical(self.win, "Error", f"Failed to save configuration:\n{str(e)}")
             self.win.statusbar.showMessage("Save failed", 3000)
             
 
@@ -2446,6 +2827,7 @@ class ProjectController:
                 QMessageBox.information(self.win, "Integration Complete", msg)
 
             self.win.statusbar.showMessage(f"Added {len(added)} module(s)")
+            self._sync_external_watcher()
         elif failed:
             msg = "Failed to add modules:\n"
             msg += "\n".join(f"  • {m[0]}: {m[1]}" for m in failed)
@@ -2494,6 +2876,7 @@ class ProjectController:
             self.win.statusbar.showMessage(
                 f"Restored module: {mgr.module_def.short_name}", 4000
             )
+            self._sync_external_watcher()
         except Exception as exc:
             QMessageBox.critical(
                 self.win,
@@ -2627,6 +3010,7 @@ class ProjectController:
             f"Switched {module_name} to {plan.target_definition}",
             5000,
         )
+        self._sync_external_watcher()
         QMessageBox.information(
             self.win,
             "Variant Switched",
@@ -2662,12 +3046,20 @@ class ProjectController:
             return
 
         try:
-            result = self.win.workspace_manager.upgrade_project_to_v8(
-                project=project, confirm=self._confirm_merge
-            )
+            watcher = self._external_watcher()
+            if watcher is not None:
+                with watcher.suspend():
+                    result = self.win.workspace_manager.upgrade_project_to_v8(
+                        project=project, confirm=self._confirm_merge
+                    )
+            else:
+                result = self.win.workspace_manager.upgrade_project_to_v8(
+                    project=project, confirm=self._confirm_merge
+                )
             self.win.tree_view.set_project(project)
             self.win._update_mode_actions()
             self.win._has_unsaved_changes = False
+            self._sync_external_watcher()
             QMessageBox.information(
                 self.win,
                 "Upgrade Complete",

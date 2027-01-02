@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QPushButton, QToolButton, QDialog, QStackedWidget,
     QTabWidget, QTabBar, QFrame, QComboBox, QPlainTextEdit, QScrollArea
 )
-from PySide6.QtCore import Qt, Signal, QSettings, QRunnable, QThreadPool, QObject, Slot, QTimer
+from PySide6.QtCore import Qt, Signal, QSettings, QRunnable, QThreadPool, QObject, Slot, QTimer, QEvent
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QUndoStack, QIcon, QFont
 from PySide6.QtWidgets import QDockWidget
 from pathlib import Path
@@ -43,6 +43,7 @@ from .widgets.home_dashboard import HomeDashboardWidget
 from .widgets.input_files_view import InputFilesView
 from .widgets.domain_navigator import AUTOSAR_DOMAINS, DomainNavigatorWidget
 from .widgets.generation_result_view import GenerationResultWidget
+from .external_change_watcher import ExternalChangeWatcher
 from ..core.chip_constraint_service import ChipConstraintService
 from ..generator.generator import CodeGenerator
 from .async_workers import AIWorkerSignals
@@ -177,6 +178,12 @@ class DaVinciMainWindow(QMainWindow):
         # Project I/O, session, recent files (P2-6 phase 8).
         self.project_controller = ProjectController(self)
 
+        # External disk change watcher for open .dpa and module .arxml files.
+        self.external_change_watcher = ExternalChangeWatcher(self)
+        self.external_change_watcher.changes_detected.connect(
+            self.project_controller.on_external_files_changed
+        )
+
         # Navigation & Home dashboard tracking
         self._nav_last_project: Optional[WorkspaceProject] = None
         self._validation_counts: Optional[Tuple[int, int]] = None
@@ -193,8 +200,14 @@ class DaVinciMainWindow(QMainWindow):
         saved_theme = str(self.settings.value("ui/theme", "light") or "light")
         self.set_theme(saved_theme, persist=False)
         
-        # Auto-load last project after a short delay to allow UI to show
-        QTimer.singleShot(100, self.project_controller._auto_load_last_project)
+        # Auto-load last project after a short delay to allow UI to show.
+        # Keep a cancellable QTimer reference so closing the window or loading
+        # another project immediately cancels the deferred auto-load.
+        self._auto_load_timer = QTimer(self)
+        self._auto_load_timer.setSingleShot(True)
+        self._auto_load_timer.setInterval(100)
+        self._auto_load_timer.timeout.connect(self.project_controller._auto_load_last_project)
+        self._auto_load_timer.start()
         
         self.setWindowTitle("AUTOSAR DaVinci Configurator")
         self.resize(1400, 900)
@@ -450,6 +463,12 @@ class DaVinciMainWindow(QMainWindow):
         self.save_project_action.setShortcuts([QKeySequence("Ctrl+Shift+S"), QKeySequence.Save])
         self.save_project_action.setEnabled(False)
         self.save_project_action.triggered.connect(self.project_controller.save_project)
+
+        self.reload_from_disk_action = QAction("Reload from Disk", self)
+        self.reload_from_disk_action.setShortcut(QKeySequence("Ctrl+Shift+R"))
+        self.reload_from_disk_action.setStatusTip("Reload project or externally modified configuration files from disk")
+        self.reload_from_disk_action.setEnabled(False)
+        self.reload_from_disk_action.triggered.connect(self.project_controller.reload_from_disk)
         
         self.project_properties_action = QAction("Project Properties...", self)
         self.project_properties_action.setEnabled(False)
@@ -684,6 +703,7 @@ class DaVinciMainWindow(QMainWindow):
         file_menu.addAction(self.new_project_action)
         file_menu.addAction(self.open_project_action)
         file_menu.addAction(self.save_project_action)
+        file_menu.addAction(self.reload_from_disk_action)
         file_menu.addAction(self.project_properties_action)
         file_menu.addAction(self.manage_variants_action)
         file_menu.addSeparator()
@@ -1323,6 +1343,10 @@ class DaVinciMainWindow(QMainWindow):
         
         # === Project actions ===
         self.save_project_action.setEnabled(is_project_mode)
+        if hasattr(self, "reload_from_disk_action"):
+            self.reload_from_disk_action.setEnabled(
+                is_project_mode or bool(getattr(self, "current_value_file", None))
+            )
         self.project_properties_action.setEnabled(is_project_mode)
         self.manage_variants_action.setEnabled(is_project_mode)
         self.add_module_action.setEnabled(is_project_mode)
@@ -2613,6 +2637,14 @@ class DaVinciMainWindow(QMainWindow):
         ):
             self.config_panel.refresh()
 
+    def changeEvent(self, event):
+        """Check for external disk modifications whenever the window regains focus."""
+        super().changeEvent(event)
+        if event.type() == QEvent.ActivationChange and self.isVisible() and self.isActiveWindow():
+            ctrl = getattr(self, "project_controller", None)
+            if ctrl is not None and hasattr(ctrl, "check_external_changes"):
+                QTimer.singleShot(0, ctrl.check_external_changes)
+
     def closeEvent(self, event):
         """Handle window close event - check for unsaved changes"""
         unsaved_items = []
@@ -2670,6 +2702,14 @@ class DaVinciMainWindow(QMainWindow):
                 return
             # If Discard, continue with close
         
+        # Cancel any pending deferred startup auto-load timer
+        if hasattr(self, "_auto_load_timer") and self._auto_load_timer:
+            self._auto_load_timer.stop()
+
+        # Stop external file watcher before closing
+        if hasattr(self, "external_change_watcher") and self.external_change_watcher:
+            self.external_change_watcher.clear()
+
         # Cleanup thread pool to ensure all workers stop
         if hasattr(self, 'thread_pool') and self.thread_pool:
             self.thread_pool.clear()  # Clear pending tasks

@@ -345,7 +345,9 @@ def test_p1_health_bar_bilingual_mechanisms_batch_mapping_diff_and_help(qtbot, t
     assert wb.btn_clean_unloaded.isHidden()
 
     # Click sync missing EAs -> syncs COM_EXCLUSIVE_AREA_TX and hides sync button
-    with patch("autosar_configurator.ui.dialogs.rte_schm_tabs.QMessageBox.information"):
+    from autosar_configurator.ui.dialogs.auto_fix_confirm_dialog import AutoFixConfirmDialog
+    with patch.object(AutoFixConfirmDialog, "exec", return_value=QDialog.Accepted), \
+         patch("autosar_configurator.ui.dialogs.rte_schm_tabs.QMessageBox.information"):
         wb.btn_sync_missing_ea.click()
     assert wb.tabs.currentWidget() is wb.bsw_tab
     assert wb.btn_sync_missing_ea.isHidden()

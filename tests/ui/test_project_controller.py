@@ -608,7 +608,8 @@ def test_import_davinci_project_can_merge_into_open_v8_project(tmp_path, monkeyp
     win.current_project = existing_proj
     win.workspace_manager.import_davinci_project = MagicMock(return_value=(existing_proj, fake_report))
 
-    with patch.object(ctrl, "_load_project_at_path") as load_mock:
+    with patch.object(ctrl, "_load_project_at_path") as load_mock, \
+         patch.object(ctrl, "_choose_davinci_joint_eb_sources", return_value=(None, None, None, True, True)):
         _run(ctrl, patches, ctrl.import_davinci_project)
 
     assert "EB MCAL Source" not in _FakeMsgBox.question_titles
@@ -794,7 +795,8 @@ def test_import_davinci_project_autoload_choice_is_asked_and_forwarded(tmp_path,
         {"module": "CanNm", "referenced_by": "Nm", "reference_path": "/ActiveEcuC/CanNm"},
     ])))
 
-    with patch.object(ctrl, "_load_project_at_path"):
+    with patch.object(ctrl, "_load_project_at_path"), \
+         patch.object(ctrl, "_choose_davinci_joint_eb_sources", return_value=(None, None, None, True, True)):
         _run(ctrl, patches, ctrl.import_davinci_project)
 
     assert "Autoload Referenced Modules" in _FakeBox.question_titles
@@ -809,7 +811,8 @@ def test_import_davinci_project_autoload_choice_is_asked_and_forwarded(tmp_path,
     win.workspace_manager.import_davinci_project = MagicMock(
         return_value=(existing_proj, _make_report([]))
     )
-    with patch.object(ctrl, "_load_project_at_path"):
+    with patch.object(ctrl, "_load_project_at_path"), \
+         patch.object(ctrl, "_choose_davinci_joint_eb_sources", return_value=(None, None, None, True, True)):
         _run(ctrl, patches, ctrl.import_davinci_project)
 
     assert "Autoload Referenced Modules" in _FakeBox.question_titles
