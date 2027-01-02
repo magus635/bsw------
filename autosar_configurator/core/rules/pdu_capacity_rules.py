@@ -192,13 +192,28 @@ def _max_with_path(located):
     return best if best is not None else (None, None)
 
 
-def _diagnostic(rule, collection, parameter, maximum, recommended, improvement=False, repair=None, culprit=None):
+def _cantp_sdu_path(project):
+    """Locate an actual transport SDU in any project view sharing PduLengthType."""
+    cfg = getattr(project.module_managers.get("CanTp"), "configuration", None)
+    if cfg is None:
+        return None
+    for variant in _views(cfg, project):
+        for container, path in _walk(cfg, "CanTp", variant):
+            if _relative(container.definition_ref, "CanTp") in (
+                "CanTpConfig/CanTpChannel/CanTpRxNSdu",
+                "CanTpConfig/CanTpChannel/CanTpTxNSdu",
+            ):
+                return path
+    return None
+
+
+def _diagnostic(rule, collection, parameter, maximum, recommended, improvement=False, repair=None, culprit=None, reason=""):
     kind = "PDUID" if parameter == "PduIdTypeEnum" else "PDULENGTH"
     code = f"TOO_BIG_{kind}_TYPE_IMROVEMENT" if improvement else f"TOO_SMALL_{kind}_TYPE_ERROR"
     subject = "PDU handle" if kind == "PDUID" else "PduLength"
     return ValidationMessage(
         severity=ValidationSeverity.WARNING if improvement else ValidationSeverity.ERROR,
-        message=f"{parameter} shall be configured to {recommended}. The maximum configured {subject} is {maximum}",
+        message=f"{parameter} shall be configured to {recommended}. {reason}The maximum configured {subject} is {maximum}",
         rule_name=rule.name,
         container_path=collection.get_path(),
         parameter_name=parameter,
@@ -253,8 +268,20 @@ class PduLengthTypeValidationRule(ValidationRule):
         maximum, culprit = _max_with_path(_located_lengths(configuration, project_context))
         if maximum is None:
             return result
-        if maximum > 65535 and value != "UINT32":
-            result.add_message(_diagnostic(self, collection, "PduLengthTypeEnum", maximum, "UINT16", repair="UINT32", culprit=culprit))
+        sdu = _cantp_sdu_path(project_context)
+        if sdu and maximum <= 255:
+            # CanTp also stores the segmented transfer length, even when EcuC
+            # only describes the individual CAN frames.
+            if value == "UINT8" or (value == "UINT32" and not _loadable(configuration)):
+                result.add_message(_diagnostic(
+                    self, collection, "PduLengthTypeEnum", maximum, "UINT16",
+                    improvement=value == "UINT32", culprit=sdu,
+                    reason="CanTp requires at least 16 bits for segmented transfers. ",
+                ))
+        elif maximum > 65535 and value != "UINT32":
+            # Preserve the recovered supplier wording outside CanTp integration.
+            result.add_message(_diagnostic(self, collection, "PduLengthTypeEnum", maximum,
+                                           "UINT32" if sdu else "UINT16", repair="UINT32", culprit=culprit))
         elif 255 < maximum <= 65535 and value == "UINT8":
             result.add_message(_diagnostic(self, collection, "PduLengthTypeEnum", maximum, "UINT16", culprit=culprit))
         elif not _loadable(configuration):

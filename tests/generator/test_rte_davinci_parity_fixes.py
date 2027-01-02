@@ -9,7 +9,7 @@ import pytest
 
 from autosar_configurator.core.model.configuration_model import EcucContainerValue
 from autosar_configurator.core.parser.ecuc_def_parser import EcucDefParser
-from autosar_configurator.core.workspace_manager import WorkspaceManager
+from autosar_configurator.core.workspace_manager import ModuleEntry, WorkspaceManager
 from autosar_configurator.generator.platform_gen import (
     _rte_partition_sections,
     generate_platform_artifacts,
@@ -797,6 +797,42 @@ def test_fix3_memmap_sections_and_eb_template_supplement(tmp_path: Path):
         encoding="utf-8",
     )
     _compile_c99(check_mm, [stubs, out_dir / "MemMap/include"])
+
+
+def test_schm_sdk_inventory_does_not_activate_unselected_modules(tmp_path: Path):
+    project, root = _build_base_rte_project(
+        tmp_path,
+        {
+            "InternalBehavior/Eth_ib_bswmd.arxml": '<AUTOSAR xmlns="http://autosar.org/schema/r4.0"/>',
+            "McalSettings/Settings_Eth.xml": """\
+                <Synchronization>
+                  <ModuleName>Eth</ModuleName>
+                  <ExclusiveArea name="SetControllerMode"/>
+                  <Event entityName="Eth_MainFunction"/>
+                </Synchronization>
+            """,
+            "McalSchM/SchM_Mcu.h": "extern void SchM_Enter_Mcu_InitClock(void);",
+        },
+        extra_modules=("Mcu",),
+    )
+    project.module_entries = {
+        name: ModuleEntry(name, f"/MICROSAR/{name}", 0, f"config/{name}.arxml")
+        for name in project.module_managers
+    }
+    integration = root / "integration"
+    integration.mkdir(exist_ok=True)
+    (integration / "SchM_CustomDrv.h").write_text(
+        "extern void SchM_Enter_CustomDrv_Lock(void);", encoding="utf-8",
+    )
+    out = tmp_path / "gen"
+    report = RteSchMGenerator(project, include_phase2_3=True).generate(out, flat=False)
+    assert report.ok, report.errors
+    headers = out / "Rte/include"
+    assert (headers / "SchM_Mcu.h").is_file()
+    assert (headers / "SchM_CustomDrv.h").is_file()
+    assert not (headers / "SchM_Eth.h").exists()
+    assert not (headers / "SchM_Eth_Type.h").exists()
+    assert "SchM_Enter_Eth_" not in (out / "Rte/src/Rte.c").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(

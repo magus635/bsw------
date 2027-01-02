@@ -103,3 +103,6 @@
 
 - Replay each source's Make compile command when checking StartApplication7 with Clang. The shared response file alone omits the private parts directories for Com_Unity.c and PduR_Unity.c and the per-file optimization for BrsMainStartup.c.
 - When preparing a compile copy, check that gen/ is absent before moving a saved output tree into place. Compare the staged tree to the original and check the Make unit count before interpreting compiler errors.
+- Wait for the full project copy to finish before starting validation. Require the expected module count and an empty load-failure list before interpreting a zero-error result.
+- For SchM discovery, check both system IB files and the integration-wide Settings_Mcal.xml. A synchronization entry there can keep a peripheral active even when its own configuration is absent.
+- AUTOSAR reference lists may omit INDEX for a single entry. When adding another reference, number both entries and check index uniqueness within the reference definition. Parameter maps must be iterated via values() when reading model objects.

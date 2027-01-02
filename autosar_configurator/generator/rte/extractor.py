@@ -251,6 +251,9 @@ class RteModelExtractor:
             bsw_modules.append(mod_model)
 
         # Auto-discover function-mode SchM declarations for MCAL/integration modules not listed as RteBswModuleInstance
+        # An SDK can ship IB stubs for every supported peripheral. Only projects
+        # without an active module list use the stub itself as registration.
+        use_ib_registration = not getattr(project, "module_entries", None)
         reg_ib_mods = getattr(resolved_ib, "registered_ib_modules", set()) or set()
         for mod_name in sorted(resolved_ib.by_module_name.keys()):
             if not mod_name or mod_name == "Rte" or mod_name in seen_api_names:
@@ -274,7 +277,7 @@ class RteModelExtractor:
                     and not getattr(managers[mod_name].configuration, "is_modified", False)
                 )
             )
-            is_registered = mod_name in reg_ib_mods
+            is_registered = use_ib_registration and mod_name in reg_ib_mods
             from_integ = bool(getattr(ib_data, "from_integration_header", False))
             integration_order = getattr(ib_data, "integration_order", 0)
             if not (has_loaded_cfg or is_registered or from_integ or integration_order):

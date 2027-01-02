@@ -202,6 +202,68 @@ def test_len_no_pdus_no_diagnostic():
     assert result.messages == []
 
 
+def _add_cantp(proj, direction="Rx"):
+    cfg = EcucModuleConfiguration("CanTp", "/Supplier/CanTp")
+    proj.module_managers["CanTp"] = _FakeModuleManager(cfg)
+    name = f"CanTp{direction}NSdu"
+    return _put_definition_value(cfg, f"CanTpConfig/CanTpChannel/{name}/{name}Id", 0)
+
+
+@pytest.mark.parametrize("direction", ["Rx", "Tx"])
+@pytest.mark.parametrize("pdu_len", ["UINT8", "UINT16", "UINT32"])
+def test_cantp_segmented_length_is_not_limited_to_frame_length(direction, pdu_len):
+    proj, _ = _make_project(pdu_len=pdu_len, lengths=[8, 64])
+    _add_cantp(proj, direction)
+    result = _run(proj, PduLengthTypeValidationRule)
+    if pdu_len == "UINT16":
+        assert result.messages == []
+        return
+    message, = result.messages
+    assert message.severity == (ValidationSeverity.ERROR if pdu_len == "UINT8" else ValidationSeverity.WARNING)
+    assert "CanTp" in message.message
+    assert "UINT16" in message.message
+    assert "maximum=64" in message.details
+    assert message.suggested_fix == "Set PduLengthTypeEnum to UINT16."
+    assert message.culprit_path.startswith("/CanTp/")
+
+
+def test_cantp_sdu_must_be_in_a_declared_variant_and_have_the_right_definition():
+    proj, _ = _make_project(pdu_len="UINT16", lengths=[8])
+    sdu = _add_cantp(proj)
+    sdu.variant = "B"
+    proj.variants = ["A"]
+    assert "UINT8" in _run(proj, PduLengthTypeValidationRule).warnings[0].suggested_fix
+    proj.variants.append("B")
+    assert _run(proj, PduLengthTypeValidationRule).messages == []
+    sdu.definition_ref = "/Supplier/CanTp/Other/CanTpRxNSdu"
+    assert "UINT8" in _run(proj, PduLengthTypeValidationRule).warnings[0].suggested_fix
+
+
+def test_cantp_loadable_suppresses_only_improvement():
+    for pdu_len in ("UINT8", "UINT32"):
+        proj, _ = _make_project(pdu_len=pdu_len, lengths=[8], variant="VARIANT-POST-BUILD-LOADABLE")
+        _add_cantp(proj)
+        result = _run(proj, PduLengthTypeValidationRule)
+        assert not result.warnings
+        assert len(result.errors) == (1 if pdu_len == "UINT8" else 0)
+
+
+@pytest.mark.parametrize("pdu_len", ["UINT8", "UINT16", "UINT32"])
+def test_cantp_does_not_cap_larger_variant_lengths(pdu_len):
+    proj, cfg = _make_project(pdu_len=pdu_len, lengths=[8])
+    _add_cantp(proj)
+    pdu = cfg.containers[0].sub_containers[0]
+    cfg.variant_overrides = {"B": {f"{pdu.get_path()}.PduLength": 65536}}
+    result = _run(proj, PduLengthTypeValidationRule)
+    if pdu_len == "UINT32":
+        assert result.messages == []
+        return
+    message, = result.errors
+    assert "UINT32" in message.message
+    assert "UINT32" in message.suggested_fix
+    assert message.culprit_path == "/EcuC/EcucPduCollection/Pdu_0.PduLength"
+
+
 # --- suggestions do not modify configuration --------------------------------
 
 
