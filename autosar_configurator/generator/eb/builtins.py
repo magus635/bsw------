@@ -305,7 +305,19 @@ class BuiltinFunctions:
         """
         if not self.symbol_table:
             return
+        # Fast read-only check before entering allow_mutation() (avoids unfreeze/refreeze
+        # overhead when EcuC core stubs were already pre-populated on a shared table).
+        ecuc_mod = self.symbol_table.get_module('EcuC')
+        if ecuc_mod:
+            hw_node = ecuc_mod.get_child('EcucHardware')
+            if hw_node:
+                core_def = hw_node.get_child('EcucCoreDefinition')
+                if core_def and len(core_def.children) > 0:
+                    return
+        with self.symbol_table.allow_mutation():
+            self._ensure_ecuc_core_stubs_locked()
 
+    def _ensure_ecuc_core_stubs_locked(self):
         # Check if the EcucHardware/EcucCoreDefinition hierarchy already exists
         ecuc_mod = self.symbol_table.get_module('EcuC')
         if ecuc_mod:
@@ -701,53 +713,58 @@ class BuiltinFunctions:
                                 res = existing
 
                 if not res:
-                    # Create stub node
-                    tree_path = f"/EcuC/EcucHardware/EcucCoreDefinition/{stub_name}"
-                    res = ConfigurationNode(
-                        short_name=stub_name,
-                        node_type='container',
-                        path=tree_path,
-                        definition_ref='/AUTOSAR/EcucDefs/EcuC/EcucHardware/EcucCoreDefinition'
-                    )
-                    # Add the EcucCoreId parameter child required by Os templates
-                    res.add_child(ConfigurationNode(
-                        short_name='EcucCoreId',
-                        node_type='parameter',
-                        path=f"{tree_path}/EcucCoreId",
-                        value=core_idx,
-                        param_type='INTEGER'
-                    ))
+                    with self.symbol_table.allow_mutation():
+                        # Double-check after acquiring lock
+                        existing_now = self.symbol_table._path_index.get(target_path_str)
+                        if existing_now is not None:
+                            return existing_now
+                        # Create stub node
+                        tree_path = f"/EcuC/EcucHardware/EcucCoreDefinition/{stub_name}"
+                        res = ConfigurationNode(
+                            short_name=stub_name,
+                            node_type='container',
+                            path=tree_path,
+                            definition_ref='/AUTOSAR/EcucDefs/EcuC/EcucHardware/EcucCoreDefinition'
+                        )
+                        # Add the EcucCoreId parameter child required by Os templates
+                        res.add_child(ConfigurationNode(
+                            short_name='EcucCoreId',
+                            node_type='parameter',
+                            path=f"{tree_path}/EcucCoreId",
+                            value=core_idx,
+                            param_type='INTEGER'
+                        ))
 
-                    # Register in symbol table under EcuC module hierarchy
-                    ecuc_mod = self.symbol_table.get_module('EcuC')
-                    if not ecuc_mod:
-                        ecuc_mod = ConfigurationNode(
-                            short_name='EcuC', node_type='module', path='/EcuC'
-                        )
-                        hw_node = ConfigurationNode(
-                            short_name='EcucHardware', node_type='container',
-                            path='/EcuC/EcucHardware'
-                        )
-                        ecuc_mod.add_child(hw_node)
-                        core_def_parent = ConfigurationNode(
-                            short_name='EcucCoreDefinition', node_type='container',
-                            path='/EcuC/EcucHardware/EcucCoreDefinition',
-                            is_wrapper=True
-                        )
-                        hw_node.add_child(core_def_parent)
-                        self.symbol_table.register_module('EcuC', ecuc_mod)
-                    else:
-                        hw_node = ecuc_mod.get_child('EcucHardware')
-                        core_def_parent = hw_node.get_child('EcucCoreDefinition') if hw_node else None
+                        # Register in symbol table under EcuC module hierarchy
+                        ecuc_mod = self.symbol_table.get_module('EcuC')
+                        if not ecuc_mod:
+                            ecuc_mod = ConfigurationNode(
+                                short_name='EcuC', node_type='module', path='/EcuC'
+                            )
+                            hw_node = ConfigurationNode(
+                                short_name='EcucHardware', node_type='container',
+                                path='/EcuC/EcucHardware'
+                            )
+                            ecuc_mod.add_child(hw_node)
+                            core_def_parent = ConfigurationNode(
+                                short_name='EcucCoreDefinition', node_type='container',
+                                path='/EcuC/EcucHardware/EcucCoreDefinition',
+                                is_wrapper=True
+                            )
+                            hw_node.add_child(core_def_parent)
+                            self.symbol_table.register_module('EcuC', ecuc_mod)
+                        else:
+                            hw_node = ecuc_mod.get_child('EcucHardware')
+                            core_def_parent = hw_node.get_child('EcucCoreDefinition') if hw_node else None
 
-                    if core_def_parent:
-                        core_def_parent.add_child(res)
-                        # Index the new nodes for path lookup
-                        self.symbol_table._path_index[res.path] = res
-                        for child in res.children:
-                            self.symbol_table._path_index[child.path] = child
-                        # Also index by the original ARXML reference path for direct lookups
-                        self.symbol_table._path_index[target_path_str] = res
+                        if core_def_parent:
+                            core_def_parent.add_child(res)
+                            # Index the new nodes for path lookup
+                            self.symbol_table._path_index[res.path] = res
+                            for child in res.children:
+                                self.symbol_table._path_index[child.path] = child
+                            # Also index by the original ARXML reference path for direct lookups
+                            self.symbol_table._path_index[target_path_str] = res
 
         return res
 

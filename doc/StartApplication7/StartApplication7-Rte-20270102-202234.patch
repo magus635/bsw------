@@ -1,0 +1,138 @@
+diff --git a/gen/Rte/include/SchM_Eth.h b/gen/Rte/include/SchM_Eth.h
+deleted file mode 100644
+index a236a34..0000000
+--- a/gen/Rte/include/SchM_Eth.h
++++ /dev/null
+@@ -1,31 +0,0 @@
+-#ifndef SCHM_ETH_H
+-# define SCHM_ETH_H
+-# ifdef __cplusplus
+-extern "C" {
+-# endif
+-# include "SchM_Eth_Type.h"
+-
+-# define ETH_START_SEC_CODE
+-# include "MemMap.h"
+-FUNC(void, ETH_CODE) Eth_MainFunction(void);
+-# define ETH_STOP_SEC_CODE
+-# include "MemMap.h"
+-
+-# define RTE_START_SEC_CODE
+-# include "Rte_MemMap.h"
+-FUNC(void, RTE_CODE) SchM_Enter_Eth_ETH_RAM_DATA_PROTECTION(void);
+-FUNC(void, RTE_CODE) SchM_Exit_Eth_ETH_RAM_DATA_PROTECTION(void);
+-FUNC(void, RTE_CODE) SchM_Enter_Eth_GetEgressTimeStamp(void);
+-FUNC(void, RTE_CODE) SchM_Exit_Eth_GetEgressTimeStamp(void);
+-FUNC(void, RTE_CODE) SchM_Enter_Eth_GetIngressTimeStamp(void);
+-FUNC(void, RTE_CODE) SchM_Exit_Eth_GetIngressTimeStamp(void);
+-FUNC(void, RTE_CODE) SchM_Enter_Eth_ProvideTxBuffer(void);
+-FUNC(void, RTE_CODE) SchM_Exit_Eth_ProvideTxBuffer(void);
+-FUNC(void, RTE_CODE) SchM_Enter_Eth_SetControllerMode(void);
+-FUNC(void, RTE_CODE) SchM_Exit_Eth_SetControllerMode(void);
+-# define RTE_STOP_SEC_CODE
+-# include "Rte_MemMap.h"
+-# ifdef __cplusplus
+-}
+-# endif
+-#endif /* SCHM_ETH_H */
+diff --git a/gen/Rte/include/SchM_Eth_Type.h b/gen/Rte/include/SchM_Eth_Type.h
+deleted file mode 100644
+index b3ea882..0000000
+--- a/gen/Rte/include/SchM_Eth_Type.h
++++ /dev/null
+@@ -1,12 +0,0 @@
+-#ifndef SCHM_ETH_TYPE_H
+-# define SCHM_ETH_TYPE_H
+-# ifdef __cplusplus
+-extern "C" {
+-# endif
+-
+-# include "Rte_Type.h"
+-
+-# ifdef __cplusplus
+-}
+-# endif
+-#endif /* SCHM_ETH_TYPE_H */
+diff --git a/gen/Rte/src/Rte.c b/gen/Rte/src/Rte.c
+index 6ef896b..abeca72 100644
+--- a/gen/Rte/src/Rte.c
++++ b/gen/Rte/src/Rte.c
+@@ -35,7 +35,6 @@
+ #include "SchM_Dem.h"
+ #include "SchM_Det.h"
+ #include "SchM_EcuM.h"
+-#include "SchM_Eth.h"
+ #include "SchM_Fee.h"
+ #include "SchM_Fls.h"
+ #include "SchM_Iom.h"
+@@ -378,46 +377,6 @@ FUNC(void, RTE_CODE) SchM_Exit_Can_WriteMsgObj(void)
+ {
+ ResumeAllInterrupts();
+ }
+-FUNC(void, RTE_CODE) SchM_Enter_Eth_ETH_RAM_DATA_PROTECTION(void)
+-{
+-SuspendAllInterrupts();
+-}
+-FUNC(void, RTE_CODE) SchM_Exit_Eth_ETH_RAM_DATA_PROTECTION(void)
+-{
+-ResumeAllInterrupts();
+-}
+-FUNC(void, RTE_CODE) SchM_Enter_Eth_GetEgressTimeStamp(void)
+-{
+-SuspendAllInterrupts();
+-}
+-FUNC(void, RTE_CODE) SchM_Exit_Eth_GetEgressTimeStamp(void)
+-{
+-ResumeAllInterrupts();
+-}
+-FUNC(void, RTE_CODE) SchM_Enter_Eth_GetIngressTimeStamp(void)
+-{
+-SuspendAllInterrupts();
+-}
+-FUNC(void, RTE_CODE) SchM_Exit_Eth_GetIngressTimeStamp(void)
+-{
+-ResumeAllInterrupts();
+-}
+-FUNC(void, RTE_CODE) SchM_Enter_Eth_ProvideTxBuffer(void)
+-{
+-SuspendAllInterrupts();
+-}
+-FUNC(void, RTE_CODE) SchM_Exit_Eth_ProvideTxBuffer(void)
+-{
+-ResumeAllInterrupts();
+-}
+-FUNC(void, RTE_CODE) SchM_Enter_Eth_SetControllerMode(void)
+-{
+-SuspendAllInterrupts();
+-}
+-FUNC(void, RTE_CODE) SchM_Exit_Eth_SetControllerMode(void)
+-{
+-ResumeAllInterrupts();
+-}
+ FUNC(void, RTE_CODE) SchM_Enter_Fls_BlankCheck(void)
+ {
+ SuspendAllInterrupts();
+diff --git a/gen/Rte/src/Rte_SystemApplication_OsCore0.c b/gen/Rte/src/Rte_SystemApplication_OsCore0.c
+index dcbdf11..5167f0a 100644
+--- a/gen/Rte/src/Rte_SystemApplication_OsCore0.c
++++ b/gen/Rte/src/Rte_SystemApplication_OsCore0.c
+@@ -35,7 +35,6 @@
+ #include "SchM_Dem.h"
+ #include "SchM_Det.h"
+ #include "SchM_EcuM.h"
+-#include "SchM_Eth.h"
+ #include "SchM_Fee.h"
+ #include "SchM_Fls.h"
+ #include "SchM_Iom.h"
+diff --git a/gen/Rte/src/Rte_SystemApplication_OsCore1.c b/gen/Rte/src/Rte_SystemApplication_OsCore1.c
+index 8ba92ae..3f645a9 100644
+--- a/gen/Rte/src/Rte_SystemApplication_OsCore1.c
++++ b/gen/Rte/src/Rte_SystemApplication_OsCore1.c
+@@ -35,7 +35,6 @@
+ #include "SchM_Dem.h"
+ #include "SchM_Det.h"
+ #include "SchM_EcuM.h"
+-#include "SchM_Eth.h"
+ #include "SchM_Fee.h"
+ #include "SchM_Fls.h"
+ #include "SchM_Iom.h"

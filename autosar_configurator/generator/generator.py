@@ -20,7 +20,7 @@ from pathlib import Path, PureWindowsPath
 from ..core.model.configuration_model import EcucModuleConfiguration, EcucContainerValue
 from ..core.model.ecuc_paths import strip_ecuc_prefixes
 from ..core.model.definition_model import EcucModuleDef, EcucContainerDef, EcucParameterDef, EcucParameterType, ConfigClass
-from .eb_template_engine import EBTemplateEngine
+from .eb_template_engine import EBTemplateEngine, build_shared_eb_symbol_table
 from .eb.errors import TemplateExecutionError
 from ..core.hardware.tresos_properties_parser import TresosPropertiesParser, properties_file_eligible
 
@@ -74,7 +74,8 @@ class CodeGenerator:
                  chip_definition: Optional[Any] = None,
                  memory_map_config: Optional[Any] = None,
                  appl_source_dir: Optional[Path] = None,
-                 create_userblock_backup: bool = True):
+                 create_userblock_backup: bool = True,
+                 shared_eb_context: Optional[Tuple[Any, Any]] = None):
         """Initialize generator
 
         Args:
@@ -115,6 +116,10 @@ class CodeGenerator:
         self.memory_map_config = memory_map_config
         self.appl_source_dir = Path(appl_source_dir) if appl_source_dir is not None else None
         self.create_userblock_backup = bool(create_userblock_backup)
+        self._shared_eb_context: Optional[Tuple[Any, Any]] = shared_eb_context
+        self._local_eb_context: Optional[Tuple[Any, Any]] = None
+        self._local_eb_context_key: Any = None
+        self._template_module_names_cache: Optional[set] = None
         self.last_merge_results: List[Any] = []
         self._chip_def_cache_key: Any = _UNSET
         self._chip_def_cache_val: Any = None
@@ -122,13 +127,17 @@ class CodeGenerator:
         self._memmap_cfg_cache_val: Any = None
 
         # Outcome of the last generate_all() call:
-        # 'generated' | 'skipped' (no templates) | 'failed' | None (not run yet)
+        # 'generated' | 'cached' | 'skipped' (no templates) | 'failed' | None (not run yet)
         self.last_status: Optional[str] = None
         # Warnings and errors of the last generate_all() call
         self.warnings: List[str] = []
         self.last_errors: List[str] = []
         self.last_error: Optional[str] = None
         self.memmap_batch_generated = False
+        # Dependency tracking populated during generate_all() for incremental caching
+        self._last_accessed_modules: set = set()
+        self._last_included_files: set = set()
+        self._used_non_eb_template: bool = False
 
         # Load ECU resources from .properties files in the project (if not provided)
         if ecu_resources is not None:
@@ -353,6 +362,9 @@ class CodeGenerator:
         self.last_error = None
         self.memmap_batch_generated = False
         self.last_merge_results = []
+        self._last_accessed_modules = set()
+        self._last_included_files = set()
+        self._used_non_eb_template = False
 
         # Update variant_name if provided - this ensures _prepare_context() gets the correct value
         if variant:
@@ -427,6 +439,67 @@ class CodeGenerator:
                 self.last_status = "failed"
                 logger.error("Generation refused for %s: %s", module_name, exc)
                 return False
+
+        # Cross-module dependency-aware incremental cache check (when project_root is set
+        # and force=False). Cache manifests live in <project_root>/.bsw_codegen_cache/,
+        # never inside output_dir (gen/).
+        eff_variant = self.variant_name
+        eff_overrides = self._effective_variant_overrides(eff_variant)
+        discovered_tpl_paths = [
+            Path(t['original_path']) for t in template_types if t.get('original_path')
+        ]
+        extra_cache_files = self._collect_extra_cache_files(
+            module_name, template_types, memmap_pack
+        )
+        all_mod_sig = (
+            sorted(self.all_configurations.keys())
+            if (memmap_pack is not None or module_name in ("vBRS", "MemMap", "vLinkGen"))
+            else None
+        )
+        if not force and self.project_root is not None:
+            from .incremental_cache import (
+                compute_composite_fingerprint,
+                load_cache_entry,
+                verify_cached_outputs,
+            )
+
+            cached_entry = load_cache_entry(
+                self.project_root, module_name, out_module_dir, eff_variant, flat
+            )
+            if cached_entry is not None:
+                check_tpls = list(discovered_tpl_paths) + [
+                    Path(p) for p in cached_entry.template_files
+                ]
+                check_extras = list(extra_cache_files) + [
+                    Path(p) for p in cached_entry.extra_files
+                ]
+                cur_fp = compute_composite_fingerprint(
+                    generator_version=self.GENERATOR_VERSION,
+                    module_name=module_name,
+                    def_name=def_name,
+                    variant=eff_variant,
+                    variant_overrides=eff_overrides,
+                    selected_chip=self.selected_chip,
+                    flat=flat,
+                    appl_source_dir=self.appl_source_dir,
+                    ecu_resources=self.ecu_resources,
+                    dependencies=cached_entry.dependencies,
+                    all_configurations=self.all_configurations,
+                    primary_pair=(self.module_def, self.configuration),
+                    template_files=check_tpls,
+                    extra_files=check_extras,
+                    all_module_names_signature=all_mod_sig,
+                )
+                if cur_fp is not None and cur_fp == cached_entry.fingerprint and verify_cached_outputs(cached_entry):
+                    self.memmap_batch_generated = cached_entry.memmap_batch_generated
+                    self.last_status = 'cached'
+                    logger.info(
+                        "Up-to-date (cached): %s (%d files, %d deps)",
+                        module_name,
+                        len(cached_entry.outputs),
+                        len(cached_entry.dependencies),
+                    )
+                    return True
 
         # Render all templates in memory first so a refusal/error leaves zero partial files on disk.
         pending_writes: List[Tuple[Path, str, str, str, Path]] = []
@@ -588,7 +661,117 @@ class CodeGenerator:
         logger.info(f"Generated {len(generated_files)} files to {out_module_dir}")
         self.memmap_batch_generated = memmap_pack is not None
         self.last_status = 'generated'
+
+        # Persist cross-module dependency cache manifest outside gen/
+        if self.project_root is not None and pending_writes:
+            from .incremental_cache import (
+                CACHE_SCHEMA_VERSION,
+                ModuleCacheEntry,
+                _sha256_file,
+                compute_composite_fingerprint,
+                resolve_dependency_config_keys,
+                save_cache_entry,
+            )
+
+            if self._used_non_eb_template or memmap_pack is not None:
+                deps = tuple(sorted(set(self.all_configurations.keys()) | {module_name}))
+            else:
+                deps = resolve_dependency_config_keys(
+                    self._last_accessed_modules, self.all_configurations, module_name
+                )
+            all_tpl_files = sorted(
+                {str(Path(p).resolve()) for p in discovered_tpl_paths}
+                | {str(Path(p).resolve()) for p in self._last_included_files}
+            )
+            all_extra_files = sorted({str(Path(p).resolve()) for p in extra_cache_files})
+            outputs_map: Dict[str, str] = {}
+            outputs_ok = True
+            for output_file, _, _, _, _ in pending_writes:
+                resolved_out = output_file.resolve()
+                digest = _sha256_file(resolved_out)
+                if digest is None:
+                    outputs_ok = False
+                    break
+                outputs_map[str(resolved_out)] = digest
+
+            if outputs_ok and outputs_map:
+                fp = compute_composite_fingerprint(
+                    generator_version=self.GENERATOR_VERSION,
+                    module_name=module_name,
+                    def_name=def_name,
+                    variant=eff_variant,
+                    variant_overrides=eff_overrides,
+                    selected_chip=self.selected_chip,
+                    flat=flat,
+                    appl_source_dir=self.appl_source_dir,
+                    ecu_resources=self.ecu_resources,
+                    dependencies=deps,
+                    all_configurations=self.all_configurations,
+                    primary_pair=(self.module_def, self.configuration),
+                    template_files=[Path(p) for p in all_tpl_files],
+                    extra_files=[Path(p) for p in all_extra_files],
+                    all_module_names_signature=all_mod_sig,
+                )
+                if fp is not None:
+                    save_cache_entry(
+                        self.project_root,
+                        module_name,
+                        out_module_dir,
+                        eff_variant,
+                        flat,
+                        ModuleCacheEntry(
+                            schema_version=CACHE_SCHEMA_VERSION,
+                            fingerprint=fp,
+                            dependencies=deps,
+                            template_files=tuple(all_tpl_files),
+                            extra_files=tuple(all_extra_files),
+                            outputs=outputs_map,
+                            memmap_batch_generated=self.memmap_batch_generated,
+                        ),
+                    )
         return True
+
+    def _collect_extra_cache_files(
+        self,
+        module_name: str,
+        template_types: List[Dict[str, Any]],
+        memmap_pack: Optional[Path],
+    ) -> List[Path]:
+        """Collect auxiliary files affecting generation (outputs.json, memmap pack, startup layouts)."""
+        extra: List[Path] = []
+        seen: set = set()
+
+        def _add(p: Optional[Path]) -> None:
+            if p is None:
+                return
+            try:
+                rp = Path(p).resolve()
+            except OSError:
+                return
+            if rp.is_file() and str(rp) not in seen:
+                seen.add(str(rp))
+                extra.append(rp)
+
+        for t_info in template_types:
+            src_dir = t_info.get('source_dir')
+            if src_dir:
+                _add(Path(src_dir) / 'outputs.json')
+        if memmap_pack is not None and memmap_pack.is_dir():
+            for f in sorted(memmap_pack.rglob('*')):
+                if f.is_file():
+                    _add(f)
+        if self.project_root is not None and module_name in ("vBRS", "MemMap", "vLinkGen"):
+            for rel in (
+                "memorymap.json",
+                "IntegrationProject/linkedFile/memorymap.json",
+                "system/memorymap.json",
+            ):
+                _add(self.project_root / rel)
+            chips_dir = self.project_root / "chips"
+            if chips_dir.is_dir():
+                for f in sorted(chips_dir.rglob("*.yaml")) + sorted(chips_dir.rglob("*.yml")):
+                    _add(f)
+        return extra
 
     def _memmap_pack(self, module_name: str) -> Optional[Path]:
         if module_name != "MemMap":
@@ -1028,11 +1211,14 @@ class CodeGenerator:
         self._memmap_cfg_cache_val = cfg
         return cfg
 
-    def _prepare_context(self, variant: Optional[str] = None) -> Dict[str, Any]:
+    def _prepare_context(self, variant: Optional[str] = None, for_eb: bool = False) -> Dict[str, Any]:
         """Prepare the complete generation context for template engines"""
         module_name = self.configuration.short_name if self.configuration else "Unknown"
         eff_variant = variant or self.variant_name
         eff_overrides = self._effective_variant_overrides(eff_variant)
+
+        if self._template_module_names_cache is None:
+            self._template_module_names_cache = self._get_template_module_names()
 
         context = {
             'module_def': self.module_def,
@@ -1043,20 +1229,21 @@ class CodeGenerator:
             'active_variant': eff_variant,
             'variant_overrides': eff_overrides,
             'project_variants': list(self.project_variants),
-            'enums': self._get_enums(),
-            'precompile_params': self._get_params_by_config_class(ConfigClass.PRE_COMPILE, variant=eff_variant) if self.configuration else [],
-            'linktime_params': self._get_params_by_config_class(ConfigClass.LINK_TIME, variant=eff_variant) if self.configuration else [],
-            'postbuild_params': self._get_params_by_config_class(ConfigClass.POST_BUILD, variant=eff_variant) if self.configuration else [],
-            'references': self._get_references(variant=eff_variant) if self.configuration else [],
             'header_guard': f"{module_name.upper()}_CFG_H",
             'all_modules': self.all_configurations,  # Corrected: Include for cross-module access
-            'template_module_names': self._get_template_module_names(),  # Modules with templates (MODULE-DEF)
+            'template_module_names': self._template_module_names_cache,  # Modules with templates (MODULE-DEF)
             'chip_definition': self._resolve_chip_definition(),
             # A malformed project memorymap.json must stop generation.  A missing
             # file remains a valid absent configuration because strict resolution
             # only raises when the file exists and cannot be loaded.
             'memory_map_config': self._resolve_memory_map_config(strict=True),
         }
+        if not for_eb:
+            context['enums'] = self._get_enums()
+            context['precompile_params'] = self._get_params_by_config_class(ConfigClass.PRE_COMPILE, variant=eff_variant) if self.configuration else []
+            context['linktime_params'] = self._get_params_by_config_class(ConfigClass.LINK_TIME, variant=eff_variant) if self.configuration else []
+            context['postbuild_params'] = self._get_params_by_config_class(ConfigClass.POST_BUILD, variant=eff_variant) if self.configuration else []
+            context['references'] = self._get_references(variant=eff_variant) if self.configuration else []
         
         import datetime
         context['datetime'] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -1237,6 +1424,34 @@ class CodeGenerator:
         )
         return priority_paths + fallback_paths
 
+    def _get_or_build_eb_context(self, context: Dict[str, Any]) -> Tuple[Any, Any]:
+        """Return a reusable ``(symbol_table, enable_result)`` for EB rendering."""
+        eff_overrides = context.get('variant_overrides') or {}
+        if self._shared_eb_context is not None and not eff_overrides:
+            return self._shared_eb_context
+
+        eff_variant = context.get('active_variant') or ""
+        proj_vars = tuple(v for v in (context.get('project_variants') or []) if v)
+        ov_sig = tuple(sorted((k, repr(v)) for k, v in eff_overrides.items())) if eff_overrides else ()
+        key = (eff_variant, proj_vars, ov_sig)
+        if self._local_eb_context is not None and self._local_eb_context_key == key:
+            return self._local_eb_context
+
+        st, en = build_shared_eb_symbol_table(
+            self.all_configurations,
+            current_module=(self.module_def, self.configuration),
+            active_variant=context.get('active_variant'),
+            variant_overrides=eff_overrides or None,
+            override_module_name=context.get('module_name'),
+            project_variants=context.get('project_variants'),
+            ecu_resources=self.ecu_resources,
+            template_module_names=context.get('template_module_names'),
+            strict=False,
+        )
+        self._local_eb_context = (st, en)
+        self._local_eb_context_key = key
+        return st, en
+
     def _render_single_file(self, t_info: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
         """Render one template into text without writing to disk.
 
@@ -1244,11 +1459,6 @@ class CodeGenerator:
         """
         module_name = self.configuration.short_name
         template_type = t_info['type']
-
-        # Prepare context
-        context = self._prepare_context()
-        context.update(getattr(self, "_startup_variables", {}))
-        context['header_guard'] = f"{module_name.upper()}_{template_type.replace('.', '_').upper()}"
 
         template_name = t_info['template_name']
         original_path = t_info.get('original_path')
@@ -1265,23 +1475,43 @@ class CodeGenerator:
                 logger.error(err_msg)
                 return None, err_msg
 
+        is_eb = bool(template_content and "[!" in template_content)
+
+        # Prepare context (skip Jinja-only parameter/enum dicts for EB templates)
+        context = self._prepare_context(for_eb=is_eb)
+        context.update(getattr(self, "_startup_variables", {}))
+        context['header_guard'] = f"{module_name.upper()}_{template_type.replace('.', '_').upper()}"
+
         if template_content:
             # Automatic engine selection: EB syntax [! ... !] vs Standard
-            if "[!" in template_content:
+            if is_eb:
                 logger.debug(f"Detected EB syntax in {template_name}, using EBTemplateEngine")
                 priority_paths, fallback_paths = self._split_include_search_paths(
                     module_name, template_source_dir
                 )
+                shared_st, shared_en = self._get_or_build_eb_context(context)
                 eb_engine = EBTemplateEngine(
                     strict=False,
                     template_dir=template_source_dir,
                     include_search_paths=fallback_paths,
                     priority_include_paths=priority_paths,
                     include_template_parent=False,
+                    shared_symbol_table=shared_st,
+                    shared_enable_result=shared_en,
                 )
                 context['all_modules'] = self.all_configurations
                 try:
-                    rendered = eb_engine.render(template_content, context, ecu_resources=self.ecu_resources, template_file=original_path)
+                    with eb_engine.renderer.symbol_table.track_access() as accessed:
+                        rendered = eb_engine.render(
+                            template_content,
+                            context,
+                            ecu_resources=self.ecu_resources,
+                            template_file=original_path,
+                        )
+                    self._last_accessed_modules.update(accessed)
+                    self._last_included_files.update(
+                        getattr(eb_engine.renderer, '_included_files', ())
+                    )
                     # EB ends every generated file with a line break, also when the template's
                     # last line has none (written in text mode: the platform's line break)
                     if rendered and not rendered.endswith(('\n', '\r')):
@@ -1306,6 +1536,7 @@ class CodeGenerator:
                     logger.error(err_msg, exc_info=True)
                     return None, err_msg
             else:
+                self._used_non_eb_template = True
                 from .template_engine import TemplateEngine
                 engine = TemplateEngine()
                 try:

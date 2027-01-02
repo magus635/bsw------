@@ -16,6 +16,7 @@ See openspec/changes/align-eb-value-semantics/design.md.
 """
 import math
 import re
+from functools import lru_cache
 from typing import Any, List
 
 NUMBER_LITERAL_RE = re.compile(r'^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$')
@@ -335,26 +336,31 @@ def _top_level_arithmetic(expr: str) -> bool:
     return False
 
 
+_SIMPLE_NUM_RE = re.compile(r'^-?\d+(\.\d+)?$')
+_FUNC_CALL_START_RE = re.compile(r'^[\w:\-]+\s*\(')
+_PATH_START_RE = re.compile(r'^(\.{1,2}|/|\*|[A-Za-z_])')
+
+
+@lru_cache(maxsize=16384)
 def is_path_like(expr: str) -> bool:
     """True when expr is a location path, whose value is a node-set: OsTask/*[...],
     ../Name, $var/Child, node:ref(.)/Child. Literals, plain variables, plain function
     calls and arithmetic are not."""
-    import re
     e = expr.strip()
     if not e or is_quoted_literal(e):
         return False
     # 'true' / 'false' without parentheses are location paths (child elements of that name) in
     # XPath, not booleans: node:value(X) = true is false in EB (Os ORTI OsStackMonitoring)
-    if re.match(r'^-?\d+(\.\d+)?$', e) or e.startswith('@'):
+    if _SIMPLE_NUM_RE.match(e) or e.startswith('@'):
         return False
     if _top_level_arithmetic(e):
         return False
     for op in ('=', '<', '>', ' and ', ' or '):
-        if _top_level_find(e, op):
+        if op in e and _top_level_find(e, op):
             return False
     if e.startswith('$'):
         return '/' in e or '[' in e
-    m = re.match(r'^[\w:\-]+\s*\(', e)
+    m = _FUNC_CALL_START_RE.match(e)
     if m:
         # a function call is a path only when a step or predicate follows it
         depth = 0
@@ -375,10 +381,12 @@ def is_path_like(expr: str) -> bool:
                     rest = e[i + 1:].strip()
                     return rest.startswith(('/', '['))
         return False
-    return bool(re.match(r'^(\.{1,2}|/|\*|[A-Za-z_])', e))
+    return bool(_PATH_START_RE.match(e))
 
 
 def _top_level_find(expr: str, op: str) -> bool:
+    if op not in expr:
+        return False
     depth = 0
     quote = None
     for i, c in enumerate(expr):

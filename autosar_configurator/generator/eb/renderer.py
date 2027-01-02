@@ -9,6 +9,7 @@ Orchestrates the complete template processing pipeline:
 5. Handle INCLUDE recursively
 6. Output rendered string
 """
+from functools import lru_cache
 from typing import Optional, Dict, Any, List, Union, Tuple
 from pathlib import Path
 import logging
@@ -45,6 +46,210 @@ from ...core.model.definition_model import EcucModuleDef
 from ...core.model.configuration_model import EcucModuleConfiguration
 
 
+_RE_ECU_LIST = re.compile(r'^ecu:list\s*\(')
+_RE_FUNC_CALL_PREFIX = re.compile(r'^[\w:\-]+\s*\(')
+_RE_PURE_VAR = re.compile(r'^[A-Za-z0-9_/]+$')
+_RE_VAR_PATTERNS = (
+    re.compile(r'"(\w+)"\s*=\s*(.+)', re.DOTALL),
+    re.compile(r"'(\w+)'\s*=\s*(.+)", re.DOTALL),
+    re.compile(r'(\w+)\s*=\s*(.+)', re.DOTALL),
+)
+_RE_SUB_VAR = re.compile(r'\$([A-Za-z_][A-Za-z0-9_]*)')
+_RE_POS_EQ = re.compile(r'^position\s*\(\)\s*=\s*(.+)$')
+_RE_POS_FUNC = re.compile(r'position\s*\(\)')
+_RE_FOR_HEADER = re.compile(r'"?(\$?\w+)"?\s*=\s*(.+?)\s+TO\s+(.+)', re.IGNORECASE)
+_RE_NAMED_ARG = re.compile(r'^\s*["\']?([\w:]+)["\']?\s*=(.*)$')
+_COMP_OPS = ('==', '!=', '>=', '<=', '>', '<', '=')
+_MATH_OPS = ('+', '-')
+_MATH_HIGH_OPS = ('*', ' div ', ' mod ')
+_EXPR_OP_GROUPS = (
+    (_COMP_OPS, 'comp'),
+    (_MATH_OPS, 'math'),
+    (_MATH_HIGH_OPS, 'math_high'),
+)
+
+
+@lru_cache(maxsize=512)
+def _tokenize_cached(template: str) -> Tuple[Token, ...]:
+    return tuple(tokenize(template))
+
+
+@lru_cache(maxsize=32768)
+def _split_top_level_cached(s: str, ops: Tuple[str, ...]) -> Tuple[str, ...]:
+    """Cached, zero-slice top-level operator splitter."""
+    clean_ops = tuple((op.strip(), op.strip().lower(), op.strip().isalpha()) for op in ops if op.strip())
+    if not clean_ops:
+        return ()
+    s_low = s.lower()
+    if not any(op_low in s_low for _, op_low, _ in clean_ops):
+        return ()
+
+    parts: List[str] = []
+    depth = 0
+    in_quote = None
+    start = 0
+    i = 0
+    n = len(s)
+    while i < n:
+        char = s[i]
+        if in_quote is not None:
+            if char == in_quote:
+                in_quote = None
+            i += 1
+            continue
+        if char == '"' or char == "'":
+            in_quote = char
+            i += 1
+            continue
+        if char == '(' or char == '[':
+            depth += 1
+            i += 1
+            continue
+        if char == ')' or char == ']':
+            depth -= 1
+            i += 1
+            continue
+        if depth == 0:
+            found_len = 0
+            for op, op_low, is_alpha in clean_ops:
+                if s_low.startswith(op_low, i):
+                    if is_alpha:
+                        before = s[i - 1] if i > 0 else ' '
+                        after = s[i + len(op)] if i + len(op) < n else ' '
+                        if not (before.isalnum() or before == '_' or before == ':') and \
+                           not (after.isalnum() or after == '_'):
+                            found_len = len(op)
+                            break
+                    else:
+                        found_len = len(op)
+                        break
+            if found_len:
+                parts.append(s[start:i].strip())
+                i += found_len
+                start = i
+                continue
+        i += 1
+
+    if start < n:
+        parts.append(s[start:].strip())
+    elif parts:
+        # Match original behaviour when trailing segment is empty: only append if non-empty
+        pass
+    return tuple(parts) if len(parts) > 1 else ()
+
+
+@lru_cache(maxsize=32768)
+def _find_top_level_op_cached(s: str, ops: Tuple[str, ...]) -> Optional[Tuple[str, str, str]]:
+    """Cached, zero-slice right-most top-level binary operator finder."""
+    if not any(op in s for op in ops):
+        return None
+    depth = 0
+    in_quote = None
+    last_found = None
+    n = len(s)
+
+    for i in range(n):
+        char = s[i]
+        if in_quote is not None:
+            if char == in_quote:
+                in_quote = None
+            continue
+        if char == '"' or char == "'":
+            in_quote = char
+            continue
+        if char == '(' or char == '[':
+            depth += 1
+        elif char == ')' or char == ']':
+            depth -= 1
+        elif depth == 0:
+            if char == '=' and i > 0 and s[i - 1] in '!<>=':
+                continue
+            for op in ops:
+                if s.startswith(op, i):
+                    if op == '*':
+                        if i == 0 or s[i - 1] == '/':
+                            continue
+                    stripped_op = op.strip()
+                    if stripped_op.isalpha():
+                        if op != stripped_op:
+                            last_found = (op, s[:i], s[i + len(op):])
+                        else:
+                            before = s[i - 1] if i > 0 else ' '
+                            after = s[i + len(op)] if i + len(op) < n else ' '
+                            if not (before.isalnum() or before == '_') and \
+                               not (after.isalnum() or after == '_'):
+                                last_found = (op, s[:i], s[i + len(op):])
+                    else:
+                        if op in ('+', '-'):
+                            if ebv.is_scientific_exponent_sign(s, i):
+                                continue
+                            if ebv.is_unary_sign_after_operator(s, i):
+                                continue
+                        if op == '-':
+                            before = s[i - 1] if i > 0 else ' '
+                            after = s[i + 1] if i + 1 < n else ' '
+                            if (before.isalpha() or before == '_') and (after.isalpha() or after == '_'):
+                                continue
+                        last_found = (op, s[:i], s[i + len(op):])
+                        break
+    return last_found
+
+
+@lru_cache(maxsize=32768)
+def _parse_condition_cached(condition: str) -> Tuple[Any, ...]:
+    """Parse condition syntax tree top step once per unique condition string."""
+    # Strip balanced outer parentheses (e.g., "(expr = 'value')")
+    if condition.startswith('(') and condition.endswith(')'):
+        depth = 0
+        all_nested = True
+        last_idx = len(condition) - 1
+        for i, c in enumerate(condition):
+            if c == '(':
+                depth += 1
+            elif c == ')':
+                depth -= 1
+            if depth == 0 and i < last_idx:
+                all_nested = False
+                break
+        if all_nested:
+            condition = condition[1:-1].strip()
+
+    if condition.startswith('!(') and condition.endswith(')'):
+        inner = condition[1:]
+        depth = 0
+        balanced = True
+        last_idx = len(inner) - 1
+        for i, c in enumerate(inner):
+            if c == '(':
+                depth += 1
+            elif c == ')':
+                depth -= 1
+            if depth == 0 and i < last_idx:
+                balanced = False
+                break
+        if balanced:
+            return ('not', inner[1:-1].strip())
+    if condition.startswith('!') and not condition.startswith('!='):
+        return ('not', condition[1:].strip())
+    if condition.lower().startswith('not '):
+        return ('not', condition[4:].strip())
+
+    or_parts = _split_top_level_cached(condition, ('or',))
+    if len(or_parts) > 1:
+        return ('or', or_parts)
+
+    and_parts = _split_top_level_cached(condition, ('and',))
+    if len(and_parts) > 1:
+        return ('and', and_parts)
+
+    for op_raw in _COMP_OPS:
+        parts = _split_top_level_cached(condition, (op_raw,))
+        if parts:
+            return ('comp', op_raw, parts[0], parts[1])
+
+    return ('atomic', condition)
+
+
 class Renderer:
     """Main template renderer for EB Tresos-compatible templates.
     
@@ -54,7 +259,9 @@ class Renderer:
         output = renderer.render(template_string)
     """
     
-    def __init__(self, strict: bool = True, template_dir: Optional[Path] = None, include_search_paths: Optional[List[Path]] = None):
+    def __init__(self, strict: bool = True, template_dir: Optional[Path] = None,
+                 include_search_paths: Optional[List[Path]] = None,
+                 symbol_table: Optional[SymbolTable] = None):
         """Initialize renderer.
         
         Args:
@@ -85,7 +292,7 @@ class Renderer:
             self.include_search_paths.append(self.template_dir)
         
         # Core components
-        self.symbol_table = SymbolTable()
+        self.symbol_table = symbol_table if symbol_table is not None else SymbolTable()
         self.overlay_engine = OverlayEngine(self.symbol_table, strict=strict)
         
         # Execution context per spec Section 3
@@ -108,6 +315,7 @@ class Renderer:
         
         # Template cache for INCLUDE
         self._template_cache: Dict[str, str] = {}
+        self._included_files: set = set()
         
         # Macro definitions: name -> (params, tokens, start, end)
         self._macros: Dict[str, tuple] = {}
@@ -243,6 +451,7 @@ class Renderer:
         """
 
         root_node = None
+        self._included_files.clear()
         # Reset context stack
         if module_name:
             root_node = self.symbol_table.get_module(module_name)
@@ -319,6 +528,9 @@ class Renderer:
 
         self._output_buffer = []
         self._suppress_next_newline = False
+        self._macros = {}
+        if self._builtins is not None and hasattr(self._builtins, 'unimplemented_calls'):
+            self._builtins.unimplemented_calls.clear()
 
         # Set initial context node if path provided
         if context_path and root_node:
@@ -335,8 +547,8 @@ class Renderer:
             if initial_context_node:
                 self._context_stack.push(initial_context_node)
 
-        # Tokenize
-        tokens = tokenize(template)
+        # Tokenize (cached per unique template text)
+        tokens = _tokenize_cached(template)
         
         # Execute
         self._execute_tokens(tokens, 0, len(tokens))
@@ -756,14 +968,9 @@ class Renderer:
         match = None
 
         # Try quoted format first
-        patterns = [
-            r'"(\w+)"\s*=\s*(.+)',  # "name" = expr
-            r"'(\w+)'\s*=\s*(.+)",  # 'name' = expr
-            r'(\w+)\s*=\s*(.+)',    # name = expr
-        ]
-
-        for pattern in patterns:
-            match = re.match(pattern, content.strip(), re.DOTALL)
+        content_stripped = content.strip()
+        for pattern in _RE_VAR_PATTERNS:
+            match = pattern.match(content_stripped)
             if match:
                 break
 
@@ -884,7 +1091,9 @@ class Renderer:
                 return match.group(0)
 
         # Match $varname (alphanumeric and underscore)
-        result = re.sub(r'\$([A-Za-z_][A-Za-z0-9_]*)', replace_var, text)
+        if '$' not in text:
+            return text
+        result = _RE_SUB_VAR.sub(replace_var, text)
         return result
 
 
@@ -1179,9 +1388,11 @@ class Renderer:
                 raise TemplateParseError(f"Include file not found: {filename} (searched in {self.include_search_paths})")
             return
 
+        self._included_files.add(str(include_path))
+
         try:
             template = self._load_template_file(include_path)
-            tokens = tokenize(template)
+            tokens = _tokenize_cached(template)
             
             self._recursion_depth += 1
             prev_template_file = self._template_file
@@ -1207,7 +1418,6 @@ class Renderer:
     
     def _evaluate_expression(self, expr: str) -> Any:
         """Evaluate an expression and return its value."""
-        import re
         if expr is None: return None
         expr = expr.strip()
         if not expr: return None
@@ -1244,8 +1454,7 @@ class Renderer:
             var_name = expr[1:]
             # Check if this is a pure variable reference (no operators like + - * / etc.)
             # A pure variable name contains only alphanumeric, underscore, and optionally /
-            is_pure_var = all(c.isalnum() or c in '_/' for c in var_name)
-            if is_pure_var:
+            if _RE_PURE_VAR.match(var_name):
                 if '/' in var_name:
                     return self._unwrap_value(self._evaluate_xpath(expr))
                 if self._context_stack.has_variable(var_name):
@@ -1260,11 +1469,12 @@ class Renderer:
             # Check if this is a complete parenthesized expression (balanced)
             depth = 0
             is_balanced = True
+            last_idx = len(expr) - 1
             for i, char in enumerate(expr):
                 if char == '(': depth += 1
                 elif char == ')': depth -= 1
                 # If depth becomes 0 before the end, parentheses are not balanced
-                if depth == 0 and i < len(expr) - 1:
+                if depth == 0 and i < last_idx:
                     is_balanced = False
                     break
             if is_balanced and depth == 0:
@@ -1272,100 +1482,20 @@ class Renderer:
                 inner = expr[1:-1].strip()
                 return self._evaluate_expression(inner)
 
-        # Helper to find operators NOT inside parentheses or brackets
-        # For left-associative operators (like div), we need to find the LAST occurrence
-        # to ensure (a div b div c) is computed as ((a div b) div c)
-        def find_top_level_op(s: str, ops: List[str]) -> Optional[Tuple[str, str, str]]:
-            depth = 0
-            in_quote = None
-            last_found = None  # Track the last found operator position
-
-            for i in range(len(s)):
-                char = s[i]
-                if char in ('"', "'"):
-                    if in_quote == char: in_quote = None
-                    elif in_quote is None: in_quote = char
-                if in_quote: continue
-
-                if char in ('(', '['): depth += 1
-                elif char in (')', ']'): depth -= 1
-                elif depth == 0:
-                    # The '=' of '!=', '<=', '>=', '==' is not an operator of its own
-                    if s[i] == '=' and i > 0 and s[i-1] in '!<>=':
-                        continue
-                    # Check for operators
-                    for op in ops:
-                        if s[i:].startswith(op):
-                            # SPECIAL CASE: if op is '*', check if it's an XPath wildcard
-                            # XPath wildcards often follow '/' or are at start/end of segment
-                            if op == '*':
-                                prev_char = s[i-1] if i > 0 else None
-                                if prev_char == '/':
-                                    continue # Skip '/' followed by '*' as it's XPath
-                                # '*' at start of expression is XPath wildcard, not multiplication
-                                # (multiplication requires a left operand)
-                                if i == 0:
-                                    continue
-
-                            # Ensure it's not a substring of a larger identifier
-                            # if it's a word operator like 'div'
-                            stripped_op = op.strip()
-                            if stripped_op.isalpha():
-                                # For operators with surrounding spaces (like ' div '),
-                                # the spaces already serve as word boundaries
-                                if op != stripped_op:
-                                    # Operator has surrounding spaces, no extra boundary check needed
-                                    last_found = (op, s[:i], s[i+len(op):])
-                                else:
-                                    # Check boundaries if it's a word without spaces
-                                    before = s[i-1] if i > 0 else ' '
-                                    after = s[i+len(op)] if i+len(op) < len(s) else ' '
-                                    if not (before.isalnum() or before == '_') and \
-                                       not (after.isalnum() or after == '_'):
-                                        last_found = (op, s[:i], s[i+len(op):])
-                            else:
-                                # For symbol operators like + - * /
-                                # Skip exponent signs inside scientific notation (e.g. 5.001e-05, 1.0E+8)
-                                # and unary signs immediately following another operator (e.g. 1e8 * -5e-5).
-                                if op in ('+', '-'):
-                                    if ebv.is_scientific_exponent_sign(s, i):
-                                        continue
-                                    if ebv.is_unary_sign_after_operator(s, i):
-                                        continue
-                                # SPECIAL CASE: '-' could be part of a function name like 'substring-after'
-                                # Check if both sides are alphanumeric (part of identifier)
-                                if op == '-':
-                                    before = s[i-1] if i > 0 else ' '
-                                    after = s[i+1] if i+1 < len(s) else ' '
-                                    # If '-' is surrounded by letters or underscores, it's likely part of a name (like substring-after)
-                                    # If it's surrounded by digits, it's almost certainly subtraction (like 1-1)
-                                    if (before.isalpha() or before == '_') and (after.isalpha() or after == '_'):
-                                        continue  # Skip, this is part of a function name
-                                last_found = (op, s[:i], s[i+len(op):])
-                                break   # longest operator at this position ('>=' not '>')
-
-            return last_found
-
         # 3. Logical Operators (Top-level only). 'or' binds loosest, so split on it
         # first: "a or b and c" is "a or (b and c)"
-        or_parts = self._split_top_level(expr, [' or '])
+        or_parts = _split_top_level_cached(expr, (' or ',))
         if len(or_parts) > 1:  # Only if we actually split on 'or'
             return any(self._evaluate_condition(p) for p in or_parts)
 
-        and_parts = self._split_top_level(expr, [' and '])
+        and_parts = _split_top_level_cached(expr, (' and ',))
         if len(and_parts) > 1:  # Only if we actually split on 'and'
             return all(self._evaluate_condition(p) for p in and_parts)
 
         # 4. Arithmetic and Comparison Operations (Top-level only)
         # Split on lowest precedence first
-        op_groups = [
-            (['==', '!=', '>=', '<=', '>', '<', '='], 'comp'),
-            (['+', '-'], 'math'),
-            (['*', ' div ', ' mod '], 'math_high')
-        ]
-        
-        for ops, group_type in op_groups:
-            found = find_top_level_op(expr, ops)
+        for ops, group_type in _EXPR_OP_GROUPS:
+            found = _find_top_level_op_cached(expr, ops)
             if found:
                 op, left, right = found
                 if group_type == 'comp':
@@ -1412,7 +1542,7 @@ class Renderer:
         # 4. Function call (Handle explicitly to avoid mixing with XPath)
         # Note: Function names can contain hyphens (e.g., substring-after, substring-before)
         # Also handle function calls with indexing like func(...)[index]
-        if re.match(r'^[\w:\-]+\s*\(', expr):
+        if _RE_FUNC_CALL_PREFIX.match(expr):
             # Find matching closing parenthesis
             depth = 0
             first_open = expr.find('(')
@@ -1456,9 +1586,8 @@ class Renderer:
                                     idx_val = 0 # Scalar as list of length 1
                             elif 'position()' in idx_str:
                                 # Handle [position() = N] pattern commonly used in EB templates
-                                import re
                                 # Match simple position()=N or position() = N
-                                pos_match = re.search(r'^position\s*\(\)\s*=\s*(.+)$', idx_str)
+                                pos_match = _RE_POS_EQ.search(idx_str)
                                 if pos_match:
                                     val_expr = pos_match.group(1)
                                     evaluated = self._evaluate_expression(val_expr)
@@ -1471,7 +1600,7 @@ class Renderer:
                                     # Apply as filter: iterate each item, bind position(), check condition
                                     for pos_idx, item in enumerate(result):
                                         # Replace position() with actual 1-based position
-                                        check_expr = re.sub(r'position\s*\(\)', str(pos_idx + 1), idx_str)
+                                        check_expr = _RE_POS_FUNC.sub(str(pos_idx + 1), idx_str)
                                         cond_result = self._evaluate_condition(check_expr)
                                         if cond_result:
                                             return item
@@ -1591,61 +1720,19 @@ class Renderer:
         if ebv.is_quoted_literal(condition):
             condition = condition[1:-1].strip()
 
-        # Strip balanced outer parentheses (e.g., "(expr = 'value')")
-        if condition.startswith('(') and condition.endswith(')'):
-            depth = 0
-            all_nested = True
-            for i, c in enumerate(condition):
-                if c == '(': depth += 1
-                elif c == ')': depth -= 1
-                if depth == 0 and i < len(condition) - 1:
-                    all_nested = False
-                    break
-            if all_nested:
-                condition = condition[1:-1].strip()
-
-        # Handle negation operators (single pass)
-        if condition.startswith('!(') and condition.endswith(')'):
-            # Check if the parens after ! are balanced
-            inner = condition[1:]
-            depth = 0
-            balanced = True
-            for i, c in enumerate(inner):
-                if c == '(': depth += 1
-                elif c == ')': depth -= 1
-                if depth == 0 and i < len(inner) - 1:
-                    balanced = False
-                    break
-            if balanced:
-                res = not self._evaluate_condition(inner[1:-1].strip())
-                return res
-        if condition.startswith('!') and not condition.startswith('!='):
-            res = not self._evaluate_condition(condition[1:].strip())
-            return res
-        if condition.lower().startswith('not '):
-            res = not self._evaluate_condition(condition[4:].strip())
-            return res
-
-        # Handle 'and' / 'or' with unified parenthesis-aware splitting
-        # (Logical operators have lower precedence than comparisons; 'or' binds
-        # loosest, so "a or b and c" is "a or (b and c)")
-        or_parts = self._split_top_level(condition, ['or'])
-        if len(or_parts) > 1:  # Only if we actually split on 'or'
-            return any(self._evaluate_condition(p) for p in or_parts)
-
-        and_parts = self._split_top_level(condition, ['and'])
-        if len(and_parts) > 1:  # Only if we actually split on 'and'
-            return all(self._evaluate_condition(p) for p in and_parts)
-
-        # Comparison operators (after logical operators), with XPath 1.0 semantics
-        for op_raw in ['==', '!=', '>=', '<=', '>', '<', '=']:
-            parts = self._split_top_level(condition, [op_raw])
-            if parts:
-                return self._compare(op_raw, parts[0], parts[1])
-
+        parsed = _parse_condition_cached(condition)
+        kind = parsed[0]
+        if kind == 'not':
+            return not self._evaluate_condition(parsed[1])
+        if kind == 'or':
+            return any(self._evaluate_condition(p) for p in parsed[1])
+        if kind == 'and':
+            return all(self._evaluate_condition(p) for p in parsed[1])
+        if kind == 'comp':
+            return self._compare(parsed[1], parsed[2], parsed[3])
 
         # Atomic manifestation check (truthiness of single value)
-        val = self._evaluate_expression(condition)
+        val = self._evaluate_expression(parsed[1])
         val = self._unwrap_value(val)
 
         # EB sematics: empty strings, 0, false, None are all False
@@ -1666,7 +1753,7 @@ class Renderer:
         e = expr.strip()
         if e in ('true', 'false'):
             return None         # a location path (no such child), not a boolean, as in EB
-        if self._xpath_engine and ebv.is_path_like(e) and not re.match(r'^ecu:list\s*\(', e):
+        if self._xpath_engine and ebv.is_path_like(e) and not _RE_ECU_LIST.match(e):
             res = self._xpath_engine.evaluate(e, return_node=True)
             if res is not None and res != []:
                 return res
@@ -1691,59 +1778,8 @@ class Renderer:
 
     def _split_top_level(self, s: str, ops: List[str]) -> List[str]:
         """Split a string by operators NOT inside parentheses or brackets."""
-        parts = []
-        depth = 0
-        in_quote = None
-        current = []
-        i = 0
-        while i < len(s):
-            char = s[i]
-            if char in ('"', "'"):
-                if in_quote == char: in_quote = None
-                elif in_quote is None: in_quote = char
-            
-            if in_quote is None:
-                if char in ('(', '['):
-                    depth += 1
-                elif char in (')', ']'):
-                    depth -= 1
-                elif depth == 0:
-                    # Check for operators
-                    found_op = None
-                    for op_raw in ops:
-                        op = op_raw.strip()
-                        if not op: continue
-                        
-                        if s[i:].lower().startswith(op.lower()):
-                            # Boundary check for word operators (and, or)
-                            if op.isalpha():
-                                before = s[i-1] if i > 0 else ' '
-                                after = s[i+len(op)] if i+len(op) < len(s) else ' '
-                                
-                                # A boundary is any non-alphanumeric character (including whitespace/newline)
-                                # FIX: Also ensure 'before' is not ':' to prevent splitting namespaced functions like bit:or
-                                if not (before.isalnum() or before == '_' or before == ':') and \
-                                   not (after.isalnum() or after == '_'):
-                                    found_op = op
-                                    break
-                            else:
-                                # For symbols like !=, == etc.
-                                found_op = op
-                                break
-                    
-                    if found_op:
-                        parts.append(''.join(current).strip())
-                        current = []
-                        i += len(found_op)
-                        continue
-            
-            current.append(char)
-            i += 1
-        
-        if current:
-            parts.append(''.join(current).strip())
-            
-        return parts if len(parts) > 1 else []
+        res = _split_top_level_cached(s, tuple(ops))
+        return list(res) if res else []
 
     def _evaluate_function_call(self, expr: str) -> Any:
         """Evaluate a function call like node:value(...)."""
@@ -2002,13 +2038,12 @@ class Renderer:
         
         Returns index after ENDFOR.
         """
-        import re
         for_token = tokens[start]
         content = for_token.content.strip()
         
         # Parse: "var" = expr TO expr
         # The expr can be a number, a function call, or a complex expression
-        match = re.match(r'"?(\$?\w+)"?\s*=\s*(.+?)\s+TO\s+(.+)', content, re.IGNORECASE)
+        match = _RE_FOR_HEADER.match(content)
         if not match:
             if self.strict:
                 raise TemplateParseError(f"Invalid FOR syntax: {content}")
@@ -2346,7 +2381,7 @@ class Renderer:
                 arg_expr = arg_expr.strip()
 
                 # Check for named argument: ParamName = Expr or "ParamName" = Expr
-                name_match = re.match(r'^\s*["\']?([\w:]+)["\']?\s*=(.*)$', arg_expr)
+                name_match = _RE_NAMED_ARG.match(arg_expr)
                 if name_match:
                     arg_name = name_match.group(1).strip()
                     arg_val_expr = name_match.group(2).strip()

@@ -10,18 +10,312 @@ Implements XPath 2.0 subset for AUTOSAR configuration navigation:
 - Union operator: path1 | path2 | path3
 - XPath 2.0 expressions: for, if-then-else, some/every quantifiers
 """
+from functools import lru_cache
 import re
 import tempfile
 import os
-from typing import Any, List, Optional, Union, TYPE_CHECKING
+from typing import Any, List, Optional, Tuple, Union, TYPE_CHECKING
 
 from . import values as ebv
+
+_RE_RANGE = re.compile(r'^(\d+)\s+to\s+(\d+)$')
+_RE_FOR = re.compile(r'^for\s+\$(\w+)\s+in\s+(.+?)\s+return\s+(.+)$', re.IGNORECASE)
+_RE_IF_THEN_ELSE = re.compile(r'^if\s*\((.+?)\)\s+then\s+(.+?)\s+else\s+(.+)$', re.IGNORECASE)
+_RE_SOME = re.compile(r'^some\s+\$(\w+)\s+in\s+(.+?)\s+satisfies\s+(.+)$', re.IGNORECASE)
+_RE_EVERY = re.compile(r'^every\s+\$(\w+)\s+in\s+(.+?)\s+satisfies\s+(.+)$', re.IGNORECASE)
+_RE_FUNC_CALL = re.compile(r'^[\w:]+\s*\(')
+_RE_BOOL_FUNC = re.compile(r'^(node:exists?|variant:check|var:defined)\s*\(.+\)$', re.IGNORECASE)
+_RE_AS_MODCONF = re.compile(r"as:modconf\s*\(\s*['\"](\w+)['\"]\s*\)(.*)", re.IGNORECASE)
+_RE_FUNC_NAME = re.compile(r'^([\w:]+)\s*\(')
+_RE_ARITH_CHARS = re.compile(r'[\+\-\*]')
+_RE_IDENT_START = re.compile(r'^([a-zA-Z_][a-zA-Z0-9_]*)')
+_RE_PURE_VAR = re.compile(r'^\$\w+$')
+_RE_ATTR_EQ = re.compile(r"@(\w+)\s*=\s*['\"]([^'\"]+)['\"]")
+_RE_VAR_PATH = re.compile(r'^\$(\w+)(.*)')
+_RE_POS_CMP = re.compile(r"position\s*\(\s*\)\s*([-+/*]\s*\d+)?\s*([=<>!]+)\s*(\d+)")
+
+_AXIS_PATTERNS = (
+    ('descendant-or-self::', 'descendant-or-self'),
+    ('ancestor-or-self::', 'ancestor-or-self'),
+    ('following-sibling::', 'following-sibling'),
+    ('preceding-sibling::', 'preceding-sibling'),
+    ('descendant::', 'descendant'),
+    ('ancestor::', 'ancestor'),
+    ('following::', 'following'),
+    ('preceding::', 'preceding'),
+    ('attribute::', 'attribute'),
+    ('parent::', 'parent'),
+    ('child::', 'child'),
+    ('self::', 'self'),
+)
+_COMP_OPS = ('!=', '<=', '>=', '=', '<', '>')
+_PRED_ADD_OPS = (('+', '+'), ('-', '-'))
+_PRED_MUL_OPS = (('*', '*'), (' div ', '/'), (' mod ', '%'))
 
 
 
 if TYPE_CHECKING:
     from .symbol_table import ConfigurationNode, SymbolTable
     from .context import ContextStack
+
+
+@lru_cache(maxsize=32768)
+def _find_operator_outside_context_cached(expr: str, operator: str) -> int:
+    if operator not in expr:
+        return -1
+    depth = 0
+    bracket_depth = 0
+    in_quote = None
+    first_ch = operator[0]
+    for i, c in enumerate(expr):
+        if in_quote is not None:
+            if c == in_quote and (i == 0 or expr[i - 1] != '\\'):
+                in_quote = None
+            continue
+        if c in ('"', "'") and (i == 0 or expr[i - 1] != '\\'):
+            in_quote = c
+        elif c == '(':
+            depth += 1
+        elif c == ')':
+            depth -= 1
+        elif c == '[':
+            bracket_depth += 1
+        elif c == ']':
+            bracket_depth -= 1
+        elif depth == 0 and bracket_depth == 0 and c == first_ch:
+            if expr.startswith(operator, i):
+                return i
+    return -1
+
+
+@lru_cache(maxsize=32768)
+def _find_word_outside_context_cached(expr: str, word: str) -> int:
+    word_low = word.lower()
+    expr_low = expr.lower()
+    if word_low not in expr_low:
+        return -1
+    depth = 0
+    in_quote = None
+    expr_len = len(expr)
+    word_len = len(word)
+    first_ch = word_low[0]
+
+    for i, c in enumerate(expr):
+        if in_quote is not None:
+            if c == in_quote and (i == 0 or expr[i - 1] != '\\'):
+                in_quote = None
+            continue
+        if c in ('"', "'") and (i == 0 or expr[i - 1] != '\\'):
+            in_quote = c
+        elif c == '(' or c == '[':
+            depth += 1
+        elif c == ')' or c == ']':
+            depth -= 1
+        elif depth == 0 and expr_low[i] == first_ch and expr_low.startswith(word_low, i):
+            prev_ok = (i == 0) or (expr[i - 1].isspace() or expr[i - 1] in '()[]')
+            next_idx = i + word_len
+            next_ok = (next_idx == expr_len) or (expr[next_idx].isspace() or expr[next_idx] in '()[]')
+            if prev_ok and next_ok:
+                return i
+    return -1
+
+
+@lru_cache(maxsize=32768)
+def _is_condition_cached(expr: str) -> bool:
+    if _find_word_outside_context_cached(expr, 'or') != -1:
+        return True
+    if _find_word_outside_context_cached(expr, 'and') != -1:
+        return True
+    for op in ('=', '!=', '<', '>', '<=', '>='):
+        if _find_operator_outside_context_cached(expr, op) != -1:
+            return True
+
+    stripped = expr.strip()
+    if stripped.startswith('(') and stripped.endswith(')'):
+        depth = 0
+        wrapped = True
+        for i in range(len(stripped) - 1):
+            c = stripped[i]
+            if c == '(':
+                depth += 1
+            elif c == ')':
+                depth -= 1
+            if depth == 0 and i > 0:
+                wrapped = False
+                break
+        if wrapped and _is_condition_cached(stripped[1:-1].strip()):
+            return True
+
+    if _RE_BOOL_FUNC.match(stripped):
+        return True
+    return False
+
+
+@lru_cache(maxsize=32768)
+def _find_pred_arith_op_cached(s: str, mode: int) -> Tuple[int, int, Optional[str]]:
+    if mode == 0:
+        if '+' not in s and '-' not in s:
+            return -1, 0, None
+        ops = _PRED_ADD_OPS
+    else:
+        if '*' not in s and ' div ' not in s and ' mod ' not in s:
+            return -1, 0, None
+        ops = _PRED_MUL_OPS
+
+    depth = 0
+    bracket_depth = 0
+    in_quote = None
+    slen = len(s)
+    for i in range(slen - 1, -1, -1):
+        c = s[i]
+        if c in ('"', "'") and (i == 0 or s[i - 1] != '\\'):
+            if in_quote == c:
+                in_quote = None
+            elif in_quote is None:
+                in_quote = c
+        elif in_quote is None:
+            if c == ')':
+                depth += 1
+            elif c == '(':
+                depth -= 1
+            elif c == ']':
+                bracket_depth += 1
+            elif c == '[':
+                bracket_depth -= 1
+            elif depth == 0 and bracket_depth == 0:
+                for op, py_op in ops:
+                    if op == ' div ':
+                        if i >= 4 and s.startswith(' div ', i - 4):
+                            return i - 4, 5, py_op
+                    elif op == ' mod ':
+                        if i >= 4 and s.startswith(' mod ', i - 4):
+                            return i - 4, 5, py_op
+                    elif c == op:
+                        if op in ('+', '-'):
+                            if ebv.is_scientific_exponent_sign(s, i):
+                                continue
+                            if ebv.is_unary_sign_after_operator(s, i):
+                                continue
+                        if op == '-':
+                            before = s[i - 1] if i > 0 else ' '
+                            after = s[i + 1] if i + 1 < slen else ' '
+                            if (before.isalpha() or before == '_') and (after.isalpha() or after == '_'):
+                                continue
+                        return i, 1, py_op
+    return -1, 0, None
+
+
+@lru_cache(maxsize=32768)
+def _find_comparison_op_cached(cond: str) -> Tuple[int, Optional[str]]:
+    if '=' not in cond and '<' not in cond and '>' not in cond:
+        return -1, None
+    paren_depth = 0
+    bracket_depth = 0
+    in_quote = None
+    for i, c in enumerate(cond):
+        if c in ('"', "'") and (i == 0 or cond[i - 1] != '\\'):
+            if in_quote == c:
+                in_quote = None
+            elif in_quote is None:
+                in_quote = c
+        elif in_quote is None:
+            if c == '(':
+                paren_depth += 1
+            elif c == ')':
+                paren_depth -= 1
+            elif c == '[':
+                bracket_depth += 1
+            elif c == ']':
+                bracket_depth -= 1
+            elif paren_depth == 0 and bracket_depth == 0 and c in ('!', '<', '>', '='):
+                for op in _COMP_OPS:
+                    if cond.startswith(op, i):
+                        if op == '=' and i > 0 and cond[i - 1] in ('!', '<', '>'):
+                            continue
+                        return i, op
+    return -1, None
+
+
+def _extract_static_segment(segment: str) -> Tuple[str, Tuple[str, ...]]:
+    first_bracket = segment.find('[')
+    if first_bracket == -1:
+        return segment.strip(), ()
+    name = segment[:first_bracket].strip()
+    predicate_str = segment[first_bracket:]
+    predicates: List[str] = []
+    i = 0
+    plen = len(predicate_str)
+    while i < plen:
+        if predicate_str[i] == '[':
+            depth = 1
+            start = i + 1
+            j = i + 1
+            while j < plen and depth > 0:
+                ch = predicate_str[j]
+                if ch == '[':
+                    depth += 1
+                elif ch == ']':
+                    depth -= 1
+                j += 1
+            if depth == 0:
+                predicates.append(predicate_str[start:j - 1])
+                i = j
+            else:
+                break
+        else:
+            i += 1
+    return name, tuple(predicates)
+
+
+@lru_cache(maxsize=32768)
+def _parse_path_static_cached(xpath: str) -> Tuple[dict, ...]:
+    if xpath.startswith('//'):
+        xpath = xpath[2:]
+        first_segment_axis = 'descendant'
+    else:
+        first_segment_axis = 'child'
+
+    if '[' not in xpath:
+        parts = [p for p in xpath.split('/') if p]
+    else:
+        parts = []
+        start = 0
+        bracket_depth = 0
+        for idx, char in enumerate(xpath):
+            if char == '[':
+                bracket_depth += 1
+            elif char == ']':
+                bracket_depth -= 1
+            elif char == '/' and bracket_depth == 0:
+                if idx > start:
+                    parts.append(xpath[start:idx])
+                start = idx + 1
+        if start < len(xpath):
+            parts.append(xpath[start:])
+
+    segments: List[dict] = []
+    for i, part in enumerate(parts):
+        axis = first_segment_axis if i == 0 else 'child'
+        if part == '..':
+            segments.append({'name': '..', 'predicates': (), 'axis': 'parent'})
+            continue
+        if part == '.':
+            segments.append({'name': '.', 'predicates': (), 'axis': 'self'})
+            continue
+        if part.startswith('@'):
+            name, predicates = _extract_static_segment(part[1:])
+            segments.append({'name': name, 'predicates': predicates, 'axis': 'attribute'})
+            continue
+        if '::' in part:
+            part_lower = part.lower()
+            for axis_prefix, axis_name in _AXIS_PATTERNS:
+                if part_lower.startswith(axis_prefix):
+                    axis = axis_name
+                    part = part[len(axis_prefix):]
+                    break
+        name, predicates = _extract_static_segment(part)
+        segments.append({'name': name, 'predicates': predicates, 'axis': axis})
+    return tuple(segments)
 
 
 class XPathEngine:
@@ -126,111 +420,111 @@ class XPathEngine:
              return self._evaluate_condition(xpath)
         
         # =============================================
-        # XPath 2.0/3.0 Advanced Features
+        # XPath 2.0/3.0 Advanced Features (fast guard: all require whitespace)
         # =============================================
-        
-        # Handle range expression: "1 to 10"
-        range_match = re.match(r'^(\d+)\s+to\s+(\d+)$', xpath)
-        if range_match:
-            start = int(range_match.group(1))
-            end = int(range_match.group(2))
-            self._skip_unwrap = True
-            return list(range(start, end + 1))
-        
-        # Handle for expression: "for $x in //Item return $x/Name"
-        for_match = re.match(r'^for\s+\$(\w+)\s+in\s+(.+?)\s+return\s+(.+)$', xpath, re.IGNORECASE)
-        if for_match:
-            var_name = for_match.group(1)
-            in_expr = for_match.group(2).strip()
-            return_expr = for_match.group(3).strip()
-            
-            # Evaluate the "in" expression to get the sequence
-            items = self.evaluate(in_expr)
-            if items is None:
-                return []
-            if not isinstance(items, list):
-                items = [items]
-            
-            results = []
-            for item in items:
-                # Set the loop variable
-                self.context_stack.push(item if hasattr(item, 'node_type') else self.context_stack.current_node())
-                self.context_stack.set_variable(var_name, item)
-                try:
-                    result = self.evaluate(return_expr)
-                    if result is not None:
-                        if isinstance(result, list):
-                            results.extend(result)
-                        else:
-                            results.append(result)
-                finally:
-                    self.context_stack.pop()
-            self._skip_unwrap = True
-            return results
-        
-        # Handle if-then-else expression: "if ($a > 0) then 'yes' else 'no'"
-        if_match = re.match(r'^if\s*\((.+?)\)\s+then\s+(.+?)\s+else\s+(.+)$', xpath, re.IGNORECASE)
-        if if_match:
-            condition_expr = if_match.group(1).strip()
-            then_expr = if_match.group(2).strip()
-            else_expr = if_match.group(3).strip()
-            
-            # Evaluate condition
-            condition_result = self._evaluate_condition(condition_expr)
-            
-            if condition_result:
-                return self._evaluate_simple_value(then_expr)
-            else:
-                return self._evaluate_simple_value(else_expr)
-        
-        # Handle some quantifier: "some $x in //Item satisfies $x/Value > 10"
-        some_match = re.match(r'^some\s+\$(\w+)\s+in\s+(.+?)\s+satisfies\s+(.+)$', xpath, re.IGNORECASE)
-        if some_match:
-            var_name = some_match.group(1)
-            in_expr = some_match.group(2).strip()
-            test_expr = some_match.group(3).strip()
-            
-            items = self.evaluate(in_expr)
-            if items is None:
+        if ' ' in xpath:
+            # Handle range expression: "1 to 10"
+            range_match = _RE_RANGE.match(xpath)
+            if range_match:
+                start = int(range_match.group(1))
+                end = int(range_match.group(2))
+                self._skip_unwrap = True
+                return list(range(start, end + 1))
+
+            # Handle for expression: "for $x in //Item return $x/Name"
+            for_match = _RE_FOR.match(xpath)
+            if for_match:
+                var_name = for_match.group(1)
+                in_expr = for_match.group(2).strip()
+                return_expr = for_match.group(3).strip()
+
+                # Evaluate the "in" expression to get the sequence
+                items = self.evaluate(in_expr)
+                if items is None:
+                    return []
+                if not isinstance(items, list):
+                    items = [items]
+
+                results = []
+                for item in items:
+                    # Set the loop variable
+                    self.context_stack.push(item if hasattr(item, 'node_type') else self.context_stack.current_node())
+                    self.context_stack.set_variable(var_name, item)
+                    try:
+                        result = self.evaluate(return_expr)
+                        if result is not None:
+                            if isinstance(result, list):
+                                results.extend(result)
+                            else:
+                                results.append(result)
+                    finally:
+                        self.context_stack.pop()
+                self._skip_unwrap = True
+                return results
+
+            # Handle if-then-else expression: "if ($a > 0) then 'yes' else 'no'"
+            if_match = _RE_IF_THEN_ELSE.match(xpath)
+            if if_match:
+                condition_expr = if_match.group(1).strip()
+                then_expr = if_match.group(2).strip()
+                else_expr = if_match.group(3).strip()
+
+                # Evaluate condition
+                condition_result = self._evaluate_condition(condition_expr)
+
+                if condition_result:
+                    return self._evaluate_simple_value(then_expr)
+                else:
+                    return self._evaluate_simple_value(else_expr)
+
+            # Handle some quantifier: "some $x in //Item satisfies $x/Value > 10"
+            some_match = _RE_SOME.match(xpath)
+            if some_match:
+                var_name = some_match.group(1)
+                in_expr = some_match.group(2).strip()
+                test_expr = some_match.group(3).strip()
+
+                items = self.evaluate(in_expr)
+                if items is None:
+                    return False
+                if not isinstance(items, list):
+                    items = [items]
+
+                for item in items:
+                    self.context_stack.push(item if hasattr(item, 'node_type') else self.context_stack.current_node())
+                    self.context_stack.set_variable(var_name, item)
+                    try:
+                        if self._evaluate_condition(test_expr):
+                            return True
+                    finally:
+                        self.context_stack.pop()
                 return False
-            if not isinstance(items, list):
-                items = [items]
-            
-            for item in items:
-                self.context_stack.push(item if hasattr(item, 'node_type') else self.context_stack.current_node())
-                self.context_stack.set_variable(var_name, item)
-                try:
-                    if self._evaluate_condition(test_expr):
-                        return True
-                finally:
-                    self.context_stack.pop()
-            return False
-        
-        # Handle every quantifier: "every $x in //Item satisfies $x/Valid = 'true'"
-        every_match = re.match(r'^every\s+\$(\w+)\s+in\s+(.+?)\s+satisfies\s+(.+)$', xpath, re.IGNORECASE)
-        if every_match:
-            var_name = every_match.group(1)
-            in_expr = every_match.group(2).strip()
-            test_expr = every_match.group(3).strip()
-            
-            items = self.evaluate(in_expr)
-            if items is None:
-                return True  # Empty sequence satisfies "every"
-            if not isinstance(items, list):
-                items = [items]
-            
-            if len(items) == 0:
-                return True  # Empty sequence satisfies "every"
-            
-            for item in items:
-                self.context_stack.push(item if hasattr(item, 'node_type') else self.context_stack.current_node())
-                self.context_stack.set_variable(var_name, item)
-                try:
-                    if not self._evaluate_condition(test_expr):
-                        return False
-                finally:
-                    self.context_stack.pop()
-            return True
+
+            # Handle every quantifier: "every $x in //Item satisfies $x/Valid = 'true'"
+            every_match = _RE_EVERY.match(xpath)
+            if every_match:
+                var_name = every_match.group(1)
+                in_expr = every_match.group(2).strip()
+                test_expr = every_match.group(3).strip()
+
+                items = self.evaluate(in_expr)
+                if items is None:
+                    return True  # Empty sequence satisfies "every"
+                if not isinstance(items, list):
+                    items = [items]
+
+                if len(items) == 0:
+                    return True  # Empty sequence satisfies "every"
+
+                for item in items:
+                    self.context_stack.push(item if hasattr(item, 'node_type') else self.context_stack.current_node())
+                    self.context_stack.set_variable(var_name, item)
+                    try:
+                        if not self._evaluate_condition(test_expr):
+                            return False
+                    finally:
+                        self.context_stack.pop()
+                return True
         
         # Handle union operator: "//A | //B"
         # Find | operator not inside parentheses or quotes
@@ -279,7 +573,7 @@ class XPathEngine:
         if '(' in xpath and ')' in xpath:
             # Check if it is a predicate like [contains(., 'x')] - heuristic
             # If it starts with a function call pattern
-            if re.match(r'^[\w:]+\s*\(', xpath):
+            if _RE_FUNC_CALL.match(xpath):
                 return self._evaluate_function(xpath)
 
         # 2. If the expression looks like a top-level condition, delegate to _evaluate_condition
@@ -336,29 +630,7 @@ class XPathEngine:
         return None
     
     def _find_operator_outside_context(self, expr: str, operator: str) -> int:
-        depth = 0
-        bracket_depth = 0
-        in_quote = None
-        
-        for i, c in enumerate(expr):
-            if c in ('"', "'") and (i == 0 or expr[i-1] != '\\'):
-                if in_quote == c:
-                    in_quote = None
-                elif in_quote is None:
-                    in_quote = c
-            elif in_quote is None:
-                if c == '(':
-                    depth += 1
-                elif c == ')':
-                    depth -= 1
-                elif c == '[':
-                    bracket_depth += 1
-                elif c == ']':
-                    bracket_depth -= 1
-                elif depth == 0 and bracket_depth == 0:
-                    if expr[i:i+len(operator)] == operator:
-                        return i
-        return -1
+        return _find_operator_outside_context_cached(expr, operator)
     
     def _evaluate_simple_value(self, expr: str) -> Any:
         """Evaluate a simple expression that could be a literal, variable, or path.
@@ -530,68 +802,13 @@ class XPathEngine:
         """Heuristic check if expression is a condition rather than path/function.
         Checks for top-level logical/comparison operators.
         """
-        operators = [' or ', ' and ', '=', '!=', '<', '>', '<=', '>=']
-        for op in operators:
-             if op.strip() in ['or', 'and']:
-                 if self._find_word_outside_context(expr, op.strip()) != -1:
-                     return True
-             else:
-                 if self._find_operator_outside_context(expr, op) != -1:
-                     return True
-        
-        # Check if fully wrapped and inner is condition (e.g. "(A=B)")
-        expr = expr.strip()
-        if expr.startswith('(') and expr.endswith(')'):
-             depth = 0
-             wrapped = True
-             for i, c in enumerate(expr[:-1]):
-                 if c == '(': depth += 1
-                 elif c == ')': depth -= 1
-                 if depth == 0 and i > 0:
-                     wrapped = False
-                     break
-             if wrapped and self._is_condition(expr[1:-1].strip()):
-                 return True
-
-        # NEW: Check if it's a known boolean function call (e.g., node:exists)
-        # This is a heuristic and might need to be refined
-        if re.match(r'^(node:exists?|variant:check|var:defined)\s*\(.+\)$', expr, re.IGNORECASE):
-            return True
-
-        return False
+        return _is_condition_cached(expr)
         
     def _find_word_outside_context(self, expr: str, word: str) -> int:
         """Find a whole word (like 'or', 'and') outside of parens/brackets/quotes.
 
         A word inside a predicate (X[a or b]) belongs to the predicate."""
-        depth = 0
-        in_quote = None
-        expr_len = len(expr)
-        word_len = len(word)
-        
-        
-        i = 0
-        while i < expr_len:
-            c = expr[i]
-            if c in ('"', "'") and (i == 0 or expr[i-1] != '\\'):
-                if in_quote == c: in_quote = None
-                elif in_quote is None: in_quote = c
-            elif in_quote is None:
-                if c in '([': depth += 1
-                elif c in ')]': depth -= 1
-                elif depth == 0:
-                    # Check for word boundary
-                    if (i + word_len <= expr_len) and (expr[i:i+word_len].lower() == word.lower()):
-                        # Check previous char (start of string or space/paren)
-                        prev_ok = (i == 0) or (expr[i-1].isspace() or expr[i-1] in '()[]')
-                        # Check next char (end of string or space/paren)
-                        next_idx = i + word_len
-                        next_ok = (next_idx == expr_len) or (expr[next_idx].isspace() or expr[next_idx] in '()[]')
-                        
-                        if prev_ok and next_ok:
-                            return i
-            i += 1
-        return -1
+        return _find_word_outside_context_cached(expr, word)
     
     @staticmethod
     def _find_matching_bracket(text: str, start: int = 0) -> int:
@@ -629,7 +846,7 @@ class XPathEngine:
     def _evaluate_function(self, expr: str) -> Any:
         """Evaluate function calls in XPath expression"""
         # as:modconf('ModuleName') possibly followed by predicates and/or path
-        match = re.match(r"(?i)as:modconf\s*\(\s*['\"](\w+)['\"]\s*\)(.*)", expr)
+        match = _RE_AS_MODCONF.match(expr)
         if match:
             module_name = match.group(1)
             rest_path = match.group(2)
@@ -669,7 +886,7 @@ class XPathEngine:
             
         if self.function_handler:
             # Parse function name and arguments (handle nested parens and trailing predicates)
-            match = re.match(r"^([\w:]+)\s*\(", expr)
+            match = _RE_FUNC_NAME.match(expr)
             if match:
                 func_name = match.group(1)
                 start_args = match.end()
@@ -734,7 +951,7 @@ class XPathEngine:
                             val = val[0]
                         # If evaluate returns None and arg contains arithmetic operators,
                         # fallback to _evaluate_predicate_expression which handles arithmetic
-                        if val is None and re.search(r'[\+\-\*]', arg) and not arg.startswith('/') and not arg.startswith('.'):
+                        if val is None and _RE_ARITH_CHARS.search(arg) and not arg.startswith('/') and not arg.startswith('.'):
                             try:
                                 val = self._evaluate_predicate_expression(arg, self.context_stack.current_node())
                             except Exception:
@@ -1038,7 +1255,7 @@ class XPathEngine:
             # Extract element name after 'node:'
             # Stop at '/' or '[' to handle predicates and following paths
             remaining = xpath[5:]  # Remove 'node:' prefix
-            match = re.match(r'^([a-zA-Z_][a-zA-Z0-9_]*)', remaining)
+            match = _RE_IDENT_START.match(remaining)
             if match:
                 element_name = match.group(1)
                 # Get the rest of the path after the element name
@@ -1056,7 +1273,7 @@ class XPathEngine:
     def _parse_path(self, xpath: str) -> List[dict]:
         """Parse path into segments with optional predicates.
         
-        Returns list of {'name': str, 'predicates': list, 'axis': str}
+        Returns list/tuple of {'name': str, 'predicates': list/tuple, 'axis': str}
         
         Supported axes:
         - child:: (default)
@@ -1072,6 +1289,9 @@ class XPathEngine:
         - preceding-sibling::
         - attribute:: or @
         """
+        if '$' not in xpath:
+            return _parse_path_static_cached(xpath)
+
         segments = []
         
         # Handle descendant axis //
@@ -1864,7 +2084,7 @@ class XPathEngine:
                         else:
                             result = []
                         continue
-                    elif isinstance(eval_result, str) and re.match(r'^\$\w+$', pred):
+                    elif isinstance(eval_result, str) and _RE_PURE_VAR.match(pred):
                         # A variable holds a string (EB): the predicate is a boolean,
                         # true for every node when the string is not empty
                         if not eval_result:
@@ -1874,7 +2094,7 @@ class XPathEngine:
                     pass  # Fall through to other predicate handling
 
             # Attribute filter [@name='value']
-            attr_match = re.match(r"@(\w+)\s*=\s*['\"]([^'\"]+)['\"]", pred)
+            attr_match = _RE_ATTR_EQ.match(pred) if '@' in pred else None
             if attr_match:
                 attr_name = attr_match.group(1)
                 attr_value = attr_match.group(2)
@@ -1928,52 +2148,9 @@ class XPathEngine:
         if ebv.is_quoted_literal(expr):
             return expr[1:-1]
 
-        def find_operator_outside_parens(s, ops):
-            """Find operator position outside of parentheses, brackets, and quotes."""
-            depth = 0
-            bracket_depth = 0
-            in_quote = None
-            for i in range(len(s) - 1, -1, -1):  # Right to left for left associativity
-                c = s[i]
-                if c in ('"', "'") and (i == 0 or s[i-1] != '\\'):
-                    if in_quote == c:
-                        in_quote = None
-                    elif in_quote is None:
-                        in_quote = c
-                elif in_quote is None:
-                    if c == ')':
-                        depth += 1
-                    elif c == '(':
-                        depth -= 1
-                    elif c == ']':
-                        bracket_depth += 1
-                    elif c == '[':
-                        bracket_depth -= 1
-                    elif depth == 0 and bracket_depth == 0:
-                        for op, py_op in ops:
-                            if op == ' div ':
-                                if s[max(0,i-4):i+1] == ' div ':
-                                    return i-4, 5, py_op
-                            elif op == ' mod ':
-                                if s[max(0,i-4):i+1] == ' mod ':
-                                    return i-4, 5, py_op
-                            elif c == op:
-                                if op in ('+', '-'):
-                                    if ebv.is_scientific_exponent_sign(s, i):
-                                        continue
-                                    if ebv.is_unary_sign_after_operator(s, i):
-                                        continue
-                                if op == '-':
-                                    before = s[i-1] if i > 0 else ' '
-                                    after = s[i+1] if i+1 < len(s) else ' '
-                                    if (before.isalpha() or before == '_') and (after.isalpha() or after == '_'):
-                                        continue
-                                return i, 1, py_op
-            return -1, 0, None
-
         # Handle arithmetic expressions: $a + $b, num:i($x) * 2, etc.
         # Check for + and - first (lowest precedence)
-        pos, length, py_op = find_operator_outside_parens(expr, [('+', '+'), ('-', '-')])
+        pos, length, py_op = _find_pred_arith_op_cached(expr, 0)
         if pos > 0:  # pos > 0 to avoid matching unary minus
             left = expr[:pos].strip()
             right = expr[pos + length:].strip()
@@ -1991,7 +2168,7 @@ class XPathEngine:
                     pass
         
         # Check for *, div, mod (higher precedence)
-        pos, length, py_op = find_operator_outside_parens(expr, [('*', '*'), (' div ', '/'), (' mod ', '%')])
+        pos, length, py_op = _find_pred_arith_op_cached(expr, 1)
         if pos >= 0:
             left = expr[:pos].strip()
             right = expr[pos + length:].strip()
@@ -2036,7 +2213,7 @@ class XPathEngine:
 
         # Handle variable references (only pure $var or $var/path, not $var - 1)
         if expr.startswith('$'):
-            var_match = re.match(r'^\$(\w+)(.*)', expr)
+            var_match = _RE_VAR_PATH.match(expr)
             if var_match:
                 var_name = var_match.group(1)
                 remainder = var_match.group(2).strip()
@@ -2101,11 +2278,11 @@ class XPathEngine:
             return self._evaluate_predicate_condition(node, stripped[1:-1])
 
         # position() call
-        if condition.strip() == 'position()':
+        if stripped == 'position()':
              return self.context_stack.get_variable('position') if self.context_stack.has_variable('position') else 1
 
         # position() comparison like [position() = 1] or [position()-1 = 0]
-        pos_match = re.match(r"position\s*\(\s*\)\s*([-+/*]\s*\d+)?\s*([=<>!]+)\s*(\d+)", condition)
+        pos_match = _RE_POS_CMP.match(condition) if 'position' in condition else None
         if pos_match:
             offset_str = pos_match.group(1) or "+0"
             op = pos_match.group(2)
@@ -2124,49 +2301,7 @@ class XPathEngine:
             except:
                 pass
 
-        # Helper function for truthiness normalization
-        def to_bool_str(v):
-            return self._to_bool_str(v)
-
-        # Helper function to get value from expression
-        def get_expr_value(expr_str: str, ctx_node):
-            """Get value from an expression - supports functions, paths, and literals."""
-            return self._evaluate_predicate_expression(expr_str, ctx_node)
-
-        # Find comparison operator outside parentheses, brackets, and quotes
-        def find_comparison_op(cond):
-            """Find the comparison operator and split the condition."""
-            ops = ['!=', '<=', '>=', '=', '<', '>']
-            paren_depth = 0
-            bracket_depth = 0
-            in_quote = None
-
-            for i in range(len(cond)):
-                c = cond[i]
-                if c in ('"', "'") and (i == 0 or cond[i-1] != '\\'):
-                    if in_quote == c:
-                        in_quote = None
-                    elif in_quote is None:
-                        in_quote = c
-                elif in_quote is None:
-                    if c == '(':
-                        paren_depth += 1
-                    elif c == ')':
-                        paren_depth -= 1
-                    elif c == '[':
-                        bracket_depth += 1
-                    elif c == ']':
-                        bracket_depth -= 1
-                    elif paren_depth == 0 and bracket_depth == 0:
-                        for op in ops:
-                            if cond[i:i+len(op)] == op:
-                                # Make sure = is not part of !=, <=, >=
-                                if op == '=' and i > 0 and cond[i-1] in ('!', '<', '>'):
-                                    continue
-                                return i, op
-            return -1, None
-        
-        op_pos, op = find_comparison_op(condition)
+        op_pos, op = _find_comparison_op_cached(condition)
         
         if op_pos != -1 and op:
             left_expr = condition[:op_pos].strip()
@@ -2178,10 +2313,10 @@ class XPathEngine:
             return ebv.compare(op, left_val, right_val)
         
         # Check for function calls and evaluate as boolean
-        condition_stripped = condition.strip()
+        condition_stripped = stripped
         if '(' in condition_stripped and ')' in condition_stripped:
             # Check if it looks like a function call: identifier(args)
-            if re.match(r'^[\w:]+\s*\(', condition_stripped):
+            if _RE_FUNC_CALL.match(condition_stripped):
                 result = self._evaluate_predicate_expression(condition_stripped, node)
                 if isinstance(result, bool):
                     return result

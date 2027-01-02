@@ -20,7 +20,9 @@ class EBTemplateEngine:
     def __init__(self, strict: bool = True, template_dir: Optional[Path] = None,
                  include_search_paths: Optional[list] = None,
                  priority_include_paths: Optional[list] = None,
-                 include_template_parent: bool = True):
+                 include_template_parent: bool = True,
+                 shared_symbol_table: Optional[Any] = None,
+                 shared_enable_result: Optional[Any] = None):
         self.template_dir = template_dir
 
         # Build include search paths:
@@ -52,10 +54,16 @@ class EBTemplateEngine:
         for extra in include_search_paths or []:
             _append_unique(extra)
 
-        self.renderer = Renderer(strict=strict, template_dir=template_dir, include_search_paths=search_paths)
+        self.renderer = Renderer(
+            strict=strict,
+            template_dir=template_dir,
+            include_search_paths=search_paths,
+            symbol_table=shared_symbol_table,
+        )
         self.initialized_modules: Dict[str, Any] = {}
+        self._using_shared_symbol_table: bool = shared_symbol_table is not None
         # Result of the definition ENABLE conditions (computed per active variant state)
-        self.enable_result = None
+        self.enable_result = shared_enable_result if self._using_shared_symbol_table else None
         self._enable_result_key = None
 
     def add_module(
@@ -120,37 +128,40 @@ class EBTemplateEngine:
             self.renderer._builtins.set_variants(eff_variants)
 
         enable_key = (eff_variant, tuple(eff_variants))
-        if self._enable_result_key is not None and self._enable_result_key != enable_key:
-            # Force clean tree reload because apply_enable_conditions prunes disabled nodes in-place
-            self.enable_result = None
-            self.initialized_modules.clear()
+        if not self._using_shared_symbol_table:
+            if self._enable_result_key is not None and self._enable_result_key != enable_key:
+                # Force clean tree reload because apply_enable_conditions prunes disabled nodes in-place
+                self.enable_result = None
+                self.initialized_modules.clear()
 
-        if all_modules:
-            for m_name, (m_def, m_config) in all_modules.items():
-                mod_ov = variant_overrides if m_name == module_name else None
-                self.add_module(m_def, m_config, variant=active_variant, variant_overrides=mod_ov)
+            if all_modules:
+                for m_name, (m_def, m_config) in all_modules.items():
+                    mod_ov = variant_overrides if m_name == module_name else None
+                    self.add_module(m_def, m_config, variant=active_variant, variant_overrides=mod_ov)
 
-        # Mark modules that have templates as MODULE-DEFs for XDM enumeration
-        template_module_names = context.get('template_module_names')
-        if template_module_names:
-            for m_name in template_module_names:
-                self.renderer.symbol_table.mark_template_module(m_name)
+            # Mark modules that have templates as MODULE-DEFs for XDM enumeration
+            template_module_names = context.get('template_module_names')
+            if template_module_names:
+                for m_name in template_module_names:
+                    self.renderer.symbol_table.mark_template_module(m_name)
 
-        # Ensure current module is loaded
-        module_def = context.get('module_def')
-        configuration = context.get('configuration')
-        if configuration and module_def:
-            self.add_module(
-                module_def, configuration, variant=active_variant, variant_overrides=variant_overrides
-            )
+            # Ensure current module is loaded
+            module_def = context.get('module_def')
+            configuration = context.get('configuration')
+            if configuration and module_def:
+                self.add_module(
+                    module_def, configuration, variant=active_variant, variant_overrides=variant_overrides
+                )
 
-        # Items whose definition ENABLE condition is false are not visible to templates
-        if self.enable_result is None or self._enable_result_key != enable_key:
-            from .eb.enable_conditions import apply_enable_conditions
-            defs = [m_def for m_def, _ in (all_modules or {}).values()] + [module_def]
-            self.enable_result = apply_enable_conditions(
-                self.renderer, [d for d in defs if d is not None], ecu_resources)
-            self._enable_result_key = enable_key
+            # Items whose definition ENABLE condition is false are not visible to templates
+            if self.enable_result is None or self._enable_result_key != enable_key:
+                from .eb.enable_conditions import apply_enable_conditions
+                defs = [m_def for m_def, _ in (all_modules or {}).values()] + [module_def]
+                self.enable_result = apply_enable_conditions(
+                    self.renderer, [d for d in defs if d is not None], ecu_resources)
+                self._enable_result_key = enable_key
+        else:
+            configuration = context.get('configuration')
 
         chip_definition = context.get('chip_definition')
         memory_map_config = context.get('memory_map_config')
@@ -189,3 +200,68 @@ class EBTemplateEngine:
         with open(template_path, 'r', encoding='utf-8') as f:
             template = f.read()
         return self.render(template, context, ecu_resources=ecu_resources, template_file=template_path)
+
+
+def build_shared_eb_symbol_table(
+    all_modules: Optional[Dict[str, Tuple[EcucModuleDef, EcucModuleConfiguration]]],
+    *,
+    current_module: Optional[Tuple[EcucModuleDef, EcucModuleConfiguration]] = None,
+    active_variant: Optional[str] = None,
+    variant_overrides: Optional[Dict[str, Any]] = None,
+    override_module_name: Optional[str] = None,
+    project_variants: Optional[list] = None,
+    ecu_resources: Optional[Dict[str, Any]] = None,
+    template_module_names: Optional[set] = None,
+    strict: bool = False,
+) -> Tuple[Any, Any]:
+    """Build a pre-loaded, ENABLE-pruned EB SymbolTable once for reuse across many templates.
+
+    Returns ``(symbol_table, enable_result)``.
+    """
+    engine = EBTemplateEngine(strict=strict)
+    eff_variant = active_variant or ""
+    eff_variants = [v for v in (project_variants or []) if v]
+    engine.renderer._variant = eff_variant
+    engine.renderer._variants = eff_variants
+
+    if all_modules:
+        for m_name, (m_def, m_config) in all_modules.items():
+            mod_ov = variant_overrides if (override_module_name and m_name == override_module_name) else None
+            engine.add_module(m_def, m_config, variant=active_variant, variant_overrides=mod_ov)
+
+    if template_module_names:
+        for m_name in template_module_names:
+            engine.renderer.symbol_table.mark_template_module(m_name)
+
+    cur_def = None
+    if current_module is not None:
+        cur_def, cur_cfg = current_module
+        if cur_def is not None and cur_cfg is not None:
+            engine.add_module(
+                cur_def, cur_cfg, variant=active_variant, variant_overrides=variant_overrides
+            )
+
+    from .eb.enable_conditions import apply_enable_conditions
+    defs = [m_def for m_def, _ in (all_modules or {}).values()]
+    if cur_def is not None:
+        defs.append(cur_def)
+    enable_result = apply_enable_conditions(
+        engine.renderer, [d for d in defs if d is not None], ecu_resources
+    )
+
+    # Pre-populate idempotent EcuC core stubs once up front so concurrent renders
+    # never race to synthesize them into the shared SymbolTable.
+    from .eb.builtins import BuiltinFunctions
+    from .eb.context import ContextStack
+    st = engine.renderer.symbol_table
+    modules = st.get_all_modules()
+    if modules:
+        dummy_root = st.get_module(modules[0])
+        if dummy_root is not None:
+            bf = BuiltinFunctions(st, ContextStack(dummy_root), ecu_resources=ecu_resources)
+            bf._ensure_ecuc_stubs()
+
+    # Seal shared SymbolTable against accidental unguarded mutation during renders.
+    st.freeze()
+
+    return st, enable_result

@@ -106,3 +106,4 @@
 - Wait for the full project copy to finish before starting validation. Require the expected module count and an empty load-failure list before interpreting a zero-error result.
 - For SchM discovery, check both system IB files and the integration-wide Settings_Mcal.xml. A synchronization entry there can keep a peripheral active even when its own configuration is absent.
 - AUTOSAR reference lists may omit INDEX for a single entry. When adding another reference, number both entries and check index uniqueness within the reference definition. Parameter maps must be iterated via values() when reading model objects.
+- Wait for each generation group to finish before comparing the file inventory. Failed C compilations can still leave dependency files. Count header coverage from successful objects only and check any remaining headers separately.

@@ -9,7 +9,7 @@ thread_pool, statusbar) and Qt parenting.
 import logging
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
@@ -74,6 +74,82 @@ def _supplement_memmap_headers(project: Any, output_dir: Path, *, flat: bool = F
         force=False,
         compiler=compiler,
     )
+
+
+def _warn_missing_can_polling_periods(project: Any, module_name: str) -> Optional[str]:
+    """Read-only diagnostic: flag Can hardware objects in POLLING mode lacking
+    ``CanMainFunctionRWPeriodRef``.
+
+    Shared by both single-thread ``GenWorker`` and multi-process
+    ``ParallelBatchWorker`` so diagnostic behavior never drifts.
+    Never mutates the project and never blocks generation.
+    """
+    if project is None or module_name != "Can":
+        return None
+    try:
+        from ...core.communication.can_mailbox import plan_can_mailbox_sync
+
+        plan = plan_can_mailbox_sync(project)
+        missing = [
+            it for it in plan.items
+            if it.action == "create" and it.kind == "CAN_MAINFUNCTION_PERIOD_REF"
+        ]
+        if missing:
+            names = ", ".join(it.hoh_name for it in missing[:8])
+            msg = (
+                f"Can 轮询模式硬件对象缺少 CanMainFunctionRWPeriodRef: {names}。\n"
+                "请打开「通信工作台 → 页签7 Can 邮箱与滤波器」并点击「生成缺失配置」，"
+                "自动创建 CanMainFunctionRWPeriods 并挂载引用后重新生成。"
+            )
+            logger.warning("%s", msg)
+            return msg
+    except Exception:  # noqa: BLE001 - diagnostic must never break generation
+        logger.exception("Can polling-period diagnostic failed (generation continues)")
+    return None
+
+
+def _finalize_module_outcome(
+    project: Any,
+    name: str,
+    out_path: Path,
+    *,
+    flat: bool,
+    status: str,
+    detail: str,
+    memmap_batch_generated: bool = False,
+) -> Tuple[str, str]:
+    """Apply shared post-generation rules for one module (MemMap supplement &
+    EcuC/vBRS/MemMap platform fallback).
+
+    Used identically by both ``GenWorker`` (thread pool) and
+    ``ParallelBatchWorker`` (multi-process) so both execution paths stay in sync.
+    """
+    if project is None:
+        return status, detail
+    try:
+        if status == "GEN":
+            if name == "MemMap" and not memmap_batch_generated:
+                _supplement_memmap_headers(project, out_path, flat=flat)
+            return status, detail
+        if status == "SKIP" and name in ("EcuC", "vBRS", "MemMap"):
+            from ...generator.platform_gen import generate_platform_artifacts
+
+            plat_rep = generate_platform_artifacts(
+                project,
+                out_path,
+                flat=flat,
+                include_memmap=(name == "MemMap"),
+                include_comstack=(name == "EcuC"),
+                include_vbrs=(name == "vBRS"),
+                force=False,
+            )
+            if plat_rep.generated_files or plat_rep.unchanged_files:
+                return "GEN", ""
+            return "SKIP", "; ".join(plat_rep.skipped) or "no templates found"
+    except Exception as exc:
+        logger.exception("Post-generation processing failed for module %s", name)
+        return "FAIL", str(exc)
+    return status, detail
 
 
 def _run_rte_schm_generation(
@@ -389,10 +465,11 @@ class GenerationController:
 
         # --- Worker Classes ---
         class GenSignals(QObject):
-            finished = Signal(str, str, str)  # module_name, status (GEN/SKIP/FAIL), message
+            finished = Signal(str, str, str)     # module_name, status (GEN/SKIP/FAIL), message
+            log_message = Signal(str, str, str)  # source, message, level (INFO/WARNING/ERROR)
 
         class GenWorker(QRunnable):
-            def __init__(self, name, manager, out_path, variant_name=None, variant_overrides=None, project_variants=None, project_template_dir=None, package_template_dir=None, all_configs=None, selected_chip=None, ecu_resources=None, project_root=None, flat=False, package_dir_name=None, project=None, appl_source_dir=None):
+            def __init__(self, name, manager, out_path, variant_name=None, variant_overrides=None, project_variants=None, project_template_dir=None, package_template_dir=None, all_configs=None, selected_chip=None, ecu_resources=None, project_root=None, flat=False, package_dir_name=None, project=None, appl_source_dir=None, shared_eb_context=None):
                 super().__init__()
                 self.name = name
                 self.manager = manager
@@ -410,6 +487,7 @@ class GenerationController:
                 self.package_dir_name = package_dir_name
                 self.project = project
                 self.appl_source_dir = appl_source_dir
+                self.shared_eb_context = shared_eb_context
                 self.signals = GenSignals()
 
             @Slot()
@@ -422,8 +500,9 @@ class GenerationController:
                     # Warn early about missing Can polling-period refs before the
                     # template [!ERROR!] surfaces the cryptic EB error. Read-only
                     # diagnostic; never mutates the project and never blocks generation.
-                    if self.project is not None and self.name == "Can":
-                        self._warn_missing_can_polling_periods()
+                    can_warn = _warn_missing_can_polling_periods(self.project, self.name)
+                    if can_warn:
+                        self.signals.log_message.emit("CodeGen", can_warn, "WARNING")
 
                     if self.project is not None and self.name == "Rte":
                         ok, _st, detail = _run_rte_schm_generation(
@@ -463,76 +542,33 @@ class GenerationController:
                         project_root=self.project_root,
                         package_dir_name=self.package_dir_name,
                         appl_source_dir=self.appl_source_dir,
+                        shared_eb_context=self.shared_eb_context,
                     )
                     variant_to_use = self.variant_name if self.variant_name else "Default"
                     generated = generator.generate_all(
                         self.out_path, force=False, variant=variant_to_use, flat=self.flat)
 
                     if generated:
-                        if (self.project is not None and self.name == "MemMap"
-                                and not getattr(generator, "memmap_batch_generated", False)):
-                            _supplement_memmap_headers(self.project, self.out_path, flat=self.flat)
-                        status, detail = "GEN", ""
+                        status, detail = "GEN", ("cached" if generator.last_status == "cached" else "")
                     elif generator.last_status == 'skipped':
-                        # Fall back to model-driven platform generators only when no EB templates exist.
-                        if self.project is not None and self.name in ("EcuC", "vBRS", "MemMap"):
-                            from ...generator.platform_gen import generate_platform_artifacts
-
-                            plat_rep = generate_platform_artifacts(
-                                self.project,
-                                self.out_path,
-                                flat=self.flat,
-                                include_memmap=(self.name == "MemMap"),
-                                include_comstack=(self.name == "EcuC"),
-                                include_vbrs=(self.name == "vBRS"),
-                                force=False,
-                            )
-                            if plat_rep.generated_files or plat_rep.unchanged_files:
-                                status, detail = "GEN", ""
-                            else:
-                                status, detail = "SKIP", "; ".join(plat_rep.skipped) or "no templates found"
-                        else:
-                            status, detail = "SKIP", "no templates found"
+                        status, detail = "SKIP", "no templates found"
                     else:
                         status, detail = "FAIL", generator.last_error or "generation failed (see log)"
+
+                    status, detail = _finalize_module_outcome(
+                        self.project,
+                        self.name,
+                        self.out_path,
+                        flat=self.flat,
+                        status=status,
+                        detail=detail,
+                        memmap_batch_generated=bool(getattr(generator, "memmap_batch_generated", False)),
+                    )
                     self.signals.finished.emit(self.name, status, detail)
                 except Exception as e:
                     import traceback
                     traceback.print_exc()
                     self.signals.finished.emit(self.name, "FAIL", str(e))
-
-            def _warn_missing_can_polling_periods(self) -> None:
-                """Read-only diagnostic: flag Can hardware objects that run in POLLING
-                mode but lack a ``CanMainFunctionRWPeriodRef``.
-
-                The EB Can_Cfg_Common.m template hard-fails on that condition
-                (080-00-04-ERROR) without pointing to the fix. This surfaces the
-                actionable workbench path *before* templates render. The mailbox
-                sync plan is documented read-only ("Never mutates the project");
-                a failure here must never block generation.
-                """
-                if self.project is None or self.name != "Can":
-                    return
-                log = logging.getLogger(__name__)
-                try:
-                    from ...core.communication.can_mailbox import plan_can_mailbox_sync
-
-                    plan = plan_can_mailbox_sync(self.project)
-                    missing = [
-                        it for it in plan.items
-                        if it.action == "create" and it.kind == "CAN_MAINFUNCTION_PERIOD_REF"
-                    ]
-                    if missing:
-                        names = ", ".join(it.hoh_name for it in missing[:8])
-                        log.warning(
-                            "Can 轮询模式硬件对象缺少 CanMainFunctionRWPeriodRef: %s。\n"
-                            "请打开「通信工作台 → 页签7 Can 邮箱与滤波器」并点击「生成缺失配置」，"
-                            "自动创建 CanMainFunctionRWPeriods 并挂载引用后重新生成。",
-                            names,
-                        )
-                except Exception:  # noqa: BLE001 - diagnostic must never break generation
-                    log.exception(
-                        "Can polling-period diagnostic failed (generation continues)")
 
         # --- Setup Progress ---
         self._gen_progress = QProgressDialog(
@@ -550,6 +586,7 @@ class GenerationController:
         start_ts = time.perf_counter()
         self._gen_stats = {
             'generated': [],
+            'cached': [],
             'skipped': [],
             'failed': []
         }
@@ -572,6 +609,8 @@ class GenerationController:
             # Add to stats BEFORE incrementing counter
             if status == "GEN":
                 stats['generated'].append(name)
+                if msg == "cached":
+                    stats['cached'].append(name)
             elif status == "SKIP":
                 stats['skipped'].append(f"{name} ({msg})" if msg else name)
             else:
@@ -611,7 +650,9 @@ class GenerationController:
             summary = "Code generation completed!\n\n"
 
             if stats['generated']:
-                summary += f"✅ Generated: {len(stats['generated'])} module(s)\n"
+                cached_n = len(stats.get('cached', []))
+                cached_note = f" ({cached_n} unchanged/cached)" if cached_n else ""
+                summary += f"✅ Generated: {len(stats['generated'])} module(s){cached_note}\n"
             if stats['skipped']:
                 summary += f"⏩ Skipped (No Templates): {len(stats['skipped'])} module(s)\n"
                 for m in stats['skipped']:
@@ -651,6 +692,15 @@ class GenerationController:
                     level=level,
                 )
 
+        # --- Main-thread Log Forwarder ---
+        def on_worker_log(source: str, message: str, level: str):
+            log_fn = getattr(win, "log_workflow", None)
+            if callable(log_fn):
+                try:
+                    log_fn(source, message, level=level)
+                except Exception:
+                    pass
+
         # --- Start Workers ---
         # Get current variant info
         variant_name = win.current_project.active_variant if win.current_project else None
@@ -669,6 +719,53 @@ class GenerationController:
         ecu_resources = self._project_ecu_resources()
         is_flat = project_paths.dirs(win.current_project).gen_layout == project_paths.GEN_LAYOUT_FLAT
 
+        # Collect lightweight build arguments for the shared EB SymbolTable.
+        # In multi-process mode we pass these arguments to workers so each worker
+        # builds its own SymbolTable in parallel without pickling a 35+ MB graph or
+        # retaining an extra copy in the GUI main process.
+        shared_eb_build_args = None
+        if all_configs:
+            try:
+                first_name, first_mod = next(iter(all_configs.items()))
+                _ov_root, _pkg_dir, _proj_root = _template_sources(win, first_name)
+                _probe = CodeGenerator(
+                    first_mod[0],
+                    first_mod[1],
+                    project_template_dir=_ov_root,
+                    package_template_dir=_pkg_dir,
+                    all_configurations=all_configs,
+                    selected_chip=win.current_project.selected_chip if win.current_project else None,
+                    ecu_resources=ecu_resources,
+                    project_root=_proj_root,
+                )
+                tpl_mod_names = sorted(_probe._get_template_module_names())
+                shared_eb_build_args = {
+                    "active_variant": variant_name,
+                    "project_variants": project_variants,
+                    "template_module_names": tpl_mod_names,
+                    "strict": False,
+                }
+            except Exception as exc:
+                logger.warning("Failed to prepare shared EB SymbolTable build args: %s", exc)
+                shared_eb_build_args = None
+
+        def _build_inproc_shared_eb():
+            if not all_configs or shared_eb_build_args is None:
+                return None
+            try:
+                from ...generator.eb_template_engine import build_shared_eb_symbol_table
+                return build_shared_eb_symbol_table(
+                    all_configs,
+                    active_variant=shared_eb_build_args["active_variant"],
+                    project_variants=shared_eb_build_args["project_variants"],
+                    ecu_resources=ecu_resources,
+                    template_module_names=set(shared_eb_build_args["template_module_names"]),
+                    strict=shared_eb_build_args["strict"],
+                )
+            except Exception as exc:
+                logger.warning("Failed to pre-build shared EB SymbolTable; falling back to per-module build: %s", exc)
+                return None
+
         # Emit batch <Mod>_MemMap.h once when MemMap is not already handled by a dedicated worker.
         if win.current_project is not None and "MemMap" not in win.current_project.module_managers:
             try:
@@ -686,6 +783,13 @@ class GenerationController:
             except Exception as exc:
                 logger.exception("Platform MemMap generation failed")
                 self._gen_stats["failed"].append(("MemMap", str(exc)))
+
+        # Sort modules so heavy modules start first (LPT), and split into:
+        # - EB/standard modules eligible for multi-process execution (breaks Python GIL)
+        # - Rte (runs concurrently in a QThreadPool worker alongside the process pool,
+        #   since it consumes the live WorkspaceProject directly without pickling)
+        eb_specs = []
+        inproc_workers = []
 
         for name, manager in modules:
             if not manager.configuration:
@@ -724,9 +828,140 @@ class GenerationController:
                 package_dir_name=pkg_dir_name,
                 project=win.current_project,
                 appl_source_dir=appl_source_dir,
+                shared_eb_context=None,
             )
-            worker.setAutoDelete(False)  # Prevent automatic deletion
-            # Use QueuedConnection for cross-thread signal delivery
+            worker.setAutoDelete(False)
             worker.signals.finished.connect(on_module_done, QtCore_Qt.QueuedConnection)
-            self._gen_workers.append(worker)  # Keep reference
-            win.thread_pool.start(worker)
+            worker.signals.log_message.connect(on_worker_log, QtCore_Qt.QueuedConnection)
+
+            if name == "Rte":
+                inproc_workers.append(worker)
+            else:
+                from ...generator.parallel_runner import ModuleTaskSpec, estimate_module_cost
+                cost = estimate_module_cost(name, manager.configuration, (overlay_root, package_dir))
+                eb_specs.append((
+                    ModuleTaskSpec(
+                        name=name,
+                        out_path=str(mod_out_path),
+                        variant_name=variant_name,
+                        variant_overrides=mod_variant_overrides or None,
+                        project_variants=project_variants,
+                        project_template_dir=str(overlay_root) if overlay_root else None,
+                        package_template_dir=str(package_dir) if package_dir else None,
+                        selected_chip=win.current_project.selected_chip if win.current_project else None,
+                        project_root=str(project_root) if project_root else None,
+                        flat=is_flat,
+                        package_dir_name=pkg_dir_name,
+                        appl_source_dir=str(appl_source_dir) if appl_source_dir else None,
+                        use_shared_eb=not mod_variant_overrides,
+                        estimated_cost=cost,
+                    ),
+                    worker,
+                ))
+
+        # Use ProcessPoolExecutor when there are enough real modules to benefit from
+        # multi-core parallelism; automatically fall back to QThreadPool if objects
+        # are unpicklable (e.g. unit test mocks) or module count is small.
+        from ...generator.parallel_runner import default_worker_count, run_parallel_generation
+        use_multiprocess = (
+            len(eb_specs) >= 4
+            and default_worker_count(len(eb_specs)) >= 2
+            and win.current_project is not None
+            and getattr(win.current_project, "path", None) is not None
+        )
+
+        # Start in-process workers (e.g. Rte) immediately so they overlap with the pool
+        for w in inproc_workers:
+            self._gen_workers.append(w)
+            win.thread_pool.start(w)
+
+        if use_multiprocess:
+            specs_only = [s for s, _ in eb_specs]
+            spec_out_paths = {s.name: Path(s.out_path) for s in specs_only}
+            fallback_workers = [w for _, w in eb_specs]
+            project_ref = win.current_project
+            progress_ref = self._gen_progress
+
+            class ParallelBatchWorker(QRunnable):
+                def __init__(self):
+                    super().__init__()
+                    self.signals = GenSignals()
+
+                @Slot()
+                def run(self):
+                    # Run Can polling-period pre-check once if Can is in the batch
+                    for w in fallback_workers:
+                        if w.name == "Can":
+                            can_warn = _warn_missing_can_polling_periods(project_ref, "Can")
+                            if can_warn:
+                                self.signals.log_message.emit("CodeGen", can_warn, "WARNING")
+                            break
+
+                    emitted_names = set()
+
+                    def _handle_outcome(outcome):
+                        emitted_names.add(outcome.name)
+                        # Forward child-process WARNING/ERROR diagnostics to UI Workflow Log
+                        for levelno, _lname, message in outcome.logs:
+                            ui_level = "ERROR" if levelno >= logging.ERROR else "WARNING"
+                            self.signals.log_message.emit(
+                                "CodeGen",
+                                f"[{outcome.name}] {message}",
+                                ui_level,
+                            )
+
+                        mod_out = spec_out_paths.get(outcome.name, output_path)
+                        status, detail = _finalize_module_outcome(
+                            project_ref,
+                            outcome.name,
+                            mod_out,
+                            flat=is_flat,
+                            status=outcome.status,
+                            detail=outcome.detail,
+                            memmap_batch_generated=outcome.memmap_batch_generated,
+                        )
+                        self.signals.finished.emit(outcome.name, status, detail)
+
+                    def _is_cancelled() -> bool:
+                        try:
+                            return progress_ref is not None and progress_ref.wasCanceled() is True
+                        except RuntimeError:
+                            return True
+
+                    try:
+                        run_parallel_generation(
+                            specs_only,
+                            all_configs,
+                            shared_eb_build_args=shared_eb_build_args,
+                            ecu_resources=ecu_resources,
+                            on_module_done=_handle_outcome,
+                            is_cancelled=_is_cancelled,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Multi-process codegen unavailable (%s); falling back to thread pool",
+                            exc,
+                        )
+                        fallback_shared = _build_inproc_shared_eb()
+                        for w in fallback_workers:
+                            if w.name in emitted_names:
+                                continue
+                            if _is_cancelled():
+                                break
+                            if fallback_shared is not None and not w.variant_overrides:
+                                w.shared_eb_context = fallback_shared
+                            w.run()
+
+            batch_worker = ParallelBatchWorker()
+            batch_worker.setAutoDelete(False)
+            batch_worker.signals.finished.connect(on_module_done, QtCore_Qt.QueuedConnection)
+            batch_worker.signals.log_message.connect(on_worker_log, QtCore_Qt.QueuedConnection)
+            self._gen_workers.append(batch_worker)
+            win.thread_pool.start(batch_worker)
+        else:
+            inproc_shared = _build_inproc_shared_eb()
+            for _spec, worker in eb_specs:
+                if inproc_shared is not None and not worker.variant_overrides:
+                    worker.shared_eb_context = inproc_shared
+                self._gen_workers.append(worker)
+                win.thread_pool.start(worker)
