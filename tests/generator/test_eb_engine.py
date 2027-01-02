@@ -109,6 +109,19 @@ class TestEBTemplateEngine(unittest.TestCase):
         result = self.engine.render(template, self.context)
         self.assertIn("unknown:unsupportedFunction", self.engine.renderer._builtins.unimplemented_calls)
 
+    def test_macro_default_parameter_values(self):
+        """Omitted macro arguments evaluate their declared default expressions instead of None."""
+        template = (
+            '[!MACRO "Emit", "label"="", "flag"="\'false\'", "count"="2"!]'
+            '[!$label!]:[!IF "$flag!=\'true\'"!]KEEP[!ELSE!]SKIP[!ENDIF!]:[!num:i($count)!];'
+            '[!ENDMACRO!]'
+            '[!CALL "Emit", "label"="\'A\'"!]'
+            '[!CALL "Emit", "label"="\'B\'", "flag"="\'true\'", "count"="5"!]'
+            '[!CALL "Emit"!]'
+        )
+        result = self.engine.render(template, {})
+        self.assertEqual(result, "A:KEEP:2;B:SKIP:5;:KEEP:2;")
+
 
 if __name__ == '__main__':
     unittest.main()

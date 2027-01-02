@@ -2267,12 +2267,20 @@ class Renderer:
         
         # Parse params - handle both "Name" and "Name" = "Default"
         params = []
+        param_defaults = {}
         for p in parts[1:]:
             p = p.strip()
             # If it has "=", it's a parameter with default value
             if '=' in p:
-                name_part = p.split('=', 1)[0].strip()
-                params.append(name_part.strip('"\' '))
+                name_part, default_part = p.split('=', 1)
+                param_name = name_part.strip().strip('"\' ')
+                default_expr = default_part.strip()
+                if (default_expr.startswith('"') and default_expr.endswith('"')) or (
+                    default_expr.startswith("'") and default_expr.endswith("'")
+                ):
+                    default_expr = default_expr[1:-1]
+                params.append(param_name)
+                param_defaults[param_name] = default_expr
             else:
                 params.append(p.strip('"\' '))
 
@@ -2292,12 +2300,13 @@ class Renderer:
                     macro_end = i
             i += 1
         
-        # Store macro definition with params
+        # Store macro definition with params and default expressions
         self._macros[macro_name] = {
             'tokens': tokens,
             'start': start + 1,
             'end': macro_end,
-            'params': params
+            'params': params,
+            'param_defaults': param_defaults,
         }
         
         return i  # After ENDMACRO
@@ -2370,6 +2379,7 @@ class Renderer:
                     pos_args.append(val)
             
             # Map arguments to parameters
+            param_defaults = macro_info.get('param_defaults') or {}
             for idx, param_name in enumerate(params):
                 # Macro parameters are scope-local: declare them in the freshly
                 # pushed call scope so they shadow any outer variable of the same
@@ -2380,8 +2390,19 @@ class Renderer:
                 elif idx < len(pos_args):
                     # Use positional argument
                     self._context_stack.declare_variable(param_name, pos_args[idx])
+                elif param_name in param_defaults:
+                    default_expr = param_defaults[param_name]
+                    if default_expr == "":
+                        val = ""
+                    else:
+                        val = self._evaluate_expression(default_expr)
+                        if isinstance(val, str) and '/' in val and val.startswith('./'):
+                            xpath_val = self._evaluate_xpath(val)
+                            if xpath_val is not None:
+                                val = self._unwrap_value(xpath_val)
+                    self._context_stack.declare_variable(param_name, val)
                 else:
-                    # No value provided, keep default (None or previously set)
+                    # No value provided and no default declared
                     self._context_stack.declare_variable(param_name, None)
 
             
